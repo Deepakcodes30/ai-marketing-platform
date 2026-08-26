@@ -1,0 +1,58 @@
+module.exports = (sequelize, DataTypes) => {
+  const Organization = sequelize.define(
+    'Organization',
+    {
+      id: {
+        type: DataTypes.INTEGER,
+        primaryKey: true,
+        autoIncrement: true,
+      },
+      name: {
+        type: DataTypes.STRING,
+        allowNull: false,
+      },
+      website: {
+        type: DataTypes.STRING,
+        allowNull: true,
+      },
+      industry: {
+        type: DataTypes.STRING,
+        allowNull: false,
+      },
+      country: {
+        type: DataTypes.STRING,
+        allowNull: false,
+      },
+      currency: {
+        type: DataTypes.STRING,
+        allowNull: false,
+      },
+      businessType: {
+        type: DataTypes.STRING,
+        allowNull: false,
+        field: 'business_type',
+      },
+      description: {
+        type: DataTypes.TEXT,
+        allowNull: false,
+      },
+      targetMarket: {
+        type: DataTypes.TEXT,
+        allowNull: true,
+        field: 'target_market',
+      },
+      businessStage: {
+        type: DataTypes.STRING,
+        allowNull: false,
+        field: 'business_stage',
+      },
+    },
+    {
+      tableName: 'organizations',
+      underscored: true,
+      timestamps: true,
+    }
+  );
+
+  return Organization;
+};

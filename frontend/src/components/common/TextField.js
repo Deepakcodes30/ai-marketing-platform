@@ -1,0 +1,18 @@
+export default function TextField({ label, id, error, ...props }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium text-gray-700">
+        {label}
+      </label>
+      <input
+        id={id}
+        name={props.name || id}
+        className={`rounded-lg border px-3.5 py-2.5 text-sm text-ink-900 outline-none transition focus:ring-2 focus:ring-primary-400 disabled:bg-gray-100 disabled:text-gray-400 ${
+          error ? 'border-danger-500' : 'border-gray-300'
+        }`}
+        {...props}
+      />
+      {error && <p className="text-xs text-danger-500">{error}</p>}
+    </div>
+  );
+}
