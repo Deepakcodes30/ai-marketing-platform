@@ -7,6 +7,7 @@ import {
   useUpdateBrandProfileMutation,
   useUploadBrandLogoMutation,
 } from "../../store/api/brandProfileApi";
+import { useGetOrganizationQuery } from "../../store/api/organizationApi";
 import AppLayout from "../../components/layout/AppLayout";
 import TextField from "../../components/common/TextField";
 import TextArea from "../../components/common/TextArea";
@@ -62,6 +63,9 @@ export default function BrandProfilePage() {
     useGetBrandProfileQuery(activeOrganizationId, {
       skip: !activeOrganizationId,
     });
+  const { data: orgData } = useGetOrganizationQuery(activeOrganizationId, {
+    skip: !activeOrganizationId,
+  });
 
   const [form, setForm] = useState(emptyForm);
   const [isEditing, setIsEditing] = useState(false);
@@ -159,7 +163,7 @@ export default function BrandProfilePage() {
   const fieldsDisabled = !isEditing;
 
   return (
-    <AppLayout workspaceName="Brand profile">
+    <AppLayout workspaceName={orgData?.organization?.name}>
       <div className="flex items-center justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold text-ink-900">
@@ -180,7 +184,6 @@ export default function BrandProfilePage() {
           </button>
         )}
       </div>
-
       <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-8">
         {saved && <Notice message="Brand profile saved." />}
         <FormError message={saveError?.data?.message} />
