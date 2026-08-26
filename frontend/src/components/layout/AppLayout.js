@@ -64,9 +64,6 @@ export default function AppLayout({ children, user, workspaceName }) {
               );
             })}
             <span className="mx-2 hidden text-gray-300 sm:inline">|</span>
-            <span className="hidden text-gray-400 sm:inline">
-              {user?.email}
-            </span>
             <button
               onClick={handleLogout}
               className="ml-1 rounded-full px-3.5 py-1.5 font-medium text-gray-600 transition hover:bg-gray-100 hover:text-danger-600">
