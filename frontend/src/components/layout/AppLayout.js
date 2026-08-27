@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   { href: '/brand', label: 'Brand' },
   { href: '/products', label: 'Products' },
   { href: '/competitors', label: 'Competitors' },
+  { href: '/personas', label: 'Personas' },
   { href: '/business-brain', label: 'Business Brain' },
   { href: '/profile', label: 'Profile' },
 ];

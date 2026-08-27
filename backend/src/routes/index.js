@@ -7,6 +7,7 @@ const websiteImportRoutes = require('./websiteImport.routes');
 const productRoutes = require('./product.routes');
 const businessBrainRoutes = require('./businessBrain.routes');
 const competitorRoutes = require('./competitor.routes');
+const personaRoutes = require('./persona.routes');
 
 const router = express.Router();
 
@@ -17,6 +18,7 @@ router.use('/organizations', websiteImportRoutes);
 router.use('/organizations', productRoutes);
 router.use('/organizations', businessBrainRoutes);
 router.use('/organizations', competitorRoutes);
+router.use('/organizations', personaRoutes);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;

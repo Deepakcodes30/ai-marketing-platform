@@ -19,6 +19,7 @@ db.ProductVariant = require('./productVariant.model')(sequelize, DataTypes);
 db.BusinessBrainAnswer = require('./businessBrainAnswer.model')(sequelize, DataTypes);
 db.Competitor = require('./competitor.model')(sequelize, DataTypes);
 db.CompetitorReport = require('./competitorReport.model')(sequelize, DataTypes);
+db.Persona = require('./persona.model')(sequelize, DataTypes);
 
 // Associations
 db.User.hasMany(db.RefreshToken, { foreignKey: 'userId', as: 'refreshTokens', onDelete: 'CASCADE' });
@@ -50,5 +51,8 @@ db.Organization.hasMany(db.Competitor, { foreignKey: 'organizationId', as: 'comp
 db.Competitor.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 db.Competitor.hasMany(db.CompetitorReport, { foreignKey: 'competitorId', as: 'reports', onDelete: 'CASCADE' });
 db.CompetitorReport.belongsTo(db.Competitor, { foreignKey: 'competitorId', as: 'competitor' });
+
+db.Organization.hasMany(db.Persona, { foreignKey: 'organizationId', as: 'personas' });
+db.Persona.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 
 module.exports = db;
