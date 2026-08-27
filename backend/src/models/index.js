@@ -20,6 +20,8 @@ db.BusinessBrainAnswer = require('./businessBrainAnswer.model')(sequelize, DataT
 db.Competitor = require('./competitor.model')(sequelize, DataTypes);
 db.CompetitorReport = require('./competitorReport.model')(sequelize, DataTypes);
 db.Persona = require('./persona.model')(sequelize, DataTypes);
+db.CustomerLanguageEntry = require('./customerLanguageEntry.model')(sequelize, DataTypes);
+db.CustomerLanguageReport = require('./customerLanguageReport.model')(sequelize, DataTypes);
 
 // Associations
 db.User.hasMany(db.RefreshToken, { foreignKey: 'userId', as: 'refreshTokens', onDelete: 'CASCADE' });
@@ -54,5 +56,10 @@ db.CompetitorReport.belongsTo(db.Competitor, { foreignKey: 'competitorId', as: '
 
 db.Organization.hasMany(db.Persona, { foreignKey: 'organizationId', as: 'personas' });
 db.Persona.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.CustomerLanguageEntry, { foreignKey: 'organizationId', as: 'customerLanguageEntries' });
+db.CustomerLanguageEntry.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.Organization.hasMany(db.CustomerLanguageReport, { foreignKey: 'organizationId', as: 'customerLanguageReports' });
+db.CustomerLanguageReport.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 
 module.exports = db;
