@@ -1,11 +1,9 @@
-const axios = require('axios');
 const cheerio = require('cheerio');
 const { assertPublicHttpUrl } = require('../utils/ssrfGuard.util');
+const { fetchHtml } = require('../utils/httpFetch.util');
 const { extractBrandStyle } = require('./brandStyleExtractor.service');
 
 const SUBPATHS = ['', '/about', '/about-us', '/pricing', '/contact', '/contact-us', '/faq', '/faqs'];
-const FETCH_TIMEOUT_MS = 8000;
-const MAX_HTML_SIZE = 2 * 1024 * 1024; // 2MB per page
 const MAX_TEXT_PER_PAGE = 15000; // characters, keeps the AI prompt a sane size
 
 const extractReadableText = (html) => {
@@ -16,33 +14,6 @@ const extractReadableText = (html) => {
   return { title, text: text.slice(0, MAX_TEXT_PER_PAGE) };
 };
 
-const fetchPage = async (url) => {
-  try {
-    const response = await axios.get(url, {
-      timeout: FETCH_TIMEOUT_MS,
-      maxContentLength: MAX_HTML_SIZE,
-      maxRedirects: 5,
-      headers: { 'User-Agent': 'AIMarketingPlatform-WebsiteImporter/1.0' },
-      validateStatus: (status) => status < 400,
-    });
-
-    // If the request was redirected, re-validate the final destination —
-    // otherwise a malicious site could 302 us somewhere internal.
-    const finalUrl = response.request?.res?.responseUrl;
-    if (finalUrl) {
-      await assertPublicHttpUrl(finalUrl);
-    }
-
-    if (typeof response.data !== 'string') return null;
-    const { title, text } = extractReadableText(response.data);
-    return { url, title, text, html: response.data };
-  } catch {
-    // A subpage not existing (404) or timing out is expected and fine —
-    // we just skip it rather than failing the whole import.
-    return null;
-  }
-};
-
 const scrapeWebsite = async (baseUrlInput) => {
   const parsed = await assertPublicHttpUrl(baseUrlInput);
   const base = `${parsed.protocol}//${parsed.host}`;
@@ -51,12 +22,16 @@ const scrapeWebsite = async (baseUrlInput) => {
   let homepageHtml = null;
 
   for (const subpath of SUBPATHS) {
-    const page = await fetchPage(`${base}${subpath}`);
-    if (page && page.text.length > 50) {
+    const url = `${base}${subpath}`;
+    const html = await fetchHtml(url);
+    if (!html) continue;
+
+    const { title, text } = extractReadableText(html);
+    if (text.length > 50) {
       if (subpath === '' && !homepageHtml) {
-        homepageHtml = page.html;
+        homepageHtml = html;
       }
-      pages.push({ url: page.url, title: page.title, text: page.text });
+      pages.push({ url, title, text });
     }
   }
 

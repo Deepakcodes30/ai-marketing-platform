@@ -11,6 +11,7 @@ import { useLogoutMutation } from '../../store/api/authApi';
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard' },
   { href: '/brand', label: 'Brand' },
+  { href: '/products', label: 'Products' },
   { href: '/workspace', label: 'Workspace' },
   { href: '/profile', label: 'Profile' },
 ];

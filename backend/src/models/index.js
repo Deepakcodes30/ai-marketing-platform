@@ -14,6 +14,8 @@ db.Organization = require('./organization.model')(sequelize, DataTypes);
 db.OrganizationMember = require('./organizationMember.model')(sequelize, DataTypes);
 db.BrandProfile = require('./brandProfile.model')(sequelize, DataTypes);
 db.WebsiteImport = require('./websiteImport.model')(sequelize, DataTypes);
+db.Product = require('./product.model')(sequelize, DataTypes);
+db.ProductVariant = require('./productVariant.model')(sequelize, DataTypes);
 
 // Associations
 db.User.hasMany(db.RefreshToken, { foreignKey: 'userId', as: 'refreshTokens', onDelete: 'CASCADE' });
@@ -32,5 +34,10 @@ db.BrandProfile.belongsTo(db.Organization, { foreignKey: 'organizationId', as: '
 
 db.Organization.hasMany(db.WebsiteImport, { foreignKey: 'organizationId', as: 'websiteImports' });
 db.WebsiteImport.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.Product, { foreignKey: 'organizationId', as: 'products' });
+db.Product.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.Product.hasMany(db.ProductVariant, { foreignKey: 'productId', as: 'variants', onDelete: 'CASCADE' });
+db.ProductVariant.belongsTo(db.Product, { foreignKey: 'productId', as: 'product' });
 
 module.exports = db;
