@@ -39,4 +39,11 @@ module.exports = {
       apiSecret: process.env.CLOUDINARY_API_SECRET,
     },
   },
+
+  ai: {
+    provider: process.env.AI_PROVIDER || 'anthropic',
+    model: process.env.AI_MODEL || 'claude-sonnet-5',
+    anthropicApiKey: process.env.ANTHROPIC_API_KEY,
+    geminiApiKey: process.env.GEMINI_API_KEY,
+  },
 };

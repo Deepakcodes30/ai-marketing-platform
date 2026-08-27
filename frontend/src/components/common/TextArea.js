@@ -9,7 +9,7 @@ export default function TextArea({ label, id, error, rows = 3, ...props }) {
         name={props.name || id}
         rows={rows}
         className={`resize-none rounded-lg border px-3.5 py-2.5 text-sm text-ink-900 outline-none transition focus:ring-2 focus:ring-primary-400 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed ${
-          error ? "border-danger-500" : "border-gray-300"
+          error ? 'border-danger-500' : 'border-gray-300'
         }`}
         {...props}
       />

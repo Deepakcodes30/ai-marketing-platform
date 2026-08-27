@@ -64,43 +64,45 @@ export default function ProfilePage() {
     <AppLayout user={data?.user} workspaceName={orgData?.organization?.name}>
       <h1 className="font-display text-2xl font-bold text-ink-900">Profile</h1>
 
-      <div className="mt-8 max-w-md rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
-        <h2 className="mb-4 font-display text-lg font-semibold">Basic info</h2>
-        <form onSubmit={handleProfileSubmit} className="flex flex-col gap-4">
-          {profileSaved && <Notice message="Profile updated." />}
-          <TextField id="name" label="Full name" value={name} onChange={(e) => setName(e.target.value)} required />
-          <TextField id="email" label="Email" value={data?.user?.email || ''} disabled />
-          <Button type="submit" isLoading={savingProfile} className="w-fit">
-            Save changes
-          </Button>
-        </form>
-      </div>
+      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="rounded-2xl border border-gray-200 bg-white p-6">
+          <h2 className="mb-4 font-display text-lg font-semibold">Basic info</h2>
+          <form onSubmit={handleProfileSubmit} className="flex flex-col gap-4">
+            {profileSaved && <Notice message="Profile updated." />}
+            <TextField id="name" label="Full name" value={name} onChange={(e) => setName(e.target.value)} required />
+            <TextField id="email" label="Email" value={data?.user?.email || ''} disabled />
+            <Button type="submit" isLoading={savingProfile} className="w-fit">
+              Save changes
+            </Button>
+          </form>
+        </div>
 
-      <div className="mt-6 max-w-md rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">
-        <h2 className="mb-4 font-display text-lg font-semibold">Change password</h2>
-        <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-4">
-          {passwordSaved && <Notice message="Password updated." />}
-          <FormError message={passwordError?.data?.message} />
-          <TextField
-            id="currentPassword"
-            type="password"
-            label="Current password"
-            value={passwordForm.currentPassword}
-            onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })}
-            required
-          />
-          <TextField
-            id="newPassword"
-            type="password"
-            label="New password"
-            value={passwordForm.newPassword}
-            onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
-            required
-          />
-          <Button type="submit" isLoading={savingPassword} className="w-fit">
-            Update password
-          </Button>
-        </form>
+        <div className="rounded-2xl border border-gray-200 bg-white p-6">
+          <h2 className="mb-4 font-display text-lg font-semibold">Change password</h2>
+          <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-4">
+            {passwordSaved && <Notice message="Password updated." />}
+            <FormError message={passwordError?.data?.message} />
+            <TextField
+              id="currentPassword"
+              type="password"
+              label="Current password"
+              value={passwordForm.currentPassword}
+              onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })}
+              required
+            />
+            <TextField
+              id="newPassword"
+              type="password"
+              label="New password"
+              value={passwordForm.newPassword}
+              onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
+              required
+            />
+            <Button type="submit" isLoading={savingPassword} className="w-fit">
+              Update password
+            </Button>
+          </form>
+        </div>
       </div>
     </AppLayout>
   );

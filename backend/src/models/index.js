@@ -13,6 +13,7 @@ db.RefreshToken = require('./refreshToken.model')(sequelize, DataTypes);
 db.Organization = require('./organization.model')(sequelize, DataTypes);
 db.OrganizationMember = require('./organizationMember.model')(sequelize, DataTypes);
 db.BrandProfile = require('./brandProfile.model')(sequelize, DataTypes);
+db.WebsiteImport = require('./websiteImport.model')(sequelize, DataTypes);
 
 // Associations
 db.User.hasMany(db.RefreshToken, { foreignKey: 'userId', as: 'refreshTokens', onDelete: 'CASCADE' });
@@ -28,5 +29,8 @@ db.Organization.hasMany(db.OrganizationMember, { foreignKey: 'organizationId', a
 // One brand profile per business, for now (see Step 4 decision).
 db.Organization.hasOne(db.BrandProfile, { foreignKey: 'organizationId', as: 'brandProfile' });
 db.BrandProfile.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.WebsiteImport, { foreignKey: 'organizationId', as: 'websiteImports' });
+db.WebsiteImport.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 
 module.exports = db;

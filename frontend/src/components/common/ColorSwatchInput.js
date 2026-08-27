@@ -1,13 +1,7 @@
-import { useState } from "react";
+import { useState } from 'react';
 
-export default function ColorSwatchInput({
-  label,
-  value = [],
-  onChange,
-  max = 6,
-  disabled = false,
-}) {
-  const [draft, setDraft] = useState("#5B4FE5");
+export default function ColorSwatchInput({ label, value = [], onChange, max = 6, disabled = false }) {
+  const [draft, setDraft] = useState('#5B4FE5');
 
   const addColor = () => {
     if (disabled || value.length >= max || value.includes(draft)) return;
@@ -30,9 +24,7 @@ export default function ColorSwatchInput({
             onClick={() => removeColor(color)}
             disabled={disabled}
             title={disabled ? color : `${color} — click to remove`}
-            className={`h-9 w-9 rounded-lg border border-gray-200 ${
-              disabled ? "cursor-default" : ""
-            }`}
+            className={`h-9 w-9 rounded-lg border border-gray-200 ${disabled ? 'cursor-default' : ''}`}
             style={{ backgroundColor: color }}
           />
         ))}
@@ -48,14 +40,13 @@ export default function ColorSwatchInput({
             <button
               type="button"
               onClick={addColor}
-              className="px-1.5 text-xs font-medium text-primary-600 hover:text-primary-700">
+              className="px-1.5 text-xs font-medium text-primary-600 hover:text-primary-700"
+            >
               Add
             </button>
           </div>
         )}
-        {disabled && value.length === 0 && (
-          <span className="text-sm text-gray-400">—</span>
-        )}
+        {disabled && value.length === 0 && <span className="text-sm text-gray-400">—</span>}
       </div>
       {!disabled && (
         <p className="text-xs text-gray-400">

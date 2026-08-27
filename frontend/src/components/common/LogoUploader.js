@@ -1,11 +1,6 @@
-import { useState } from "react";
+import { useState } from 'react';
 
-export default function LogoUploader({
-  currentLogoUrl,
-  onUpload,
-  isUploading,
-  disabled = false,
-}) {
+export default function LogoUploader({ currentLogoUrl, onUpload, isUploading, disabled = false }) {
   const [preview, setPreview] = useState(null);
 
   const handleFileChange = (e) => {
@@ -24,18 +19,14 @@ export default function LogoUploader({
         <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-gray-50">
           {displayUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={displayUrl}
-              alt="Brand logo"
-              className="h-full w-full object-contain"
-            />
+            <img src={displayUrl} alt="Brand logo" className="h-full w-full object-contain" />
           ) : (
             <span className="text-xs text-gray-400">No logo</span>
           )}
         </div>
         {!disabled && (
           <label className="cursor-pointer rounded-lg border border-gray-300 px-3.5 py-2 text-sm font-medium text-gray-700 transition hover:border-primary-300">
-            {isUploading ? "Uploading…" : "Upload logo"}
+            {isUploading ? 'Uploading…' : 'Upload logo'}
             <input
               type="file"
               accept="image/png,image/jpeg,image/svg+xml,image/webp"
@@ -46,11 +37,7 @@ export default function LogoUploader({
           </label>
         )}
       </div>
-      {!disabled && (
-        <p className="text-xs text-gray-400">
-          PNG, JPEG, SVG, or WEBP. Up to 5MB.
-        </p>
-      )}
+      {!disabled && <p className="text-xs text-gray-400">PNG, JPEG, SVG, or WEBP. Up to 5MB.</p>}
     </div>
   );
 }
