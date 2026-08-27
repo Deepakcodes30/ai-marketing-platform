@@ -32,6 +32,8 @@ module.exports = (sequelize, DataTypes) => {
       headingFont: { type: DataTypes.STRING, allowNull: true, field: 'heading_font' },
       bodyFont: { type: DataTypes.STRING, allowNull: true, field: 'body_font' },
       visualStyle: { type: DataTypes.STRING, allowNull: true, field: 'visual_style' },
+      alwaysRules: { type: DataTypes.JSON, allowNull: true, field: 'always_rules' },
+      neverRules: { type: DataTypes.JSON, allowNull: true, field: 'never_rules' },
     },
     {
       tableName: 'brand_profiles',

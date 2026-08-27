@@ -4,6 +4,7 @@ const { assertPublicHttpUrl } = require('../utils/ssrfGuard.util');
 const { fetchHtml } = require('../utils/httpFetch.util');
 const aiProvider = require('./ai');
 const { getProductImportLimit } = require('./planLimits.service');
+const { parseAiJson } = require('../utils/parseAiJson.util');
 
 // Common paths e-commerce sites use for a product listing/shop page.
 const LISTING_PATHS = ['', '/shop', '/products', '/store', '/collections/all', '/collections', '/shop-all'];
@@ -76,14 +77,7 @@ const discoverProductLinks = async (base, limit) => {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const parseExtractionResponse = (raw) => {
-  const cleaned = raw.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    return null; // one bad page shouldn't fail the whole run
-  }
-};
+const parseExtractionResponse = (raw) => parseAiJson(raw); // one bad page shouldn't fail the whole run
 
 const extractProductFromPage = async (url) => {
   const html = await fetchHtml(url);

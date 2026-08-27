@@ -52,7 +52,7 @@ const scrapeWebsite = async (baseUrlInput) => {
     }
   }
 
-  return { pages, brandStyle };
+  return { pages, brandStyle, homepageHtml };
 };
 
 module.exports = { scrapeWebsite };

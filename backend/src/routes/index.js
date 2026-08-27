@@ -5,6 +5,8 @@ const organizationRoutes = require('./organization.routes');
 const brandProfileRoutes = require('./brandProfile.routes');
 const websiteImportRoutes = require('./websiteImport.routes');
 const productRoutes = require('./product.routes');
+const businessBrainRoutes = require('./businessBrain.routes');
+const competitorRoutes = require('./competitor.routes');
 
 const router = express.Router();
 
@@ -13,6 +15,8 @@ router.use('/users', userRoutes);
 router.use('/organizations', organizationRoutes);
 router.use('/organizations', websiteImportRoutes);
 router.use('/organizations', productRoutes);
+router.use('/organizations', businessBrainRoutes);
+router.use('/organizations', competitorRoutes);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;

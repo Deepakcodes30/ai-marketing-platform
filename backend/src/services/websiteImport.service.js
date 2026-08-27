@@ -3,6 +3,7 @@ const { assertMembership } = require('./organizationAccess.service');
 const AppError = require('../errors/AppError');
 const { scrapeWebsite } = require('./websiteScraper.service');
 const aiProvider = require('./ai');
+const { parseAiJson } = require('../utils/parseAiJson.util');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
@@ -32,12 +33,11 @@ const buildExtractionPrompt = (pages) => {
 };
 
 const parseExtractionResponse = (raw) => {
-  const cleaned = raw.trim().replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-  try {
-    return JSON.parse(cleaned);
-  } catch {
+  const parsed = parseAiJson(raw);
+  if (!parsed) {
     throw new AppError('The AI response could not be parsed. Please try again.', 502, 'AI_PARSE_ERROR');
   }
+  return parsed;
 };
 
 const importFromWebsite = async (organizationId, userId, websiteUrl) => {

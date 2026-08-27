@@ -12,6 +12,8 @@ const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard' },
   { href: '/brand', label: 'Brand' },
   { href: '/products', label: 'Products' },
+  { href: '/competitors', label: 'Competitors' },
+  { href: '/business-brain', label: 'Business Brain' },
   { href: '/workspace', label: 'Workspace' },
   { href: '/profile', label: 'Profile' },
 ];

@@ -43,6 +43,8 @@ const emptyForm = {
   headingFont: '',
   bodyFont: '',
   visualStyle: '',
+  alwaysRules: [],
+  neverRules: [],
 };
 
 // A profile only counts as "saved" once it has at least the basics — an
@@ -88,6 +90,8 @@ export default function BrandProfilePage() {
       headingFont: profile.headingFont || '',
       bodyFont: profile.bodyFont || '',
       visualStyle: profile.visualStyle || '',
+      alwaysRules: profile.alwaysRules || [],
+      neverRules: profile.neverRules || [],
     });
   };
 
@@ -224,6 +228,20 @@ export default function BrandProfilePage() {
               disabled={fieldsDisabled}
             />
             <TextArea id="toneNotes" label="Tone notes" rows={2} value={form.toneNotes} onChange={handleChange} disabled={fieldsDisabled} />
+            <TagInput
+              label="Always (brand rules)"
+              value={form.alwaysRules}
+              onChange={(v) => setField('alwaysRules', v)}
+              placeholder="e.g. Mention our lifetime warranty"
+              disabled={fieldsDisabled}
+            />
+            <TagInput
+              label="Never say"
+              value={form.neverRules}
+              onChange={(v) => setField('neverRules', v)}
+              placeholder="e.g. Never promise unapproved discounts"
+              disabled={fieldsDisabled}
+            />
             <SelectField
               id="visualStyle"
               label="Visual style"

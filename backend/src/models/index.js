@@ -16,6 +16,9 @@ db.BrandProfile = require('./brandProfile.model')(sequelize, DataTypes);
 db.WebsiteImport = require('./websiteImport.model')(sequelize, DataTypes);
 db.Product = require('./product.model')(sequelize, DataTypes);
 db.ProductVariant = require('./productVariant.model')(sequelize, DataTypes);
+db.BusinessBrainAnswer = require('./businessBrainAnswer.model')(sequelize, DataTypes);
+db.Competitor = require('./competitor.model')(sequelize, DataTypes);
+db.CompetitorReport = require('./competitorReport.model')(sequelize, DataTypes);
 
 // Associations
 db.User.hasMany(db.RefreshToken, { foreignKey: 'userId', as: 'refreshTokens', onDelete: 'CASCADE' });
@@ -39,5 +42,13 @@ db.Organization.hasMany(db.Product, { foreignKey: 'organizationId', as: 'product
 db.Product.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 db.Product.hasMany(db.ProductVariant, { foreignKey: 'productId', as: 'variants', onDelete: 'CASCADE' });
 db.ProductVariant.belongsTo(db.Product, { foreignKey: 'productId', as: 'product' });
+
+db.Organization.hasMany(db.BusinessBrainAnswer, { foreignKey: 'organizationId', as: 'businessBrainAnswers' });
+db.BusinessBrainAnswer.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.Competitor, { foreignKey: 'organizationId', as: 'competitors' });
+db.Competitor.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.Competitor.hasMany(db.CompetitorReport, { foreignKey: 'competitorId', as: 'reports', onDelete: 'CASCADE' });
+db.CompetitorReport.belongsTo(db.Competitor, { foreignKey: 'competitorId', as: 'competitor' });
 
 module.exports = db;
