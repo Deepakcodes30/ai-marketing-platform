@@ -14,6 +14,8 @@ Respond with ONLY a JSON object, no other text, no markdown code fences, matchin
   "services": ["string", ...],
   "pricingSummary": "string",
   "aboutSummary": "string",
+  "mission": "string",
+  "vision": "string",
   "brandMessaging": "string",
   "usps": ["string", ...],
   "customerPromises": ["string", ...],
@@ -42,9 +44,13 @@ const importFromWebsite = async (organizationId, userId, websiteUrl) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   let pages;
+  let brandStyle;
   try {
-    pages = await scrapeWebsite(websiteUrl);
+    const scraped = await scrapeWebsite(websiteUrl);
+    pages = scraped.pages;
+    brandStyle = scraped.brandStyle;
   } catch (err) {
+    console.error('[websiteImport] scrape failed:', err);
     throw new AppError(err.message || 'Could not access this website.', 400, 'SCRAPE_ERROR');
   }
 
@@ -56,10 +62,15 @@ const importFromWebsite = async (organizationId, userId, websiteUrl) => {
       maxTokens: 3000,
     });
   } catch (err) {
+    console.error('[websiteImport] AI provider failed:', err);
     throw new AppError('AI extraction failed. Please try again in a moment.', 502, 'AI_PROVIDER_ERROR');
   }
 
   const extracted = parseExtractionResponse(raw);
+  // Colors/fonts are detected separately (deterministic CSS parsing, not
+  // AI) — merged in here so they travel with the rest of the extraction.
+  extracted.detectedColors = brandStyle.colors;
+  extracted.detectedFonts = brandStyle.fonts;
 
   return WebsiteImport.create({
     organizationId,
@@ -95,6 +106,12 @@ const applyToBrandProfile = async (organizationId, userId, importId, fieldsToApp
   if (fieldsToApply.includes('aboutSummary') && data.aboutSummary) {
     updates.description = data.aboutSummary;
   }
+  if (fieldsToApply.includes('mission') && data.mission) {
+    updates.mission = data.mission;
+  }
+  if (fieldsToApply.includes('vision') && data.vision) {
+    updates.vision = data.vision;
+  }
   if (fieldsToApply.includes('usps') && data.usps?.length) {
     updates.usp = data.usps.join('; ');
   }
@@ -106,6 +123,13 @@ const applyToBrandProfile = async (organizationId, userId, importId, fieldsToApp
   }
   if (fieldsToApply.includes('brandMessaging') && data.brandMessaging) {
     updates.positioning = data.brandMessaging;
+  }
+  if (fieldsToApply.includes('detectedColors') && data.detectedColors?.length) {
+    updates.brandColors = data.detectedColors;
+  }
+  if (fieldsToApply.includes('detectedFonts') && data.detectedFonts?.length) {
+    updates.headingFont = data.detectedFonts[0];
+    if (data.detectedFonts[1]) updates.bodyFont = data.detectedFonts[1];
   }
 
   const [profile] = await BrandProfile.findOrCreate({

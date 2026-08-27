@@ -7,10 +7,14 @@ import Notice from '../common/Notice';
 
 const FIELD_LABELS = {
   aboutSummary: 'About / description',
+  mission: 'Mission',
+  vision: 'Vision',
   usps: 'Unique selling points',
   pricingSummary: 'Pricing overview',
   products: 'Products & services',
   brandMessaging: 'Positioning / messaging',
+  detectedColors: 'Brand colours (detected)',
+  detectedFonts: 'Fonts (detected)',
 };
 
 const formatValue = (field, data) => {
@@ -103,9 +107,30 @@ export default function WebsiteImportPanel({ organizationId, defaultUrl }) {
                   checked={selectedFields.includes(field)}
                   onChange={() => toggleField(field)}
                 />
-                <span className="text-sm">
+                <span className="flex-1 text-sm">
                   <span className="font-medium text-ink-900">{FIELD_LABELS[field]}: </span>
-                  <span className="text-gray-600">{formatValue(field, extracted)}</span>
+                  {field === 'detectedColors' ? (
+                    <span className="mt-1 inline-flex flex-wrap items-center gap-1.5 align-middle">
+                      {(extracted.detectedColors || []).length === 0 ? (
+                        <span className="text-gray-600">—</span>
+                      ) : (
+                        extracted.detectedColors.map((hex) => (
+                          <span
+                            key={hex}
+                            className="inline-flex items-center gap-1 rounded-full border border-gray-200 px-1.5 py-0.5 text-xs text-gray-600"
+                          >
+                            <span
+                              className="h-3 w-3 rounded-full border border-gray-300"
+                              style={{ backgroundColor: hex }}
+                            />
+                            {hex}
+                          </span>
+                        ))
+                      )}
+                    </span>
+                  ) : (
+                    <span className="text-gray-600">{formatValue(field, extracted)}</span>
+                  )}
                 </span>
               </label>
             ))}

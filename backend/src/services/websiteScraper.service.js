@@ -1,6 +1,7 @@
 const axios = require('axios');
 const cheerio = require('cheerio');
 const { assertPublicHttpUrl } = require('../utils/ssrfGuard.util');
+const { extractBrandStyle } = require('./brandStyleExtractor.service');
 
 const SUBPATHS = ['', '/about', '/about-us', '/pricing', '/contact', '/contact-us', '/faq', '/faqs'];
 const FETCH_TIMEOUT_MS = 8000;
@@ -33,7 +34,8 @@ const fetchPage = async (url) => {
     }
 
     if (typeof response.data !== 'string') return null;
-    return extractReadableText(response.data);
+    const { title, text } = extractReadableText(response.data);
+    return { url, title, text, html: response.data };
   } catch {
     // A subpage not existing (404) or timing out is expected and fine —
     // we just skip it rather than failing the whole import.
@@ -46,10 +48,15 @@ const scrapeWebsite = async (baseUrlInput) => {
   const base = `${parsed.protocol}//${parsed.host}`;
 
   const pages = [];
+  let homepageHtml = null;
+
   for (const subpath of SUBPATHS) {
     const page = await fetchPage(`${base}${subpath}`);
     if (page && page.text.length > 50) {
-      pages.push({ url: `${base}${subpath}`, ...page });
+      if (subpath === '' && !homepageHtml) {
+        homepageHtml = page.html;
+      }
+      pages.push({ url: page.url, title: page.title, text: page.text });
     }
   }
 
@@ -57,7 +64,20 @@ const scrapeWebsite = async (baseUrlInput) => {
     throw new Error('Could not retrieve any readable content from this website.');
   }
 
-  return pages;
+  // Colors and fonts live in CSS, which extractReadableText strips out
+  // entirely — this runs as a separate, non-AI pass against the raw
+  // homepage HTML. Best-effort: never fails the whole import if it can't
+  // find anything.
+  let brandStyle = { colors: [], fonts: [] };
+  if (homepageHtml) {
+    try {
+      brandStyle = await extractBrandStyle(homepageHtml, base);
+    } catch {
+      // leave brandStyle empty rather than failing the import over this
+    }
+  }
+
+  return { pages, brandStyle };
 };
 
 module.exports = { scrapeWebsite };

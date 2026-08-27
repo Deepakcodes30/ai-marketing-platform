@@ -5,7 +5,17 @@ const { websitePattern, websiteMessage } = require('./shared.validator');
 // contact info, customer promises, and marketing copy have no home there
 // yet, so they're intentionally excluded here. They still get saved on the
 // WebsiteImport record itself for future steps (e.g. the Business Brain).
-const APPLICABLE_FIELDS = ['products', 'pricingSummary', 'aboutSummary', 'brandMessaging', 'usps'];
+const APPLICABLE_FIELDS = [
+  'products',
+  'pricingSummary',
+  'aboutSummary',
+  'mission',
+  'vision',
+  'brandMessaging',
+  'usps',
+  'detectedColors',
+  'detectedFonts',
+];
 
 const importWebsiteSchema = Joi.object({
   websiteUrl: Joi.string().pattern(websitePattern).required().messages({
