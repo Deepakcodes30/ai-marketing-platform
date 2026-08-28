@@ -130,4 +130,4 @@ const listAudits = async (organizationId, userId) => {
   return MarketingAudit.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
 };
 
-module.exports = { generateAudit, listAudits };
+module.exports = { generateAudit, listAudits, buildCompetitorSummary };

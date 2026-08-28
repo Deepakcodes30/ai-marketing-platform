@@ -60,6 +60,7 @@ export const baseApi = createApi({
     'CustomerLanguageEntry',
     'CustomerLanguageReport',
     'MarketingAudit',
+    'MarketingStrategy',
   ],
   endpoints: () => ({}),
 });

@@ -23,6 +23,7 @@ db.Persona = require('./persona.model')(sequelize, DataTypes);
 db.CustomerLanguageEntry = require('./customerLanguageEntry.model')(sequelize, DataTypes);
 db.CustomerLanguageReport = require('./customerLanguageReport.model')(sequelize, DataTypes);
 db.MarketingAudit = require('./marketingAudit.model')(sequelize, DataTypes);
+db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
 
 // Associations
 db.User.hasMany(db.RefreshToken, { foreignKey: 'userId', as: 'refreshTokens', onDelete: 'CASCADE' });
@@ -65,5 +66,8 @@ db.CustomerLanguageReport.belongsTo(db.Organization, { foreignKey: 'organization
 
 db.Organization.hasMany(db.MarketingAudit, { foreignKey: 'organizationId', as: 'marketingAudits' });
 db.MarketingAudit.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.MarketingStrategy, { foreignKey: 'organizationId', as: 'marketingStrategies' });
+db.MarketingStrategy.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 
 module.exports = db;
