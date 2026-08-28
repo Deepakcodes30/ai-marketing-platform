@@ -19,6 +19,7 @@ const NAV_ITEMS = [
   { href: '/marketing-strategy', label: 'Marketing Strategy' },
   { href: '/marketing-goals', label: 'Marketing Goals' },
   { href: '/content-pillars', label: 'Content Pillars' },
+  { href: '/content-strategy', label: 'Content Strategy' },
   { href: '/business-brain', label: 'Business Brain' },
   { href: '/profile', label: 'Profile' },
 ];
