@@ -128,4 +128,4 @@ const deleteStrategy = async (organizationId, userId, strategyId) => {
   await strategy.destroy();
 };
 
-module.exports = { generateStrategy, listStrategies, deleteStrategy };
+module.exports = { generateStrategy, listStrategies, deleteStrategy, buildPersonaSummary, buildCustomerLanguageSummary };

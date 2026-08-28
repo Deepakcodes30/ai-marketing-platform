@@ -18,6 +18,7 @@ const NAV_ITEMS = [
   { href: '/marketing-audit', label: 'Marketing Audit' },
   { href: '/marketing-strategy', label: 'Marketing Strategy' },
   { href: '/marketing-goals', label: 'Marketing Goals' },
+  { href: '/content-pillars', label: 'Content Pillars' },
   { href: '/business-brain', label: 'Business Brain' },
   { href: '/profile', label: 'Profile' },
 ];
