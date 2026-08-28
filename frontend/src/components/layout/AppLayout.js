@@ -15,6 +15,7 @@ const NAV_ITEMS = [
   { href: '/competitors', label: 'Competitors' },
   { href: '/personas', label: 'Personas' },
   { href: '/customer-language', label: 'Customer Language' },
+  { href: '/marketing-audit', label: 'Marketing Audit' },
   { href: '/business-brain', label: 'Business Brain' },
   { href: '/profile', label: 'Profile' },
 ];
