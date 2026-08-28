@@ -11,6 +11,7 @@ const personaRoutes = require('./persona.routes');
 const customerLanguageRoutes = require('./customerLanguage.routes');
 const marketingAuditRoutes = require('./marketingAudit.routes');
 const marketingStrategyRoutes = require('./marketingStrategy.routes');
+const marketingGoalRoutes = require('./marketingGoal.routes');
 
 const router = express.Router();
 
@@ -25,6 +26,7 @@ router.use('/organizations', personaRoutes);
 router.use('/organizations', customerLanguageRoutes);
 router.use('/organizations', marketingAuditRoutes);
 router.use('/organizations', marketingStrategyRoutes);
+router.use('/organizations', marketingGoalRoutes);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;

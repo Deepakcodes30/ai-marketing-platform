@@ -1,0 +1,172 @@
+import { useState } from 'react';
+import { useRouter } from 'next/router';
+import { useSelector } from 'react-redux';
+import {
+  useGetMarketingGoalQuery,
+  useAddGoalCheckinMutation,
+  useDeleteMarketingGoalMutation,
+} from '../../store/api/marketingGoalApi';
+import { useGetOrganizationQuery } from '../../store/api/organizationApi';
+import AppLayout from '../../components/layout/AppLayout';
+import TextField from '../../components/common/TextField';
+import TextArea from '../../components/common/TextArea';
+import Button from '../../components/common/Button';
+import FormError from '../../components/common/FormError';
+import Spinner from '../../components/common/Spinner';
+import { useAuthGuard } from '../../hooks/useAuthGuard';
+import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
+
+const METRIC_LABELS = {
+  revenue: 'Revenue',
+  customers: 'Customers',
+  leads: 'Leads',
+  roas: 'ROAS',
+  cac: 'CAC',
+  website_traffic: 'Website traffic',
+  social_growth: 'Social growth',
+  engagement: 'Engagement',
+};
+const METRIC_UNITS = {
+  revenue: 'currency',
+  customers: 'count',
+  leads: 'count',
+  roas: 'x',
+  cac: 'currency',
+  website_traffic: 'visits',
+  social_growth: 'followers',
+  engagement: '%',
+};
+
+function formatValue(value, unit, currency) {
+  if (unit === 'currency') return `${currency} ${Number(value).toLocaleString()}`;
+  if (unit === 'x') return `${value}x`;
+  if (unit === '%') return `${value}%`;
+  return Number(value).toLocaleString();
+}
+
+export default function MarketingGoalDetailPage() {
+  const router = useRouter();
+  const { id } = router.query;
+  const { isLoading: authLoading } = useAuthGuard();
+  const { isLoading: workspaceLoading } = useWorkspaceGuard();
+  const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
+
+  const [actualValue, setActualValue] = useState('');
+  const [note, setNote] = useState('');
+
+  const { data, isLoading: goalLoading } = useGetMarketingGoalQuery(
+    { organizationId: activeOrganizationId, goalId: id },
+    { skip: !activeOrganizationId || !id }
+  );
+  const { data: orgData } = useGetOrganizationQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const [addCheckin, { isLoading: adding, error: addError }] = useAddGoalCheckinMutation();
+  const [deleteGoal, { isLoading: deleting }] = useDeleteMarketingGoalMutation();
+
+  if (authLoading || workspaceLoading || goalLoading || !data) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50">
+        <Spinner />
+      </div>
+    );
+  }
+
+  const goal = data.goal;
+  const unit = METRIC_UNITS[goal.metric];
+  const currency = orgData?.organization?.currency || '';
+  const checkins = goal.checkins || [];
+  const latest = checkins[0];
+  const progress = latest ? Math.min(100, Math.round((latest.actualValue / goal.targetValue) * 1000) / 10) : null;
+
+  const handleLog = async (e) => {
+    e.preventDefault();
+    try {
+      await addCheckin({
+        organizationId: activeOrganizationId,
+        goalId: id,
+        actualValue: Number(actualValue),
+        note: note || undefined,
+      }).unwrap();
+      setActualValue('');
+      setNote('');
+    } catch {
+      // surfaced via addError
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!window.confirm('Delete this goal and all its logged progress? This cannot be undone.')) return;
+    await deleteGoal({ organizationId: activeOrganizationId, goalId: id });
+    router.push('/marketing-goals');
+  };
+
+  return (
+    <AppLayout>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-ink-900">{METRIC_LABELS[goal.metric]}</h1>
+          <p className="mt-1 text-sm text-gray-500">
+            Target: {formatValue(goal.targetValue, unit, currency)}
+            {goal.targetDate && ` by ${goal.targetDate}`}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleDelete}
+          disabled={deleting}
+          className="rounded-lg border border-danger-500 px-4 py-2 text-sm font-medium text-danger-500 transition hover:bg-danger-50"
+        >
+          Delete goal
+        </button>
+      </div>
+
+      {latest && (
+        <div className="mt-6 rounded-2xl border border-gray-200 bg-white p-6">
+          <div className="h-3 w-full overflow-hidden rounded-full bg-gray-100">
+            <div className="h-full rounded-full bg-primary-500" style={{ width: `${progress}%` }} />
+          </div>
+          <p className="mt-2 text-sm text-gray-600">
+            {formatValue(latest.actualValue, unit, currency)} of {formatValue(goal.targetValue, unit, currency)} —{' '}
+            {progress}%
+          </p>
+        </div>
+      )}
+
+      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+          <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Log progress</h2>
+          <form onSubmit={handleLog} className="flex flex-col gap-4">
+            <FormError message={addError?.data?.message} />
+            <TextField
+              id="actualValue"
+              type="number"
+              label={`Actual value (${unit})`}
+              value={actualValue}
+              onChange={(e) => setActualValue(e.target.value)}
+              required
+            />
+            <TextArea id="note" label="Note (optional)" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+            <Button type="submit" isLoading={adding} className="w-fit">
+              Log check-in
+            </Button>
+          </form>
+        </section>
+
+        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+          <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">History</h2>
+          <div className="flex max-h-72 flex-col gap-2 overflow-y-auto">
+            {checkins.length === 0 && <p className="text-sm text-gray-400">No check-ins logged yet.</p>}
+            {checkins.map((c) => (
+              <div key={c.id} className="rounded-lg border border-gray-100 p-2.5">
+                <p className="text-sm text-gray-700">
+                  {formatValue(c.actualValue, unit, currency)}{' '}
+                  <span className="text-xs text-gray-400">— {c.recordedAt}</span>
+                </p>
+                {c.note && <p className="mt-0.5 text-xs text-gray-500">{c.note}</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </AppLayout>
+  );
+}
