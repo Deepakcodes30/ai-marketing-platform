@@ -1,0 +1,29 @@
+module.exports = (sequelize, DataTypes) => {
+  const Caption = sequelize.define(
+    'Caption',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      organizationId: { type: DataTypes.INTEGER, allowNull: false, field: 'organization_id' },
+      platform: {
+        type: DataTypes.ENUM('instagram', 'facebook', 'linkedin', 'tiktok', 'youtube'),
+        allowNull: false,
+      },
+      topic: { type: DataTypes.STRING, allowNull: true },
+      text: { type: DataTypes.TEXT, allowNull: false },
+      hashtags: { type: DataTypes.JSON, allowNull: true },
+      pillarName: { type: DataTypes.STRING, allowNull: true, field: 'pillar_name' },
+      source: {
+        type: DataTypes.ENUM('manual', 'ai_generated'),
+        allowNull: false,
+        defaultValue: 'manual',
+      },
+    },
+    {
+      tableName: 'captions',
+      underscored: true,
+      timestamps: true,
+    }
+  );
+
+  return Caption;
+};

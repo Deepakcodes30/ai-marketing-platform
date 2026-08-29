@@ -3,7 +3,7 @@ import { setCredentials, logout } from '../slices/authSlice';
 import { clearActiveOrganization } from '../slices/workspaceSlice';
 
 const rawBaseQuery = fetchBaseQuery({
-  baseUrl: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1',
+  baseUrl: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5050/api/v1',
   credentials: 'include', // sends the httpOnly refresh-token cookie automatically
   prepareHeaders: (headers, { getState }) => {
     const token = getState().auth.accessToken;
@@ -66,6 +66,8 @@ export const baseApi = createApi({
     'ContentStrategy',
     'CalendarEntry',
     'BrandVoice',
+    'Hook',
+    'Caption',
   ],
   endpoints: () => ({}),
 });

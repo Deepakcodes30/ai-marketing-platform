@@ -16,6 +16,8 @@ const contentPillarRoutes = require('./contentPillar.routes');
 const contentStrategyRoutes = require('./contentStrategy.routes');
 const calendarEntryRoutes = require('./calendarEntry.routes');
 const brandVoiceRoutes = require('./brandVoice.routes');
+const hookRoutes = require('./hook.routes');
+const captionRoutes = require('./caption.routes');
 
 const router = express.Router();
 
@@ -35,6 +37,8 @@ router.use('/organizations', contentPillarRoutes);
 router.use('/organizations', contentStrategyRoutes);
 router.use('/organizations', calendarEntryRoutes);
 router.use('/organizations', brandVoiceRoutes);
+router.use('/organizations', hookRoutes);
+router.use('/organizations', captionRoutes);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;
