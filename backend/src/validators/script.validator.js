@@ -1,0 +1,43 @@
+const Joi = require('joi');
+
+const SCRIPT_TYPES = [
+  'reels',
+  'tiktok',
+  'shorts',
+  'ugc',
+  'founder_video',
+  'product_demo',
+  'educational',
+  'testimonial',
+];
+
+const sceneSchema = Joi.object({
+  visual: Joi.string().max(500).allow('', null),
+  voiceover: Joi.string().max(500).allow('', null),
+  duration: Joi.string().max(50).allow('', null),
+});
+
+const createScriptSchema = Joi.object({
+  scriptType: Joi.string().valid(...SCRIPT_TYPES).required(),
+  topic: Joi.string().max(200).allow('', null),
+  hook: Joi.string().max(500).allow('', null),
+  scenes: Joi.array().items(sceneSchema).max(20),
+  cta: Joi.string().max(200).allow('', null),
+  estimatedLength: Joi.string().max(50).allow('', null),
+  pillarName: Joi.string().max(100).allow('', null),
+});
+
+const updateScriptSchema = Joi.object({
+  hook: Joi.string().max(500).allow('', null),
+  scenes: Joi.array().items(sceneSchema).max(20),
+  cta: Joi.string().max(200).allow('', null),
+}).min(1);
+
+const generateScriptSchema = Joi.object({
+  scriptType: Joi.string().valid(...SCRIPT_TYPES).required(),
+  topic: Joi.string().min(3).max(200).required(),
+  pillarName: Joi.string().max(100).allow('', null),
+  hookText: Joi.string().max(500).allow('', null),
+});
+
+module.exports = { createScriptSchema, updateScriptSchema, generateScriptSchema, SCRIPT_TYPES };

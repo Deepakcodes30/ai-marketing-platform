@@ -24,6 +24,7 @@ const NAV_ITEMS = [
   { href: '/brand-voice', label: 'Brand Voice' },
   { href: '/hooks', label: 'Hooks' },
   { href: '/captions', label: 'Captions' },
+  { href: '/scripts', label: 'Scripts' },
   { href: '/business-brain', label: 'Business Brain' },
   { href: '/profile', label: 'Profile' },
 ];

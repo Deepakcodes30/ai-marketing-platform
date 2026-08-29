@@ -31,6 +31,7 @@ db.CalendarEntry = require('./calendarEntry.model')(sequelize, DataTypes);
 db.BrandVoiceProfile = require('./brandVoiceProfile.model')(sequelize, DataTypes);
 db.Hook = require('./hook.model')(sequelize, DataTypes);
 db.Caption = require('./caption.model')(sequelize, DataTypes);
+db.Script = require('./script.model')(sequelize, DataTypes);
 db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
 
 // Associations
@@ -97,6 +98,9 @@ db.Hook.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organiza
 
 db.Organization.hasMany(db.Caption, { foreignKey: 'organizationId', as: 'captions' });
 db.Caption.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.Script, { foreignKey: 'organizationId', as: 'scripts' });
+db.Script.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 
 db.Organization.hasMany(db.MarketingStrategy, { foreignKey: 'organizationId', as: 'marketingStrategies' });
 db.MarketingStrategy.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
