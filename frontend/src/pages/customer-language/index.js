@@ -39,7 +39,7 @@ const REPORT_SECTIONS = [
 
 function ReportView({ report }) {
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-6">
+    <div className="rounded-2xl bg-white p-6 shadow-sm">
       <p className="mb-4 text-xs text-gray-400">
         Analyzed {report.entryCount} entries · {new Date(report.createdAt).toLocaleString()}
       </p>
@@ -128,7 +128,7 @@ export default function CustomerLanguagePage() {
       </p>
 
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Add entries</h2>
           <form onSubmit={handleAdd} className="flex flex-col gap-4">
             <FormError message={addError?.data?.message} />
@@ -157,7 +157,7 @@ export default function CustomerLanguagePage() {
           </form>
         </section>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-1 font-display text-lg font-semibold text-ink-900">Collected entries</h2>
           <p className="mb-4 text-xs text-gray-400">
             {entries.length} entries collected
@@ -167,7 +167,7 @@ export default function CustomerLanguagePage() {
           </p>
           <div className="flex max-h-64 flex-col gap-2 overflow-y-auto">
             {entries.map((entry) => (
-              <div key={entry.id} className="flex items-start justify-between gap-2 rounded-lg border border-gray-100 p-2.5">
+              <div key={entry.id} className="flex items-start justify-between gap-2 rounded-lg bg-gray-50 p-2.5">
                 <div className="min-w-0">
                   <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-500">
                     {SOURCE_LABELS[entry.sourceType]}

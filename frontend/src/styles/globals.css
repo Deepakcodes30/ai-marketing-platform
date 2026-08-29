@@ -4,6 +4,14 @@
 @tailwind components;
 @tailwind utilities;
 
+html {
+  /* Slight, app-wide type scale increase (browser default is 16px). This
+     scales every rem-based Tailwind text utility (text-sm, text-base, etc.)
+     proportionally everywhere, rather than hand-editing font-size classes
+     across dozens of files. */
+  font-size: 17px;
+}
+
 body {
   @apply bg-gray-50 text-ink-900 font-sans antialiased;
 }

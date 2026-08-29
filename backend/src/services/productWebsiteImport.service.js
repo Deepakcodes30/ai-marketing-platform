@@ -100,7 +100,7 @@ const extractProductFromPage = async (url) => {
     raw = await aiProvider.generateText({
       system: PRODUCT_EXTRACTION_SYSTEM_PROMPT,
       prompt: `Product page content:\n\n${text}`,
-      maxTokens: 2500,
+      maxTokens: 3000,
     });
   } catch (err) {
     console.error('[productImport] AI extraction failed for', url, err);

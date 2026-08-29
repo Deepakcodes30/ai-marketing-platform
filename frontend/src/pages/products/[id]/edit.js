@@ -81,7 +81,7 @@ export default function EditProductPage() {
         </button>
       </div>
 
-      <div className="mt-8 rounded-2xl border border-gray-200 bg-white p-6">
+      <div className="mt-8 rounded-2xl bg-white p-6 shadow-sm">
         <MultiImageUploader
           images={product.images || []}
           onUpload={handleImageUpload}

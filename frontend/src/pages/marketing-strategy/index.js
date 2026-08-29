@@ -16,7 +16,7 @@ import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
 function StrategyView({ record, onDelete, deleting }) {
   const s = record.strategy;
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-6">
+    <div className="rounded-2xl bg-white p-6 shadow-sm">
       <div className="flex items-start justify-between">
         <div>
           <p className="text-xs uppercase tracking-wide text-gray-400">Goal</p>
@@ -152,7 +152,7 @@ export default function MarketingStrategyPage() {
         competitor insights, and customer feedback — wherever those exist.
       </p>
 
-      <div className="mt-8 rounded-2xl border border-gray-200 bg-white p-6">
+      <div className="mt-8 rounded-2xl bg-white p-6 shadow-sm">
         <form onSubmit={handleGenerate} className="flex flex-col gap-4">
           <FormError message={generateError?.data?.message} />
           <TextArea

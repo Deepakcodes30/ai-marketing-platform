@@ -59,7 +59,7 @@ const importFromWebsite = async (organizationId, userId, websiteUrl) => {
     raw = await aiProvider.generateText({
       system: EXTRACTION_SYSTEM_PROMPT,
       prompt: buildExtractionPrompt(pages),
-      maxTokens: 3000,
+      maxTokens: 4000,
     });
   } catch (err) {
     console.error('[websiteImport] AI provider failed:', err);

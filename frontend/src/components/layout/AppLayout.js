@@ -20,6 +20,8 @@ const NAV_ITEMS = [
   { href: '/marketing-goals', label: 'Marketing Goals' },
   { href: '/content-pillars', label: 'Content Pillars' },
   { href: '/content-strategy', label: 'Content Strategy' },
+  { href: '/content-calendar', label: 'Content Calendar' },
+  { href: '/brand-voice', label: 'Brand Voice' },
   { href: '/business-brain', label: 'Business Brain' },
   { href: '/profile', label: 'Profile' },
 ];

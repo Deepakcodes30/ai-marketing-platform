@@ -64,6 +64,8 @@ export const baseApi = createApi({
     'MarketingGoal',
     'ContentPillar',
     'ContentStrategy',
+    'CalendarEntry',
+    'BrandVoice',
   ],
   endpoints: () => ({}),
 });

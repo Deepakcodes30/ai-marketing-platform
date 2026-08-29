@@ -38,7 +38,7 @@ const generatePersonaSuggestions = async (organizationId, userId) => {
     raw = await aiProvider.generateText({
       system: PERSONA_GENERATION_SYSTEM_PROMPT,
       prompt: contextText,
-      maxTokens: 2500,
+      maxTokens: 5000,
     });
   } catch (err) {
     console.error('[personaGeneration] AI failed:', err);

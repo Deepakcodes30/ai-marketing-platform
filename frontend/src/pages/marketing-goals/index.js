@@ -37,7 +37,7 @@ function GoalCard({ goal, currency }) {
   const progress = latest ? Math.min(100, Math.round((latest.actualValue / goal.targetValue) * 1000) / 10) : null;
 
   return (
-    <Link href={`/marketing-goals/${goal.id}`} className="rounded-2xl border border-gray-200 bg-white p-5 transition hover:border-primary-300">
+    <Link href={`/marketing-goals/${goal.id}`} className="rounded-2xl bg-white p-5 shadow-sm transition hover:border-primary-300">
       <p className="font-display text-sm font-semibold text-ink-900">{meta.label}</p>
       <p className="mt-1 text-xs text-gray-500">
         Target: {formatValue(goal.targetValue, meta.unit, currency)}
@@ -109,7 +109,7 @@ export default function MarketingGoalsPage() {
         analytics, social, customer data) get built.
       </p>
 
-      <div className="mt-8 rounded-2xl border border-gray-200 bg-white p-6">
+      <div className="mt-8 rounded-2xl bg-white p-6 shadow-sm">
         <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Add a goal</h2>
         <form onSubmit={handleCreate} className="flex flex-wrap items-end gap-4">
           <div className="w-48">

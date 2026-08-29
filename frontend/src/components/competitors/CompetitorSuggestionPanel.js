@@ -30,7 +30,7 @@ export default function CompetitorSuggestionPanel({ organizationId }) {
   };
 
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-6">
+    <section className="rounded-2xl bg-white p-6 shadow-sm">
       <h2 className="mb-1 font-display text-lg font-semibold text-ink-900">AI-suggested competitors</h2>
       <p className="mb-4 text-xs text-gray-400">
         Based on your business profile and general AI knowledge — not a live search. Treat these as a
@@ -46,7 +46,7 @@ export default function CompetitorSuggestionPanel({ organizationId }) {
         <div className="mt-5 border-t border-gray-100 pt-4">
           <div className="flex flex-col gap-3">
             {suggestions.map((s, index) => (
-              <label key={`${s.name}-${index}`} className="flex items-start gap-3 rounded-lg border border-gray-200 p-3">
+              <label key={`${s.name}-${index}`} className="flex items-start gap-3 rounded-lg bg-gray-50 p-3">
                 <input
                   type="checkbox"
                   className="mt-0.5"

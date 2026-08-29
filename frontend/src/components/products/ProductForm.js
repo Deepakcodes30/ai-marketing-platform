@@ -75,7 +75,7 @@ export default function ProductForm({ initialValues, onSubmit, isSaving, error, 
       <FormError message={error?.data?.message} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Basics</h2>
           <div className="flex flex-col gap-4">
             <TextField id="name" label="Product name" value={form.name} onChange={handleChange} required />
@@ -91,7 +91,7 @@ export default function ProductForm({ initialValues, onSubmit, isSaving, error, 
           </div>
         </section>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Pricing &amp; inventory</h2>
           <div className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-4">
@@ -108,7 +108,7 @@ export default function ProductForm({ initialValues, onSubmit, isSaving, error, 
           </div>
         </section>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Positioning</h2>
           <div className="flex flex-col gap-4">
             <TagInput
@@ -134,7 +134,7 @@ export default function ProductForm({ initialValues, onSubmit, isSaving, error, 
           </div>
         </section>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Variants</h2>
           <VariantEditor variants={form.variants} onChange={(v) => setField('variants', v)} />
         </section>

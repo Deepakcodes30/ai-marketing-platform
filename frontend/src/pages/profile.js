@@ -65,7 +65,7 @@ export default function ProfilePage() {
       <h1 className="font-display text-2xl font-bold text-ink-900">Profile</h1>
 
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-2xl border border-gray-200 bg-white p-6">
+        <div className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold">Basic info</h2>
           <form onSubmit={handleProfileSubmit} className="flex flex-col gap-4">
             {profileSaved && <Notice message="Profile updated." />}
@@ -77,7 +77,7 @@ export default function ProfilePage() {
           </form>
         </div>
 
-        <div className="rounded-2xl border border-gray-200 bg-white p-6">
+        <div className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold">Change password</h2>
           <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-4">
             {passwordSaved && <Notice message="Password updated." />}

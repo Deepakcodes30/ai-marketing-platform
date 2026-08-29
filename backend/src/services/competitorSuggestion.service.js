@@ -23,7 +23,7 @@ const suggestCompetitors = async (organizationId, userId) => {
     raw = await aiProvider.generateText({
       system: SUGGESTION_SYSTEM_PROMPT,
       prompt: contextText,
-      maxTokens: 1000,
+      maxTokens: 1500,
     });
   } catch (err) {
     console.error('[competitorSuggestion] AI failed:', err);

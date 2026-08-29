@@ -18,7 +18,7 @@ export default function VariantEditor({ variants = [], onChange, disabled }) {
       <label className="text-sm font-medium text-gray-700">Variants</label>
       <div className="flex flex-col gap-2">
         {variants.map((variant, index) => (
-          <div key={variant.id || index} className="flex items-center gap-2 rounded-lg border border-gray-200 p-2">
+          <div key={variant.id || index} className="flex items-center gap-2 rounded-lg bg-gray-50 p-2">
             <input
               placeholder="e.g. Large / Blue"
               value={variant.name}

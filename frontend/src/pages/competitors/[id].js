@@ -15,7 +15,7 @@ import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
 function ReportView({ report }) {
   const d = report.analyzedData;
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-6">
+    <div className="rounded-2xl bg-white p-6 shadow-sm">
       <p className="mb-4 text-xs text-gray-400">
         Analyzed {new Date(report.createdAt).toLocaleString()}
       </p>

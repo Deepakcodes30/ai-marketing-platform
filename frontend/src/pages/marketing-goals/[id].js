@@ -120,7 +120,7 @@ export default function MarketingGoalDetailPage() {
       </div>
 
       {latest && (
-        <div className="mt-6 rounded-2xl border border-gray-200 bg-white p-6">
+        <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
           <div className="h-3 w-full overflow-hidden rounded-full bg-gray-100">
             <div className="h-full rounded-full bg-primary-500" style={{ width: `${progress}%` }} />
           </div>
@@ -132,7 +132,7 @@ export default function MarketingGoalDetailPage() {
       )}
 
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Log progress</h2>
           <form onSubmit={handleLog} className="flex flex-col gap-4">
             <FormError message={addError?.data?.message} />
@@ -151,12 +151,12 @@ export default function MarketingGoalDetailPage() {
           </form>
         </section>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">History</h2>
           <div className="flex max-h-72 flex-col gap-2 overflow-y-auto">
             {checkins.length === 0 && <p className="text-sm text-gray-400">No check-ins logged yet.</p>}
             {checkins.map((c) => (
-              <div key={c.id} className="rounded-lg border border-gray-100 p-2.5">
+              <div key={c.id} className="rounded-lg bg-gray-50 p-2.5">
                 <p className="text-sm text-gray-700">
                   {formatValue(c.actualValue, unit, currency)}{' '}
                   <span className="text-xs text-gray-400">— {c.recordedAt}</span>

@@ -74,7 +74,7 @@ const analyzeLanguage = async (organizationId, userId) => {
     raw = await aiProvider.generateText({
       system: ANALYSIS_SYSTEM_PROMPT,
       prompt,
-      maxTokens: 2000,
+      maxTokens: 3000,
     });
   } catch (err) {
     console.error('[customerLanguage] AI analysis failed:', err);

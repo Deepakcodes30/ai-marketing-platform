@@ -60,7 +60,7 @@ export default function ProductsPage() {
           <Link
             key={product.id}
             href={`/products/${product.id}/edit`}
-            className="rounded-2xl border border-gray-200 bg-white p-4 transition hover:border-primary-300"
+            className="rounded-2xl bg-white p-4 shadow-sm transition hover:border-primary-300"
           >
             <div className="mb-3 flex h-32 w-full items-center justify-center overflow-hidden rounded-lg bg-gray-50">
               {product.images?.[0] ? (

@@ -14,7 +14,7 @@ import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
 function StrategyView({ record, onDelete, deleting }) {
   const s = record.strategy;
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-6">
+    <div className="rounded-2xl bg-white p-6 shadow-sm">
       <div className="flex items-start justify-between">
         <p className="text-xs text-gray-400">{new Date(record.createdAt).toLocaleString()}</p>
         {onDelete && (

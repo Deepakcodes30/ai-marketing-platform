@@ -58,7 +58,7 @@ export default function PersonaForm({ initialValues, onSubmit, isSaving, error, 
       <FormError message={error?.data?.message} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Identity</h2>
           <div className="flex flex-col gap-4">
             <TextField id="name" label="Persona name" value={form.name} onChange={handleNameChange} required />
@@ -98,7 +98,7 @@ export default function PersonaForm({ initialValues, onSubmit, isSaving, error, 
           </div>
         </section>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Motivation</h2>
           <div className="flex flex-col gap-4">
             <TagInput label="Goals" value={form.goals} onChange={(v) => setField('goals', v)} placeholder="Add a goal" />
@@ -107,7 +107,7 @@ export default function PersonaForm({ initialValues, onSubmit, isSaving, error, 
           </div>
         </section>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Buying behaviour</h2>
           <div className="flex flex-col gap-4">
             <TagInput label="Objections" value={form.objections} onChange={(v) => setField('objections', v)} placeholder="Add an objection" />
@@ -116,7 +116,7 @@ export default function PersonaForm({ initialValues, onSubmit, isSaving, error, 
           </div>
         </section>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Reaching them</h2>
           <div className="flex flex-col gap-4">
             <TagInput

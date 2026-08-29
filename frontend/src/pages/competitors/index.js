@@ -53,7 +53,7 @@ export default function CompetitorsPage() {
       </p>
 
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Add manually</h2>
           <form onSubmit={handleAdd} className="flex flex-col gap-4">
             <FormError message={createError?.data?.message} />
@@ -86,7 +86,7 @@ export default function CompetitorsPage() {
             <Link
               key={competitor.id}
               href={`/competitors/${competitor.id}`}
-              className="rounded-2xl border border-gray-200 bg-white p-5 transition hover:border-primary-300"
+              className="rounded-2xl bg-white p-5 shadow-sm transition hover:border-primary-300"
             >
               <div className="flex items-center justify-between">
                 <p className="font-display text-sm font-semibold text-ink-900">{competitor.name}</p>

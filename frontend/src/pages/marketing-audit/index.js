@@ -40,7 +40,7 @@ function DimensionCard({ dimensionKey, data }) {
   }
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-5">
+    <div className="rounded-2xl bg-white p-5 shadow-sm">
       <div className="flex items-center justify-between">
         <p className="font-display text-sm font-semibold text-ink-900">{DIMENSION_LABELS[dimensionKey]}</p>
         <span className="font-display text-lg font-bold text-primary-600">{data.score}</span>
@@ -82,7 +82,7 @@ function DimensionCard({ dimensionKey, data }) {
 
 function AuditView({ audit }) {
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-6">
+    <div className="rounded-2xl bg-white p-6 shadow-sm">
       <div className="flex items-center gap-6">
         {audit.overallScore != null ? (
           <ScoreRing score={audit.overallScore} />

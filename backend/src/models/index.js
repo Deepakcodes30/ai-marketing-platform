@@ -27,6 +27,8 @@ db.MarketingGoal = require('./marketingGoal.model')(sequelize, DataTypes);
 db.MarketingGoalCheckin = require('./marketingGoalCheckin.model')(sequelize, DataTypes);
 db.ContentPillar = require('./contentPillar.model')(sequelize, DataTypes);
 db.ContentStrategy = require('./contentStrategy.model')(sequelize, DataTypes);
+db.CalendarEntry = require('./calendarEntry.model')(sequelize, DataTypes);
+db.BrandVoiceProfile = require('./brandVoiceProfile.model')(sequelize, DataTypes);
 db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
 
 // Associations
@@ -81,6 +83,12 @@ db.ContentPillar.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 
 
 db.Organization.hasMany(db.ContentStrategy, { foreignKey: 'organizationId', as: 'contentStrategies' });
 db.ContentStrategy.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.CalendarEntry, { foreignKey: 'organizationId', as: 'calendarEntries' });
+db.CalendarEntry.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasOne(db.BrandVoiceProfile, { foreignKey: 'organizationId', as: 'brandVoiceProfile' });
+db.BrandVoiceProfile.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 
 db.Organization.hasMany(db.MarketingStrategy, { foreignKey: 'organizationId', as: 'marketingStrategies' });
 db.MarketingStrategy.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });

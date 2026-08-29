@@ -43,7 +43,7 @@ const generatePillarSuggestions = async (organizationId, userId) => {
     raw = await aiProvider.generateText({
       system: PILLAR_GENERATION_SYSTEM_PROMPT,
       prompt: promptParts.join(''),
-      maxTokens: 4000,
+      maxTokens: 6000,
     });
   } catch (err) {
     console.error('[contentPillarGeneration] AI failed:', err);

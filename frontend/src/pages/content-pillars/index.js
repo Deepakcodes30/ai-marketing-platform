@@ -55,7 +55,7 @@ export default function ContentPillarsPage() {
           <Link
             key={pillar.id}
             href={`/content-pillars/${pillar.id}`}
-            className="rounded-2xl border border-gray-200 bg-white p-5 transition hover:border-primary-300"
+            className="rounded-2xl bg-white p-5 shadow-sm transition hover:border-primary-300"
           >
             <div className="flex items-center justify-between">
               <p className="font-display text-sm font-semibold text-ink-900">{pillar.name}</p>

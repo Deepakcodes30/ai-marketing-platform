@@ -176,7 +176,7 @@ export default function BrandProfilePage() {
         <FormError message={saveError?.data?.message} />
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Identity</h2>
           <div className="flex flex-col gap-4">
             <LogoUploader
@@ -198,7 +198,7 @@ export default function BrandProfilePage() {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Foundations</h2>
           <div className="flex flex-col gap-4">
             <TextArea id="description" label="Brand description" rows={3} value={form.description} onChange={handleChange} disabled={fieldsDisabled} />
@@ -217,7 +217,7 @@ export default function BrandProfilePage() {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Voice &amp; style</h2>
           <div className="flex flex-col gap-4">
             <MultiSelectChips
@@ -263,7 +263,7 @@ export default function BrandProfilePage() {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-gray-200 bg-white p-6">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-1 font-display text-lg font-semibold text-ink-900">Market context</h2>
           <p className="mb-4 text-xs text-gray-400">
             Quick notes for now — full product and competitor tracking arrive in later steps.

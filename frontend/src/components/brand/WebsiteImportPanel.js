@@ -62,7 +62,7 @@ export default function WebsiteImportPanel({ organizationId, defaultUrl }) {
       extracted.existingMarketingCopy?.length > 0);
 
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-6">
+    <section className="rounded-2xl bg-white p-6 shadow-sm">
       <h2 className="mb-1 font-display text-lg font-semibold text-ink-900">Import from your website</h2>
       <p className="mb-4 text-xs text-gray-400">
         Point this at your website and Claude will read it and pull out the basics — you choose what to
@@ -100,7 +100,7 @@ export default function WebsiteImportPanel({ organizationId, defaultUrl }) {
           </p>
           <div className="flex flex-col gap-3">
             {Object.keys(FIELD_LABELS).map((field) => (
-              <label key={field} className="flex items-start gap-3 rounded-lg border border-gray-200 p-3">
+              <label key={field} className="flex items-start gap-3 rounded-lg bg-gray-50 p-3">
                 <input
                   type="checkbox"
                   className="mt-0.5"

@@ -9,7 +9,7 @@ export default function AuthLayout({ title, subtitle, children }) {
           <h1 className="font-display text-2xl font-bold text-ink-900">{title}</h1>
           {subtitle && <p className="mt-1.5 text-sm text-gray-500">{subtitle}</p>}
         </div>
-        <div className="rounded-2xl border border-gray-200 bg-white p-8 shadow-sm">{children}</div>
+        <div className="rounded-2xl bg-white p-8 shadow-sm">{children}</div>
       </div>
     </div>
   );

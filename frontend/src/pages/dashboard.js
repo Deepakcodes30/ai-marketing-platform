@@ -10,13 +10,13 @@ import { useWorkspaceGuard } from '../hooks/useWorkspaceGuard';
 
 function StatusCard({ eyebrow, title, description, ctaLabel, ctaHref, tone = 'neutral' }) {
   const toneStyles = {
-    neutral: 'border-gray-200',
-    warning: 'border-amber-200 bg-amber-50',
-    action: 'border-primary-200 bg-primary-50',
+    neutral: '',
+    warning: 'bg-amber-50',
+    action: 'bg-primary-50',
   };
 
   return (
-    <div className={`rounded-2xl border bg-white p-5 ${toneStyles[tone]}`}>
+    <div className={`rounded-2xl bg-white p-5 shadow-sm ${toneStyles[tone]}`}>
       <p className="text-xs font-medium uppercase tracking-wide text-gray-400">{eyebrow}</p>
       <p className="mt-2 font-display text-lg font-semibold text-ink-900">{title}</p>
       <p className="mt-1 text-sm text-gray-500">{description}</p>

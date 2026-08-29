@@ -21,7 +21,7 @@ function QuestionCard({ item, organizationId }) {
   const handleGenerate = () => generate({ organizationId, questionKey: item.key });
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-5">
+    <div className="rounded-2xl bg-white p-5 shadow-sm">
       <p className="font-display text-sm font-semibold text-ink-900">{item.question}</p>
       {item.answer ? (
         <>
@@ -96,7 +96,7 @@ export default function BusinessBrainPage() {
         ))}
       </div>
 
-      <div className="mt-8 rounded-2xl border border-gray-200 bg-white p-6">
+      <div className="mt-8 rounded-2xl bg-white p-6 shadow-sm">
         <h2 className="mb-1 font-display text-lg font-semibold text-ink-900">Ask something else</h2>
         <p className="mb-4 text-xs text-gray-400">Uses one AI request per question.</p>
         <form onSubmit={handleAsk} className="flex items-end gap-3">
@@ -131,7 +131,7 @@ export default function BusinessBrainPage() {
           {showContext ? 'Hide' : 'View'} raw business context (free — no AI request)
         </button>
         {showContext && (
-          <div className="mt-3 rounded-2xl border border-gray-200 bg-gray-50 p-4">
+          <div className="mt-3 rounded-2xl bg-white p-4 shadow-sm">
             {contextLoading ? (
               <Spinner />
             ) : (

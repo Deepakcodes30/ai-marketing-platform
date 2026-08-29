@@ -29,7 +29,7 @@ export default function ContentPillarForm({ initialValues, onSubmit, isSaving, e
   };
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-6">
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-sm">
       <FormError message={error?.data?.message} />
       <TextField id="name" label="Pillar name" placeholder="e.g. Education" value={form.name} onChange={handleChange} required />
       <TextArea id="description" label="Description" rows={2} value={form.description} onChange={handleChange} />

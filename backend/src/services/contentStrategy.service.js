@@ -78,7 +78,7 @@ const generateContentStrategy = async (organizationId, userId) => {
     raw = await aiProvider.generateText({
       system: STRATEGY_SYSTEM_PROMPT,
       prompt: promptParts.join(''),
-      maxTokens: 4000,
+      maxTokens: 6000,
     });
   } catch (err) {
     console.error('[contentStrategy] AI generation failed:', err);

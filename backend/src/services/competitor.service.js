@@ -92,7 +92,7 @@ const analyzeCompetitor = async (organizationId, userId, competitorId) => {
     raw = await aiProvider.generateText({
       system: COMPETITOR_ANALYSIS_SYSTEM_PROMPT,
       prompt,
-      maxTokens: 2000,
+      maxTokens: 3000,
     });
   } catch (err) {
     console.error('[competitorAnalysis] AI analysis failed:', err);
