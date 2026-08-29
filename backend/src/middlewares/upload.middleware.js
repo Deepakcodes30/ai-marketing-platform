@@ -35,4 +35,23 @@ const uploadSingle = (fieldName) => (req, res, next) => {
   });
 };
 
-module.exports = { uploadSingle };
+// Same handling, multiple files under one field name (e.g. reference
+// images for creative generation) — kept separate from uploadSingle rather
+// than parameterizing it, since the multer .single()/.array() call shape
+// genuinely differs, not just the count.
+const uploadMultiple = (fieldName, maxCount = 5) => (req, res, next) => {
+  upload.array(fieldName, maxCount)(req, res, (err) => {
+    if (!err) return next();
+
+    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+      return next(new AppError('One or more files are too large. Maximum size is 5MB each.', 400, 'VALIDATION_ERROR'));
+    }
+    if (err instanceof multer.MulterError && err.code === 'LIMIT_UNEXPECTED_FILE') {
+      return next(new AppError(`Too many files. Maximum is ${maxCount}.`, 400, 'VALIDATION_ERROR'));
+    }
+
+    return next(new AppError(err.message, 400, 'VALIDATION_ERROR'));
+  });
+};
+
+module.exports = { uploadSingle, uploadMultiple };

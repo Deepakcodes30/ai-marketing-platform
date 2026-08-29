@@ -59,6 +59,10 @@ const NAV_GROUPS = [
     ],
   },
   {
+    label: 'Creative Studio',
+    items: [{ href: '/creatives', label: 'Creatives' }],
+  },
+  {
     label: 'Account',
     items: [{ href: '/profile', label: 'Profile' }],
   },

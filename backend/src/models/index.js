@@ -33,6 +33,7 @@ db.Hook = require('./hook.model')(sequelize, DataTypes);
 db.Caption = require('./caption.model')(sequelize, DataTypes);
 db.Script = require('./script.model')(sequelize, DataTypes);
 db.AdCopy = require('./adCopy.model')(sequelize, DataTypes);
+db.Creative = require('./creative.model')(sequelize, DataTypes);
 db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
 
 // Associations
@@ -108,6 +109,10 @@ db.Script.belongsTo(db.Hook, { foreignKey: 'hookId', as: 'linkedHook' });
 db.Organization.hasMany(db.AdCopy, { foreignKey: 'organizationId', as: 'adCopies' });
 db.AdCopy.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 db.AdCopy.belongsTo(db.Hook, { foreignKey: 'hookId', as: 'hook' });
+
+db.Organization.hasMany(db.Creative, { foreignKey: 'organizationId', as: 'creatives' });
+db.Creative.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.Creative.belongsTo(db.Product, { foreignKey: 'sourceProductId', as: 'sourceProduct' });
 
 db.Organization.hasMany(db.MarketingStrategy, { foreignKey: 'organizationId', as: 'marketingStrategies' });
 db.MarketingStrategy.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });

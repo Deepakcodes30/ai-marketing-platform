@@ -46,4 +46,14 @@ module.exports = {
     anthropicApiKey: process.env.ANTHROPIC_API_KEY,
     geminiApiKey: process.env.GEMINI_API_KEY,
   },
+
+  image: {
+    provider: process.env.IMAGE_PROVIDER || 'gemini',
+    // Native Gemini image-output model (via generateContent), not the
+    // separate Imagen line — generateImages() turned out to be deprecated
+    // and Vertex-AI-only, discovered from the SDK's own error message.
+    // Verify this exact string against what's available on your key.
+    model: process.env.IMAGE_MODEL || 'gemini-2.5-flash-image',
+    geminiApiKey: process.env.GEMINI_API_KEY,
+  },
 };

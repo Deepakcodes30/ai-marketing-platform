@@ -20,6 +20,7 @@ const hookRoutes = require('./hook.routes');
 const captionRoutes = require('./caption.routes');
 const scriptRoutes = require('./script.routes');
 const adCopyRoutes = require('./adCopy.routes');
+const creativeRoutes = require('./creative.routes');
 
 const router = express.Router();
 
@@ -43,6 +44,7 @@ router.use('/organizations', hookRoutes);
 router.use('/organizations', captionRoutes);
 router.use('/organizations', scriptRoutes);
 router.use('/organizations', adCopyRoutes);
+router.use('/organizations', creativeRoutes);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;
