@@ -25,6 +25,9 @@ module.exports = (sequelize, DataTypes) => {
       referenceImageUrls: { type: DataTypes.JSON, allowNull: true, field: 'reference_image_urls' },
       sourceProductId: { type: DataTypes.INTEGER, allowNull: true, field: 'source_product_id' },
       imageUrl: { type: DataTypes.STRING, allowNull: true, field: 'image_url' },
+      baseImageUrl: { type: DataTypes.STRING, allowNull: true, field: 'base_image_url' },
+      reviewed: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+      revisionInstruction: { type: DataTypes.TEXT, allowNull: true, field: 'revision_instruction' },
       status: {
         type: DataTypes.ENUM('pending', 'completed', 'failed'),
         allowNull: false,

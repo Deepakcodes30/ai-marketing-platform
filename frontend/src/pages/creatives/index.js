@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { useSelector } from 'react-redux';
-import { useGetCreativesQuery, useGenerateCreativeMutation, useDeleteCreativeMutation } from '../../store/api/creativeApi';
+import {
+  useGetCreativesQuery,
+  useGenerateCreativeMutation,
+  useRegenerateCreativeMutation,
+  useReviseCreativeMutation,
+  useMarkCreativeReviewedMutation,
+  useDeleteCreativeMutation,
+} from '../../store/api/creativeApi';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetContentPillarsQuery } from '../../store/api/contentPillarApi';
 import AppLayout from '../../components/layout/AppLayout';
@@ -24,9 +31,41 @@ const CREATIVE_TYPES = [
 ];
 const TYPE_LABELS = Object.fromEntries(CREATIVE_TYPES.map((t) => [t.value, t.label]));
 const ASPECT_RATIOS = ['1:1', '3:4', '4:3', '9:16', '16:9'];
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5050/api/v1';
 
-function CreativeCard({ creative, organizationId }) {
-  const [deleteCreative, { isLoading: deleting }] = useDeleteCreativeMutation();
+// Downloads need the Authorization header, so a plain <a href> won't work -
+// fetch as a blob and trigger the save via a temporary object URL instead.
+async function downloadCreative(organizationId, creativeId, format, accessToken) {
+  const response = await fetch(
+    `${API_BASE}/organizations/${organizationId}/creatives/${creativeId}/download?format=${format}`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!response.ok) return;
+  const blob = await response.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `creative-${creativeId}.${format}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
+}
+
+function ReviewCard({ creative, organizationId }) {
+  const [revising, setRevising] = useState(false);
+  const [instruction, setInstruction] = useState('');
+  const [regenerate, { isLoading: regenerating }] = useRegenerateCreativeMutation();
+  const [revise, { isLoading: revisingLoading, error: reviseError }] = useReviseCreativeMutation();
+  const [markReviewed, { isLoading: keeping }] = useMarkCreativeReviewedMutation();
+  const [deleteCreative, { isLoading: discarding }] = useDeleteCreativeMutation();
+
+  const handleRevise = async (e) => {
+    e.preventDefault();
+    await revise({ organizationId, creativeId: creative.id, instruction });
+    setInstruction('');
+    setRevising(false);
+  };
 
   return (
     <div className="rounded-2xl bg-white p-4 shadow-sm">
@@ -34,14 +73,9 @@ function CreativeCard({ creative, organizationId }) {
         <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium text-primary-600">
           {TYPE_LABELS[creative.creativeType]}
         </span>
-        <button
-          type="button"
-          onClick={() => deleteCreative({ organizationId, creativeId: creative.id })}
-          disabled={deleting}
-          className="text-xs text-gray-400 hover:text-danger-500"
-        >
-          Delete
-        </button>
+        {creative.revisionInstruction && (
+          <span className="text-xs italic text-gray-400">revised</span>
+        )}
       </div>
 
       {creative.status === 'completed' && creative.imageUrl && (
@@ -61,14 +95,104 @@ function CreativeCard({ creative, organizationId }) {
       )}
 
       <p className="mt-2 text-xs text-gray-400">{creative.prompt}</p>
-      {creative.referenceImageUrls?.length > 0 && (
-        <div className="mt-2 flex gap-1.5">
-          {creative.referenceImageUrls.map((url, i) => (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img key={i} src={url} alt="Reference used" className="h-10 w-10 rounded object-cover ring-1 ring-gray-200" />
-          ))}
+
+      {revising ? (
+        <form onSubmit={handleRevise} className="mt-3 flex flex-col gap-2">
+          <textarea
+            value={instruction}
+            onChange={(e) => setInstruction(e.target.value)}
+            placeholder="e.g. Move the logo to the top-left corner"
+            rows={2}
+            className="w-full rounded-md border border-gray-300 p-2 text-sm outline-none focus:ring-2 focus:ring-primary-400"
+          />
+          <FormError message={reviseError?.data?.message} />
+          <div className="flex gap-2">
+            <Button type="submit" isLoading={revisingLoading} className="text-xs">
+              Apply change
+            </Button>
+            <button type="button" onClick={() => setRevising(false)} className="text-xs text-gray-400 hover:text-gray-600">
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <Button
+            type="button"
+            onClick={() => markReviewed({ organizationId, creativeId: creative.id })}
+            isLoading={keeping}
+            className="text-xs"
+          >
+            Keep
+          </Button>
+          <button
+            type="button"
+            onClick={() => deleteCreative({ organizationId, creativeId: creative.id })}
+            disabled={discarding}
+            className="rounded-lg border border-danger-500 px-4 py-2.5 text-xs font-medium text-danger-500 transition hover:bg-danger-50 disabled:opacity-50"
+          >
+            Discard
+          </button>
+          <Button
+            type="button"
+            onClick={() => regenerate({ organizationId, creativeId: creative.id })}
+            isLoading={regenerating}
+            className="bg-gray-500 text-xs hover:bg-gray-600"
+          >
+            Regenerate
+          </Button>
+          <button
+            type="button"
+            onClick={() => setRevising(true)}
+            className="rounded-lg bg-gray-100 px-4 py-2.5 text-xs font-medium text-gray-700 transition hover:bg-gray-200"
+          >
+            Revise with a prompt
+          </button>
         </div>
       )}
+    </div>
+  );
+}
+
+function LibraryCard({ creative, organizationId, accessToken }) {
+  const [deleteCreative, { isLoading: deleting }] = useDeleteCreativeMutation();
+
+  return (
+    <div className="rounded-2xl bg-white p-4 shadow-sm">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium text-primary-600">
+          {TYPE_LABELS[creative.creativeType]}
+        </span>
+        <button
+          type="button"
+          onClick={() => deleteCreative({ organizationId, creativeId: creative.id })}
+          disabled={deleting}
+          className="text-xs text-gray-400 hover:text-danger-500"
+        >
+          Delete
+        </button>
+      </div>
+      {creative.imageUrl && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={creative.imageUrl} alt={creative.prompt} className="w-full rounded-lg object-cover" />
+      )}
+      <p className="mt-2 text-xs text-gray-400">{creative.prompt}</p>
+      <div className="mt-2 flex gap-2">
+        <button
+          type="button"
+          onClick={() => downloadCreative(organizationId, creative.id, 'png', accessToken)}
+          className="text-xs font-medium text-primary-600 hover:underline"
+        >
+          Download PNG
+        </button>
+        <button
+          type="button"
+          onClick={() => downloadCreative(organizationId, creative.id, 'jpg', accessToken)}
+          className="text-xs font-medium text-primary-600 hover:underline"
+        >
+          Download JPG
+        </button>
+      </div>
     </div>
   );
 }
@@ -77,6 +201,7 @@ export default function CreativesPage() {
   const { isLoading: authLoading } = useAuthGuard();
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
+  const accessToken = useSelector((state) => state.auth.accessToken);
 
   const [creativeType, setCreativeType] = useState('image');
   const [prompt, setPrompt] = useState('');
@@ -102,14 +227,12 @@ export default function CreativesPage() {
   }
 
   const creatives = data?.creatives || [];
+  const pendingReview = creatives.filter((c) => !c.reviewed);
+  const library = creatives.filter((c) => c.reviewed);
   const products = productsData?.products || [];
   const pillars = pillarsData?.pillars || [];
   const selectedProduct = products.find((p) => p.name === productName);
 
-  // Generation requires a real reference image, from one of two sources -
-  // selecting a product that already has photos, or uploading one directly.
-  // Without either, the button stays disabled rather than letting a
-  // request go out that the backend will just refuse anyway.
   const hasProductPhotos = selectedProduct?.images?.length > 0;
   const canGenerate = prompt.trim().length >= 5 && (hasProductPhotos || uploadedFiles.length > 0);
 
@@ -126,9 +249,6 @@ export default function CreativesPage() {
     if (pillarName) formData.append('pillarName', pillarName);
     formData.append('includeLogo', String(includeLogo));
 
-    // If files were uploaded ad-hoc, they take precedence (matching the
-    // backend's own resolution order) - product photos are the fallback
-    // reference source, not layered on top of an upload.
     if (uploadedFiles.length > 0) {
       uploadedFiles.forEach((file) => formData.append('referenceImages', file));
     } else if (productName) {
@@ -144,7 +264,7 @@ export default function CreativesPage() {
     <AppLayout>
       <h1 className="font-display text-2xl font-bold text-ink-900">Creative studio</h1>
       <p className="mt-1 text-base text-gray-500">
-        Generates around a real photo of your actual product — never a blind guess at what it looks like.
+        Generates 3 options around a real photo of your actual product — pick, revise, or regenerate any of them.
       </p>
       <Notice message="This is a newly wired image generation provider. A failed generation shows the exact error below — that's what to share if something needs fixing on the account/billing side." />
 
@@ -257,20 +377,32 @@ export default function CreativesPage() {
           </div>
 
           <FormError message={generateError?.data?.message} />
+          <p className="text-xs text-gray-400">Generates 3 independent attempts — uses 3x the quota of a single image.</p>
           <Button type="submit" isLoading={generating} disabled={!canGenerate} className="w-fit">
-            Generate creative
+            Generate 3 options
           </Button>
         </form>
       </div>
 
+      {pendingReview.length > 0 && (
+        <div className="mt-8">
+          <h2 className="mb-3 font-display text-lg font-semibold text-ink-900">Review your options</h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {pendingReview.map((creative) => (
+              <ReviewCard key={creative.id} creative={creative} organizationId={activeOrganizationId} />
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="mt-8">
-        <h2 className="mb-3 font-display text-lg font-semibold text-ink-900">Your creatives</h2>
-        {creatives.length === 0 ? (
-          <p className="text-sm text-gray-400">No creatives generated yet.</p>
+        <h2 className="mb-3 font-display text-lg font-semibold text-ink-900">Your creative library</h2>
+        {library.length === 0 ? (
+          <p className="text-sm text-gray-400">Nothing kept yet — generate some options above and keep your favorites.</p>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {creatives.map((creative) => (
-              <CreativeCard key={creative.id} creative={creative} organizationId={activeOrganizationId} />
+            {library.map((creative) => (
+              <LibraryCard key={creative.id} creative={creative} organizationId={activeOrganizationId} accessToken={accessToken} />
             ))}
           </div>
         )}

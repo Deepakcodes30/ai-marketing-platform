@@ -9,13 +9,37 @@ const list = catchAsync(async (req, res) => {
 
 const generate = catchAsync(async (req, res) => {
   const data = { ...req.body, includeLogo: req.body.includeLogo !== 'false' };
-  const creative = await creativeGeneration.generateCreative(
+  const creatives = await creativeGeneration.generateCreative(
     req.params.organizationId,
     req.user.id,
     data,
     req.files
   );
-  return success(res, { creative }, null, 201);
+  return success(res, { creatives }, null, 201);
+});
+
+const regenerate = catchAsync(async (req, res) => {
+  const creative = await creativeGeneration.regenerateCreative(
+    req.params.organizationId,
+    req.user.id,
+    req.params.creativeId
+  );
+  return success(res, { creative });
+});
+
+const revise = catchAsync(async (req, res) => {
+  const creative = await creativeGeneration.reviseCreative(
+    req.params.organizationId,
+    req.user.id,
+    req.params.creativeId,
+    req.body.instruction
+  );
+  return success(res, { creative });
+});
+
+const markReviewed = catchAsync(async (req, res) => {
+  const creative = await creativeGeneration.markReviewed(req.params.organizationId, req.user.id, req.params.creativeId);
+  return success(res, { creative });
 });
 
 const remove = catchAsync(async (req, res) => {
@@ -23,4 +47,17 @@ const remove = catchAsync(async (req, res) => {
   return success(res, { message: 'Creative deleted.' });
 });
 
-module.exports = { list, generate, remove };
+const download = catchAsync(async (req, res) => {
+  const format = req.query.format === 'jpg' ? 'jpg' : 'png';
+  const { buffer, mimeType, extension } = await creativeGeneration.downloadCreative(
+    req.params.organizationId,
+    req.user.id,
+    req.params.creativeId,
+    format
+  );
+  res.setHeader('Content-Type', mimeType);
+  res.setHeader('Content-Disposition', `attachment; filename="creative-${req.params.creativeId}.${extension}"`);
+  res.send(buffer);
+});
+
+module.exports = { list, generate, regenerate, revise, markReviewed, remove, download };

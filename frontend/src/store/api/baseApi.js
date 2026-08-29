@@ -71,6 +71,7 @@ export const baseApi = createApi({
     'Script',
     'AdCopy',
     'Creative',
+    'Carousel',
   ],
   endpoints: () => ({}),
 });

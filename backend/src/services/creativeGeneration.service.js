@@ -10,6 +10,17 @@ const { CREATIVE_TYPE_ASPECT_DEFAULTS } = require('../validators/creative.valida
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const MAX_REFERENCE_IMAGES = 3;
+const CANDIDATE_COUNT = 3;
+
+const CREATIVE_TYPE_GUIDANCE = {
+  image: 'A clean, professional standalone image.',
+  product_creative: 'A polished product-focused creative suitable for e-commerce or a product page.',
+  social_post: 'An eye-catching social media feed post.',
+  carousel: 'A cover slide suitable for the first image of a social media carousel.',
+  ad_creative: 'A high-converting paid social advertisement creative.',
+  thumbnail: 'A bold, high-contrast video thumbnail designed to stand out in a feed.',
+  banner: 'A wide web banner suitable for a website header or promotional placement.',
+};
 
 const buildImagePrompt = async (organizationId, { creativeType, prompt, productName }) => {
   const context = await buildContext(organizationId);
@@ -29,16 +40,7 @@ const buildImagePrompt = async (organizationId, { creativeType, prompt, productN
     if (product?.description) parts.push(`The product being featured: ${product.description}`);
   }
 
-  const typeGuidance = {
-    image: 'A clean, professional standalone image.',
-    product_creative: 'A polished product-focused creative suitable for e-commerce or a product page.',
-    social_post: 'An eye-catching social media feed post.',
-    carousel: 'A cover slide suitable for the first image of a social media carousel.',
-    ad_creative: 'A high-converting paid social advertisement creative.',
-    thumbnail: 'A bold, high-contrast video thumbnail designed to stand out in a feed.',
-    banner: 'A wide web banner suitable for a website header or promotional placement.',
-  };
-  parts.push(typeGuidance[creativeType]);
+  parts.push(CREATIVE_TYPE_GUIDANCE[creativeType]);
   parts.push(
     'The reference image(s) provided show the actual real product - keep the product itself accurate and recognizable, only changing the scene, background, lighting, and composition around it. Do not include any text, logos, or watermarks in the image itself - those are added separately.'
   );
@@ -81,7 +83,12 @@ const mimeFromUrl = (url) => {
   return map[ext] || 'image/jpeg';
 };
 
-// Resolves the actual reference images for this generation, from whichever
+const fetchAsBuffer = async (url) => {
+  const response = await axios.get(url, { responseType: 'arraybuffer', timeout: 10000 });
+  return { buffer: Buffer.from(response.data), mimeType: mimeFromUrl(url) };
+};
+
+// Resolves the actual reference images for a NEW generation, from whichever
 // source was given. This is the core fix for the original design flaw:
 // without a real photo of the real product, generation is refused outright
 // rather than falling back to a blind, brand-mismatched hallucination.
@@ -90,7 +97,6 @@ const resolveReferenceImages = async (organizationId, { productName, uploadedFil
     return {
       images: uploadedFiles.slice(0, MAX_REFERENCE_IMAGES).map((f) => ({ buffer: f.buffer, mimeType: f.mimetype })),
       sourceProductId: null,
-      sourceUrls: null, // populated after upload to storage, in generateCreative
       uploadedBuffers: uploadedFiles.slice(0, MAX_REFERENCE_IMAGES),
     };
   }
@@ -107,12 +113,7 @@ const resolveReferenceImages = async (organizationId, { productName, uploadedFil
     }
 
     const urls = product.images.slice(0, MAX_REFERENCE_IMAGES);
-    const images = await Promise.all(
-      urls.map(async (url) => {
-        const response = await axios.get(url, { responseType: 'arraybuffer', timeout: 10000 });
-        return { buffer: Buffer.from(response.data), mimeType: mimeFromUrl(url) };
-      })
-    );
+    const images = await Promise.all(urls.map(fetchAsBuffer));
     return { images, sourceProductId: product.id, sourceUrls: urls, uploadedBuffers: null };
   }
 
@@ -123,11 +124,40 @@ const resolveReferenceImages = async (organizationId, { productName, uploadedFil
   );
 };
 
+// One real attempt: calls the image provider, composites the logo (if
+// requested) onto a copy, and persists both the pre-logo base image and the
+// final image. Storing both matters for revise() below - editing a
+// logo'd image as the reference would bake a stale logo into the next
+// AI edit, then get a second logo composited on top of that.
+const runOneGeneration = async (organizationId, { fullPrompt, aspectRatio, referenceImages, includeLogo, idHint }) => {
+  const baseBuffer = await imageProvider.generateImage({ prompt: fullPrompt, aspectRatio, referenceImages });
+
+  const baseFilename = `creative-base-${idHint}-${Date.now()}.png`;
+  const { url: baseImageUrl } = await storage.saveFile(baseBuffer, { folder: 'creatives', filename: baseFilename });
+
+  let finalBuffer = baseBuffer;
+  if (includeLogo) {
+    const brandProfile = await BrandProfile.findOne({ where: { organizationId } });
+    if (brandProfile?.logoUrl) {
+      finalBuffer = await compositeLogo(baseBuffer, brandProfile.logoUrl);
+    }
+  }
+
+  const finalFilename = `creative-${idHint}-${Date.now()}.png`;
+  const { url: imageUrl } = await storage.saveFile(finalBuffer, { folder: 'creatives', filename: finalFilename });
+
+  return { baseImageUrl, imageUrl };
+};
+
+// Generates CANDIDATE_COUNT independent attempts from the same brief, for
+// the user to pick between - run sequentially (not Promise.all) to avoid
+// tripping a per-minute rate limit with near-simultaneous calls.
 const generateCreative = async (organizationId, userId, data, uploadedFiles) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const { creativeType, prompt, productName, pillarName, includeLogo } = data;
   const aspectRatio = data.aspectRatio || CREATIVE_TYPE_ASPECT_DEFAULTS[creativeType];
+  const includeLogoBool = includeLogo !== false;
 
   // Resolve references BEFORE creating any record - a request with no real
   // product photo available shouldn't even show up as a "failed" attempt,
@@ -139,9 +169,6 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles) => 
 
   let referenceImageUrls = sourceUrls;
   if (uploadedBuffers) {
-    // Persist ad-hoc uploads too, for the same auditability reason product
-    // images already have permanent URLs - so it's always inspectable
-    // afterward what actually informed a given creative.
     referenceImageUrls = await Promise.all(
       uploadedBuffers.map(async (f, i) => {
         const filename = `reference-${organizationId}-${Date.now()}-${i}.${f.mimetype.split('/')[1] || 'jpg'}`;
@@ -151,41 +178,131 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles) => 
     );
   }
 
-  const creative = await Creative.create({
-    organizationId,
-    creativeType,
-    prompt,
-    aspectRatio,
-    productName: productName || null,
-    pillarName: pillarName || null,
-    includeLogo: includeLogo !== false,
-    referenceImageUrls,
-    sourceProductId,
-    status: 'pending',
-  });
+  const fullPrompt = await buildImagePrompt(organizationId, { creativeType, prompt, productName });
 
-  try {
-    const fullPrompt = await buildImagePrompt(organizationId, { creativeType, prompt, productName });
+  const candidates = [];
+  for (let i = 0; i < CANDIDATE_COUNT; i++) {
+    const creative = await Creative.create({
+      organizationId,
+      creativeType,
+      prompt,
+      aspectRatio,
+      productName: productName || null,
+      pillarName: pillarName || null,
+      includeLogo: includeLogoBool,
+      referenceImageUrls,
+      sourceProductId,
+      status: 'pending',
+    });
 
-    let imageBuffer = await imageProvider.generateImage({ prompt: fullPrompt, aspectRatio, referenceImages });
-
-    if (creative.includeLogo) {
-      const brandProfile = await BrandProfile.findOne({ where: { organizationId } });
-      if (brandProfile?.logoUrl) {
-        imageBuffer = await compositeLogo(imageBuffer, brandProfile.logoUrl);
-      }
+    try {
+      const { baseImageUrl, imageUrl } = await runOneGeneration(organizationId, {
+        fullPrompt,
+        aspectRatio,
+        referenceImages,
+        includeLogo: includeLogoBool,
+        idHint: creative.id,
+      });
+      await creative.update({ status: 'completed', baseImageUrl, imageUrl });
+    } catch (err) {
+      console.error(`[creativeGeneration] candidate ${i + 1}/${CANDIDATE_COUNT} failed:`, err);
+      await creative.update({ status: 'failed', errorMessage: err.message || 'Unknown error' });
     }
 
-    const filename = `creative-${creative.id}-${Date.now()}.png`;
-    const { url } = await storage.saveFile(imageBuffer, { folder: 'creatives', filename });
+    candidates.push(creative);
+  }
 
-    await creative.update({ status: 'completed', imageUrl: url });
+  return candidates;
+};
+
+// Same original brief (prompt + original reference photo/product), a fresh
+// attempt - replaces this candidate's image rather than creating a new row,
+// since the user is iterating on "this one", not accumulating more options.
+const regenerateCreative = async (organizationId, userId, creativeId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+
+  const creative = await Creative.findOne({ where: { id: creativeId, organizationId } });
+  if (!creative) throw new AppError('Creative not found.', 404, 'NOT_FOUND');
+  if (!creative.referenceImageUrls?.length) {
+    throw new AppError('No reference images recorded for this creative — cannot regenerate.', 400, 'VALIDATION_ERROR');
+  }
+
+  await creative.update({ status: 'pending', errorMessage: null });
+
+  try {
+    const referenceImages = await Promise.all(creative.referenceImageUrls.map(fetchAsBuffer));
+    const fullPrompt = await buildImagePrompt(organizationId, {
+      creativeType: creative.creativeType,
+      prompt: creative.prompt,
+      productName: creative.productName,
+    });
+
+    const { baseImageUrl, imageUrl } = await runOneGeneration(organizationId, {
+      fullPrompt,
+      aspectRatio: creative.aspectRatio,
+      referenceImages,
+      includeLogo: creative.includeLogo,
+      idHint: creative.id,
+    });
+
+    await creative.update({ status: 'completed', baseImageUrl, imageUrl, reviewed: false });
     return creative;
   } catch (err) {
-    console.error('[creativeGeneration] generation failed:', err);
+    console.error('[creativeGeneration] regenerate failed:', err);
     await creative.update({ status: 'failed', errorMessage: err.message || 'Unknown error' });
     return creative;
   }
+};
+
+// Edits THIS SPECIFIC image based on a free-text instruction (e.g. "move
+// the logo to top-left", "make the background blue") - uses the pre-logo
+// base image as the reference, so successive revisions don't compound
+// logos, then re-composites fresh afterward.
+const reviseCreative = async (organizationId, userId, creativeId, instruction) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+
+  const creative = await Creative.findOne({ where: { id: creativeId, organizationId } });
+  if (!creative) throw new AppError('Creative not found.', 404, 'NOT_FOUND');
+
+  const referenceUrl = creative.baseImageUrl || creative.imageUrl;
+  if (!referenceUrl) {
+    throw new AppError('This creative has no image yet to revise.', 400, 'VALIDATION_ERROR');
+  }
+
+  await creative.update({ status: 'pending', errorMessage: null });
+
+  try {
+    const referenceImage = await fetchAsBuffer(referenceUrl);
+
+    const { baseImageUrl, imageUrl } = await runOneGeneration(organizationId, {
+      fullPrompt: instruction,
+      aspectRatio: creative.aspectRatio,
+      referenceImages: [referenceImage],
+      includeLogo: creative.includeLogo,
+      idHint: creative.id,
+    });
+
+    await creative.update({
+      status: 'completed',
+      baseImageUrl,
+      imageUrl,
+      revisionInstruction: instruction,
+      reviewed: false,
+    });
+    return creative;
+  } catch (err) {
+    console.error('[creativeGeneration] revise failed:', err);
+    await creative.update({ status: 'failed', errorMessage: err.message || 'Unknown error' });
+    return creative;
+  }
+};
+
+const markReviewed = async (organizationId, userId, creativeId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const creative = await Creative.findOne({ where: { id: creativeId, organizationId } });
+  if (!creative) throw new AppError('Creative not found.', 404, 'NOT_FOUND');
+  await creative.update({ reviewed: true });
+  return creative;
 };
 
 const listCreatives = async (organizationId, userId) => {
@@ -200,4 +317,32 @@ const deleteCreative = async (organizationId, userId, creativeId) => {
   await creative.destroy();
 };
 
-module.exports = { generateCreative, listCreatives, deleteCreative };
+// Converts the stored (always-PNG) image to the requested downloadable
+// format on the fly - PNG stays lossless by just passing through, JPG is a
+// real re-encode via sharp.
+const downloadCreative = async (organizationId, userId, creativeId, format) => {
+  await assertMembership(organizationId, userId);
+  const creative = await Creative.findOne({ where: { id: creativeId, organizationId } });
+  if (!creative) throw new AppError('Creative not found.', 404, 'NOT_FOUND');
+  if (!creative.imageUrl) throw new AppError('This creative has no image to download.', 400, 'VALIDATION_ERROR');
+
+  const { buffer } = await fetchAsBuffer(creative.imageUrl);
+
+  if (format === 'jpg') {
+    const jpgBuffer = await sharp(buffer).flatten({ background: '#ffffff' }).jpeg({ quality: 92 }).toBuffer();
+    return { buffer: jpgBuffer, mimeType: 'image/jpeg', extension: 'jpg' };
+  }
+  return { buffer, mimeType: 'image/png', extension: 'png' };
+};
+
+module.exports = {
+  generateCreative,
+  regenerateCreative,
+  reviseCreative,
+  markReviewed,
+  listCreatives,
+  deleteCreative,
+  downloadCreative,
+  compositeLogo,
+  fetchAsBuffer,
+};

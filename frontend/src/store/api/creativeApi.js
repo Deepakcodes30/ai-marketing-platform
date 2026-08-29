@@ -14,6 +14,28 @@ export const creativeApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['Creative'],
     }),
+    regenerateCreative: builder.mutation({
+      query: ({ organizationId, creativeId }) => ({
+        url: `/organizations/${organizationId}/creatives/${creativeId}/regenerate`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['Creative'],
+    }),
+    reviseCreative: builder.mutation({
+      query: ({ organizationId, creativeId, instruction }) => ({
+        url: `/organizations/${organizationId}/creatives/${creativeId}/revise`,
+        method: 'POST',
+        body: { instruction },
+      }),
+      invalidatesTags: ['Creative'],
+    }),
+    markCreativeReviewed: builder.mutation({
+      query: ({ organizationId, creativeId }) => ({
+        url: `/organizations/${organizationId}/creatives/${creativeId}/reviewed`,
+        method: 'PATCH',
+      }),
+      invalidatesTags: ['Creative'],
+    }),
     deleteCreative: builder.mutation({
       query: ({ organizationId, creativeId }) => ({
         url: `/organizations/${organizationId}/creatives/${creativeId}`,
@@ -24,4 +46,11 @@ export const creativeApi = baseApi.injectEndpoints({
   }),
 });
 
-export const { useGetCreativesQuery, useGenerateCreativeMutation, useDeleteCreativeMutation } = creativeApi;
+export const {
+  useGetCreativesQuery,
+  useGenerateCreativeMutation,
+  useRegenerateCreativeMutation,
+  useReviseCreativeMutation,
+  useMarkCreativeReviewedMutation,
+  useDeleteCreativeMutation,
+} = creativeApi;

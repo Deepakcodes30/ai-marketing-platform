@@ -34,4 +34,14 @@ const generateCreativeSchema = Joi.object({
   includeLogo: Joi.string().valid('true', 'false').default('true'),
 });
 
-module.exports = { CREATIVE_TYPES, CREATIVE_TYPE_ASPECT_DEFAULTS, ASPECT_RATIOS, generateCreativeSchema };
+const reviseCreativeSchema = Joi.object({
+  instruction: Joi.string().min(3).max(500).required(),
+});
+
+module.exports = {
+  CREATIVE_TYPES,
+  CREATIVE_TYPE_ASPECT_DEFAULTS,
+  ASPECT_RATIOS,
+  generateCreativeSchema,
+  reviseCreativeSchema,
+};
