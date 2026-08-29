@@ -69,6 +69,7 @@ export const baseApi = createApi({
     'Hook',
     'Caption',
     'Script',
+    'AdCopy',
   ],
   endpoints: () => ({}),
 });

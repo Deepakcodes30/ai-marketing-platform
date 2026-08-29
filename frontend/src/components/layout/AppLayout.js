@@ -25,6 +25,7 @@ const NAV_ITEMS = [
   { href: '/hooks', label: 'Hooks' },
   { href: '/captions', label: 'Captions' },
   { href: '/scripts', label: 'Scripts' },
+  { href: '/ad-copy', label: 'Ad Copy' },
   { href: '/business-brain', label: 'Business Brain' },
   { href: '/profile', label: 'Profile' },
 ];
