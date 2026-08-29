@@ -17,6 +17,8 @@ const emptyForm = {
   sentenceStyle: '',
   emotionalTone: '',
   formattingRules: [],
+  alwaysRules: [],
+  neverRules: [],
 };
 
 export default function BrandVoicePage() {
@@ -42,6 +44,8 @@ export default function BrandVoicePage() {
         sentenceStyle: profile.sentenceStyle || '',
         emotionalTone: profile.emotionalTone || '',
         formattingRules: profile.formattingRules || [],
+        alwaysRules: profile.alwaysRules || [],
+        neverRules: profile.neverRules || [],
       });
     }
   }, [profile]);
@@ -124,6 +128,18 @@ export default function BrandVoicePage() {
           value={form.formattingRules}
           onChange={(v) => setField('formattingRules', v)}
           placeholder="e.g. Sentence case for headlines"
+        />
+        <TagInput
+          label="Always (brand rules)"
+          value={form.alwaysRules}
+          onChange={(v) => setField('alwaysRules', v)}
+          placeholder="e.g. Mention our lifetime warranty when relevant"
+        />
+        <TagInput
+          label="Never say"
+          value={form.neverRules}
+          onChange={(v) => setField('neverRules', v)}
+          placeholder="e.g. Never promise unapproved discounts"
         />
 
         <Button type="submit" isLoading={saving} className="w-fit">

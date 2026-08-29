@@ -9,6 +9,8 @@ module.exports = (sequelize, DataTypes) => {
       sentenceStyle: { type: DataTypes.TEXT, allowNull: true, field: 'sentence_style' },
       emotionalTone: { type: DataTypes.TEXT, allowNull: true, field: 'emotional_tone' },
       formattingRules: { type: DataTypes.JSON, allowNull: true, field: 'formatting_rules' },
+      alwaysRules: { type: DataTypes.JSON, allowNull: true, field: 'always_rules' },
+      neverRules: { type: DataTypes.JSON, allowNull: true, field: 'never_rules' },
     },
     {
       tableName: 'brand_voice_profiles',

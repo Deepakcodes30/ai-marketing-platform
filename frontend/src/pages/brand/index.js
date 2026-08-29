@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import {
@@ -13,7 +14,6 @@ import TextField from '../../components/common/TextField';
 import TextArea from '../../components/common/TextArea';
 import SelectField from '../../components/common/SelectField';
 import TagInput from '../../components/common/TagInput';
-import MultiSelectChips from '../../components/common/MultiSelectChips';
 import ColorSwatchInput from '../../components/common/ColorSwatchInput';
 import LogoUploader from '../../components/common/LogoUploader';
 import Button from '../../components/common/Button';
@@ -31,8 +31,6 @@ const emptyForm = {
   mission: '',
   vision: '',
   values: [],
-  toneOfVoice: [],
-  toneNotes: '',
   targetCustomer: '',
   positioning: '',
   usp: '',
@@ -43,8 +41,6 @@ const emptyForm = {
   headingFont: '',
   bodyFont: '',
   visualStyle: '',
-  alwaysRules: [],
-  neverRules: [],
 };
 
 // A profile only counts as "saved" once it has at least the basics — an
@@ -78,8 +74,6 @@ export default function BrandProfilePage() {
       mission: profile.mission || '',
       vision: profile.vision || '',
       values: profile.values || [],
-      toneOfVoice: profile.toneOfVoice || [],
-      toneNotes: profile.toneNotes || '',
       targetCustomer: profile.targetCustomer || '',
       positioning: profile.positioning || '',
       usp: profile.usp || '',
@@ -90,8 +84,6 @@ export default function BrandProfilePage() {
       headingFont: profile.headingFont || '',
       bodyFont: profile.bodyFont || '',
       visualStyle: profile.visualStyle || '',
-      alwaysRules: profile.alwaysRules || [],
-      neverRules: profile.neverRules || [],
     });
   };
 
@@ -219,29 +211,14 @@ export default function BrandProfilePage() {
 
         <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Voice &amp; style</h2>
+          <p className="mb-4 text-sm text-gray-500">
+            Tone of voice, words to use/avoid, and brand rules now live on the{' '}
+            <Link href="/brand-voice" className="font-medium text-primary-600 hover:underline">
+              Brand Voice
+            </Link>{' '}
+            page — one place for how the brand sounds, instead of split across two.
+          </p>
           <div className="flex flex-col gap-4">
-            <MultiSelectChips
-              label="Tone of voice"
-              options={options.toneOfVoice}
-              value={form.toneOfVoice}
-              onChange={(v) => setField('toneOfVoice', v)}
-              disabled={fieldsDisabled}
-            />
-            <TextArea id="toneNotes" label="Tone notes" rows={2} value={form.toneNotes} onChange={handleChange} disabled={fieldsDisabled} />
-            <TagInput
-              label="Always (brand rules)"
-              value={form.alwaysRules}
-              onChange={(v) => setField('alwaysRules', v)}
-              placeholder="e.g. Mention our lifetime warranty"
-              disabled={fieldsDisabled}
-            />
-            <TagInput
-              label="Never say"
-              value={form.neverRules}
-              onChange={(v) => setField('neverRules', v)}
-              placeholder="e.g. Never promise unapproved discounts"
-              disabled={fieldsDisabled}
-            />
             <SelectField
               id="visualStyle"
               label="Visual style"

@@ -98,6 +98,9 @@ function AdCopyCard({ adCopy, organizationId }) {
         </div>
       ) : (
         <div className="mt-2">
+          {adCopy.hook && (
+            <p className="mb-1.5 text-xs italic text-gray-400">Inspired by hook: &ldquo;{adCopy.hook.text}&rdquo;</p>
+          )}
           <p className="text-sm text-gray-700">{adCopy.primaryText}</p>
           <p className="mt-2 font-display text-sm font-semibold text-ink-900">{adCopy.headline}</p>
           {adCopy.description && <p className="text-xs text-gray-500">{adCopy.description}</p>}
@@ -145,12 +148,11 @@ export default function AdCopyPage() {
   const handleGenerate = async (e) => {
     e.preventDefault();
     setSelectedIndexes([]);
-    const hook = hooks.find((h) => String(h.id) === hookId);
     await generate({
       organizationId: activeOrganizationId,
       topic,
       productName: productName || undefined,
-      hookText: hook?.text,
+      hookId: hookId || undefined,
       count: Number(count),
     });
   };

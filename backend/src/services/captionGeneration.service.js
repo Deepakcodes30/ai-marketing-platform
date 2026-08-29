@@ -1,6 +1,6 @@
+const { Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
-const { getBrandVoice } = require('./brandVoice.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
@@ -8,7 +8,7 @@ const { PLATFORMS } = require('../validators/caption.validator');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
-const CAPTION_SYSTEM_PROMPT = `You are a social media copywriter. Generate a platform-native caption/post/description for each requested platform, grounded in the business context and brand voice below. Respect each platform's real conventions rather than writing the same text five times:
+const CAPTION_SYSTEM_PROMPT = `You are a social media copywriter. Generate a platform-native caption/post/description for each requested platform, grounded in the business context below (including its brand voice, where defined). Respect each platform's real conventions rather than writing the same text five times:
 - instagram: engaging caption, can include emojis, pairs with relevant hashtags
 - facebook: slightly longer, conversational, community-oriented, minimal or no hashtags
 - linkedin: professional tone, business value or thought-leadership framing, no emojis, no hashtag spam
@@ -29,25 +29,19 @@ Respond with ONLY a JSON object, no other text, no markdown fences, matching exa
 }
 Only include the platforms actually requested.`;
 
-const buildBrandVoiceSummary = (voice) => {
-  if (!voice) return null;
-  const parts = [];
-  if (voice.wordsToUse?.length) parts.push(`Words to use: ${voice.wordsToUse.join(', ')}`);
-  if (voice.wordsToAvoid?.length) parts.push(`Words to avoid: ${voice.wordsToAvoid.join(', ')}`);
-  if (voice.sentenceStyle) parts.push(`Sentence style: ${voice.sentenceStyle}`);
-  if (voice.emotionalTone) parts.push(`Emotional tone: ${voice.emotionalTone}`);
-  return parts.length ? parts.join('\n') : null;
-};
-
-const generateCaptions = async (organizationId, userId, { topic, pillarName, hookText, platforms }) => {
+const generateCaptions = async (organizationId, userId, { topic, pillarName, hookId, platforms }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const requestedPlatforms = platforms?.length ? platforms : PLATFORMS;
 
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
-  const voice = await getBrandVoice(organizationId, userId);
-  const voiceSummary = buildBrandVoiceSummary(voice);
+
+  let hookText = null;
+  if (hookId) {
+    const hook = await Hook.findOne({ where: { id: hookId, organizationId } });
+    hookText = hook?.text || null;
+  }
 
   const promptParts = [
     `Topic: ${topic}`,
@@ -55,7 +49,6 @@ const generateCaptions = async (organizationId, userId, { topic, pillarName, hoo
     hookText ? `\nExisting hook to build around: "${hookText}"` : '',
     `\nPlatforms requested: ${requestedPlatforms.join(', ')}`,
     `\n\nBusiness context:\n${contextText}`,
-    voiceSummary ? `\n\nBrand voice:\n${voiceSummary}` : '\n\nNo brand voice profile defined yet.',
   ];
 
   let raw;
@@ -76,7 +69,9 @@ const generateCaptions = async (organizationId, userId, { topic, pillarName, hoo
     throw new AppError('Could not parse the generated captions. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
-  return parsed.captions;
+  // Tag each variation with the real hookId used, so a follow-up bulk-create
+  // stores an actual foreign key rather than a frozen text copy.
+  return parsed.captions.map((c) => ({ ...c, hookId: hookId || null }));
 };
 
 module.exports = { generateCaptions };

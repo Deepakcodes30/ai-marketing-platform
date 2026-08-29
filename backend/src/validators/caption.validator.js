@@ -8,6 +8,7 @@ const createCaptionSchema = Joi.object({
   text: Joi.string().min(1).max(3000).required(),
   hashtags: Joi.array().items(Joi.string().max(50)).max(30),
   pillarName: Joi.string().max(100).allow('', null),
+  hookId: Joi.number().integer().allow(null),
 });
 
 const updateCaptionSchema = Joi.object({
@@ -17,7 +18,7 @@ const updateCaptionSchema = Joi.object({
 const generateCaptionsSchema = Joi.object({
   topic: Joi.string().min(3).max(200).required(),
   pillarName: Joi.string().max(100).allow('', null),
-  hookText: Joi.string().max(500).allow('', null),
+  hookId: Joi.number().integer().allow(null),
   platforms: Joi.array().items(Joi.string().valid(...PLATFORMS)).min(1).max(5),
 });
 

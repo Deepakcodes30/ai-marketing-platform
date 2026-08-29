@@ -48,6 +48,11 @@ function ScriptCard({ script, organizationId }) {
       {script.hook && (
         <p className="mt-2 text-sm font-medium text-ink-900">&ldquo;{script.hook}&rdquo;</p>
       )}
+      {script.linkedHook && (
+        <p className="mt-1 text-xs italic text-gray-400">
+          Linked to hook: &ldquo;{script.linkedHook.text}&rdquo;
+        </p>
+      )}
       {script.scenes?.length > 0 && (
         <div className="mt-3 flex flex-col gap-2">
           {script.scenes.map((s, i) => (
@@ -94,13 +99,12 @@ export default function ScriptsPage() {
 
   const handleGenerate = async (e) => {
     e.preventDefault();
-    const hook = hooks.find((h) => String(h.id) === hookId);
     await generate({
       organizationId: activeOrganizationId,
       scriptType,
       topic,
       pillarName: pillarName || undefined,
-      hookText: hook?.text,
+      hookId: hookId || undefined,
     });
   };
 
@@ -112,6 +116,7 @@ export default function ScriptsPage() {
       topic,
       pillarName: pillarName || undefined,
       hook: preview.hook,
+      hookId: preview.hookId || undefined,
       scenes: preview.scenes,
       cta: preview.cta,
       estimatedLength: preview.estimatedLength,

@@ -7,27 +7,61 @@ import { useLogoutMutation } from '../../store/api/authApi';
 import WorkspaceSwitcher from './WorkspaceSwitcher';
 
 // Fixed, non-collapsing sidebar. Workspace switching lives in the dropdown
-// up top now, not as a nav item — so it's not in this list.
-const NAV_ITEMS = [
-  { href: '/dashboard', label: 'Dashboard' },
-  { href: '/brand', label: 'Brand' },
-  { href: '/products', label: 'Products' },
-  { href: '/competitors', label: 'Competitors' },
-  { href: '/personas', label: 'Personas' },
-  { href: '/customer-language', label: 'Customer Language' },
-  { href: '/marketing-audit', label: 'Marketing Audit' },
-  { href: '/marketing-strategy', label: 'Marketing Strategy' },
-  { href: '/marketing-goals', label: 'Marketing Goals' },
-  { href: '/content-pillars', label: 'Content Pillars' },
-  { href: '/content-strategy', label: 'Content Strategy' },
-  { href: '/content-calendar', label: 'Content Calendar' },
-  { href: '/brand-voice', label: 'Brand Voice' },
-  { href: '/hooks', label: 'Hooks' },
-  { href: '/captions', label: 'Captions' },
-  { href: '/scripts', label: 'Scripts' },
-  { href: '/ad-copy', label: 'Ad Copy' },
-  { href: '/business-brain', label: 'Business Brain' },
-  { href: '/profile', label: 'Profile' },
+// up top now, not as a nav item — so it's not in this list. Grouped by the
+// actual phase structure of the roadmap, so the dependency chain between
+// sections (e.g. Content Pillars -> Content Strategy -> Content Calendar)
+// is visible from the nav itself, not just inferred.
+const NAV_GROUPS = [
+  {
+    label: null,
+    items: [{ href: '/dashboard', label: 'Dashboard' }],
+  },
+  {
+    label: 'Foundation',
+    items: [
+      { href: '/brand', label: 'Brand' },
+      { href: '/products', label: 'Products' },
+    ],
+  },
+  {
+    label: 'Market Intelligence',
+    items: [
+      { href: '/business-brain', label: 'Business Brain' },
+      { href: '/competitors', label: 'Competitors' },
+      { href: '/personas', label: 'Personas' },
+      { href: '/customer-language', label: 'Customer Language' },
+    ],
+  },
+  {
+    label: 'Marketing Strategy',
+    items: [
+      { href: '/marketing-audit', label: 'Marketing Audit' },
+      { href: '/marketing-strategy', label: 'Marketing Strategy' },
+      { href: '/marketing-goals', label: 'Marketing Goals' },
+    ],
+  },
+  {
+    label: 'Content Strategy',
+    items: [
+      { href: '/content-pillars', label: 'Content Pillars' },
+      { href: '/content-strategy', label: 'Content Strategy' },
+      { href: '/content-calendar', label: 'Content Calendar' },
+    ],
+  },
+  {
+    label: 'Copywriter',
+    items: [
+      { href: '/brand-voice', label: 'Brand Voice' },
+      { href: '/hooks', label: 'Hooks' },
+      { href: '/captions', label: 'Captions' },
+      { href: '/scripts', label: 'Scripts' },
+      { href: '/ad-copy', label: 'Ad Copy' },
+    ],
+  },
+  {
+    label: 'Account',
+    items: [{ href: '/profile', label: 'Profile' }],
+  },
 ];
 
 export default function AppLayout({ children, user }) {
@@ -60,22 +94,33 @@ export default function AppLayout({ children, user }) {
 
         {/* Scrolls independently if the nav list ever outgrows the sidebar */}
         <nav className="flex-1 overflow-y-auto p-3">
-          {NAV_ITEMS.map((item) => {
-            const isActive = router.pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`block rounded-lg px-3 py-2 text-sm font-medium transition ${
-                  isActive
-                    ? 'bg-primary-50 text-primary-700'
-                    : 'text-gray-600 hover:bg-gray-100 hover:text-ink-900'
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
+          {NAV_GROUPS.map((group, groupIndex) => (
+            <div key={group.label || 'top'} className={groupIndex > 0 ? 'mt-4' : ''}>
+              {group.label && (
+                <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-gray-400">
+                  {group.label}
+                </p>
+              )}
+              <div className="flex flex-col gap-1">
+                {group.items.map((item) => {
+                  const isActive = router.pathname === item.href;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`block rounded-lg px-3 py-2 text-sm font-medium transition ${
+                        isActive
+                          ? 'bg-primary-50 text-primary-700'
+                          : 'text-gray-600 hover:bg-gray-100 hover:text-ink-900'
+                      }`}
+                    >
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
 
         {/* Sticky bottom — never scrolls */}

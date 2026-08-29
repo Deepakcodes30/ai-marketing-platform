@@ -24,6 +24,7 @@ module.exports = (sequelize, DataTypes) => {
       cta: { type: DataTypes.STRING, allowNull: true },
       estimatedLength: { type: DataTypes.STRING, allowNull: true, field: 'estimated_length' },
       pillarName: { type: DataTypes.STRING, allowNull: true, field: 'pillar_name' },
+      hookId: { type: DataTypes.INTEGER, allowNull: true, field: 'hook_id' },
       source: {
         type: DataTypes.ENUM('manual', 'ai_generated'),
         allowNull: false,

@@ -1,4 +1,4 @@
-const { AdCopy } = require('../models');
+const { AdCopy, Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const AppError = require('../errors/AppError');
 
@@ -11,7 +11,11 @@ const createAdCopy = async (organizationId, userId, data) => {
 
 const listAdCopies = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
-  return AdCopy.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+  return AdCopy.findAll({
+    where: { organizationId },
+    include: [{ model: Hook, as: 'hook', attributes: ['id', 'text', 'hookType'] }],
+    order: [['createdAt', 'DESC']],
+  });
 };
 
 const updateAdCopy = async (organizationId, userId, adCopyId, data) => {

@@ -1,4 +1,4 @@
-const { Caption } = require('../models');
+const { Caption, Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const AppError = require('../errors/AppError');
 
@@ -11,7 +11,11 @@ const createCaption = async (organizationId, userId, data) => {
 
 const listCaptions = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
-  return Caption.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+  return Caption.findAll({
+    where: { organizationId },
+    include: [{ model: Hook, as: 'hook', attributes: ['id', 'text', 'hookType'] }],
+    order: [['createdAt', 'DESC']],
+  });
 };
 
 const updateCaption = async (organizationId, userId, captionId, data) => {

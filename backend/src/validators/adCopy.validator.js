@@ -7,6 +7,7 @@ const createAdCopySchema = Joi.object({
   headline: Joi.string().min(1).max(150).required(),
   description: Joi.string().max(150).allow('', null),
   cta: Joi.string().max(50).allow('', null),
+  hookId: Joi.number().integer().allow(null),
 });
 
 const updateAdCopySchema = Joi.object({
@@ -19,7 +20,7 @@ const updateAdCopySchema = Joi.object({
 const generateAdCopySchema = Joi.object({
   topic: Joi.string().min(3).max(200).required(),
   productName: Joi.string().max(150).allow('', null),
-  hookText: Joi.string().max(500).allow('', null),
+  hookId: Joi.number().integer().allow(null),
   count: Joi.number().integer().min(1).max(5).default(3),
 });
 

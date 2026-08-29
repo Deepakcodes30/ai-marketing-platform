@@ -99,12 +99,15 @@ db.Hook.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organiza
 
 db.Organization.hasMany(db.Caption, { foreignKey: 'organizationId', as: 'captions' });
 db.Caption.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.Caption.belongsTo(db.Hook, { foreignKey: 'hookId', as: 'hook' });
 
 db.Organization.hasMany(db.Script, { foreignKey: 'organizationId', as: 'scripts' });
 db.Script.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.Script.belongsTo(db.Hook, { foreignKey: 'hookId', as: 'linkedHook' });
 
 db.Organization.hasMany(db.AdCopy, { foreignKey: 'organizationId', as: 'adCopies' });
 db.AdCopy.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.AdCopy.belongsTo(db.Hook, { foreignKey: 'hookId', as: 'hook' });
 
 db.Organization.hasMany(db.MarketingStrategy, { foreignKey: 'organizationId', as: 'marketingStrategies' });
 db.MarketingStrategy.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });

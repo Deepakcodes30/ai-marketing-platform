@@ -1,11 +1,10 @@
 const catchAsync = require('../utils/catchAsync.util');
 const { success, failure } = require('../utils/apiResponse.util');
 const brandProfileService = require('../services/brandProfile.service');
-const { TONE_OF_VOICE_OPTIONS, VISUAL_STYLE_OPTIONS } = require('../validators/brandProfile.validator');
+const { VISUAL_STYLE_OPTIONS } = require('../validators/brandProfile.validator');
 
 const getOptions = catchAsync(async (req, res) => {
   return success(res, {
-    toneOfVoice: TONE_OF_VOICE_OPTIONS,
     visualStyles: VISUAL_STYLE_OPTIONS,
   });
 });

@@ -1,4 +1,4 @@
-const { Script } = require('../models');
+const { Script, Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const AppError = require('../errors/AppError');
 
@@ -11,7 +11,11 @@ const createScript = async (organizationId, userId, data) => {
 
 const listScripts = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
-  return Script.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+  return Script.findAll({
+    where: { organizationId },
+    include: [{ model: Hook, as: 'linkedHook', attributes: ['id', 'text', 'hookType'] }],
+    order: [['createdAt', 'DESC']],
+  });
 };
 
 const updateScript = async (organizationId, userId, scriptId, data) => {

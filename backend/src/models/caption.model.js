@@ -12,6 +12,7 @@ module.exports = (sequelize, DataTypes) => {
       text: { type: DataTypes.TEXT, allowNull: false },
       hashtags: { type: DataTypes.JSON, allowNull: true },
       pillarName: { type: DataTypes.STRING, allowNull: true, field: 'pillar_name' },
+      hookId: { type: DataTypes.INTEGER, allowNull: true, field: 'hook_id' },
       source: {
         type: DataTypes.ENUM('manual', 'ai_generated'),
         allowNull: false,

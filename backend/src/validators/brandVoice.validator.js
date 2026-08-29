@@ -6,6 +6,8 @@ const upsertBrandVoiceSchema = Joi.object({
   sentenceStyle: Joi.string().max(1000).allow('', null),
   emotionalTone: Joi.string().max(1000).allow('', null),
   formattingRules: Joi.array().items(Joi.string().max(300)).max(20),
+  alwaysRules: Joi.array().items(Joi.string().max(200)).max(15),
+  neverRules: Joi.array().items(Joi.string().max(200)).max(15),
 }).min(1);
 
 module.exports = { upsertBrandVoiceSchema };

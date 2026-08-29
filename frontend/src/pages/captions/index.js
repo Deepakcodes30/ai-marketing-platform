@@ -61,6 +61,9 @@ function CaptionRow({ caption, organizationId }) {
         )}
       </div>
       {caption.topic && <p className="mb-1 text-xs text-gray-400">{caption.topic}</p>}
+      {caption.hook && (
+        <p className="mb-1.5 text-xs italic text-gray-400">Built from hook: &ldquo;{caption.hook.text}&rdquo;</p>
+      )}
       {editing ? (
         <div>
           <textarea
@@ -123,12 +126,11 @@ export default function CaptionsPage() {
   const handleGenerate = async (e) => {
     e.preventDefault();
     setSelectedIndexes([]);
-    const hook = hooks.find((h) => String(h.id) === hookId);
     await generate({
       organizationId: activeOrganizationId,
       topic,
       pillarName: pillarName || undefined,
-      hookText: hook?.text,
+      hookId: hookId || undefined,
       platforms: selectedPlatforms,
     });
   };
@@ -144,6 +146,7 @@ export default function CaptionsPage() {
       hashtags: generatedCaptions[i].hashtags || [],
       topic,
       pillarName: pillarName || undefined,
+      hookId: generatedCaptions[i].hookId || undefined,
     }));
     if (selected.length === 0) return;
     await bulkCreate({ organizationId: activeOrganizationId, captions: selected });

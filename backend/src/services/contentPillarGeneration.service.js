@@ -1,13 +1,12 @@
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
-const { buildPersonaSummary, buildCustomerLanguageSummary } = require('./marketingStrategy.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
-const PILLAR_GENERATION_SYSTEM_PROMPT = `You are a content strategist creating content pillars (recurring themes for ongoing content) for a business, grounded in the business context below — not generic filler pillars. Where personas or customer feedback themes are provided, let them shape the pillars (e.g. a common objection might justify a "Problem/solution" pillar, a strong founder story might justify a "Founder" pillar) — but only include what's genuinely relevant to this business.
+const PILLAR_GENERATION_SYSTEM_PROMPT = `You are a content strategist creating content pillars (recurring themes for ongoing content) for a business, grounded in the business context below — not generic filler pillars. Where personas or customer feedback themes are included in the context, let them shape the pillars (e.g. a common objection might justify a "Problem/solution" pillar, a strong founder story might justify a "Founder" pillar) — but only include what's genuinely relevant to this business. If pillars already exist in the context, complement them with new ones rather than duplicating.
 
 Respond with ONLY a JSON object, no other text, no markdown fences, matching exactly this shape:
 {
@@ -27,22 +26,12 @@ const generatePillarSuggestions = async (organizationId, userId) => {
 
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
-  const personaSummary = await buildPersonaSummary(organizationId);
-  const languageSummary = await buildCustomerLanguageSummary(organizationId);
-
-  const promptParts = [
-    `Business context:\n${contextText}`,
-    personaSummary ? `\n\nCustomer personas:\n${personaSummary}` : '\n\nNo customer personas defined yet.',
-    languageSummary
-      ? `\n\nCustomer feedback themes:\n${languageSummary}`
-      : '\n\nNo customer feedback analyzed yet.',
-  ];
 
   let raw;
   try {
     raw = await aiProvider.generateText({
       system: PILLAR_GENERATION_SYSTEM_PROMPT,
-      prompt: promptParts.join(''),
+      prompt: contextText,
       maxTokens: 6000,
     });
   } catch (err) {

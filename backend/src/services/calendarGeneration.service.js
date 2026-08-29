@@ -58,16 +58,13 @@ const generateCalendarEntries = async (organizationId, userId, startDate, days) 
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
 
-  const pillarList = pillars.map((p) => `- ${p.name}: ${p.objective || 'no stated objective'}`).join('\n');
-
   const endDate = new Date(startDate);
   endDate.setDate(endDate.getDate() + days - 1);
   const dateRangeText = `${startDate} to ${endDate.toISOString().slice(0, 10)} (${days} days)`;
 
   const promptParts = [
     `Date range to plan: ${dateRangeText}`,
-    `\n\nBusiness context:\n${contextText}`,
-    `\n\nContent pillars (use these exact names):\n${pillarList}`,
+    `\n\nBusiness context (includes content pillar names and objectives — use those exact names):\n${contextText}`,
     latestStrategy
       ? `\n\nContent strategy to follow:\n${JSON.stringify(latestStrategy.strategy, null, 2)}`
       : '\n\nNo content strategy generated yet — use reasonable judgment, and this could be sharpened by generating one first.',

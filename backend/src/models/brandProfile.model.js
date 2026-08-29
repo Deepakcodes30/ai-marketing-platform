@@ -20,8 +20,6 @@ module.exports = (sequelize, DataTypes) => {
       mission: { type: DataTypes.TEXT, allowNull: true },
       vision: { type: DataTypes.TEXT, allowNull: true },
       values: { type: DataTypes.JSON, allowNull: true },
-      toneOfVoice: { type: DataTypes.JSON, allowNull: true, field: 'tone_of_voice' },
-      toneNotes: { type: DataTypes.TEXT, allowNull: true, field: 'tone_notes' },
       targetCustomer: { type: DataTypes.TEXT, allowNull: true, field: 'target_customer' },
       positioning: { type: DataTypes.TEXT, allowNull: true },
       usp: { type: DataTypes.TEXT, allowNull: true },
@@ -32,8 +30,6 @@ module.exports = (sequelize, DataTypes) => {
       headingFont: { type: DataTypes.STRING, allowNull: true, field: 'heading_font' },
       bodyFont: { type: DataTypes.STRING, allowNull: true, field: 'body_font' },
       visualStyle: { type: DataTypes.STRING, allowNull: true, field: 'visual_style' },
-      alwaysRules: { type: DataTypes.JSON, allowNull: true, field: 'always_rules' },
-      neverRules: { type: DataTypes.JSON, allowNull: true, field: 'never_rules' },
     },
     {
       tableName: 'brand_profiles',

@@ -6,6 +6,7 @@ module.exports = (sequelize, DataTypes) => {
       organizationId: { type: DataTypes.INTEGER, allowNull: false, field: 'organization_id' },
       topic: { type: DataTypes.STRING, allowNull: true },
       productName: { type: DataTypes.STRING, allowNull: true, field: 'product_name' },
+      hookId: { type: DataTypes.INTEGER, allowNull: true, field: 'hook_id' },
       primaryText: { type: DataTypes.TEXT, allowNull: false, field: 'primary_text' },
       headline: { type: DataTypes.STRING, allowNull: false },
       description: { type: DataTypes.STRING, allowNull: true },

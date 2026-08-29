@@ -1,6 +1,6 @@
+const { Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
-const { getBrandVoice } = require('./brandVoice.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
@@ -18,7 +18,7 @@ const SCRIPT_TYPE_GUIDANCE = {
   testimonial: 'Customer success story arc: before state, problem, solution (the product), result.',
 };
 
-const SCRIPT_SYSTEM_PROMPT = (scriptType) => `You are a video scriptwriter. Write a short-form video script for a "${scriptType}" video about the given topic, grounded in the business context and brand voice below.
+const SCRIPT_SYSTEM_PROMPT = (scriptType) => `You are a video scriptwriter. Write a short-form video script for a "${scriptType}" video about the given topic, grounded in the business context below (including its brand voice, where defined).
 
 Guidance for this script type: ${SCRIPT_TYPE_GUIDANCE[scriptType]}
 
@@ -34,30 +34,23 @@ Respond with ONLY a JSON object, no other text, no markdown fences, matching exa
   "estimatedLength": "string (e.g. '30 seconds')"
 }`;
 
-const buildBrandVoiceSummary = (voice) => {
-  if (!voice) return null;
-  const parts = [];
-  if (voice.wordsToUse?.length) parts.push(`Words to use: ${voice.wordsToUse.join(', ')}`);
-  if (voice.wordsToAvoid?.length) parts.push(`Words to avoid: ${voice.wordsToAvoid.join(', ')}`);
-  if (voice.sentenceStyle) parts.push(`Sentence style: ${voice.sentenceStyle}`);
-  if (voice.emotionalTone) parts.push(`Emotional tone: ${voice.emotionalTone}`);
-  return parts.length ? parts.join('\n') : null;
-};
-
-const generateScript = async (organizationId, userId, { scriptType, topic, pillarName, hookText }) => {
+const generateScript = async (organizationId, userId, { scriptType, topic, pillarName, hookId }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
-  const voice = await getBrandVoice(organizationId, userId);
-  const voiceSummary = buildBrandVoiceSummary(voice);
+
+  let hookText = null;
+  if (hookId) {
+    const hook = await Hook.findOne({ where: { id: hookId, organizationId } });
+    hookText = hook?.text || null;
+  }
 
   const promptParts = [
     `Topic: ${topic}`,
     pillarName ? `\nContent pillar: ${pillarName}` : '',
     hookText ? `\nExisting hook to use as the opening: "${hookText}"` : '',
     `\n\nBusiness context:\n${contextText}`,
-    voiceSummary ? `\n\nBrand voice:\n${voiceSummary}` : '\n\nNo brand voice profile defined yet.',
   ];
 
   let raw;
@@ -78,7 +71,7 @@ const generateScript = async (organizationId, userId, { scriptType, topic, pilla
     throw new AppError('Could not parse the generated script. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
-  return parsed;
+  return { ...parsed, hookId: hookId || null };
 };
 
 module.exports = { generateScript };

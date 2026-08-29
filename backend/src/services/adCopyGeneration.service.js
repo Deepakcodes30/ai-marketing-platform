@@ -1,14 +1,13 @@
-const { Product } = require('../models');
+const { Product, Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
-const { getBrandVoice } = require('./brandVoice.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
-const AD_COPY_SYSTEM_PROMPT = `You are an advertising copywriter generating ad copy for a paid social/search ad, grounded in the business context and brand voice below. Each variation needs:
+const AD_COPY_SYSTEM_PROMPT = `You are an advertising copywriter generating ad copy for a paid social/search ad, grounded in the business context below (including its brand voice, where defined). Each variation needs:
 - primaryText: the main ad body copy (1-3 sentences, compelling, benefit- or curiosity-driven)
 - headline: a short, punchy headline (aim under 40 characters)
 - description: an optional short supporting line (aim under 30 characters) — can be omitted if it doesn't add anything
@@ -23,24 +22,21 @@ Respond with ONLY a JSON object, no other text, no markdown fences, matching exa
   ]
 }`;
 
-const buildBrandVoiceSummary = (voice) => {
-  if (!voice) return null;
-  const parts = [];
-  if (voice.wordsToUse?.length) parts.push(`Words to use: ${voice.wordsToUse.join(', ')}`);
-  if (voice.wordsToAvoid?.length) parts.push(`Words to avoid: ${voice.wordsToAvoid.join(', ')}`);
-  if (voice.sentenceStyle) parts.push(`Sentence style: ${voice.sentenceStyle}`);
-  if (voice.emotionalTone) parts.push(`Emotional tone: ${voice.emotionalTone}`);
-  return parts.length ? parts.join('\n') : null;
-};
-
-const generateAdCopy = async (organizationId, userId, { topic, productName, hookText, count }) => {
+const generateAdCopy = async (organizationId, userId, { topic, productName, hookId, count }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
-  const voice = await getBrandVoice(organizationId, userId);
-  const voiceSummary = buildBrandVoiceSummary(voice);
 
+  let hookText = null;
+  if (hookId) {
+    const hook = await Hook.findOne({ where: { id: hookId, organizationId } });
+    hookText = hook?.text || null;
+  }
+
+  // A specific product tie-in is a genuinely distinct lookup (exact price/
+  // USP for the product this particular ad is about), not something
+  // Business Brain's general product list substitutes for.
   let productDetail = null;
   if (productName) {
     const product = await Product.findOne({ where: { organizationId, name: productName } });
@@ -59,7 +55,6 @@ const generateAdCopy = async (organizationId, userId, { topic, productName, hook
     hookText ? `\nExisting hook for inspiration: "${hookText}"` : '',
     productDetail ? `\n\nSpecific product this ad is about:\n${productDetail}` : '',
     `\n\nBusiness context:\n${contextText}`,
-    voiceSummary ? `\n\nBrand voice:\n${voiceSummary}` : '\n\nNo brand voice profile defined yet.',
   ];
 
   let raw;
@@ -80,7 +75,7 @@ const generateAdCopy = async (organizationId, userId, { topic, productName, hook
     throw new AppError('Could not parse the generated ad copy. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
-  return parsed.variations;
+  return parsed.variations.map((v) => ({ ...v, hookId: hookId || null }));
 };
 
 module.exports = { generateAdCopy };

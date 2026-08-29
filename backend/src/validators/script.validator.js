@@ -21,6 +21,7 @@ const createScriptSchema = Joi.object({
   scriptType: Joi.string().valid(...SCRIPT_TYPES).required(),
   topic: Joi.string().max(200).allow('', null),
   hook: Joi.string().max(500).allow('', null),
+  hookId: Joi.number().integer().allow(null),
   scenes: Joi.array().items(sceneSchema).max(20),
   cta: Joi.string().max(200).allow('', null),
   estimatedLength: Joi.string().max(50).allow('', null),
@@ -37,7 +38,7 @@ const generateScriptSchema = Joi.object({
   scriptType: Joi.string().valid(...SCRIPT_TYPES).required(),
   topic: Joi.string().min(3).max(200).required(),
   pillarName: Joi.string().max(100).allow('', null),
-  hookText: Joi.string().max(500).allow('', null),
+  hookId: Joi.number().integer().allow(null),
 });
 
 module.exports = { createScriptSchema, updateScriptSchema, generateScriptSchema, SCRIPT_TYPES };
