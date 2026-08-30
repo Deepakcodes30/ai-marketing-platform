@@ -35,6 +35,8 @@ db.Script = require('./script.model')(sequelize, DataTypes);
 db.AdCopy = require('./adCopy.model')(sequelize, DataTypes);
 db.Creative = require('./creative.model')(sequelize, DataTypes);
 db.Carousel = require('./carousel.model')(sequelize, DataTypes);
+db.SocialAccount = require('./socialAccount.model')(sequelize, DataTypes);
+db.SocialPost = require('./socialPost.model')(sequelize, DataTypes);
 db.Video = require('./video.model')(sequelize, DataTypes);
 db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
 
@@ -118,6 +120,15 @@ db.Creative.belongsTo(db.Product, { foreignKey: 'sourceProductId', as: 'sourcePr
 
 db.Organization.hasMany(db.Carousel, { foreignKey: 'organizationId', as: 'carousels' });
 db.Carousel.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.SocialAccount, { foreignKey: 'organizationId', as: 'socialAccounts' });
+db.SocialAccount.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.SocialPost, { foreignKey: 'organizationId', as: 'socialPosts' });
+db.SocialPost.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.SocialPost.belongsTo(db.SocialAccount, { foreignKey: 'socialAccountId', as: 'socialAccount' });
+db.SocialAccount.hasMany(db.SocialPost, { foreignKey: 'socialAccountId', as: 'posts' });
+db.SocialPost.belongsTo(db.CalendarEntry, { foreignKey: 'calendarEntryId', as: 'calendarEntry' });
 
 db.Organization.hasMany(db.Video, { foreignKey: 'organizationId', as: 'videos' });
 db.Video.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });

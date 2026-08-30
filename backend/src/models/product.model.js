@@ -15,7 +15,7 @@ module.exports = (sequelize, DataTypes) => {
       usp: { type: DataTypes.TEXT, allowNull: true },
       targetAudience: { type: DataTypes.TEXT, allowNull: true, field: 'target_audience' },
       inventory: { type: DataTypes.INTEGER, allowNull: true },
-      url: { type: DataTypes.STRING, allowNull: true },
+      url: { type: DataTypes.TEXT, allowNull: true },
       source: {
         type: DataTypes.ENUM('manual', 'website_import'),
         allowNull: false,

@@ -12,7 +12,7 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         field: 'organization_id',
       },
-      sourceUrl: { type: DataTypes.STRING, allowNull: false, field: 'source_url' },
+      sourceUrl: { type: DataTypes.TEXT, allowNull: false, field: 'source_url' },
       pagesScraped: { type: DataTypes.JSON, allowNull: true, field: 'pages_scraped' },
       extractedData: { type: DataTypes.JSON, allowNull: false, field: 'extracted_data' },
     },

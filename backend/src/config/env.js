@@ -66,4 +66,18 @@ module.exports = {
     // all) - set TTS_GOOGLE_API_KEY explicitly if the shared key doesn't work.
     googleApiKey: process.env.TTS_GOOGLE_API_KEY || process.env.GEMINI_API_KEY,
   },
+
+  // Used to encrypt OAuth access tokens at rest (see utils/tokenEncryption.util.js) -
+  // these grant real access to a user's actual social accounts, unlike our
+  // own AI provider keys. Must be a 64-char hex string (32 bytes).
+  encryptionKey: process.env.ENCRYPTION_KEY,
+
+  meta: {
+    appId: process.env.META_APP_ID,
+    appSecret: process.env.META_APP_SECRET,
+    redirectUri: process.env.META_REDIRECT_URI || 'http://localhost:5050/api/v1/social-accounts/callback/meta',
+    // Meta deprecates Graph API versions on a schedule - configurable so a
+    // version bump is a config change, not a code change.
+    graphApiVersion: process.env.META_GRAPH_API_VERSION || 'v21.0',
+  },
 };

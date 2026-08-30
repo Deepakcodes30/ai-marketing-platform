@@ -1,0 +1,291 @@
+import { useState } from 'react';
+import { useSelector } from 'react-redux';
+import {
+  useGetSocialPostsQuery,
+  useCreateSocialPostMutation,
+  useUpdateSocialPostMutation,
+  useApproveSocialPostMutation,
+  useRejectSocialPostMutation,
+  usePublishSocialPostNowMutation,
+  useDeleteSocialPostMutation,
+} from '../../store/api/socialPostApi';
+import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
+import AppLayout from '../../components/layout/AppLayout';
+import TextField from '../../components/common/TextField';
+import TextArea from '../../components/common/TextArea';
+import SelectField from '../../components/common/SelectField';
+import Button from '../../components/common/Button';
+import FormError from '../../components/common/FormError';
+import Notice from '../../components/common/Notice';
+import Spinner from '../../components/common/Spinner';
+import { useAuthGuard } from '../../hooks/useAuthGuard';
+import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
+
+const STATUS_STYLES = {
+  draft: 'bg-gray-100 text-gray-500',
+  scheduled: 'bg-amber-50 text-amber-700',
+  published: 'bg-emerald-50 text-emerald-700',
+  failed: 'bg-danger-50 text-danger-600',
+};
+
+const APPROVAL_STYLES = {
+  pending: 'bg-gray-100 text-gray-500',
+  approved: 'bg-primary-50 text-primary-600',
+  rejected: 'bg-danger-50 text-danger-500',
+};
+
+function formatDate(iso) {
+  if (!iso) return null;
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function PostCard({ post, organizationId }) {
+  const [editing, setEditing] = useState(false);
+  const [caption, setCaption] = useState(post.caption || '');
+  const [scheduledAt, setScheduledAt] = useState(post.scheduledAt ? post.scheduledAt.slice(0, 16) : '');
+
+  const [update, { isLoading: updating }] = useUpdateSocialPostMutation();
+  const [approve, { isLoading: approving }] = useApproveSocialPostMutation();
+  const [reject, { isLoading: rejecting }] = useRejectSocialPostMutation();
+  const [publishNow, { isLoading: publishing, error: publishError }] = usePublishSocialPostNowMutation();
+  const [deletePost, { isLoading: deleting }] = useDeleteSocialPostMutation();
+
+  const canEdit = post.status !== 'published';
+
+  const handleSave = async () => {
+    await update({
+      organizationId,
+      postId: post.id,
+      caption,
+      scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
+    });
+    setEditing(false);
+  };
+
+  return (
+    <div className="rounded-2xl bg-white p-4 shadow-sm">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium text-primary-600">
+          {post.socialAccount?.accountName || post.platform}
+        </span>
+        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[post.status]}`}>
+          {post.status}
+        </span>
+        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${APPROVAL_STYLES[post.approvalStatus]}`}>
+          {post.approvalStatus}
+        </span>
+        {post.scheduledAt && <span className="text-xs text-gray-400">{formatDate(post.scheduledAt)}</span>}
+      </div>
+
+      {editing ? (
+        <div className="flex flex-col gap-2">
+          <textarea
+            value={caption}
+            onChange={(e) => setCaption(e.target.value)}
+            rows={3}
+            className="w-full rounded-md border border-gray-300 p-2 text-sm outline-none focus:ring-2 focus:ring-primary-400"
+          />
+          <input
+            type="datetime-local"
+            value={scheduledAt}
+            onChange={(e) => setScheduledAt(e.target.value)}
+            className="w-56 rounded-md border border-gray-300 p-2 text-sm outline-none focus:ring-2 focus:ring-primary-400"
+          />
+          <div className="flex gap-2">
+            <Button type="button" onClick={handleSave} isLoading={updating} className="text-xs">
+              Save
+            </Button>
+            <button type="button" onClick={() => setEditing(false)} className="text-xs text-gray-400 hover:text-gray-600">
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="whitespace-pre-wrap text-sm text-gray-700">{post.caption}</p>
+      )}
+
+      {post.mediaUrl && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={post.mediaUrl} alt="" className="mt-2 h-32 w-32 rounded-lg object-cover" />
+      )}
+
+      {post.status === 'failed' && post.errorMessage && (
+        <p className="mt-2 text-xs text-danger-500">{post.errorMessage}</p>
+      )}
+      <FormError message={publishError?.data?.message} />
+
+      {!editing && canEdit && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={() => setEditing(true)} className="text-xs text-gray-400 hover:text-primary-600">
+            Edit
+          </button>
+          {post.approvalStatus !== 'approved' && (
+            <button
+              type="button"
+              onClick={() => approve({ organizationId, postId: post.id })}
+              disabled={approving}
+              className="text-xs font-medium text-primary-600 hover:underline"
+            >
+              Approve
+            </button>
+          )}
+          {post.approvalStatus !== 'rejected' && (
+            <button
+              type="button"
+              onClick={() => reject({ organizationId, postId: post.id })}
+              disabled={rejecting}
+              className="text-xs font-medium text-danger-500 hover:underline"
+            >
+              Reject
+            </button>
+          )}
+          {post.approvalStatus === 'approved' && (
+            <button
+              type="button"
+              onClick={() => publishNow({ organizationId, postId: post.id })}
+              disabled={publishing}
+              className="text-xs font-medium text-emerald-600 hover:underline"
+            >
+              Publish now
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => deletePost({ organizationId, postId: post.id })}
+            disabled={deleting}
+            className="ml-auto text-xs text-gray-400 hover:text-danger-500"
+          >
+            Delete
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function SchedulerPage() {
+  const { isLoading: authLoading } = useAuthGuard();
+  const { isLoading: workspaceLoading } = useWorkspaceGuard();
+  const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
+
+  const [socialAccountId, setSocialAccountId] = useState('');
+  const [caption, setCaption] = useState('');
+  const [mediaUrl, setMediaUrl] = useState('');
+  const [scheduledAt, setScheduledAt] = useState('');
+
+  const { data: postsData, isLoading: postsLoading } = useGetSocialPostsQuery(activeOrganizationId, {
+    skip: !activeOrganizationId,
+  });
+  const { data: accountsData } = useGetSocialAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const [createPost, { isLoading: creating, error: createError }] = useCreateSocialPostMutation();
+
+  if (authLoading || workspaceLoading || postsLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50">
+        <Spinner />
+      </div>
+    );
+  }
+
+  const posts = postsData?.posts || [];
+  const accounts = (accountsData?.accounts || []).filter((a) => a.status === 'connected');
+  const selectedAccount = accounts.find((a) => String(a.id) === socialAccountId);
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    await createPost({
+      organizationId: activeOrganizationId,
+      socialAccountId: Number(socialAccountId),
+      caption,
+      mediaUrl: mediaUrl || undefined,
+      scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
+    });
+    setCaption('');
+    setMediaUrl('');
+    setScheduledAt('');
+  };
+
+  return (
+    <AppLayout>
+      <h1 className="font-display text-2xl font-bold text-ink-900">Social scheduler</h1>
+      <p className="mt-1 text-base text-gray-500">Draft, approve, and schedule posts to your connected accounts.</p>
+      <Notice message="Auto-publish checks every minute for posts that are both approved and past their scheduled time — an unapproved post never goes out automatically, no matter how overdue." />
+
+      {accounts.length === 0 ? (
+        <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
+          <p className="text-sm text-gray-500">
+            No connected accounts yet — connect Facebook or Instagram first on the{' '}
+            <a href="/social-accounts" className="font-medium text-primary-600 hover:underline">
+              Connected Accounts
+            </a>{' '}
+            page.
+          </p>
+        </div>
+      ) : (
+        <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
+          <form onSubmit={handleCreate} className="flex flex-col gap-4">
+            <div className="w-64">
+              <SelectField
+                id="socialAccountId"
+                label="Post to"
+                options={accounts.map((a) => `${a.platform === 'facebook' ? 'Facebook' : 'Instagram'} · ${a.accountName}`)}
+                value={
+                  selectedAccount
+                    ? `${selectedAccount.platform === 'facebook' ? 'Facebook' : 'Instagram'} · ${selectedAccount.accountName}`
+                    : ''
+                }
+                onChange={(e) => {
+                  const match = accounts.find(
+                    (a) => `${a.platform === 'facebook' ? 'Facebook' : 'Instagram'} · ${a.accountName}` === e.target.value
+                  );
+                  setSocialAccountId(match ? String(match.id) : '');
+                }}
+              />
+            </div>
+
+            <TextArea id="caption" label="Caption" rows={3} value={caption} onChange={(e) => setCaption(e.target.value)} />
+
+            <TextField
+              id="mediaUrl"
+              label={selectedAccount?.platform === 'instagram' ? 'Image URL (required for Instagram)' : 'Image URL (optional)'}
+              placeholder="https://..."
+              value={mediaUrl}
+              onChange={(e) => setMediaUrl(e.target.value)}
+            />
+
+            <div className="w-64">
+              <label htmlFor="scheduledAt" className="mb-1 block text-sm font-medium text-gray-700">
+                Schedule for (optional — leave blank to save as a draft)
+              </label>
+              <input
+                id="scheduledAt"
+                type="datetime-local"
+                value={scheduledAt}
+                onChange={(e) => setScheduledAt(e.target.value)}
+                className="w-full rounded-md border border-gray-300 p-2 text-sm outline-none focus:ring-2 focus:ring-primary-400"
+              />
+            </div>
+
+            <FormError message={createError?.data?.message} />
+            <Button type="submit" isLoading={creating} disabled={!socialAccountId} className="w-fit">
+              {scheduledAt ? 'Schedule post' : 'Save as draft'}
+            </Button>
+          </form>
+        </div>
+      )}
+
+      <div className="mt-8">
+        <h2 className="mb-3 font-display text-lg font-semibold text-ink-900">Your posts</h2>
+        {posts.length === 0 ? (
+          <p className="text-sm text-gray-400">Nothing here yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {posts.map((post) => (
+              <PostCard key={post.id} post={post} organizationId={activeOrganizationId} />
+            ))}
+          </div>
+        )}
+      </div>
+    </AppLayout>
+  );
+}

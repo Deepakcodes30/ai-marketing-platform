@@ -1,0 +1,42 @@
+module.exports = (sequelize, DataTypes) => {
+  const SocialPost = sequelize.define(
+    'SocialPost',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      organizationId: { type: DataTypes.INTEGER, allowNull: false, field: 'organization_id' },
+      socialAccountId: { type: DataTypes.INTEGER, allowNull: false, field: 'social_account_id' },
+      calendarEntryId: { type: DataTypes.INTEGER, allowNull: true, field: 'calendar_entry_id' },
+      platform: { type: DataTypes.ENUM('facebook', 'instagram'), allowNull: false },
+      caption: { type: DataTypes.TEXT, allowNull: true },
+      mediaUrl: { type: DataTypes.TEXT, allowNull: true, field: 'media_url' },
+      status: {
+        type: DataTypes.ENUM('draft', 'scheduled', 'published', 'failed'),
+        allowNull: false,
+        defaultValue: 'draft',
+      },
+      approvalStatus: {
+        type: DataTypes.ENUM('pending', 'approved', 'rejected'),
+        allowNull: false,
+        defaultValue: 'pending',
+        field: 'approval_status',
+      },
+      scheduledAt: { type: DataTypes.DATE, allowNull: true, field: 'scheduled_at' },
+      publishedAt: { type: DataTypes.DATE, allowNull: true, field: 'published_at' },
+      platformPostId: { type: DataTypes.STRING, allowNull: true, field: 'platform_post_id' },
+      errorMessage: { type: DataTypes.TEXT, allowNull: true, field: 'error_message' },
+      createdByUserId: { type: DataTypes.INTEGER, allowNull: false, field: 'created_by_user_id' },
+      source: {
+        type: DataTypes.ENUM('manual', 'from_calendar'),
+        allowNull: false,
+        defaultValue: 'manual',
+      },
+    },
+    {
+      tableName: 'social_posts',
+      underscored: true,
+      timestamps: true,
+    }
+  );
+
+  return SocialPost;
+};

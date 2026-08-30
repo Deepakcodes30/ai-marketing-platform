@@ -23,6 +23,9 @@ const adCopyRoutes = require('./adCopy.routes');
 const creativeRoutes = require('./creative.routes');
 const carouselRoutes = require('./carousel.routes');
 const videoRoutes = require('./video.routes');
+const socialAccountRoutes = require('./socialAccount.routes');
+const socialAccountCallbackRoutes = require('./socialAccountCallback.routes');
+const socialPostRoutes = require('./socialPost.routes');
 
 const router = express.Router();
 
@@ -49,6 +52,9 @@ router.use('/organizations', adCopyRoutes);
 router.use('/organizations', creativeRoutes);
 router.use('/organizations', carouselRoutes);
 router.use('/organizations', videoRoutes);
+router.use('/organizations', socialAccountRoutes);
+router.use('/', socialAccountCallbackRoutes);
+router.use('/organizations', socialPostRoutes);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;

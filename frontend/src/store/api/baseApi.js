@@ -73,6 +73,8 @@ export const baseApi = createApi({
     'Creative',
     'Carousel',
     'Video',
+    'SocialAccount',
+    'SocialPost',
   ],
   endpoints: () => ({}),
 });

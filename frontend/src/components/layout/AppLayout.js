@@ -67,6 +67,13 @@ const NAV_GROUPS = [
     ],
   },
   {
+    label: 'Social Media',
+    items: [
+      { href: '/social-accounts', label: 'Connected Accounts' },
+      { href: '/scheduler', label: 'Scheduler' },
+    ],
+  },
+  {
     label: 'Account',
     items: [{ href: '/profile', label: 'Profile' }],
   },
