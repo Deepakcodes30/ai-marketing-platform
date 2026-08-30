@@ -56,4 +56,14 @@ module.exports = {
     model: process.env.IMAGE_MODEL || 'gemini-2.5-flash-image',
     geminiApiKey: process.env.GEMINI_API_KEY,
   },
+
+  tts: {
+    provider: process.env.TTS_PROVIDER || 'google',
+    // Falls back to the Gemini key if a separate one isn't set - these are
+    // different Google APIs (Cloud Text-to-Speech vs. the Gemini
+    // Developer API) and the same key may or may not have both enabled.
+    // Untested from this environment (no network route to Google's API at
+    // all) - set TTS_GOOGLE_API_KEY explicitly if the shared key doesn't work.
+    googleApiKey: process.env.TTS_GOOGLE_API_KEY || process.env.GEMINI_API_KEY,
+  },
 };

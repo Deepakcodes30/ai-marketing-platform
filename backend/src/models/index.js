@@ -35,6 +35,7 @@ db.Script = require('./script.model')(sequelize, DataTypes);
 db.AdCopy = require('./adCopy.model')(sequelize, DataTypes);
 db.Creative = require('./creative.model')(sequelize, DataTypes);
 db.Carousel = require('./carousel.model')(sequelize, DataTypes);
+db.Video = require('./video.model')(sequelize, DataTypes);
 db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
 
 // Associations
@@ -117,6 +118,10 @@ db.Creative.belongsTo(db.Product, { foreignKey: 'sourceProductId', as: 'sourcePr
 
 db.Organization.hasMany(db.Carousel, { foreignKey: 'organizationId', as: 'carousels' });
 db.Carousel.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.Video, { foreignKey: 'organizationId', as: 'videos' });
+db.Video.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.Video.belongsTo(db.Script, { foreignKey: 'scriptId', as: 'script' });
 
 db.Organization.hasMany(db.MarketingStrategy, { foreignKey: 'organizationId', as: 'marketingStrategies' });
 db.MarketingStrategy.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });

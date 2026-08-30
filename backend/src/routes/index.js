@@ -22,6 +22,7 @@ const scriptRoutes = require('./script.routes');
 const adCopyRoutes = require('./adCopy.routes');
 const creativeRoutes = require('./creative.routes');
 const carouselRoutes = require('./carousel.routes');
+const videoRoutes = require('./video.routes');
 
 const router = express.Router();
 
@@ -47,6 +48,7 @@ router.use('/organizations', scriptRoutes);
 router.use('/organizations', adCopyRoutes);
 router.use('/organizations', creativeRoutes);
 router.use('/organizations', carouselRoutes);
+router.use('/organizations', videoRoutes);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;

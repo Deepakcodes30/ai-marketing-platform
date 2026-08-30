@@ -1,0 +1,297 @@
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const sharp = require('sharp');
+const { Video, Script } = require('../models');
+const { assertMembership } = require('./organizationAccess.service');
+const { generateScript } = require('./scriptGeneration.service');
+const { createScript } = require('./script.service');
+const ttsProvider = require('./tts');
+const storage = require('./storage');
+const AppError = require('../errors/AppError');
+
+const execFileAsync = promisify(execFile);
+const EDITOR_ROLES = ['owner', 'admin', 'editor'];
+const SIZE = 1080;
+const FPS = 25;
+const TRANSITION_DURATION = 0.5;
+const MIN_SHOT_DURATION = 3;
+const WORDS_PER_SECOND = 2.3; // natural narration pace, for estimating duration without real audio
+
+const runFfmpeg = async (args) => {
+  try {
+    await execFileAsync('ffmpeg', ['-y', ...args]);
+  } catch (err) {
+    // err.stderr carries ffmpeg's actual diagnostic output - surface it
+    // directly rather than a generic "ffmpeg failed", since this is new
+    // enough technical surface area that the real message matters.
+    throw new Error(`ffmpeg failed: ${(err.stderr || err.message || '').slice(-500)}`);
+  }
+};
+
+const getDuration = async (filePath) => {
+  const { stdout } = await execFileAsync('ffprobe', [
+    '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath,
+  ]);
+  return parseFloat(stdout.trim());
+};
+
+const escapeXml = (str = '') =>
+  str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+const wrapText = (text, maxCharsPerLine) => {
+  const words = (text || '').split(' ').filter(Boolean);
+  const lines = [];
+  let current = '';
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (test.length > maxCharsPerLine && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = test;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+};
+
+// One shot's still image - a clean typographic card naming what the scene
+// shows, since there's no real footage or verified AI image generation to
+// draw from. Honest placeholder, not a claim to depict the real scene.
+const renderShotImage = async (visualText, backgroundColor) => {
+  const fontSize = Math.round(SIZE * 0.06);
+  const lines = wrapText(visualText, 24);
+  const tspans = lines
+    .map((line, i) => `<tspan x="50%" dy="${i === 0 ? 0 : fontSize * 1.3}">${escapeXml(line)}</tspan>`)
+    .join('');
+  const y = SIZE * 0.5 - (lines.length - 1) * fontSize * 0.65;
+
+  const svg = `<svg width="${SIZE}" height="${SIZE}" xmlns="http://www.w3.org/2000/svg">
+    <text x="50%" y="${y}" font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="bold" fill="#FFFFFF" text-anchor="middle">${tspans}</text>
+  </svg>`;
+
+  const base = await sharp({ create: { width: SIZE, height: SIZE, channels: 3, background: backgroundColor } })
+    .png()
+    .toBuffer();
+  return sharp(base).composite([{ input: Buffer.from(svg), top: 0, left: 0 }]).png().toBuffer();
+};
+
+// Builds the sequence of "shots" (still image + spoken line) a script maps
+// to for a slideshow-style video: opening hook, each scene, closing CTA.
+const buildShotsFromScript = (script) => {
+  const shots = [];
+  if (script.hook) shots.push({ visual: 'Opening hook', voiceover: script.hook });
+  for (const scene of script.scenes || []) {
+    shots.push({ visual: scene.visual || scene.voiceover || '', voiceover: scene.voiceover || scene.visual || '' });
+  }
+  if (script.cta) shots.push({ visual: 'Call to action', voiceover: script.cta });
+  return shots;
+};
+
+const buildOneShotClip = async ({ shot, workDir, index, includeVoiceover, includeCaptions, backgroundColor }) => {
+  const imagePath = path.join(workDir, `shot-${index}.png`);
+  const imageBuffer = await renderShotImage(shot.visual, backgroundColor);
+  fs.writeFileSync(imagePath, imageBuffer);
+
+  let audioPath = null;
+  let duration;
+  if (includeVoiceover && shot.voiceover) {
+    const audioBuffer = await ttsProvider.synthesizeSpeech(shot.voiceover);
+    audioPath = path.join(workDir, `shot-${index}.mp3`);
+    fs.writeFileSync(audioPath, audioBuffer);
+    duration = await getDuration(audioPath);
+  } else {
+    const wordCount = (shot.voiceover || '').split(' ').filter(Boolean).length;
+    duration = Math.max(MIN_SHOT_DURATION, wordCount / WORDS_PER_SECOND);
+  }
+
+  const frames = Math.round(duration * FPS);
+  const silentClipPath = path.join(workDir, `shot-${index}-silent.mp4`);
+  await runFfmpeg([
+    '-loop', '1', '-i', imagePath,
+    '-vf', `scale=${SIZE * 2}:${SIZE * 2},zoompan=z='min(zoom+0.0015,1.2)':d=${frames}:s=${SIZE}x${SIZE}:fps=${FPS},format=yuv420p`,
+    '-t', String(duration),
+    silentClipPath,
+  ]);
+
+  let clipPath = silentClipPath;
+  if (audioPath) {
+    const withAudioPath = path.join(workDir, `shot-${index}-audio.mp4`);
+    await runFfmpeg(['-i', silentClipPath, '-i', audioPath, '-c:v', 'copy', '-c:a', 'aac', '-shortest', withAudioPath]);
+    clipPath = withAudioPath;
+  }
+
+  if (includeCaptions && shot.voiceover) {
+    const captionTextPath = path.join(workDir, `shot-${index}-caption.txt`);
+    fs.writeFileSync(captionTextPath, wrapText(shot.voiceover, 40).join('\n'));
+    const withCaptionPath = path.join(workDir, `shot-${index}-final.mp4`);
+    await runFfmpeg([
+      '-i', clipPath,
+      '-vf',
+      `drawtext=textfile=${captionTextPath}:fontsize=40:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=15:x=(w-text_w)/2:y=h-150:line_spacing=8`,
+      '-c:a', 'copy',
+      withCaptionPath,
+    ]);
+    clipPath = withCaptionPath;
+  }
+
+  return { clipPath, duration, hasAudio: !!audioPath };
+};
+
+// Chains xfade across N clips - each transition's offset is the cumulative
+// duration so far minus the number of transitions already consumed times
+// the transition length (verified against real ffmpeg output beforehand).
+const concatenateWithCrossfade = async ({ clips, workDir }) => {
+  const inputArgs = clips.flatMap((c) => ['-i', c.clipPath]);
+  const hasAnyAudio = clips.some((c) => c.hasAudio);
+
+  let videoFilter = '';
+  let cumulative = 0;
+  let lastLabel = '0:v';
+  for (let i = 1; i < clips.length; i++) {
+    cumulative += clips[i - 1].duration;
+    const offset = cumulative - i * TRANSITION_DURATION;
+    const outLabel = i === clips.length - 1 ? 'vout' : `v${i}`;
+    videoFilter += `[${lastLabel}][${i}:v]xfade=transition=fade:duration=${TRANSITION_DURATION}:offset=${offset}[${outLabel}];`;
+    lastLabel = outLabel;
+  }
+
+  let audioFilter = '';
+  let mapArgs = ['-map', '[vout]'];
+  if (hasAnyAudio) {
+    const audioLabels = clips.map((_, i) => `[${i}:a]`).join('');
+    audioFilter = `${audioLabels}concat=n=${clips.length}:v=0:a=1[aout]`;
+    mapArgs = ['-map', '[vout]', '-map', '[aout]'];
+  }
+
+  const filterComplex = videoFilter + audioFilter;
+  const outputPath = path.join(workDir, 'concatenated.mp4');
+
+  await runFfmpeg([...inputArgs, '-filter_complex', filterComplex, ...mapArgs, outputPath]);
+  return outputPath;
+};
+
+const mixInMusic = async ({ videoPath, musicPath, workDir }) => {
+  const outputPath = path.join(workDir, 'with-music.mp4');
+  await runFfmpeg([
+    '-i', videoPath,
+    '-i', musicPath,
+    '-filter_complex',
+    '[1:a]volume=0.15,aloop=loop=-1:size=2e9[music];[0:a][music]amix=inputs=2:duration=first[aout]',
+    '-map', '0:v', '-map', '[aout]',
+    '-c:v', 'copy', '-shortest',
+    outputPath,
+  ]);
+  return outputPath;
+};
+
+const generateVideo = async (organizationId, userId, data, musicFile) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+
+  const { scriptId, topic, scriptType, includeVoiceover, includeCaptions } = data;
+
+  let script;
+  if (scriptId) {
+    script = await Script.findOne({ where: { id: scriptId, organizationId } });
+    if (!script) throw new AppError('Script not found.', 404, 'NOT_FOUND');
+  } else if (topic && scriptType) {
+    const generated = await generateScript(organizationId, userId, { scriptType, topic });
+    // generateScript only returns raw AI output, it doesn't persist - save
+    // it as a real Script so it's reusable in the Scripts library too, and
+    // this video has a genuine scriptId to link back to.
+    script = await createScript(organizationId, userId, {
+      scriptType,
+      topic,
+      hook: generated.hook,
+      scenes: generated.scenes,
+      cta: generated.cta,
+      estimatedLength: generated.estimatedLength,
+      hookId: generated.hookId,
+      source: 'ai_generated',
+    });
+  } else {
+    throw new AppError('Provide either an existing scriptId, or a topic and scriptType to generate one.', 400, 'VALIDATION_ERROR');
+  }
+
+  const shots = buildShotsFromScript(script);
+  if (shots.length === 0) {
+    throw new AppError('This script has no content to build a video from.', 400, 'VALIDATION_ERROR');
+  }
+
+  const video = await Video.create({
+    organizationId,
+    scriptId: script.id || null,
+    topic: topic || script.topic || null,
+    scenes: shots,
+    hasVoiceover: includeVoiceover === 'true' || includeVoiceover === true,
+    status: 'pending',
+  });
+
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `video-${video.id}-`));
+
+  try {
+    const useVoiceover = includeVoiceover === 'true' || includeVoiceover === true;
+    const useCaptions = includeCaptions !== 'false' && includeCaptions !== false;
+    const backgroundColors = ['#5B4FE5', '#4A3FD1', '#6C5FF0'];
+
+    const clips = [];
+    for (const [i, shot] of shots.entries()) {
+      const clip = await buildOneShotClip({
+        shot,
+        workDir,
+        index: i,
+        includeVoiceover: useVoiceover,
+        includeCaptions: useCaptions,
+        backgroundColor: backgroundColors[i % backgroundColors.length],
+      });
+      clips.push(clip);
+    }
+
+    let finalPath =
+      clips.length > 1 ? await concatenateWithCrossfade({ clips, workDir }) : clips[0].clipPath;
+
+    let musicUrl = null;
+    if (musicFile) {
+      const musicPath = path.join(workDir, `music-input${path.extname(musicFile.originalname) || '.mp3'}`);
+      fs.writeFileSync(musicPath, musicFile.buffer);
+      finalPath = await mixInMusic({ videoPath: finalPath, musicPath, workDir });
+      const { url } = await storage.saveFile(musicFile.buffer, {
+        folder: 'video-music',
+        filename: `music-${video.id}-${Date.now()}${path.extname(musicFile.originalname) || '.mp3'}`,
+      });
+      musicUrl = url;
+    }
+
+    const finalBuffer = fs.readFileSync(finalPath);
+    const { url: videoUrl } = await storage.saveFile(finalBuffer, {
+      folder: 'videos',
+      filename: `video-${video.id}-${Date.now()}.mp4`,
+    });
+
+    await video.update({ status: 'completed', videoUrl, musicUrl });
+    return video;
+  } catch (err) {
+    console.error('[videoGeneration] failed:', err);
+    await video.update({ status: 'failed', errorMessage: err.message || 'Unknown error' });
+    return video;
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+};
+
+const listVideos = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  return Video.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+};
+
+const deleteVideo = async (organizationId, userId, videoId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const video = await Video.findOne({ where: { id: videoId, organizationId } });
+  if (!video) throw new AppError('Video not found.', 404, 'NOT_FOUND');
+  await video.destroy();
+};
+
+module.exports = { generateVideo, listVideos, deleteVideo };

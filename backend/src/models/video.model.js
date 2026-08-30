@@ -1,0 +1,33 @@
+module.exports = (sequelize, DataTypes) => {
+  const Video = sequelize.define(
+    'Video',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      organizationId: { type: DataTypes.INTEGER, allowNull: false, field: 'organization_id' },
+      scriptId: { type: DataTypes.INTEGER, allowNull: true, field: 'script_id' },
+      topic: { type: DataTypes.STRING, allowNull: true },
+      scenes: { type: DataTypes.JSON, allowNull: true },
+      musicUrl: { type: DataTypes.STRING, allowNull: true, field: 'music_url' },
+      videoUrl: { type: DataTypes.STRING, allowNull: true, field: 'video_url' },
+      hasVoiceover: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false, field: 'has_voiceover' },
+      status: {
+        type: DataTypes.ENUM('pending', 'completed', 'failed'),
+        allowNull: false,
+        defaultValue: 'pending',
+      },
+      errorMessage: { type: DataTypes.TEXT, allowNull: true, field: 'error_message' },
+      source: {
+        type: DataTypes.ENUM('manual', 'ai_generated'),
+        allowNull: false,
+        defaultValue: 'ai_generated',
+      },
+    },
+    {
+      tableName: 'videos',
+      underscored: true,
+      timestamps: true,
+    }
+  );
+
+  return Video;
+};

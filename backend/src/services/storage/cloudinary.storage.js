@@ -18,7 +18,7 @@ const saveFile = async (buffer, { folder = 'misc', filename } = {}) => {
       {
         folder: `ai-marketing-platform/${folder}`,
         public_id: publicId,
-        resource_type: 'image',
+        resource_type: 'auto', // was hardcoded to 'image' - broke video uploads
         overwrite: true,
       },
       (error, result) => {

@@ -63,6 +63,7 @@ const NAV_GROUPS = [
     items: [
       { href: '/creatives', label: 'Creatives' },
       { href: '/carousels', label: 'Carousels' },
+      { href: '/videos', label: 'Videos' },
     ],
   },
   {
