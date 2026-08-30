@@ -8,7 +8,7 @@ const list = catchAsync(async (req, res) => {
 });
 
 const create = catchAsync(async (req, res) => {
-  const post = await socialPostService.createPost(req.params.organizationId, req.user.id, req.body);
+  const post = await socialPostService.createPost(req.params.organizationId, req.user.id, req.body, req.files);
   return success(res, { post }, null, 201);
 });
 
@@ -23,7 +23,7 @@ const createFromCalendar = catchAsync(async (req, res) => {
 });
 
 const update = catchAsync(async (req, res) => {
-  const post = await socialPostService.updatePost(req.params.organizationId, req.user.id, req.params.postId, req.body);
+  const post = await socialPostService.updatePost(req.params.organizationId, req.user.id, req.params.postId, req.body, req.files);
   return success(res, { post });
 });
 

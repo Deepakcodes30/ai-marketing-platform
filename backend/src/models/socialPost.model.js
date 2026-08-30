@@ -8,7 +8,8 @@ module.exports = (sequelize, DataTypes) => {
       calendarEntryId: { type: DataTypes.INTEGER, allowNull: true, field: 'calendar_entry_id' },
       platform: { type: DataTypes.ENUM('facebook', 'instagram'), allowNull: false },
       caption: { type: DataTypes.TEXT, allowNull: true },
-      mediaUrl: { type: DataTypes.TEXT, allowNull: true, field: 'media_url' },
+      mediaUrls: { type: DataTypes.JSON, allowNull: true, field: 'media_urls' },
+      mediaType: { type: DataTypes.ENUM('image', 'video'), allowNull: true, field: 'media_type' },
       status: {
         type: DataTypes.ENUM('draft', 'scheduled', 'published', 'failed'),
         allowNull: false,

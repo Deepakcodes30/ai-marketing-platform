@@ -7,18 +7,18 @@ export const socialPostApi = baseApi.injectEndpoints({
       providesTags: ['SocialPost'],
     }),
     createSocialPost: builder.mutation({
-      query: ({ organizationId, ...body }) => ({
+      query: ({ organizationId, formData }) => ({
         url: `/organizations/${organizationId}/social-posts`,
         method: 'POST',
-        body,
+        body: formData,
       }),
       invalidatesTags: ['SocialPost'],
     }),
     updateSocialPost: builder.mutation({
-      query: ({ organizationId, postId, ...body }) => ({
+      query: ({ organizationId, postId, formData }) => ({
         url: `/organizations/${organizationId}/social-posts/${postId}`,
         method: 'PATCH',
-        body,
+        body: formData,
       }),
       invalidatesTags: ['SocialPost'],
     }),

@@ -3,25 +3,55 @@ const { Op } = require('sequelize');
 const { SocialPost, SocialAccount, CalendarEntry } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
+const { isVideoMimeType } = require('../middlewares/upload.middleware');
+const storage = require('./storage');
 const env = require('../config/env');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const GRAPH_BASE = `https://graph.facebook.com/${env.meta.graphApiVersion}`;
 
-const createPost = async (organizationId, userId, data) => {
+// Uploads each file to our own storage (Meta's Content Publishing API
+// fetches media from a public URL, it doesn't accept direct binary
+// uploads through this flow) and returns the resulting URLs in the same
+// order they were uploaded - order matters for a carousel.
+const uploadMediaFiles = async (files) => {
+  if (!files?.length) return { mediaUrls: null, mediaType: null };
+
+  const isVideo = isVideoMimeType(files[0].mimetype);
+  if (isVideo && files.length > 1) {
+    throw new AppError('Only one video can be attached per post - multiple files are only supported for an image carousel.', 400, 'VALIDATION_ERROR');
+  }
+  const allSameKind = files.every((f) => isVideoMimeType(f.mimetype) === isVideo);
+  if (!allSameKind) {
+    throw new AppError('A post can\'t mix images and video - choose one or the other.', 400, 'VALIDATION_ERROR');
+  }
+
+  const urls = [];
+  for (const [i, file] of files.entries()) {
+    const ext = file.mimetype.split('/')[1] || 'bin';
+    const { url } = await storage.saveFile(file.buffer, {
+      folder: 'social-posts',
+      filename: `post-media-${Date.now()}-${i}.${ext}`,
+    });
+    urls.push(url);
+  }
+
+  return { mediaUrls: urls, mediaType: isVideo ? 'video' : 'image' };
+};
+
+const createPost = async (organizationId, userId, data, files) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
-  const account = await SocialAccount.findOne({
-    where: { id: data.socialAccountId, organizationId },
-  });
+  const account = await SocialAccount.findOne({ where: { id: data.socialAccountId, organizationId } });
   if (!account) throw new AppError('Connected account not found.', 404, 'NOT_FOUND');
 
+  const { mediaUrls, mediaType } = await uploadMediaFiles(files);
+
   // Instagram has no concept of a text-only post via the API - every post
-  // requires media. Refusing this up front avoids a confusing failure at
-  // Meta's API later.
-  if (account.platform === 'instagram' && !data.mediaUrl) {
-    throw new AppError('Instagram posts require an image - Meta\'s API has no text-only post type.', 400, 'VALIDATION_ERROR');
+  // requires media.
+  if (account.platform === 'instagram' && !mediaUrls) {
+    throw new AppError('Instagram posts require at least one image or a video - Meta\'s API has no text-only post type.', 400, 'VALIDATION_ERROR');
   }
 
   const post = await SocialPost.create({
@@ -30,7 +60,8 @@ const createPost = async (organizationId, userId, data) => {
     calendarEntryId: data.calendarEntryId || null,
     platform: account.platform,
     caption: data.caption || null,
-    mediaUrl: data.mediaUrl || null,
+    mediaUrls,
+    mediaType,
     scheduledAt: data.scheduledAt || null,
     status: data.scheduledAt ? 'scheduled' : 'draft',
     createdByUserId: userId,
@@ -68,7 +99,7 @@ const listPosts = async (organizationId, userId) => {
   });
 };
 
-const updatePost = async (organizationId, userId, postId, data) => {
+const updatePost = async (organizationId, userId, postId, data, files) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const post = await SocialPost.findOne({ where: { id: postId, organizationId } });
   if (!post) throw new AppError('Post not found.', 404, 'NOT_FOUND');
@@ -76,10 +107,22 @@ const updatePost = async (organizationId, userId, postId, data) => {
     throw new AppError('This post has already been published and cannot be edited.', 400, 'VALIDATION_ERROR');
   }
 
-  const updates = { ...data };
+  const updates = { caption: data.caption };
   if ('scheduledAt' in data) {
+    updates.scheduledAt = data.scheduledAt;
     updates.status = data.scheduledAt ? 'scheduled' : 'draft';
   }
+
+  if (files?.length) {
+    const { mediaUrls, mediaType } = await uploadMediaFiles(files);
+    updates.mediaUrls = mediaUrls;
+    updates.mediaType = mediaType;
+  }
+
+  if (post.platform === 'instagram' && !(updates.mediaUrls || post.mediaUrls)) {
+    throw new AppError('Instagram posts require at least one image or a video.', 400, 'VALIDATION_ERROR');
+  }
+
   await post.update(updates);
   return post;
 };
@@ -107,42 +150,118 @@ const rejectPost = async (organizationId, userId, postId) => {
   return post;
 };
 
+const publishFacebook = async (post, account, accessToken) => {
+  const isCarousel = post.mediaType === 'image' && post.mediaUrls?.length > 1;
+
+  if (post.mediaType === 'video') {
+    const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/videos`, null, {
+      params: { file_url: post.mediaUrls[0], description: post.caption || '', access_token: accessToken },
+    });
+    return response.data.id;
+  }
+
+  if (isCarousel) {
+    // Upload each photo unpublished first to get a photo ID, then
+    // reference all of them in one feed post via attached_media - this is
+    // Facebook's real (documented) multi-photo post pattern, distinct
+    // from Instagram's carousel container approach below.
+    const photoIds = [];
+    for (const url of post.mediaUrls) {
+      const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/photos`, null, {
+        params: { url, published: false, access_token: accessToken },
+      });
+      photoIds.push(response.data.id);
+    }
+    const attachedMedia = photoIds.map((id) => ({ media_fbid: id }));
+    const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/feed`, null, {
+      params: {
+        message: post.caption || '',
+        attached_media: JSON.stringify(attachedMedia),
+        access_token: accessToken,
+      },
+    });
+    return response.data.id;
+  }
+
+  if (post.mediaType === 'image') {
+    const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/photos`, null, {
+      params: { url: post.mediaUrls[0], caption: post.caption || '', access_token: accessToken },
+    });
+    return response.data.post_id || response.data.id;
+  }
+
+  const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/feed`, null, {
+    params: { message: post.caption || '', access_token: accessToken },
+  });
+  return response.data.id;
+};
+
+const publishInstagram = async (post, account, accessToken) => {
+  const isCarousel = post.mediaType === 'image' && post.mediaUrls.length > 1;
+
+  if (post.mediaType === 'video') {
+    const createResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media`, null, {
+      params: {
+        video_url: post.mediaUrls[0],
+        media_type: 'REELS',
+        caption: post.caption || '',
+        access_token: accessToken,
+      },
+    });
+    const publishResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media_publish`, null, {
+      params: { creation_id: createResponse.data.id, access_token: accessToken },
+    });
+    return publishResponse.data.id;
+  }
+
+  if (isCarousel) {
+    // Each image first becomes its own unpublished item container, then a
+    // parent CAROUSEL container references them all in order via
+    // "children" - Meta's real, documented (and only) way to build an IG
+    // carousel, distinct from a single image post below.
+    const itemIds = [];
+    for (const url of post.mediaUrls) {
+      const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media`, null, {
+        params: { image_url: url, is_carousel_item: true, access_token: accessToken },
+      });
+      itemIds.push(response.data.id);
+    }
+    const carouselResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media`, null, {
+      params: {
+        media_type: 'CAROUSEL',
+        children: itemIds.join(','),
+        caption: post.caption || '',
+        access_token: accessToken,
+      },
+    });
+    const publishResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media_publish`, null, {
+      params: { creation_id: carouselResponse.data.id, access_token: accessToken },
+    });
+    return publishResponse.data.id;
+  }
+
+  const createResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media`, null, {
+    params: { image_url: post.mediaUrls[0], caption: post.caption || '', access_token: accessToken },
+  });
+  const publishResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media_publish`, null, {
+    params: { creation_id: createResponse.data.id, access_token: accessToken },
+  });
+  return publishResponse.data.id;
+};
+
 // The actual Meta publish call. Accurate per Meta's real documented Graph
-// API shapes, but untested from this environment - no network route to
-// Meta's servers, same situation as every OAuth/Graph call in Step 26.
-// Instagram is genuinely a two-step process (create a media container,
-// then publish it) - not a simplification, that's really how it works.
+// API shapes for every combination (single image, image carousel, video/
+// Reel) on both platforms, but untested from this environment - no
+// network route to Meta's servers, same situation as every OAuth/Graph
+// call in Step 26/27.
 const publishToMeta = async (post) => {
   const account = await SocialAccount.unscoped().findByPk(post.socialAccountId);
   if (!account) throw new Error('Connected account no longer exists.');
 
   const accessToken = decrypt(account.accessToken);
 
-  if (post.platform === 'facebook') {
-    if (post.mediaUrl) {
-      const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/photos`, null, {
-        params: { url: post.mediaUrl, caption: post.caption || '', access_token: accessToken },
-      });
-      return response.data.post_id || response.data.id;
-    }
-    const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/feed`, null, {
-      params: { message: post.caption || '', access_token: accessToken },
-    });
-    return response.data.id;
-  }
-
-  if (post.platform === 'instagram') {
-    const createResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media`, null, {
-      params: { image_url: post.mediaUrl, caption: post.caption || '', access_token: accessToken },
-    });
-    const creationId = createResponse.data.id;
-
-    const publishResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media_publish`, null, {
-      params: { creation_id: creationId, access_token: accessToken },
-    });
-    return publishResponse.data.id;
-  }
-
+  if (post.platform === 'facebook') return publishFacebook(post, account, accessToken);
+  if (post.platform === 'instagram') return publishInstagram(post, account, accessToken);
   throw new Error(`Unsupported platform: ${post.platform}`);
 };
 

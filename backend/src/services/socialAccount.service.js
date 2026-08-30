@@ -51,7 +51,14 @@ const buildAuthUrl = async (organizationId, userId) => {
   }
 
   const state = signState({ organizationId, userId });
-  const scopes = ['pages_show_list', 'pages_read_engagement', 'instagram_basic', 'business_management'];
+  const scopes = [
+    'pages_show_list',
+    'pages_read_engagement',
+    'pages_manage_posts', // required to actually publish to a Facebook Page, not just read it
+    'instagram_basic',
+    'instagram_content_publish', // required to actually publish to Instagram - confirmed missing by a real Meta error
+    'business_management',
+  ];
 
   const params = new URLSearchParams({
     client_id: env.meta.appId,
