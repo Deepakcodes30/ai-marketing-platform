@@ -71,6 +71,7 @@ const NAV_GROUPS = [
     items: [
       { href: '/social-accounts', label: 'Connected Accounts' },
       { href: '/scheduler', label: 'Scheduler' },
+      { href: '/inbox', label: 'Inbox' },
     ],
   },
   {

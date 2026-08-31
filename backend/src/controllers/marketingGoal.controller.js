@@ -42,4 +42,14 @@ const addCheckin = catchAsync(async (req, res) => {
   return success(res, { goal }, null, 201);
 });
 
-module.exports = { create, list, getOne, update, remove, addCheckin };
+const addAutoCheckin = catchAsync(async (req, res) => {
+  const goal = await marketingGoalService.addAutoCheckinFromEngagement(
+    req.params.organizationId,
+    req.user.id,
+    req.params.goalId,
+    req.body.periodDays
+  );
+  return success(res, { goal }, null, 201);
+});
+
+module.exports = { create, list, getOne, update, remove, addCheckin, addAutoCheckin };

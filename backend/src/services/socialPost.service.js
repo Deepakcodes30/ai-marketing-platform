@@ -1,6 +1,6 @@
-const axios = require('axios');
 const { Op } = require('sequelize');
-const { SocialPost, SocialAccount, CalendarEntry } = require('../models');
+const axios = require('axios');
+const { SocialPost, SocialAccount, CalendarEntry, Creative, Carousel, Video, Caption } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { isVideoMimeType } = require('../middlewares/upload.middleware');
@@ -10,6 +10,42 @@ const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const GRAPH_BASE = `https://graph.facebook.com/${env.meta.graphApiVersion}`;
+
+// Pulls media from an EXISTING AI-generated Creative/Carousel/Video instead
+// of requiring a fresh upload - closes the loop where Creative Studio
+// generates real content that previously had no path into the Scheduler
+// except downloading and re-uploading the same files.
+const resolveMediaFromSource = async (organizationId, sourceType, sourceId) => {
+  if (sourceType === 'creative') {
+    const creative = await Creative.findOne({ where: { id: sourceId, organizationId } });
+    if (!creative) throw new AppError('Creative not found.', 404, 'NOT_FOUND');
+    if (creative.status !== 'completed' || !creative.imageUrl) {
+      throw new AppError('This creative has no completed image yet.', 400, 'VALIDATION_ERROR');
+    }
+    return { mediaUrls: [creative.imageUrl], mediaType: 'image' };
+  }
+
+  if (sourceType === 'carousel') {
+    const carousel = await Carousel.findOne({ where: { id: sourceId, organizationId } });
+    if (!carousel) throw new AppError('Carousel not found.', 404, 'NOT_FOUND');
+    if (carousel.status !== 'completed' || !carousel.coverImageUrl) {
+      throw new AppError('This carousel has no completed slides yet.', 400, 'VALIDATION_ERROR');
+    }
+    const urls = [carousel.coverImageUrl, ...(carousel.slides || []).map((s) => s.imageUrl)].filter(Boolean);
+    return { mediaUrls: urls, mediaType: 'image' };
+  }
+
+  if (sourceType === 'video') {
+    const video = await Video.findOne({ where: { id: sourceId, organizationId } });
+    if (!video) throw new AppError('Video not found.', 404, 'NOT_FOUND');
+    if (video.status !== 'completed' || !video.videoUrl) {
+      throw new AppError('This video has not finished generating yet.', 400, 'VALIDATION_ERROR');
+    }
+    return { mediaUrls: [video.videoUrl], mediaType: 'video' };
+  }
+
+  throw new AppError(`Unknown media source type: ${sourceType}`, 400, 'VALIDATION_ERROR');
+};
 
 // Uploads each file to our own storage (Meta's Content Publishing API
 // fetches media from a public URL, it doesn't accept direct binary
@@ -46,7 +82,13 @@ const createPost = async (organizationId, userId, data, files) => {
   const account = await SocialAccount.findOne({ where: { id: data.socialAccountId, organizationId } });
   if (!account) throw new AppError('Connected account not found.', 404, 'NOT_FOUND');
 
-  const { mediaUrls, mediaType } = await uploadMediaFiles(files);
+  let mediaUrls;
+  let mediaType;
+  if (data.sourceType && data.sourceId) {
+    ({ mediaUrls, mediaType } = await resolveMediaFromSource(organizationId, data.sourceType, data.sourceId));
+  } else {
+    ({ mediaUrls, mediaType } = await uploadMediaFiles(files));
+  }
 
   // Instagram has no concept of a text-only post via the API - every post
   // requires media.
@@ -83,11 +125,42 @@ const createFromCalendarEntry = async (organizationId, userId, calendarEntryId, 
   const captionParts = [entry.hook, entry.contentConcept, entry.cta].filter(Boolean);
   if (entry.hashtags?.length) captionParts.push(entry.hashtags.join(' '));
 
-  return createPost(organizationId, userId, {
+  const post = await createPost(organizationId, userId, {
     socialAccountId,
     calendarEntryId: entry.id,
     caption: captionParts.join('\n\n'),
   });
+  // Inherit the plan's existing approval decision rather than resetting to
+  // pending - if the plan was already approved, requiring a second,
+  // redundant approval on the resulting post serves no one.
+  if (entry.approvalStatus === 'approved') {
+    await post.update({ approvalStatus: 'approved' });
+  }
+  return post;
+};
+
+// Same bridge for Step 19's Captions - an entire phase exists to write
+// platform-native copy, but it had no path into the Scheduler beyond
+// manually retyping the text.
+const createFromCaption = async (organizationId, userId, captionId, socialAccountId, scheduledAt) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+
+  const caption = await Caption.findOne({ where: { id: captionId, organizationId } });
+  if (!caption) throw new AppError('Caption not found.', 404, 'NOT_FOUND');
+
+  const account = await SocialAccount.findOne({ where: { id: socialAccountId, organizationId } });
+  if (!account) throw new AppError('Connected account not found.', 404, 'NOT_FOUND');
+
+  if (caption.platform !== account.platform) {
+    throw new AppError(
+      `This caption was written for ${caption.platform}, not ${account.platform} - captions are platform-native, so pick a matching account or a different caption.`,
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+
+  const text = caption.hashtags?.length ? `${caption.text}\n\n${caption.hashtags.join(' ')}` : caption.text;
+  return createPost(organizationId, userId, { socialAccountId, caption: text, scheduledAt });
 };
 
 const listPosts = async (organizationId, userId) => {
@@ -139,6 +212,9 @@ const approvePost = async (organizationId, userId, postId) => {
   const post = await SocialPost.findOne({ where: { id: postId, organizationId } });
   if (!post) throw new AppError('Post not found.', 404, 'NOT_FOUND');
   await post.update({ approvalStatus: 'approved' });
+  if (post.calendarEntryId) {
+    await CalendarEntry.update({ approvalStatus: 'approved' }, { where: { id: post.calendarEntryId } });
+  }
   return post;
 };
 
@@ -147,6 +223,9 @@ const rejectPost = async (organizationId, userId, postId) => {
   const post = await SocialPost.findOne({ where: { id: postId, organizationId } });
   if (!post) throw new AppError('Post not found.', 404, 'NOT_FOUND');
   await post.update({ approvalStatus: 'rejected' });
+  if (post.calendarEntryId) {
+    await CalendarEntry.update({ approvalStatus: 'rejected' }, { where: { id: post.calendarEntryId } });
+  }
   return post;
 };
 
@@ -265,6 +344,19 @@ const publishToMeta = async (post) => {
   throw new Error(`Unsupported platform: ${post.platform}`);
 };
 
+// If this post was spawned from a Calendar Entry, reflect the real
+// outcome back on the plan - otherwise the calendar silently stays on
+// "planned" forever even after the content actually goes out, which is
+// exactly the kind of drift a "plan" and its "execution" shouldn't have.
+const syncCalendarEntryOnPublish = async (post) => {
+  if (!post.calendarEntryId) return;
+  try {
+    await CalendarEntry.update({ status: 'published' }, { where: { id: post.calendarEntryId } });
+  } catch (err) {
+    console.error(`[socialPost] failed to sync calendar entry ${post.calendarEntryId} after publish:`, err.message);
+  }
+};
+
 const publishNow = async (organizationId, userId, postId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const post = await SocialPost.findOne({ where: { id: postId, organizationId } });
@@ -276,6 +368,7 @@ const publishNow = async (organizationId, userId, postId) => {
   try {
     const platformPostId = await publishToMeta(post);
     await post.update({ status: 'published', publishedAt: new Date(), platformPostId, errorMessage: null });
+    await syncCalendarEntryOnPublish(post);
     return post;
   } catch (err) {
     const message = err.response?.data?.error?.message || err.message || 'Unknown error';
@@ -302,6 +395,7 @@ const autoPublishDuePost = async (post) => {
   try {
     const platformPostId = await publishToMeta(post);
     await post.update({ status: 'published', publishedAt: new Date(), platformPostId, errorMessage: null });
+    await syncCalendarEntryOnPublish(post);
     console.log(`[socialPost] auto-published post ${post.id} (${post.platform})`);
   } catch (err) {
     const message = err.response?.data?.error?.message || err.message || 'Unknown error';
@@ -313,6 +407,7 @@ const autoPublishDuePost = async (post) => {
 module.exports = {
   createPost,
   createFromCalendarEntry,
+  createFromCaption,
   listPosts,
   updatePost,
   deletePost,

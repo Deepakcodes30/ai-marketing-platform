@@ -55,8 +55,12 @@ const buildAuthUrl = async (organizationId, userId) => {
     'pages_show_list',
     'pages_read_engagement',
     'pages_manage_posts', // required to actually publish to a Facebook Page, not just read it
+    'pages_read_user_content', // required to read comments on Facebook posts (Step 28)
+    'pages_messaging', // required to read Facebook Messenger conversations (Step 28)
     'instagram_basic',
     'instagram_content_publish', // required to actually publish to Instagram - confirmed missing by a real Meta error
+    'instagram_manage_comments', // required to read comments on Instagram media (Step 28)
+    'instagram_manage_messages', // required to read Instagram Direct conversations (Step 28)
     'business_management',
   ];
 
@@ -66,6 +70,11 @@ const buildAuthUrl = async (organizationId, userId) => {
     scope: scopes.join(','),
     state,
     response_type: 'code',
+    // Without this, Meta silently reuses a previous grant and skips
+    // re-prompting for newly added permissions if the person already
+    // approved the app once before - the exact reason a scope change
+    // doesn't take effect just by reconnecting, unless this is set.
+    auth_type: 'rerequest',
   });
 
   return `https://www.facebook.com/${env.meta.graphApiVersion}/dialog/oauth?${params.toString()}`;

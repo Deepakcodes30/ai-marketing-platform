@@ -14,6 +14,14 @@ export const socialPostApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['SocialPost'],
     }),
+    createSocialPostFromCaption: builder.mutation({
+      query: ({ organizationId, captionId, socialAccountId, scheduledAt }) => ({
+        url: `/organizations/${organizationId}/social-posts/from-caption/${captionId}`,
+        method: 'POST',
+        body: { socialAccountId, scheduledAt },
+      }),
+      invalidatesTags: ['SocialPost'],
+    }),
     updateSocialPost: builder.mutation({
       query: ({ organizationId, postId, formData }) => ({
         url: `/organizations/${organizationId}/social-posts/${postId}`,
@@ -56,6 +64,7 @@ export const socialPostApi = baseApi.injectEndpoints({
 export const {
   useGetSocialPostsQuery,
   useCreateSocialPostMutation,
+  useCreateSocialPostFromCaptionMutation,
   useUpdateSocialPostMutation,
   useApproveSocialPostMutation,
   useRejectSocialPostMutation,

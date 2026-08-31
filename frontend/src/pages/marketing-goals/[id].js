@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux';
 import {
   useGetMarketingGoalQuery,
   useAddGoalCheckinMutation,
+  useAddAutoGoalCheckinMutation,
   useDeleteMarketingGoalMutation,
 } from '../../store/api/marketingGoalApi';
 import { useGetOrganizationQuery } from '../../store/api/organizationApi';
@@ -60,6 +61,7 @@ export default function MarketingGoalDetailPage() {
   );
   const { data: orgData } = useGetOrganizationQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const [addCheckin, { isLoading: adding, error: addError }] = useAddGoalCheckinMutation();
+  const [addAutoCheckin, { isLoading: autoAdding, error: autoAddError }] = useAddAutoGoalCheckinMutation();
   const [deleteGoal, { isLoading: deleting }] = useDeleteMarketingGoalMutation();
 
   if (authLoading || workspaceLoading || goalLoading || !data) {
@@ -149,6 +151,23 @@ export default function MarketingGoalDetailPage() {
               Log check-in
             </Button>
           </form>
+
+          {goal.metric === 'engagement' && (
+            <div className="mt-4 border-t border-gray-100 pt-4">
+              <p className="mb-2 text-xs text-gray-500">
+                Or record real numbers straight from your Social Inbox (comments + messages, last 30 days) instead of typing a guess.
+              </p>
+              <FormError message={autoAddError?.data?.message} />
+              <button
+                type="button"
+                onClick={() => addAutoCheckin({ organizationId: activeOrganizationId, goalId: id, periodDays: 30 })}
+                disabled={autoAdding}
+                className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50"
+              >
+                Auto check-in from real Inbox data
+              </button>
+            </div>
+          )}
         </section>
 
         <section className="rounded-2xl bg-white p-6 shadow-sm">

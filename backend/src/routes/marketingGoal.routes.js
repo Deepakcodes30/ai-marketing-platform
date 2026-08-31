@@ -19,5 +19,6 @@ router.post(
   validate(createCheckinSchema),
   controller.addCheckin
 );
+router.post('/:organizationId/marketing-goals/:goalId/auto-checkin', controller.addAutoCheckin);
 
 module.exports = router;

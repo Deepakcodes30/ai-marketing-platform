@@ -10,6 +10,10 @@ import {
   useDeleteSocialPostMutation,
 } from '../../store/api/socialPostApi';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
+import { useGetCreativesQuery } from '../../store/api/creativeApi';
+import { useGetCarouselsQuery } from '../../store/api/carouselApi';
+import { useGetVideosQuery } from '../../store/api/videoApi';
+import { useGetCaptionsQuery } from '../../store/api/captionApi';
 import AppLayout from '../../components/layout/AppLayout';
 import TextArea from '../../components/common/TextArea';
 import SelectField from '../../components/common/SelectField';
@@ -244,6 +248,71 @@ function PostCard({ post, organizationId }) {
   );
 }
 
+// Picks an existing AI-generated Creative/Carousel/Video instead of a
+// fresh upload - the whole point being that Creative Studio's output
+// shouldn't need downloading and re-uploading just to post it.
+function ExistingMediaPicker({ organizationId, sourceType, setSourceType, sourceId, setSourceId }) {
+  const { data: creativesData } = useGetCreativesQuery(organizationId, { skip: sourceType !== 'creative' });
+  const { data: carouselsData } = useGetCarouselsQuery(organizationId, { skip: sourceType !== 'carousel' });
+  const { data: videosData } = useGetVideosQuery(organizationId, { skip: sourceType !== 'video' });
+
+  const items =
+    sourceType === 'creative'
+      ? (creativesData?.creatives || []).filter((c) => c.status === 'completed')
+      : sourceType === 'carousel'
+        ? (carouselsData?.carousels || []).filter((c) => c.status === 'completed')
+        : sourceType === 'video'
+          ? (videosData?.videos || []).filter((v) => v.status === 'completed')
+          : [];
+
+  const thumbnailFor = (item) =>
+    sourceType === 'creative' ? item.imageUrl : sourceType === 'carousel' ? item.coverImageUrl : null;
+  const labelFor = (item) => item.prompt || item.topic || `#${item.id}`;
+
+  return (
+    <div className="rounded-xl bg-gray-50 p-4">
+      <div className="flex gap-2">
+        {['creative', 'carousel', 'video'].map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => {
+              setSourceType(t);
+              setSourceId('');
+            }}
+            className={`rounded-full px-3 py-1 text-xs font-medium capitalize transition ${sourceType === t ? 'bg-primary-500 text-white' : 'bg-white text-gray-500'}`}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {items.length === 0 ? (
+        <p className="mt-3 text-xs text-gray-400">No completed {sourceType}s yet.</p>
+      ) : (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {items.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setSourceId(String(item.id))}
+              className={`flex flex-col items-center gap-1 rounded-lg p-1.5 ${String(item.id) === sourceId ? 'ring-2 ring-primary-500' : 'ring-1 ring-gray-200'}`}
+            >
+              {thumbnailFor(item) ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={thumbnailFor(item)} alt="" className="h-16 w-16 rounded object-cover" />
+              ) : (
+                <div className="flex h-16 w-16 items-center justify-center rounded bg-gray-200 text-2xl">🎬</div>
+              )}
+              <span className="max-w-[70px] truncate text-[10px] text-gray-500">{labelFor(item)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function SchedulerPage() {
   const { isLoading: authLoading } = useAuthGuard();
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
@@ -253,11 +322,16 @@ export default function SchedulerPage() {
   const [caption, setCaption] = useState('');
   const [scheduledAt, setScheduledAt] = useState('');
   const [files, setFiles] = useState([]);
+  const [mediaMode, setMediaMode] = useState('upload'); // 'upload' | 'existing'
+  const [sourceType, setSourceType] = useState('creative');
+  const [sourceId, setSourceId] = useState('');
+  const [captionPickerId, setCaptionPickerId] = useState('');
 
   const { data: postsData, isLoading: postsLoading } = useGetSocialPostsQuery(activeOrganizationId, {
     skip: !activeOrganizationId,
   });
   const { data: accountsData } = useGetSocialAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const { data: captionsData } = useGetCaptionsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const [createPost, { isLoading: creating, error: createError }] = useCreateSocialPostMutation();
 
   if (authLoading || workspaceLoading || postsLoading) {
@@ -271,6 +345,7 @@ export default function SchedulerPage() {
   const posts = postsData?.posts || [];
   const accounts = (accountsData?.accounts || []).filter((a) => a.status === 'connected');
   const selectedAccount = accounts.find((a) => String(a.id) === socialAccountId);
+  const matchingCaptions = (captionsData?.captions || []).filter((c) => c.platform === selectedAccount?.platform);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -278,12 +353,20 @@ export default function SchedulerPage() {
     formData.append('socialAccountId', socialAccountId);
     formData.append('caption', caption);
     if (scheduledAt) formData.append('scheduledAt', new Date(scheduledAt).toISOString());
-    files.forEach((f) => formData.append('media', f));
+
+    if (mediaMode === 'existing' && sourceId) {
+      formData.append('sourceType', sourceType);
+      formData.append('sourceId', sourceId);
+    } else {
+      files.forEach((f) => formData.append('media', f));
+    }
 
     await createPost({ organizationId: activeOrganizationId, formData });
     setCaption('');
     setScheduledAt('');
     setFiles([]);
+    setSourceId('');
+    setCaptionPickerId('');
   };
 
   return (
@@ -324,9 +407,59 @@ export default function SchedulerPage() {
               />
             </div>
 
+            {matchingCaptions.length > 0 && (
+              <div className="w-72">
+                <SelectField
+                  id="captionPicker"
+                  label="Use a saved caption (optional)"
+                  options={['None', ...matchingCaptions.map((c) => c.topic || c.text.slice(0, 40))]}
+                  value={captionPickerId ? matchingCaptions.find((c) => String(c.id) === captionPickerId)?.topic || '' : 'None'}
+                  onChange={(e) => {
+                    if (e.target.value === 'None') {
+                      setCaptionPickerId('');
+                      return;
+                    }
+                    const match = matchingCaptions.find((c) => (c.topic || c.text.slice(0, 40)) === e.target.value);
+                    if (match) {
+                      setCaptionPickerId(String(match.id));
+                      const text = match.hashtags?.length ? `${match.text}\n\n${match.hashtags.join(' ')}` : match.text;
+                      setCaption(text);
+                    }
+                  }}
+                />
+              </div>
+            )}
+
             <TextArea id="caption" label="Caption" rows={3} value={caption} onChange={(e) => setCaption(e.target.value)} />
 
-            <MediaPicker files={files} setFiles={setFiles} isInstagram={selectedAccount?.platform === 'instagram'} />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setMediaMode('upload')}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${mediaMode === 'upload' ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500'}`}
+              >
+                Upload new files
+              </button>
+              <button
+                type="button"
+                onClick={() => setMediaMode('existing')}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${mediaMode === 'existing' ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500'}`}
+              >
+                Use existing content
+              </button>
+            </div>
+
+            {mediaMode === 'upload' ? (
+              <MediaPicker files={files} setFiles={setFiles} isInstagram={selectedAccount?.platform === 'instagram'} />
+            ) : (
+              <ExistingMediaPicker
+                organizationId={activeOrganizationId}
+                sourceType={sourceType}
+                setSourceType={setSourceType}
+                sourceId={sourceId}
+                setSourceId={setSourceId}
+              />
+            )}
 
             <div className="w-64">
               <label htmlFor="scheduledAt" className="mb-1 block text-sm font-medium text-gray-700">

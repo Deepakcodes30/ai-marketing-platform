@@ -22,6 +22,17 @@ const createFromCalendar = catchAsync(async (req, res) => {
   return success(res, { post }, null, 201);
 });
 
+const createFromCaption = catchAsync(async (req, res) => {
+  const post = await socialPostService.createFromCaption(
+    req.params.organizationId,
+    req.user.id,
+    req.params.captionId,
+    req.body.socialAccountId,
+    req.body.scheduledAt
+  );
+  return success(res, { post }, null, 201);
+});
+
 const update = catchAsync(async (req, res) => {
   const post = await socialPostService.updatePost(req.params.organizationId, req.user.id, req.params.postId, req.body, req.files);
   return success(res, { post });
@@ -47,4 +58,4 @@ const publishNow = catchAsync(async (req, res) => {
   return success(res, { post });
 });
 
-module.exports = { list, create, createFromCalendar, update, remove, approve, reject, publishNow };
+module.exports = { list, create, createFromCalendar, createFromCaption, update, remove, approve, reject, publishNow };

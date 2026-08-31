@@ -75,6 +75,7 @@ export const baseApi = createApi({
     'Video',
     'SocialAccount',
     'SocialPost',
+    'InboxItem',
   ],
   endpoints: () => ({}),
 });

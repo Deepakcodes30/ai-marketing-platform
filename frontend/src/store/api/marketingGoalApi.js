@@ -33,6 +33,14 @@ export const marketingGoalApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: (result, error, { goalId }) => [{ type: 'MarketingGoal', id: goalId }, 'MarketingGoal'],
     }),
+    addAutoGoalCheckin: builder.mutation({
+      query: ({ organizationId, goalId, periodDays }) => ({
+        url: `/organizations/${organizationId}/marketing-goals/${goalId}/auto-checkin`,
+        method: 'POST',
+        body: { periodDays },
+      }),
+      invalidatesTags: (result, error, { goalId }) => [{ type: 'MarketingGoal', id: goalId }, 'MarketingGoal'],
+    }),
   }),
 });
 
@@ -42,4 +50,5 @@ export const {
   useCreateMarketingGoalMutation,
   useDeleteMarketingGoalMutation,
   useAddGoalCheckinMutation,
+  useAddAutoGoalCheckinMutation,
 } = marketingGoalApi;

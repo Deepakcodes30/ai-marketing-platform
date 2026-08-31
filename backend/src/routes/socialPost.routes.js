@@ -17,6 +17,7 @@ router.post(
   controller.create
 );
 router.post('/:organizationId/social-posts/from-calendar/:calendarEntryId', controller.createFromCalendar);
+router.post('/:organizationId/social-posts/from-caption/:captionId', controller.createFromCaption);
 
 router.patch(
   '/:organizationId/social-posts/:postId',

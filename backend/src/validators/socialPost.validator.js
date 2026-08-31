@@ -5,6 +5,8 @@ const createSocialPostSchema = Joi.object({
   calendarEntryId: Joi.number().integer().allow(null, ''),
   caption: Joi.string().max(3000).allow('', null),
   scheduledAt: Joi.date().iso().allow(null, ''),
+  sourceType: Joi.string().valid('creative', 'carousel', 'video').allow('', null),
+  sourceId: Joi.number().integer().allow('', null),
 });
 
 const updateSocialPostSchema = Joi.object({
