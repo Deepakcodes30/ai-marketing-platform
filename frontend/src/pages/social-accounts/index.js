@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import {
   useGetSocialAccountsQuery,
+  useCaptureFollowerSnapshotsMutation,
   useGetConnectUrlMutation,
   usePauseSocialAccountMutation,
   useResumeSocialAccountMutation,
@@ -129,6 +130,8 @@ export default function SocialAccountsPage() {
     skip: !activeOrganizationId,
   });
   const [getConnectUrl, { isLoading: connecting, error: connectError }] = useGetConnectUrlMutation();
+  const [captureSnapshots, { isLoading: capturing }] = useCaptureFollowerSnapshotsMutation();
+  const [snapshotMessage, setSnapshotMessage] = useState(null);
 
   useEffect(() => {
     if (!router.isReady) return;
@@ -162,11 +165,41 @@ export default function SocialAccountsPage() {
     }
   };
 
+  const handleCaptureSnapshots = async () => {
+    const result = await captureSnapshots(activeOrganizationId);
+    if (result.data) {
+      setSnapshotMessage(
+        result.data.capturedCount > 0
+          ? `Captured current follower counts for ${result.data.capturedCount} of ${result.data.accountsChecked} account(s).`
+          : `Couldn't reach ${result.data.accountsChecked} account(s) right now — check back shortly.`
+      );
+    }
+  };
+
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Social account connections</h1>
-      <p className="mt-1 text-base text-gray-500">Facebook and Instagram, where Meta's APIs permit.</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="font-display text-2xl font-bold text-ink-900">Social account connections</h1>
+          <p className="mt-1 text-base text-gray-500">Facebook and Instagram, where Meta's APIs permit.</p>
+        </div>
+        {accounts.some((a) => a.status === 'connected') && (
+          <button
+            type="button"
+            onClick={handleCaptureSnapshots}
+            disabled={capturing}
+            className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50"
+          >
+            Capture follower counts now
+          </button>
+        )}
+      </div>
       <Notice message="Facebook and Instagram connect through the same step — an Instagram account can only be reached via its linked Facebook Page, so clicking Connect on either one goes through the same Facebook login." />
+      {snapshotMessage && (
+        <div className="mt-3">
+          <Notice message={snapshotMessage} />
+        </div>
+      )}
 
       {bannerMessage && (
         <div className="mt-4">

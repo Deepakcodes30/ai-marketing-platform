@@ -3,6 +3,7 @@ const env = require('./config/env');
 const { sequelize } = require('./models');
 const { startAutoPublishScheduler } = require('./services/socialPost.scheduler');
 const { startInboxScheduler } = require('./services/inbox.scheduler');
+const { startSocialGrowthScheduler } = require('./services/socialGrowth.scheduler');
 
 const start = async () => {
   try {
@@ -15,6 +16,7 @@ const start = async () => {
 
     startAutoPublishScheduler();
     startInboxScheduler();
+    startSocialGrowthScheduler();
   } catch (err) {
     console.error('Unable to start server:', err);
     process.exit(1);

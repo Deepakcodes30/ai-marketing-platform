@@ -43,7 +43,7 @@ const addCheckin = catchAsync(async (req, res) => {
 });
 
 const addAutoCheckin = catchAsync(async (req, res) => {
-  const goal = await marketingGoalService.addAutoCheckinFromEngagement(
+  const goal = await marketingGoalService.addAutoCheckin(
     req.params.organizationId,
     req.user.id,
     req.params.goalId,

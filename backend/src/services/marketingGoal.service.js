@@ -1,5 +1,6 @@
 const { MarketingGoal, MarketingGoalCheckin, InboxItem } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
+const { getFollowerGrowth } = require('./socialGrowth.service');
 const AppError = require('../errors/AppError');
 const { Op } = require('sequelize');
 
@@ -64,35 +65,51 @@ const addCheckin = async (organizationId, userId, goalId, data) => {
 // something already fetched) plus a snapshot history to show growth over
 // time, not just a point-in-time number, so it stays a manual metric for
 // now rather than being half-wired.
-const addAutoCheckinFromEngagement = async (organizationId, userId, goalId, periodDays = 30) => {
+const addAutoCheckin = async (organizationId, userId, goalId, periodDays = 30) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const goal = await MarketingGoal.findOne({ where: { id: goalId, organizationId } });
   if (!goal) throw new AppError('Goal not found.', 404, 'NOT_FOUND');
-  if (goal.metric !== 'engagement') {
+
+  let actualValue;
+  let note;
+
+  if (goal.metric === 'engagement') {
+    const since = new Date(Date.now() - periodDays * 24 * 60 * 60 * 1000);
+    actualValue = await InboxItem.count({
+      where: {
+        organizationId,
+        type: { [Op.in]: ['comment', 'message'] },
+        receivedAt: { [Op.gte]: since },
+      },
+    });
+    note = `Auto-recorded: ${actualValue} comments/messages received in the last ${periodDays} days (from Social Inbox).`;
+  } else if (goal.metric === 'social_growth') {
+    const result = await getFollowerGrowth(organizationId, periodDays);
+    if (result.accountsWithData === 0) {
+      throw new AppError(
+        'No follower history yet - snapshots are captured daily starting from when an account is connected, so there\'s nothing to compare against yet. Check back after at least one day.',
+        400,
+        'VALIDATION_ERROR'
+      );
+    }
+    actualValue = result.growth;
+    note = `Auto-recorded: ${result.growth >= 0 ? '+' : ''}${result.growth} followers across ${result.accountsWithData} connected account(s) over the last ${periodDays} days (${result.previousTotal} → ${result.currentTotal}).`;
+  } else {
     throw new AppError(
-      'Auto check-in from real data is only available for the "engagement" metric right now - other metrics still need a manual check-in.',
+      'Auto check-in from real data is only available for "engagement" and "social_growth" metrics right now - other metrics still need a manual check-in.',
       400,
       'VALIDATION_ERROR'
     );
   }
 
-  const since = new Date(Date.now() - periodDays * 24 * 60 * 60 * 1000);
-  const count = await InboxItem.count({
-    where: {
-      organizationId,
-      type: { [Op.in]: ['comment', 'message'] },
-      receivedAt: { [Op.gte]: since },
-    },
-  });
-
   await MarketingGoalCheckin.create({
     goalId,
-    actualValue: count,
-    note: `Auto-recorded: ${count} comments/messages received in the last ${periodDays} days (from Social Inbox).`,
+    actualValue,
+    note,
     recordedAt: new Date().toISOString().slice(0, 10),
   });
 
   return MarketingGoal.findOne({ where: { id: goalId, organizationId }, ...withAllCheckins });
 };
 
-module.exports = { createGoal, listGoals, getGoal, updateGoal, deleteGoal, addCheckin, addAutoCheckinFromEngagement };
+module.exports = { createGoal, listGoals, getGoal, updateGoal, deleteGoal, addCheckin, addAutoCheckin };

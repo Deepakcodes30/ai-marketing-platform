@@ -1,6 +1,7 @@
 const catchAsync = require('../utils/catchAsync.util');
 const { success } = require('../utils/apiResponse.util');
 const socialAccountService = require('../services/socialAccount.service');
+const { captureSnapshotsNow } = require('../services/socialGrowth.service');
 const env = require('../config/env');
 
 const list = catchAsync(async (req, res) => {
@@ -50,4 +51,9 @@ const remove = catchAsync(async (req, res) => {
   return success(res, { message: 'Account disconnected.' });
 });
 
-module.exports = { list, getConnectUrl, callback, pause, resume, remove };
+const captureSnapshots = catchAsync(async (req, res) => {
+  const result = await captureSnapshotsNow(req.params.organizationId, req.user.id);
+  return success(res, result);
+});
+
+module.exports = { list, getConnectUrl, callback, pause, resume, remove, captureSnapshots };

@@ -152,10 +152,12 @@ export default function MarketingGoalDetailPage() {
             </Button>
           </form>
 
-          {goal.metric === 'engagement' && (
+          {(goal.metric === 'engagement' || goal.metric === 'social_growth') && (
             <div className="mt-4 border-t border-gray-100 pt-4">
               <p className="mb-2 text-xs text-gray-500">
-                Or record real numbers straight from your Social Inbox (comments + messages, last 30 days) instead of typing a guess.
+                {goal.metric === 'engagement'
+                  ? 'Or record real numbers straight from your Social Inbox (comments + messages, last 30 days) instead of typing a guess.'
+                  : 'Or record real follower growth from your connected accounts (last 30 days) instead of typing a guess.'}
               </p>
               <FormError message={autoAddError?.data?.message} />
               <button
@@ -164,7 +166,7 @@ export default function MarketingGoalDetailPage() {
                 disabled={autoAdding}
                 className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50"
               >
-                Auto check-in from real Inbox data
+                {goal.metric === 'engagement' ? 'Auto check-in from real Inbox data' : 'Auto check-in from real follower counts'}
               </button>
             </div>
           )}

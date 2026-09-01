@@ -6,6 +6,12 @@ export const socialAccountApi = baseApi.injectEndpoints({
       query: (organizationId) => `/organizations/${organizationId}/social-accounts`,
       providesTags: ['SocialAccount'],
     }),
+    captureFollowerSnapshots: builder.mutation({
+      query: (organizationId) => ({
+        url: `/organizations/${organizationId}/social-accounts/capture-snapshots`,
+        method: 'POST',
+      }),
+    }),
     getConnectUrl: builder.mutation({
       query: (organizationId) => `/organizations/${organizationId}/social-accounts/connect-url`,
     }),
@@ -35,6 +41,7 @@ export const socialAccountApi = baseApi.injectEndpoints({
 
 export const {
   useGetSocialAccountsQuery,
+  useCaptureFollowerSnapshotsMutation,
   useGetConnectUrlMutation,
   usePauseSocialAccountMutation,
   useResumeSocialAccountMutation,
