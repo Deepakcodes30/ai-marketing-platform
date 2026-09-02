@@ -1,0 +1,35 @@
+const catchAsync = require('../utils/catchAsync.util');
+const { success } = require('../utils/apiResponse.util');
+const campaignBuilderService = require('../services/campaignBuilder.service');
+
+const generate = catchAsync(async (req, res) => {
+  const draft = await campaignBuilderService.generateDraft(req.params.organizationId, req.user.id, req.body);
+  return success(res, { draft }, null, 201);
+});
+
+const list = catchAsync(async (req, res) => {
+  const drafts = await campaignBuilderService.listDrafts(req.params.organizationId, req.user.id);
+  return success(res, { drafts });
+});
+
+const getOne = catchAsync(async (req, res) => {
+  const draft = await campaignBuilderService.getDraft(req.params.organizationId, req.user.id, req.params.draftId);
+  return success(res, { draft });
+});
+
+const updateAdSet = catchAsync(async (req, res) => {
+  const adSet = await campaignBuilderService.updateAdSet(req.params.organizationId, req.user.id, req.params.adSetId, req.body);
+  return success(res, { adSet });
+});
+
+const reject = catchAsync(async (req, res) => {
+  const draft = await campaignBuilderService.rejectDraft(req.params.organizationId, req.user.id, req.params.draftId);
+  return success(res, { draft });
+});
+
+const approve = catchAsync(async (req, res) => {
+  const draft = await campaignBuilderService.approveDraft(req.params.organizationId, req.user.id, req.params.draftId);
+  return success(res, { draft });
+});
+
+module.exports = { generate, list, getOne, updateAdSet, reject, approve };

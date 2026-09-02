@@ -1,0 +1,65 @@
+const catchAsync = require('../utils/catchAsync.util');
+const { success } = require('../utils/apiResponse.util');
+const metaAdsService = require('../services/metaAds.service');
+const env = require('../config/env');
+
+const getConnectUrl = catchAsync(async (req, res) => {
+  const url = metaAdsService.buildAuthUrl(req.params.organizationId, req.user.id);
+  return success(res, { url });
+});
+
+// Public - Meta calls this directly, not the logged-in browser session.
+const callback = catchAsync(async (req, res) => {
+  const { code, state, error } = req.query;
+  if (error) {
+    return res.redirect(`${env.clientUrl}/meta-ads?error=${encodeURIComponent(error)}`);
+  }
+  try {
+    await metaAdsService.handleCallback(code, state);
+    return res.redirect(`${env.clientUrl}/meta-ads?connected=1`);
+  } catch (err) {
+    return res.redirect(`${env.clientUrl}/meta-ads?error=${encodeURIComponent(err.message)}`);
+  }
+});
+
+const list = catchAsync(async (req, res) => {
+  const adAccounts = await metaAdsService.listAdAccounts(req.params.organizationId, req.user.id);
+  return success(res, { adAccounts });
+});
+
+const disconnect = catchAsync(async (req, res) => {
+  const adAccount = await metaAdsService.disconnectAdAccount(req.params.organizationId, req.user.id, req.params.adAccountId);
+  return success(res, { adAccount });
+});
+
+const syncNow = catchAsync(async (req, res) => {
+  const result = await metaAdsService.syncNow(req.params.organizationId, req.user.id);
+  return success(res, result);
+});
+
+const listCampaigns = catchAsync(async (req, res) => {
+  const campaigns = await metaAdsService.listCampaigns(req.params.organizationId, req.user.id);
+  return success(res, { campaigns });
+});
+
+const getCampaign = catchAsync(async (req, res) => {
+  const campaign = await metaAdsService.getCampaignDetail(req.params.organizationId, req.user.id, req.params.campaignId);
+  return success(res, { campaign });
+});
+
+const listAudiences = catchAsync(async (req, res) => {
+  const audiences = await metaAdsService.listAudiences(req.params.organizationId, req.user.id);
+  return success(res, { audiences });
+});
+
+const getDashboard = catchAsync(async (req, res) => {
+  const summary = await metaAdsService.getDashboardSummary(req.params.organizationId, req.user.id);
+  return success(res, { summary });
+});
+
+const getSpendTrend = catchAsync(async (req, res) => {
+  const trend = await metaAdsService.getSpendTrend(req.params.organizationId, req.user.id, req.query.days);
+  return success(res, { trend });
+});
+
+module.exports = { getConnectUrl, callback, list, disconnect, syncNow, listCampaigns, getCampaign, listAudiences, getDashboard, getSpendTrend };

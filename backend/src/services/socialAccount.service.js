@@ -3,36 +3,12 @@ const axios = require('axios');
 const { SocialAccount, SocialAccountSnapshot } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { encrypt, decrypt } = require('../utils/tokenEncryption.util');
+const { signState, verifyState } = require('../utils/oauthState.util');
 const env = require('../config/env');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
-const STATE_MAX_AGE_MS = 10 * 60 * 1000; // 10 minutes
 const GRAPH_BASE = `https://graph.facebook.com/${env.meta.graphApiVersion}`;
-
-// Signs organizationId+userId+a timestamp into the OAuth "state" param, so
-// the callback (which Meta calls, not us) knows which workspace initiated
-// this and can't be forged or replayed after 10 minutes.
-const signState = (payload) => {
-  const json = JSON.stringify({ ...payload, timestamp: Date.now() });
-  const b64 = Buffer.from(json).toString('base64url');
-  const hmac = crypto.createHmac('sha256', env.jwt.accessSecret).update(b64).digest('base64url');
-  return `${b64}.${hmac}`;
-};
-
-const verifyState = (state) => {
-  const [b64, hmac] = (state || '').split('.');
-  if (!b64 || !hmac) throw new AppError('Invalid or missing state parameter.', 400, 'VALIDATION_ERROR');
-
-  const expectedHmac = crypto.createHmac('sha256', env.jwt.accessSecret).update(b64).digest('base64url');
-  if (hmac !== expectedHmac) throw new AppError('Invalid state signature.', 400, 'VALIDATION_ERROR');
-
-  const payload = JSON.parse(Buffer.from(b64, 'base64url').toString());
-  if (Date.now() - payload.timestamp > STATE_MAX_AGE_MS) {
-    throw new AppError('This connection attempt expired. Please try connecting again.', 400, 'VALIDATION_ERROR');
-  }
-  return payload;
-};
 
 // Step 1 of OAuth: build the URL to redirect the browser to. Untested
 // against Meta's real dialog - the endpoint shape and scopes are accurate

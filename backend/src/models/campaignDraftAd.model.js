@@ -1,0 +1,20 @@
+module.exports = (sequelize, DataTypes) => {
+  const CampaignDraftAd = sequelize.define(
+    'CampaignDraftAd',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      campaignDraftAdSetId: { type: DataTypes.INTEGER, allowNull: false, field: 'campaign_draft_ad_set_id' },
+      name: { type: DataTypes.STRING, allowNull: false },
+      headline: { type: DataTypes.STRING, allowNull: true },
+      primaryText: { type: DataTypes.TEXT, allowNull: true, field: 'primary_text' },
+      description: { type: DataTypes.TEXT, allowNull: true },
+      ctaType: { type: DataTypes.STRING, allowNull: true, field: 'cta_type' },
+      creativeSourceType: { type: DataTypes.ENUM('creative', 'carousel', 'video'), allowNull: true, field: 'creative_source_type' },
+      creativeSourceId: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_source_id' },
+      metaCreativeId: { type: DataTypes.STRING, allowNull: true, field: 'meta_creative_id' },
+      metaAdId: { type: DataTypes.STRING, allowNull: true, field: 'meta_ad_id' },
+    },
+    { tableName: 'campaign_draft_ads', underscored: true, timestamps: true }
+  );
+  return CampaignDraftAd;
+};

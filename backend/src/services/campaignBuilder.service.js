@@ -1,0 +1,370 @@
+const axios = require('axios');
+const {
+  CampaignDraft,
+  CampaignDraftAdSet,
+  CampaignDraftAd,
+  MetaAdAccount,
+  CampaignPlan,
+  Creative,
+  Carousel,
+  Video,
+  SocialAccount,
+  Organization,
+} = require('../models');
+const { assertMembership } = require('./organizationAccess.service');
+const { decrypt } = require('../utils/tokenEncryption.util');
+const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const { parseAiJson } = require('../utils/parseAiJson.util');
+const aiProvider = require('./ai');
+const env = require('../config/env');
+const AppError = require('../errors/AppError');
+
+const EDITOR_ROLES = ['owner', 'admin', 'editor'];
+const MARKETING_BASE = `https://graph.facebook.com/${env.meta.marketingApiVersion}`;
+
+const VALID_OBJECTIVES = [
+  'OUTCOME_AWARENESS',
+  'OUTCOME_TRAFFIC',
+  'OUTCOME_ENGAGEMENT',
+  'OUTCOME_LEADS',
+  'OUTCOME_APP_PROMOTION',
+  'OUTCOME_SALES',
+];
+const VALID_CTA_TYPES = ['SHOP_NOW', 'LEARN_MORE', 'SIGN_UP', 'DOWNLOAD', 'BOOK_NOW', 'CONTACT_US', 'SUBSCRIBE', 'GET_OFFER'];
+
+const SYSTEM_PROMPT = `You are building a concrete, launch-ready Meta Ads campaign structure. You will be given the business's real context, a budget, a goal, and a list of REAL, ALREADY-EXISTING creative assets (images/carousels/videos this business has already generated) with their IDs.
+
+Rules:
+- "objective" MUST be exactly one of: ${VALID_OBJECTIVES.join(', ')}
+- Create 2-3 ad sets, each testing a genuinely different audience angle (not near-duplicates)
+- Each ad set's targeting must be a real, valid Meta targeting object shape, e.g. {"geo_locations":{"countries":["IN"]},"age_min":25,"age_max":45,"interests":[{"id":"...", "name":"..."}]} - if you don't have real interest IDs, omit "interests" and rely on geo/age/gender only, don't invent fake interest IDs
+- Each ad set gets exactly 1 ad for this version
+- Each ad MUST reference one of the provided existing creative asset IDs by sourceType and sourceId - never invent a creative
+- "ctaType" MUST be exactly one of: ${VALID_CTA_TYPES.join(', ')}
+- Budget across ad sets must sum to no more than the total given budget
+
+Respond with ONLY a JSON object matching exactly this shape:
+{
+  "name": "string - campaign name",
+  "objective": "<one of the objectives above>",
+  "adSets": [
+    {
+      "name": "string",
+      "dailyBudget": number,
+      "targeting": { ...real targeting object... },
+      "optimizationGoal": "string, e.g. OFFSITE_CONVERSIONS or LINK_CLICKS or REACH",
+      "billingEvent": "string, e.g. IMPRESSIONS",
+      "ad": {
+        "name": "string",
+        "headline": "string",
+        "primaryText": "string",
+        "description": "string",
+        "ctaType": "<one of the CTA types above>",
+        "creativeSourceType": "creative|carousel|video",
+        "creativeSourceId": <number, one of the provided existing asset IDs>
+      }
+    }
+  ]
+}`;
+
+// Draft generation only - zero Meta API calls happen here. Everything is
+// persisted to our own database and reviewed before any real object is
+// created on Meta.
+const generateDraft = async (organizationId, userId, data) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+
+  const adAccount = await MetaAdAccount.findOne({ where: { id: data.adAccountId, organizationId, status: 'connected' } });
+  if (!adAccount) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
+
+  let plan = null;
+  if (data.campaignPlanId) {
+    plan = await CampaignPlan.findOne({ where: { id: data.campaignPlanId, organizationId } });
+  }
+
+  const [creatives, carousels, videos, businessContext] = await Promise.all([
+    Creative.findAll({ where: { organizationId, status: 'completed' }, limit: 15, order: [['createdAt', 'DESC']] }),
+    Carousel.findAll({ where: { organizationId, status: 'completed' }, limit: 15, order: [['createdAt', 'DESC']] }),
+    Video.findAll({ where: { organizationId, status: 'completed' }, limit: 15, order: [['createdAt', 'DESC']] }),
+    buildContext(organizationId),
+  ]);
+
+  const assetList = [
+    ...creatives.map((c) => `- creative #${c.id}: ${c.prompt?.slice(0, 80) || c.creativeType}`),
+    ...carousels.map((c) => `- carousel #${c.id}: ${c.topic || c.coverHeadline}`),
+    ...videos.map((v) => `- video #${v.id}: ${v.topic || 'untitled video'}`),
+  ];
+  if (assetList.length === 0) {
+    throw new AppError(
+      'No completed creative assets found (images, carousels, or videos). Generate at least one in Creative Studio first - the campaign builder reuses existing content rather than generating new ad creative from scratch.',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+
+  const promptParts = [
+    `Business context:\n${formatContextAsText(businessContext)}\n`,
+    `Budget: ${data.budgetAmount} ${adAccount.currency}`,
+    `Goal: "${data.goalDescription}"`,
+    `\nExisting, real, already-generated creative assets you MUST choose from:\n${assetList.join('\n')}`,
+  ];
+  if (plan) {
+    promptParts.push(
+      `\nA prior strategic plan for this budget/goal recommended:\nObjective: ${plan.recommendedObjective}\nStructure: ${plan.campaignStructure}\nAudiences: ${JSON.stringify(plan.audienceRecommendations)}\nCreative strategy: ${plan.creativeStrategy}`
+    );
+  }
+
+  let raw;
+  try {
+    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 3000 });
+  } catch (err) {
+    console.error('[campaignBuilder] AI call failed:', err.message);
+    throw new AppError('Could not generate a campaign draft right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
+  }
+
+  const parsed = parseAiJson(raw);
+  if (!parsed?.objective || !VALID_OBJECTIVES.includes(parsed.objective) || !Array.isArray(parsed.adSets) || parsed.adSets.length === 0) {
+    console.error('[campaignBuilder] invalid AI response shape:', raw);
+    throw new AppError('Could not generate a valid campaign draft. Please try again.', 502, 'AI_PARSE_ERROR');
+  }
+
+  // Validate every referenced creative asset ID is real and actually
+  // belongs to this org, before persisting anything.
+  const validAssetIds = {
+    creative: new Set(creatives.map((c) => c.id)),
+    carousel: new Set(carousels.map((c) => c.id)),
+    video: new Set(videos.map((v) => v.id)),
+  };
+  for (const adSet of parsed.adSets) {
+    const source = adSet.ad?.creativeSourceType;
+    const sourceId = adSet.ad?.creativeSourceId;
+    if (!source || !validAssetIds[source]?.has(sourceId)) {
+      throw new AppError(
+        'The AI referenced a creative asset that does not exist. Please try again.',
+        502,
+        'AI_PARSE_ERROR'
+      );
+    }
+    if (!VALID_CTA_TYPES.includes(adSet.ad?.ctaType)) {
+      throw new AppError('The AI returned an invalid call-to-action type. Please try again.', 502, 'AI_PARSE_ERROR');
+    }
+  }
+
+  const draft = await CampaignDraft.create({
+    organizationId,
+    adAccountId: adAccount.id,
+    campaignPlanId: plan?.id || null,
+    createdByUserId: userId,
+    name: parsed.name,
+    objective: parsed.objective,
+    currency: adAccount.currency,
+    status: 'draft',
+  });
+
+  for (const adSetData of parsed.adSets) {
+    const adSet = await CampaignDraftAdSet.create({
+      campaignDraftId: draft.id,
+      name: adSetData.name,
+      dailyBudget: adSetData.dailyBudget,
+      targeting: adSetData.targeting,
+      optimizationGoal: adSetData.optimizationGoal,
+      billingEvent: adSetData.billingEvent,
+    });
+    await CampaignDraftAd.create({
+      campaignDraftAdSetId: adSet.id,
+      name: adSetData.ad.name,
+      headline: adSetData.ad.headline,
+      primaryText: adSetData.ad.primaryText,
+      description: adSetData.ad.description,
+      ctaType: adSetData.ad.ctaType,
+      creativeSourceType: adSetData.ad.creativeSourceType,
+      creativeSourceId: adSetData.ad.creativeSourceId,
+    });
+  }
+
+  return getDraft(organizationId, userId, draft.id);
+};
+
+const withFullDraft = {
+  include: [
+    { model: MetaAdAccount, as: 'adAccount' },
+    { model: CampaignDraftAdSet, as: 'adSets', include: [{ model: CampaignDraftAd, as: 'ads' }] },
+  ],
+};
+
+const listDrafts = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  return CampaignDraft.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']], ...withFullDraft });
+};
+
+const getDraft = async (organizationId, userId, draftId) => {
+  await assertMembership(organizationId, userId);
+  const draft = await CampaignDraft.findOne({ where: { id: draftId, organizationId }, ...withFullDraft });
+  if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
+  return draft;
+};
+
+// Editing is deliberately scoped to budget + targeting only, and only
+// while the draft hasn't been approved yet - once approval starts real
+// Meta object creation, the draft is locked.
+const updateAdSet = async (organizationId, userId, adSetId, data) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const adSet = await CampaignDraftAdSet.findOne({
+    where: { id: adSetId },
+    include: [{ model: CampaignDraft, as: 'campaignDraft', where: { organizationId } }],
+  });
+  if (!adSet) throw new AppError('Ad set not found.', 404, 'NOT_FOUND');
+  if (adSet.campaignDraft.status !== 'draft') {
+    throw new AppError('This campaign has already been approved and can no longer be edited.', 400, 'VALIDATION_ERROR');
+  }
+  const updates = {};
+  if (data.dailyBudget != null) updates.dailyBudget = data.dailyBudget;
+  if (data.targeting != null) updates.targeting = data.targeting;
+  await adSet.update(updates);
+  return adSet;
+};
+
+const rejectDraft = async (organizationId, userId, draftId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const draft = await CampaignDraft.findOne({ where: { id: draftId, organizationId } });
+  if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
+  if (draft.status !== 'draft') throw new AppError('Only a draft awaiting approval can be rejected.', 400, 'VALIDATION_ERROR');
+  await draft.update({ status: 'rejected' });
+  return draft;
+};
+
+const getSourceImageUrl = async (organizationId, sourceType, sourceId) => {
+  if (sourceType === 'creative') {
+    const c = await Creative.findOne({ where: { id: sourceId, organizationId } });
+    return c?.imageUrl;
+  }
+  if (sourceType === 'carousel') {
+    const c = await Carousel.findOne({ where: { id: sourceId, organizationId } });
+    return c?.coverImageUrl;
+  }
+  if (sourceType === 'video') {
+    // Ads require an image or video asset Meta can ingest directly - a
+    // generated video's hosted URL isn't guaranteed to be ingestible as
+    // an image-based creative the same way, so video-sourced ads are not
+    // yet supported for real creation (still selectable at draft time,
+    // but approval will fail clearly rather than silently create a
+    // broken ad).
+    return null;
+  }
+  return null;
+};
+
+// THE critical safety gate. Requires owner-level access given the real
+// financial stakes. Every object created here is explicitly forced to
+// PAUSED status - approval creates real objects on Meta, but a separate,
+// distinct action is still required to actually start spending money.
+const approveDraft = async (organizationId, userId, draftId) => {
+  await assertMembership(organizationId, userId, ['owner']);
+  const draft = await getDraft(organizationId, userId, draftId);
+  if (draft.status !== 'draft') {
+    throw new AppError('This campaign has already been processed.', 400, 'VALIDATION_ERROR');
+  }
+
+  const account = await MetaAdAccount.findByPk(draft.adAccountId);
+  const accessToken = decrypt(account.accessToken);
+
+  const page = await SocialAccount.unscoped().findOne({
+    where: { organizationId, platform: 'facebook', status: 'connected' },
+  });
+  if (!page) {
+    throw new AppError(
+      'No connected Facebook Page found - a Page is required to create ad creatives. Connect one under Social Accounts first.',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+  const organization = await Organization.findByPk(organizationId);
+
+  try {
+    // 1. Campaign - PAUSED
+    const campaignResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/campaigns`, null, {
+      params: {
+        name: draft.name,
+        objective: draft.objective,
+        status: 'PAUSED',
+        special_ad_categories: JSON.stringify([]),
+        access_token: accessToken,
+      },
+    });
+    const metaCampaignId = campaignResponse.data.id;
+    await draft.update({ metaCampaignId });
+
+    for (const adSet of draft.adSets) {
+      // 2. Ad set - PAUSED
+      const adSetResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adsets`, null, {
+        params: {
+          name: adSet.name,
+          campaign_id: metaCampaignId,
+          daily_budget: Math.round(Number(adSet.dailyBudget) * 100), // real currency -> smallest unit
+          targeting: JSON.stringify(adSet.targeting),
+          optimization_goal: adSet.optimizationGoal,
+          billing_event: adSet.billingEvent,
+          status: 'PAUSED',
+          access_token: accessToken,
+        },
+      });
+      const metaAdSetId = adSetResponse.data.id;
+      await adSet.update({ metaAdSetId });
+
+      for (const ad of adSet.ads) {
+        const imageUrl = await getSourceImageUrl(organizationId, ad.creativeSourceType, ad.creativeSourceId);
+        if (!imageUrl) {
+          throw new AppError(
+            `Ad "${ad.name}" references a video creative, which isn't supported for real ad creation yet - pick an image or carousel-based draft instead.`,
+            400,
+            'VALIDATION_ERROR'
+          );
+        }
+
+        // 3. Ad creative - references the existing, already-hosted image
+        const creativeResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adcreatives`, null, {
+          params: {
+            name: `${ad.name} - creative`,
+            object_story_spec: JSON.stringify({
+              page_id: page.platformAccountId,
+              link_data: {
+                message: ad.primaryText,
+                link: organization.website || 'https://example.com',
+                caption: ad.headline,
+                picture: imageUrl,
+                call_to_action: { type: ad.ctaType },
+              },
+            }),
+            access_token: accessToken,
+          },
+        });
+        const metaCreativeId = creativeResponse.data.id;
+
+        // 4. Ad - PAUSED
+        const adResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/ads`, null, {
+          params: {
+            name: ad.name,
+            adset_id: metaAdSetId,
+            creative: JSON.stringify({ creative_id: metaCreativeId }),
+            status: 'PAUSED',
+            access_token: accessToken,
+          },
+        });
+        await ad.update({ metaCreativeId, metaAdId: adResponse.data.id });
+      }
+    }
+
+    await draft.update({ status: 'created', approvedByUserId: userId, approvedAt: new Date() });
+    return getDraft(organizationId, userId, draftId);
+  } catch (err) {
+    const message = err.response?.data?.error?.message || err.message || 'Unknown error';
+    console.error('[campaignBuilder] approval/creation failed:', err.response?.data || err.message);
+    // Whatever WAS successfully created (e.g. the campaign, before an ad
+    // set failed) keeps its real Meta ID on the relevant row - nothing is
+    // silently lost, so the person can see exactly how far it got and
+    // fix it manually in Meta Ads Manager if needed.
+    await draft.update({ status: 'failed', errorMessage: message });
+    throw new AppError(`Campaign creation failed partway through: ${message}. Check Meta Ads Manager for what was created.`, 502, 'CAMPAIGN_CREATE_ERROR');
+  }
+};
+
+module.exports = { generateDraft, listDrafts, getDraft, updateAdSet, rejectDraft, approveDraft, VALID_OBJECTIVES, VALID_CTA_TYPES };

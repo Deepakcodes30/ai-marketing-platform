@@ -10,21 +10,21 @@ const {
 
 const router = express.Router();
 
-router.use(authenticate); // every route below this line is a protected route
-
-// NOTE: plan/feature management is platform-level configuration, not
-// scoped to a single organization's membership - this app doesn't yet
-// have a platform-superadmin role distinct from per-organization
-// owner/admin/editor, so right now these routes only require being
-// logged in, not any specific privilege. Worth adding a real admin role
-// before this is exposed to anyone beyond the platform operator.
-router.get('/features', controller.listFeatures);
-router.get('/plans', controller.listPlans);
-router.get('/plans/:planId', controller.getPlan);
-router.post('/plans', validate(createPlanSchema), controller.createPlan);
-router.patch('/plans/:planId', validate(updatePlanSchema), controller.updatePlan);
-router.delete('/plans/:planId', controller.deletePlan);
-router.post('/plans/:planId/features', validate(addFeatureSchema), controller.addFeature);
-router.delete('/plans/:planId/features/:featureKey', controller.removeFeature);
+// NOTE: authenticate is applied inline per-route below, NOT as a blanket
+// router.use(authenticate) - this router is mounted at root ('/'),
+// sharing that mount point with the public Meta OAuth callback routes.
+// A path-less router.use(authenticate) here would intercept EVERY
+// request that merely passes through this router looking for a match,
+// including ones meant for those sibling callback routes, before Express
+// ever checks whether the path actually matches one of this router's own
+// routes - exactly the bug that broke the Meta Ads OAuth callback.
+router.get('/features', authenticate, controller.listFeatures);
+router.get('/plans', authenticate, controller.listPlans);
+router.get('/plans/:planId', authenticate, controller.getPlan);
+router.post('/plans', authenticate, validate(createPlanSchema), controller.createPlan);
+router.patch('/plans/:planId', authenticate, validate(updatePlanSchema), controller.updatePlan);
+router.delete('/plans/:planId', authenticate, controller.deletePlan);
+router.post('/plans/:planId/features', authenticate, validate(addFeatureSchema), controller.addFeature);
+router.delete('/plans/:planId/features/:featureKey', authenticate, controller.removeFeature);
 
 module.exports = router;

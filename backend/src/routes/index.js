@@ -28,6 +28,10 @@ const socialAccountCallbackRoutes = require('./socialAccountCallback.routes');
 const socialPostRoutes = require('./socialPost.routes');
 const inboxRoutes = require('./inbox.routes');
 const planRoutes = require('./plan.routes');
+const metaAdsRoutes = require('./metaAds.routes');
+const metaAdsCallbackRoutes = require('./metaAdsCallback.routes');
+const campaignPlannerRoutes = require('./campaignPlanner.routes');
+const campaignBuilderRoutes = require('./campaignBuilder.routes');
 
 const router = express.Router();
 
@@ -59,6 +63,10 @@ router.use('/', socialAccountCallbackRoutes);
 router.use('/organizations', socialPostRoutes);
 router.use('/organizations', inboxRoutes);
 router.use('/', planRoutes);
+router.use('/organizations', metaAdsRoutes);
+router.use('/', metaAdsCallbackRoutes);
+router.use('/organizations', campaignPlannerRoutes);
+router.use('/organizations', campaignBuilderRoutes);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;

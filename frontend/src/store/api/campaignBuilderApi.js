@@ -1,0 +1,53 @@
+import { baseApi } from './baseApi';
+
+export const campaignBuilderApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    getCampaignDrafts: builder.query({
+      query: (organizationId) => `/organizations/${organizationId}/campaign-drafts`,
+      providesTags: ['CampaignDraft'],
+    }),
+    getCampaignDraft: builder.query({
+      query: ({ organizationId, draftId }) => `/organizations/${organizationId}/campaign-drafts/${draftId}`,
+      providesTags: ['CampaignDraft'],
+    }),
+    generateCampaignDraft: builder.mutation({
+      query: ({ organizationId, ...body }) => ({
+        url: `/organizations/${organizationId}/campaign-drafts/generate`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['CampaignDraft'],
+    }),
+    updateDraftAdSet: builder.mutation({
+      query: ({ organizationId, adSetId, ...body }) => ({
+        url: `/organizations/${organizationId}/campaign-drafts/ad-sets/${adSetId}`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['CampaignDraft'],
+    }),
+    rejectCampaignDraft: builder.mutation({
+      query: ({ organizationId, draftId }) => ({
+        url: `/organizations/${organizationId}/campaign-drafts/${draftId}/reject`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['CampaignDraft'],
+    }),
+    approveCampaignDraft: builder.mutation({
+      query: ({ organizationId, draftId }) => ({
+        url: `/organizations/${organizationId}/campaign-drafts/${draftId}/approve`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['CampaignDraft'],
+    }),
+  }),
+});
+
+export const {
+  useGetCampaignDraftsQuery,
+  useGetCampaignDraftQuery,
+  useGenerateCampaignDraftMutation,
+  useUpdateDraftAdSetMutation,
+  useRejectCampaignDraftMutation,
+  useApproveCampaignDraftMutation,
+} = campaignBuilderApi;

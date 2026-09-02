@@ -76,6 +76,10 @@ export const baseApi = createApi({
     'SocialAccount',
     'SocialPost',
     'InboxItem',
+    'MetaAdAccount',
+    'MetaCampaign',
+    'CampaignPlan',
+    'CampaignDraft',
   ],
   endpoints: () => ({}),
 });

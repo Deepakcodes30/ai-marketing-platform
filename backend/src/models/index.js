@@ -42,6 +42,17 @@ db.SocialAccountSnapshot = require('./socialAccountSnapshot.model')(sequelize, D
 db.Feature = require('./feature.model')(sequelize, DataTypes);
 db.Plan = require('./plan.model')(sequelize, DataTypes);
 db.PlanFeature = require('./planFeature.model')(sequelize, DataTypes);
+db.MetaAdAccount = require('./metaAdAccount.model')(sequelize, DataTypes);
+db.MetaCampaign = require('./metaCampaign.model')(sequelize, DataTypes);
+db.MetaAdSet = require('./metaAdSet.model')(sequelize, DataTypes);
+db.MetaAdCreative = require('./metaAdCreative.model')(sequelize, DataTypes);
+db.MetaAd = require('./metaAd.model')(sequelize, DataTypes);
+db.MetaAudience = require('./metaAudience.model')(sequelize, DataTypes);
+db.MetaCampaignInsight = require('./metaCampaignInsight.model')(sequelize, DataTypes);
+db.CampaignPlan = require('./campaignPlan.model')(sequelize, DataTypes);
+db.CampaignDraft = require('./campaignDraft.model')(sequelize, DataTypes);
+db.CampaignDraftAdSet = require('./campaignDraftAdSet.model')(sequelize, DataTypes);
+db.CampaignDraftAd = require('./campaignDraftAd.model')(sequelize, DataTypes);
 db.Video = require('./video.model')(sequelize, DataTypes);
 db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
 
@@ -149,6 +160,41 @@ db.PlanFeature.belongsTo(db.Plan, { foreignKey: 'planId', as: 'plan' });
 db.PlanFeature.belongsTo(db.Feature, { foreignKey: 'featureId', as: 'feature' });
 db.Organization.belongsTo(db.Plan, { foreignKey: 'planId', as: 'plan' });
 db.Plan.hasMany(db.Organization, { foreignKey: 'planId', as: 'organizations' });
+
+db.Organization.hasMany(db.MetaAdAccount, { foreignKey: 'organizationId', as: 'metaAdAccounts' });
+db.MetaAdAccount.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.MetaAdAccount.hasMany(db.MetaCampaign, { foreignKey: 'adAccountId', as: 'campaigns' });
+db.MetaCampaign.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });
+
+db.MetaCampaign.hasMany(db.MetaAdSet, { foreignKey: 'campaignId', as: 'adSets' });
+db.MetaAdSet.belongsTo(db.MetaCampaign, { foreignKey: 'campaignId', as: 'campaign' });
+
+db.MetaAdSet.hasMany(db.MetaAd, { foreignKey: 'adSetId', as: 'ads' });
+db.MetaAd.belongsTo(db.MetaAdSet, { foreignKey: 'adSetId', as: 'adSet' });
+
+db.MetaAdAccount.hasMany(db.MetaAdCreative, { foreignKey: 'adAccountId', as: 'creatives' });
+db.MetaAdCreative.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });
+db.MetaAd.belongsTo(db.MetaAdCreative, { foreignKey: 'creativeId', as: 'creative' });
+
+db.MetaAdAccount.hasMany(db.MetaAudience, { foreignKey: 'adAccountId', as: 'audiences' });
+db.MetaAudience.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });
+
+db.MetaCampaign.hasMany(db.MetaCampaignInsight, { foreignKey: 'campaignId', as: 'insights' });
+db.MetaCampaignInsight.belongsTo(db.MetaCampaign, { foreignKey: 'campaignId', as: 'campaign' });
+
+db.Organization.hasMany(db.CampaignPlan, { foreignKey: 'organizationId', as: 'campaignPlans' });
+db.CampaignPlan.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.CampaignPlan.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });
+
+db.Organization.hasMany(db.CampaignDraft, { foreignKey: 'organizationId', as: 'campaignDrafts' });
+db.CampaignDraft.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.CampaignDraft.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });
+db.CampaignDraft.belongsTo(db.CampaignPlan, { foreignKey: 'campaignPlanId', as: 'campaignPlan' });
+db.CampaignDraft.hasMany(db.CampaignDraftAdSet, { foreignKey: 'campaignDraftId', as: 'adSets' });
+db.CampaignDraftAdSet.belongsTo(db.CampaignDraft, { foreignKey: 'campaignDraftId', as: 'campaignDraft' });
+db.CampaignDraftAdSet.hasMany(db.CampaignDraftAd, { foreignKey: 'campaignDraftAdSetId', as: 'ads' });
+db.CampaignDraftAd.belongsTo(db.CampaignDraftAdSet, { foreignKey: 'campaignDraftAdSetId', as: 'adSet' });
 
 db.Organization.hasMany(db.Video, { foreignKey: 'organizationId', as: 'videos' });
 db.Video.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
