@@ -1,7 +1,7 @@
 const catchAsync = require('../utils/catchAsync.util');
 const { success } = require('../utils/apiResponse.util');
 const adCopyService = require('../services/adCopy.service');
-const { generateAdCopy } = require('../services/adCopyGeneration.service');
+const { generateAdCopy, generateVariantSet } = require('../services/adCopyGeneration.service');
 
 const create = catchAsync(async (req, res) => {
   const adCopy = await adCopyService.createAdCopy(req.params.organizationId, req.user.id, req.body);
@@ -45,4 +45,9 @@ const bulkCreate = catchAsync(async (req, res) => {
   return success(res, { adCopies: created }, null, 201);
 });
 
-module.exports = { create, list, update, remove, generate, bulkCreate };
+const generateVariants = catchAsync(async (req, res) => {
+  const adCopies = await generateVariantSet(req.params.organizationId, req.user.id, req.body);
+  return success(res, { adCopies }, null, 201);
+});
+
+module.exports = { create, list, update, remove, generate, bulkCreate, generateVariants };

@@ -46,6 +46,14 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         field: 'business_stage',
       },
+      // Nullable by design - no plan assigned means unrestricted access
+      // (see requireFeature middleware). Nothing is gated until this is
+      // deliberately set.
+      planId: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+        field: 'plan_id',
+      },
     },
     {
       tableName: 'organizations',

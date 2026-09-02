@@ -36,6 +36,14 @@ export const adCopyApi = baseApi.injectEndpoints({
         body,
       }),
     }),
+    generateVariantSet: builder.mutation({
+      query: ({ organizationId, ...body }) => ({
+        url: `/organizations/${organizationId}/ad-copies/generate-variant-set`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['AdCopy'],
+    }),
     bulkCreateAdCopies: builder.mutation({
       query: ({ organizationId, adCopies }) => ({
         url: `/organizations/${organizationId}/ad-copies/bulk-create`,
@@ -53,5 +61,6 @@ export const {
   useUpdateAdCopyMutation,
   useDeleteAdCopyMutation,
   useGenerateAdCopyMutation,
+  useGenerateVariantSetMutation,
   useBulkCreateAdCopiesMutation,
 } = adCopyApi;

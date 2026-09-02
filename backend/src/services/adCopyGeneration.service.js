@@ -1,9 +1,13 @@
+const crypto = require('crypto');
 const { Product, Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
+const { generateHooks } = require('./hookGeneration.service');
+const { createHook } = require('./hook.service');
+const { createAdCopy } = require('./adCopy.service');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
@@ -78,4 +82,57 @@ const generateAdCopy = async (organizationId, userId, { topic, productName, hook
   return parsed.variations.map((v) => ({ ...v, hookId: hookId || null }));
 };
 
-module.exports = { generateAdCopy };
+// Folded into the existing ad_copy feature rather than being its own
+// gated item. Genuinely orchestrates two things that already exist
+// (Step 18's hook generator, Step 21's ad copy generator) rather than
+// building new AI generation logic - the value here is systematic
+// coverage across distinct angles (curiosity vs. social proof vs. fear,
+// etc.), not a new capability. Persists real Hook + AdCopy rows, tagged
+// with a shared batchId so the frontend can group and display them as
+// one set.
+const generateVariantSet = async (organizationId, userId, { topic, productName, pillarName, hookTypes }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+
+  if (!hookTypes?.length) {
+    throw new AppError('Select at least one hook type to build variants around.', 400, 'VALIDATION_ERROR');
+  }
+
+  // One AI call gets all 10 hook types at once - reused as-is, no new
+  // generation logic, just filtered down to what was requested.
+  const allHooks = await generateHooks(organizationId, userId, topic, pillarName);
+  const selectedHooks = allHooks.filter((h) => hookTypes.includes(h.type));
+  if (selectedHooks.length === 0) {
+    throw new AppError('None of the requested hook types came back in the generated set. Please try again.', 502, 'AI_PARSE_ERROR');
+  }
+
+  const batchId = crypto.randomUUID();
+  const results = [];
+
+  for (const hookData of selectedHooks) {
+    const hook = await createHook(organizationId, userId, {
+      text: hookData.text,
+      hookType: hookData.type,
+      topic,
+      pillarName: pillarName || null,
+      source: 'ai_generated',
+    });
+
+    // count: 1 keeps this one variation tightly anchored to its own hook,
+    // rather than the multi-variation "one hook-inspired, others
+    // divergent" behavior generateAdCopy uses for a normal, single
+    // generation call.
+    const variations = await generateAdCopy(organizationId, userId, { topic, productName, hookId: hook.id, count: 1 });
+    const adCopy = await createAdCopy(organizationId, userId, {
+      ...variations[0],
+      topic,
+      productName: productName || null,
+      batchId,
+      source: 'ai_generated',
+    });
+    results.push(adCopy);
+  }
+
+  return results;
+};
+
+module.exports = { generateAdCopy, generateVariantSet };

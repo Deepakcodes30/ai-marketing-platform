@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/hook.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
 const {
@@ -14,13 +15,13 @@ const router = express.Router();
 
 router.use(authenticate); // every route below this line is a protected route
 
-router.get('/:organizationId/hooks', controller.list);
-router.post('/:organizationId/hooks', validate(createHookSchema), controller.create);
+router.get('/:organizationId/hooks', requireFeature('hooks'), controller.list);
+router.post('/:organizationId/hooks', requireFeature('hooks'), validate(createHookSchema), controller.create);
 
-router.post('/:organizationId/hooks/generate', aiRateLimiter, validate(generateHooksSchema), controller.generate);
-router.post('/:organizationId/hooks/bulk-create', validate(bulkCreateHooksSchema), controller.bulkCreate);
+router.post('/:organizationId/hooks/generate', requireFeature('hooks'), aiRateLimiter, validate(generateHooksSchema), controller.generate);
+router.post('/:organizationId/hooks/bulk-create', requireFeature('hooks'), validate(bulkCreateHooksSchema), controller.bulkCreate);
 
-router.patch('/:organizationId/hooks/:hookId', validate(updateHookSchema), controller.update);
-router.delete('/:organizationId/hooks/:hookId', controller.remove);
+router.patch('/:organizationId/hooks/:hookId', requireFeature('hooks'), validate(updateHookSchema), controller.update);
+router.delete('/:organizationId/hooks/:hookId', requireFeature('hooks'), controller.remove);
 
 module.exports = router;

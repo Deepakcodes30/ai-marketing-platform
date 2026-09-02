@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/carousel.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
 const { generateCarouselSchema } = require('../validators/carousel.validator');
@@ -9,13 +10,12 @@ const router = express.Router();
 
 router.use(authenticate); // every route below this line is a protected route
 
-router.get('/:organizationId/carousels', controller.list);
-router.post(
-  '/:organizationId/carousels/generate',
+router.get('/:organizationId/carousels', requireFeature('carousel_generator'), controller.list);
+router.post('/:organizationId/carousels/generate', requireFeature('carousel_generator'),
   aiRateLimiter,
   validate(generateCarouselSchema),
   controller.generate
 );
-router.delete('/:organizationId/carousels/:carouselId', controller.remove);
+router.delete('/:organizationId/carousels/:carouselId', requireFeature('carousel_generator'), controller.remove);
 
 module.exports = router;

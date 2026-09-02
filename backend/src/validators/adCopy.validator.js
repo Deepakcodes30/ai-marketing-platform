@@ -28,4 +28,19 @@ const bulkCreateAdCopySchema = Joi.object({
   adCopies: Joi.array().items(createAdCopySchema).min(1).max(5).required(),
 });
 
-module.exports = { createAdCopySchema, updateAdCopySchema, generateAdCopySchema, bulkCreateAdCopySchema };
+const HOOK_TYPES = ['curiosity', 'pain', 'desire', 'contrarian', 'story', 'problem', 'benefit', 'social_proof', 'fear', 'education'];
+
+const generateVariantSetSchema = Joi.object({
+  topic: Joi.string().min(3).max(200).required(),
+  productName: Joi.string().max(150).allow('', null),
+  pillarName: Joi.string().max(100).allow('', null),
+  hookTypes: Joi.array().items(Joi.string().valid(...HOOK_TYPES)).min(2).max(10).required(),
+});
+
+module.exports = {
+  createAdCopySchema,
+  updateAdCopySchema,
+  generateAdCopySchema,
+  bulkCreateAdCopySchema,
+  generateVariantSetSchema,
+};

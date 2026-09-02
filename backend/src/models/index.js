@@ -39,6 +39,9 @@ db.SocialAccount = require('./socialAccount.model')(sequelize, DataTypes);
 db.SocialPost = require('./socialPost.model')(sequelize, DataTypes);
 db.InboxItem = require('./inboxItem.model')(sequelize, DataTypes);
 db.SocialAccountSnapshot = require('./socialAccountSnapshot.model')(sequelize, DataTypes);
+db.Feature = require('./feature.model')(sequelize, DataTypes);
+db.Plan = require('./plan.model')(sequelize, DataTypes);
+db.PlanFeature = require('./planFeature.model')(sequelize, DataTypes);
 db.Video = require('./video.model')(sequelize, DataTypes);
 db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
 
@@ -139,6 +142,13 @@ db.SocialAccount.hasMany(db.InboxItem, { foreignKey: 'socialAccountId', as: 'inb
 
 db.SocialAccount.hasMany(db.SocialAccountSnapshot, { foreignKey: 'socialAccountId', as: 'snapshots' });
 db.SocialAccountSnapshot.belongsTo(db.SocialAccount, { foreignKey: 'socialAccountId', as: 'socialAccount' });
+
+db.Plan.belongsToMany(db.Feature, { through: db.PlanFeature, foreignKey: 'planId', otherKey: 'featureId', as: 'features' });
+db.Feature.belongsToMany(db.Plan, { through: db.PlanFeature, foreignKey: 'featureId', otherKey: 'planId', as: 'plans' });
+db.PlanFeature.belongsTo(db.Plan, { foreignKey: 'planId', as: 'plan' });
+db.PlanFeature.belongsTo(db.Feature, { foreignKey: 'featureId', as: 'feature' });
+db.Organization.belongsTo(db.Plan, { foreignKey: 'planId', as: 'plan' });
+db.Plan.hasMany(db.Organization, { foreignKey: 'planId', as: 'organizations' });
 
 db.Organization.hasMany(db.Video, { foreignKey: 'organizationId', as: 'videos' });
 db.Video.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });

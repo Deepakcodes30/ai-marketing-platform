@@ -6,6 +6,8 @@ const {
   createOrganizationSchema,
   updateOrganizationSchema,
 } = require('../validators/organization.validator');
+const { setOrganizationPlanSchema } = require('../validators/plan.validator');
+const planController = require('../controllers/plan.controller');
 
 const router = express.Router();
 
@@ -16,5 +18,6 @@ router.get('/', organizationController.list);
 router.get('/options', organizationController.getOptions);
 router.get('/:organizationId', organizationController.getOne);
 router.patch('/:organizationId', validate(updateOrganizationSchema), organizationController.update);
+router.patch('/:organizationId/plan', validate(setOrganizationPlanSchema), planController.setOrganizationPlan);
 
 module.exports = router;

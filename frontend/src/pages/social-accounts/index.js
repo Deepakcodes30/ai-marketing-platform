@@ -48,6 +48,9 @@ function PlatformRow({ platform, account, organizationId, onConnect, connecting 
               ? `${account.accountName || 'Connected'}${account.status !== 'connected' ? ` · ${account.status}` : ''}`
               : 'Not connected'}
           </p>
+          {account?.followerCount != null && (
+            <p className="text-xs font-medium text-primary-600">{account.followerCount.toLocaleString()} followers</p>
+          )}
         </div>
       </div>
 

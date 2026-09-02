@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const axios = require('axios');
-const { SocialAccount } = require('../models');
+const { SocialAccount, SocialAccountSnapshot } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { encrypt, decrypt } = require('../utils/tokenEncryption.util');
 const env = require('../config/env');
@@ -207,7 +207,21 @@ const handleCallback = async (code, state) => {
 
 const listAccounts = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
-  return SocialAccount.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+  const accounts = await SocialAccount.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+
+  const withFollowerCounts = await Promise.all(
+    accounts.map(async (account) => {
+      const latest = await SocialAccountSnapshot.findOne({
+        where: { socialAccountId: account.id },
+        order: [['capturedAt', 'DESC']],
+      });
+      const plain = account.toJSON();
+      plain.followerCount = latest ? latest.followerCount : null;
+      plain.followerCountAsOf = latest ? latest.capturedAt : null;
+      return plain;
+    })
+  );
+  return withFollowerCounts;
 };
 
 const pauseAccount = async (organizationId, userId, accountId) => {

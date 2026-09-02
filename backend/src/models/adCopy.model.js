@@ -7,6 +7,9 @@ module.exports = (sequelize, DataTypes) => {
       topic: { type: DataTypes.STRING, allowNull: true },
       productName: { type: DataTypes.STRING, allowNull: true, field: 'product_name' },
       hookId: { type: DataTypes.INTEGER, allowNull: true, field: 'hook_id' },
+      // Shared across every piece generated together as one Variant Set -
+      // groups them for display without needing a separate table.
+      batchId: { type: DataTypes.STRING, allowNull: true, field: 'batch_id' },
       primaryText: { type: DataTypes.TEXT, allowNull: false, field: 'primary_text' },
       headline: { type: DataTypes.STRING, allowNull: false },
       description: { type: DataTypes.STRING, allowNull: true },
