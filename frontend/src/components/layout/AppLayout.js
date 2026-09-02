@@ -1,9 +1,10 @@
 import { useRouter } from 'next/router';
 import Link from 'next/link';
-import { useDispatch } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
 import { logout as logoutAction } from '../../store/slices/authSlice';
 import { clearActiveOrganization } from '../../store/slices/workspaceSlice';
 import { useLogoutMutation } from '../../store/api/authApi';
+import { useGetHomeSummaryQuery } from '../../store/api/homeDashboardApi';
 import WorkspaceSwitcher from './WorkspaceSwitcher';
 
 // Fixed, non-collapsing sidebar. Workspace switching lives in the dropdown
@@ -92,6 +93,12 @@ export default function AppLayout({ children, user }) {
   const router = useRouter();
   const dispatch = useDispatch();
   const [logoutRequest] = useLogoutMutation();
+  const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
+  // Powers the urgent-item badge on Inbox - reuses the same summary the
+  // dashboard shows, so there's no separate polling logic to maintain.
+  const { data: summaryData } = useGetHomeSummaryQuery(activeOrganizationId, { skip: !activeOrganizationId, pollingInterval: 60000 });
+  const urgentInboxCount =
+    (summaryData?.summary?.needsAttention?.escalatedComplaintCount || 0) + (summaryData?.summary?.needsAttention?.unreadInboxCount || 0);
 
   const handleLogout = async () => {
     await logoutRequest();
@@ -132,13 +139,18 @@ export default function AppLayout({ children, user }) {
                     <Link
                       key={item.href}
                       href={item.href}
-                      className={`block rounded-lg px-3 py-2 text-sm font-medium transition ${
+                      className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
                         isActive
                           ? 'bg-primary-50 text-primary-700'
                           : 'text-gray-600 hover:bg-gray-100 hover:text-ink-900'
                       }`}
                     >
-                      {item.label}
+                      <span>{item.label}</span>
+                      {item.href === '/inbox' && urgentInboxCount > 0 && (
+                        <span className="rounded-full bg-danger-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                          {urgentInboxCount}
+                        </span>
+                      )}
                     </Link>
                   );
                 })}

@@ -32,6 +32,8 @@ const metaAdsRoutes = require('./metaAds.routes');
 const metaAdsCallbackRoutes = require('./metaAdsCallback.routes');
 const campaignPlannerRoutes = require('./campaignPlanner.routes');
 const campaignBuilderRoutes = require('./campaignBuilder.routes');
+const creativeTestingRoutes = require('./creativeTesting.routes');
+const homeDashboardRoutes = require('./homeDashboard.routes');
 
 const router = express.Router();
 
@@ -67,6 +69,8 @@ router.use('/organizations', metaAdsRoutes);
 router.use('/', metaAdsCallbackRoutes);
 router.use('/organizations', campaignPlannerRoutes);
 router.use('/organizations', campaignBuilderRoutes);
+router.use('/organizations', creativeTestingRoutes);
+router.use('/organizations', homeDashboardRoutes);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;

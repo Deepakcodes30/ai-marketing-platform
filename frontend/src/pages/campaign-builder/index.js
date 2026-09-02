@@ -9,6 +9,10 @@ import {
 } from '../../store/api/campaignBuilderApi';
 import { useGetMetaAdAccountsQuery } from '../../store/api/metaAdsApi';
 import { useGetCampaignPlansQuery } from '../../store/api/campaignPlannerApi';
+import { useGenerateTestMatrixMutation, useAddSelectedTestVariationsMutation } from '../../store/api/creativeTestingApi';
+import { useGetCreativesQuery } from '../../store/api/creativeApi';
+import { useGetCarouselsQuery } from '../../store/api/carouselApi';
+import { useGetVideosQuery } from '../../store/api/videoApi';
 import AppLayout from '../../components/layout/AppLayout';
 import TextField from '../../components/common/TextField';
 import TextArea from '../../components/common/TextArea';
@@ -35,11 +39,175 @@ const STATUS_LABELS = {
   failed: 'Creation failed',
 };
 
+const HOOK_TYPE_OPTIONS = ['curiosity', 'pain', 'desire', 'contrarian', 'story', 'problem', 'benefit', 'social_proof', 'fear', 'education'];
+const CTA_TYPE_OPTIONS = ['SHOP_NOW', 'LEARN_MORE', 'SIGN_UP', 'DOWNLOAD', 'BOOK_NOW', 'CONTACT_US', 'SUBSCRIBE', 'GET_OFFER'];
+
+// Generates a full hooks x creatives x CTAs test matrix as a preview, then
+// lets the person pick which combinations are actually worth adding as
+// real ads to this ad set - nothing is persisted until they select.
+function TestMatrixPanel({ adSetId, organizationId, onClose }) {
+  const [topic, setTopic] = useState('');
+  const [selectedHookTypes, setSelectedHookTypes] = useState([]);
+  const [selectedCreatives, setSelectedCreatives] = useState([]);
+  const [selectedCtas, setSelectedCtas] = useState([]);
+  const [matrix, setMatrix] = useState(null);
+  const [checkedIndexes, setCheckedIndexes] = useState([]);
+
+  const { data: creativesData } = useGetCreativesQuery(organizationId);
+  const { data: carouselsData } = useGetCarouselsQuery(organizationId);
+  const { data: videosData } = useGetVideosQuery(organizationId);
+  const [generateMatrix, { isLoading: generating, error: generateError }] = useGenerateTestMatrixMutation();
+  const [addSelected, { isLoading: adding, error: addError }] = useAddSelectedTestVariationsMutation();
+
+  const availableAssets = [
+    ...(creativesData?.creatives || []).filter((c) => c.status === 'completed').map((c) => ({ sourceType: 'creative', sourceId: c.id, label: c.prompt?.slice(0, 30) || `Creative #${c.id}` })),
+    ...(carouselsData?.carousels || []).filter((c) => c.status === 'completed').map((c) => ({ sourceType: 'carousel', sourceId: c.id, label: c.topic?.slice(0, 30) || `Carousel #${c.id}` })),
+    ...(videosData?.videos || []).filter((v) => v.status === 'completed').map((v) => ({ sourceType: 'video', sourceId: v.id, label: v.topic?.slice(0, 30) || `Video #${v.id}` })),
+  ];
+
+  const toggle = (list, setList, value) =>
+    setList(list.some((v) => JSON.stringify(v) === JSON.stringify(value)) ? list.filter((v) => JSON.stringify(v) !== JSON.stringify(value)) : [...list, value]);
+
+  const totalCombinations = selectedHookTypes.length * selectedCreatives.length * selectedCtas.length;
+
+  const handleGenerate = async () => {
+    const result = await generateMatrix({
+      organizationId,
+      adSetId,
+      topic,
+      hookTypes: selectedHookTypes,
+      creativeSelections: selectedCreatives,
+      ctaTypes: selectedCtas,
+    });
+    if (result.data) {
+      setMatrix(result.data.variations);
+      setCheckedIndexes(result.data.variations.map((_, i) => i));
+    }
+  };
+
+  const handleAddSelected = async () => {
+    const variations = checkedIndexes.map((i) => matrix[i]);
+    const result = await addSelected({ organizationId, adSetId, variations });
+    if (result.data) onClose();
+  };
+
+  return (
+    <div className="mt-3 rounded-xl border-2 border-primary-200 bg-primary-50/30 p-4">
+      <p className="mb-2 text-sm font-medium text-ink-900">Test creative combinations</p>
+
+      {!matrix ? (
+        <div className="flex flex-col gap-3">
+          <TextField id="ctTopic" label="Topic" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. backpack durability" />
+
+          <div>
+            <p className="mb-1 text-xs font-medium text-gray-500">Hook angles to test (up to 5)</p>
+            <div className="flex flex-wrap gap-1">
+              {HOOK_TYPE_OPTIONS.map((h) => (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => toggle(selectedHookTypes, setSelectedHookTypes, h)}
+                  disabled={!selectedHookTypes.includes(h) && selectedHookTypes.length >= 5}
+                  className={`rounded-full px-2 py-1 text-xs ${selectedHookTypes.includes(h) ? 'bg-primary-500 text-white' : 'bg-white text-gray-500'}`}
+                >
+                  {h}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1 text-xs font-medium text-gray-500">Creative assets to test (up to 5)</p>
+            <div className="flex flex-wrap gap-1">
+              {availableAssets.map((a) => (
+                <button
+                  key={`${a.sourceType}-${a.sourceId}`}
+                  type="button"
+                  onClick={() => toggle(selectedCreatives, setSelectedCreatives, { sourceType: a.sourceType, sourceId: a.sourceId })}
+                  disabled={
+                    !selectedCreatives.some((s) => s.sourceType === a.sourceType && s.sourceId === a.sourceId) && selectedCreatives.length >= 5
+                  }
+                  className={`rounded-full px-2 py-1 text-xs ${
+                    selectedCreatives.some((s) => s.sourceType === a.sourceType && s.sourceId === a.sourceId) ? 'bg-primary-500 text-white' : 'bg-white text-gray-500'
+                  }`}
+                >
+                  {a.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1 text-xs font-medium text-gray-500">CTAs to test (up to 3)</p>
+            <div className="flex flex-wrap gap-1">
+              {CTA_TYPE_OPTIONS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => toggle(selectedCtas, setSelectedCtas, c)}
+                  disabled={!selectedCtas.includes(c) && selectedCtas.length >= 3}
+                  className={`rounded-full px-2 py-1 text-xs ${selectedCtas.includes(c) ? 'bg-primary-500 text-white' : 'bg-white text-gray-500'}`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {totalCombinations > 0 && <p className="text-xs text-gray-500">Will generate {totalCombinations} combinations to review.</p>}
+          <FormError message={generateError?.data?.message} />
+          <div className="flex gap-2">
+            <button type="button" onClick={onClose} className="text-xs text-gray-400 hover:text-gray-600">
+              Cancel
+            </button>
+            <Button type="button" onClick={handleGenerate} isLoading={generating} disabled={!topic || totalCombinations === 0} className="text-xs">
+              Generate matrix
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <p className="text-xs text-gray-500">{matrix.length} combinations — uncheck any you don't want to add.</p>
+          <div className="flex max-h-64 flex-col gap-1 overflow-y-auto">
+            {matrix.map((v, i) => (
+              <label key={i} className="flex items-start gap-2 rounded-lg bg-white p-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={checkedIndexes.includes(i)}
+                  onChange={() => setCheckedIndexes((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]))}
+                  className="mt-0.5"
+                />
+                <div>
+                  <p className="font-medium text-ink-900">{v.headline}</p>
+                  <p className="text-gray-500">{v.primaryText}</p>
+                  <p className="text-gray-400">
+                    {v.hookType} · {v.creativeSourceType}#{v.creativeSourceId} · {v.ctaType}
+                  </p>
+                </div>
+              </label>
+            ))}
+          </div>
+          <FormError message={addError?.data?.message} />
+          <div className="flex gap-2">
+            <button type="button" onClick={onClose} className="text-xs text-gray-400 hover:text-gray-600">
+              Cancel
+            </button>
+            <Button type="button" onClick={handleAddSelected} isLoading={adding} disabled={checkedIndexes.length === 0} className="text-xs">
+              Add {checkedIndexes.length} selected ad(s)
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AdSetEditor({ adSet, organizationId, editable }) {
   const [updateAdSet, { isLoading, error }] = useUpdateDraftAdSetMutation();
   const [budget, setBudget] = useState(adSet.dailyBudget);
   const [targetingText, setTargetingText] = useState(JSON.stringify(adSet.targeting, null, 2));
   const [targetingError, setTargetingError] = useState(null);
+  const [showTestMatrix, setShowTestMatrix] = useState(false);
 
   const handleSave = async () => {
     let targeting;
@@ -90,6 +258,17 @@ function AdSetEditor({ adSet, organizationId, editable }) {
           >
             Save changes
           </button>
+          {' · '}
+          <button
+            type="button"
+            onClick={() => setShowTestMatrix((v) => !v)}
+            className="mt-2 text-xs font-medium text-primary-600 hover:underline"
+          >
+            {showTestMatrix ? 'Hide test panel' : 'Test more creative combinations'}
+          </button>
+          {showTestMatrix && (
+            <TestMatrixPanel adSetId={adSet.id} organizationId={organizationId} onClose={() => setShowTestMatrix(false)} />
+          )}
         </>
       )}
 

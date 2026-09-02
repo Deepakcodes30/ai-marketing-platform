@@ -3,6 +3,7 @@ const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { listPersonas } = require('./persona.service');
 const { listGoals } = require('./marketingGoal.service');
+const { listStrategies } = require('./marketingStrategy.service');
 const { listHooks } = require('./hook.service');
 const { listPillars } = require('./contentPillar.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -58,12 +59,13 @@ const generatePlan = async (organizationId, userId, data) => {
     realAudiences = await MetaAudience.findAll({ where: { adAccountId: adAccount.id } });
   }
 
-  const [businessContext, personas, goals, hooks, pillars] = await Promise.all([
+  const [businessContext, personas, goals, hooks, pillars, strategies] = await Promise.all([
     buildContext(organizationId),
     listPersonas(organizationId, userId).catch(() => []),
     listGoals(organizationId, userId).catch(() => []),
     listHooks(organizationId, userId).catch(() => []),
     listPillars(organizationId, userId).catch(() => []),
+    listStrategies(organizationId, userId).catch(() => []),
   ]);
 
   const promptParts = [
@@ -81,6 +83,14 @@ const generatePlan = async (organizationId, userId, data) => {
   }
   if (goals.length > 0) {
     promptParts.push(`\nActive marketing goals:\n${goals.map((g) => `- ${g.metric}: target ${g.targetValue}`).join('\n')}`);
+  }
+  if (strategies.length > 0) {
+    promptParts.push(
+      `\nExisting marketing strategy (positioning/channels/messaging already decided for this business):\n${strategies
+        .slice(0, 2)
+        .map((s) => `- Goal: ${s.goal}\n  Strategy: ${JSON.stringify(s.strategy)}`)
+        .join('\n')}`
+    );
   }
   if (realAudiences.length > 0) {
     promptParts.push(

@@ -1,6 +1,7 @@
 const { MarketingGoal, MarketingGoalCheckin, InboxItem } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { getFollowerGrowth } = require('./socialGrowth.service');
+const { getDashboardSummary } = require('./metaAds.service');
 const AppError = require('../errors/AppError');
 const { Op } = require('sequelize');
 
@@ -94,9 +95,28 @@ const addAutoCheckin = async (organizationId, userId, goalId, periodDays = 30) =
     }
     actualValue = result.growth;
     note = `Auto-recorded: ${result.growth >= 0 ? '+' : ''}${result.growth} followers across ${result.accountsWithData} connected account(s) over the last ${periodDays} days (${result.previousTotal} → ${result.currentTotal}).`;
+  } else if (goal.metric === 'revenue' || goal.metric === 'roas') {
+    const summary = await getDashboardSummary(organizationId, userId);
+    if (summary.campaignsWithData === 0) {
+      throw new AppError(
+        'No Meta Ads performance data yet - connect an ad account and sync campaigns first.',
+        400,
+        'VALIDATION_ERROR'
+      );
+    }
+    if (goal.metric === 'revenue') {
+      actualValue = summary.revenue;
+      note = `Auto-recorded: ${summary.revenue} in tracked revenue across ${summary.campaignsWithData} campaign(s) (from Meta Ads Dashboard).`;
+    } else {
+      if (summary.roas == null) {
+        throw new AppError('No spend recorded yet on your Meta Ads campaigns, so ROAS can\'t be calculated.', 400, 'VALIDATION_ERROR');
+      }
+      actualValue = summary.roas;
+      note = `Auto-recorded: ${summary.roas.toFixed(2)}x ROAS across ${summary.campaignsWithData} campaign(s) (from Meta Ads Dashboard).`;
+    }
   } else {
     throw new AppError(
-      'Auto check-in from real data is only available for "engagement" and "social_growth" metrics right now - other metrics still need a manual check-in.',
+      'Auto check-in from real data is only available for "engagement", "social_growth", "revenue", and "roas" metrics right now - other metrics still need a manual check-in.',
       400,
       'VALIDATION_ERROR'
     );

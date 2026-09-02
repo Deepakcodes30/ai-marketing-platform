@@ -13,6 +13,7 @@ module.exports = (sequelize, DataTypes) => {
       creativeSourceId: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_source_id' },
       metaCreativeId: { type: DataTypes.STRING, allowNull: true, field: 'meta_creative_id' },
       metaAdId: { type: DataTypes.STRING, allowNull: true, field: 'meta_ad_id' },
+      testBatchId: { type: DataTypes.STRING, allowNull: true, field: 'test_batch_id' },
     },
     { tableName: 'campaign_draft_ads', underscored: true, timestamps: true }
   );

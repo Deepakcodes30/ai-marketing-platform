@@ -13,14 +13,14 @@ import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
 
 const METRICS = {
-  revenue: { label: 'Revenue', unit: 'currency', note: 'Automatic tracking needs a connected sales/commerce platform.' },
+  revenue: { label: 'Revenue', unit: 'currency', note: 'Can auto check-in from your Meta Ads Dashboard once you have campaign data.' },
   customers: { label: 'Customers', unit: 'count', note: 'Automatic tracking needs customer data integration (Phase 12).' },
   leads: { label: 'Leads', unit: 'count', note: 'Automatic tracking needs a connected CRM or lead source.' },
-  roas: { label: 'ROAS', unit: 'x', note: 'Automatic tracking needs a connected ad account (Phase 8).' },
+  roas: { label: 'ROAS', unit: 'x', note: 'Can auto check-in from your Meta Ads Dashboard once you have campaign data.' },
   cac: { label: 'CAC', unit: 'currency', note: 'Automatic tracking needs ad spend + customer data.' },
   website_traffic: { label: 'Website traffic', unit: 'visits', note: 'Automatic tracking needs website analytics (Phase 14).' },
-  social_growth: { label: 'Social growth', unit: 'followers', note: 'Automatic tracking needs connected social accounts (Phase 7).' },
-  engagement: { label: 'Engagement', unit: '%', note: 'Automatic tracking needs connected social/content analytics (Phase 7).' },
+  social_growth: { label: 'Social growth', unit: 'followers', note: 'Can auto check-in from your connected social accounts\' real follower counts.' },
+  engagement: { label: 'Engagement', unit: '%', note: 'Can auto check-in from your Social Inbox\'s real comment/message volume.' },
 };
 const METRIC_OPTIONS = Object.entries(METRICS).map(([value, m]) => ({ value, label: m.label }));
 

@@ -1,0 +1,89 @@
+const { Op } = require('sequelize');
+const {
+  SocialPost,
+  SocialAccount,
+  InboxItem,
+  CampaignDraft,
+  BrandProfile,
+  Persona,
+  MarketingGoal,
+  Creative,
+} = require('../models');
+const { assertMembership } = require('./organizationAccess.service');
+const { listGoals } = require('./marketingGoal.service');
+const { getDashboardSummary } = require('./metaAds.service');
+
+// Everything a person actually needs to see on login: real goal progress,
+// what's about to publish, what needs attention right now, and real ad
+// performance - reusing the exact same services those individual pages
+// already call, not duplicate aggregation logic.
+const getHomeSummary = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+
+  const [goals, upcomingPosts, pendingApprovalCount, unreadCount, escalatedCount, draftAwaitingReviewCount, adsSummary] =
+    await Promise.all([
+      listGoals(organizationId, userId),
+      SocialPost.findAll({
+        where: { organizationId, status: 'scheduled', scheduledAt: { [Op.gte]: new Date() } },
+        include: [{ model: SocialAccount, as: 'socialAccount', attributes: ['platform', 'accountName'] }],
+        order: [['scheduledAt', 'ASC']],
+        limit: 5,
+      }),
+      SocialPost.count({ where: { organizationId, approvalStatus: 'pending' } }),
+      InboxItem.count({ where: { organizationId, status: 'unread' } }),
+      InboxItem.count({ where: { organizationId, escalated: true, status: { [Op.ne]: 'archived' } } }),
+      CampaignDraft.count({ where: { organizationId, status: 'draft' } }),
+      getDashboardSummary(organizationId, userId).catch(() => null), // no ad account connected yet is a normal state, not an error
+    ]);
+
+  return {
+    goals: goals.map((g) => ({
+      id: g.id,
+      metric: g.metric,
+      targetValue: g.targetValue,
+      latestValue: g.checkins?.[0]?.actualValue ?? null,
+      latestRecordedAt: g.checkins?.[0]?.recordedAt ?? null,
+    })),
+    upcomingPosts: upcomingPosts.map((p) => ({
+      id: p.id,
+      platform: p.platform,
+      accountName: p.socialAccount?.accountName,
+      caption: p.caption?.slice(0, 80),
+      scheduledAt: p.scheduledAt,
+    })),
+    needsAttention: {
+      pendingApprovalCount,
+      unreadInboxCount: unreadCount,
+      escalatedComplaintCount: escalatedCount,
+      draftCampaignCount: draftAwaitingReviewCount,
+    },
+    ads: adsSummary && adsSummary.campaignsWithData > 0 ? adsSummary : null,
+  };
+};
+
+// Real, data-driven setup progress - checks actual entity existence
+// rather than a stored "onboarding step" flag, so it stays correct even
+// if someone jumps around instead of following the suggested order.
+const getSetupChecklist = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+
+  const [brandProfile, personaCount, goalCount, socialAccountCount, creativeCount] = await Promise.all([
+    BrandProfile.findOne({ where: { organizationId } }),
+    Persona.count({ where: { organizationId } }),
+    MarketingGoal.count({ where: { organizationId } }),
+    SocialAccount.count({ where: { organizationId, status: 'connected' } }),
+    Creative.count({ where: { organizationId, status: 'completed' } }),
+  ]);
+
+  const brandComplete = !!(brandProfile?.name && brandProfile?.description);
+
+  return [
+    { key: 'brand', label: 'Set up your brand profile', complete: brandComplete, href: '/brand' },
+    { key: 'personas', label: 'Define at least one customer persona', complete: personaCount > 0, href: '/personas' },
+    { key: 'goals', label: 'Set a marketing goal', complete: goalCount > 0, href: '/marketing-goals' },
+    { key: 'social', label: 'Connect a social account', complete: socialAccountCount > 0, href: '/social-accounts' },
+    { key: 'creative', label: 'Generate your first creative', complete: creativeCount > 0, href: '/creatives' },
+  ];
+};
+
+module.exports = { getHomeSummary, getSetupChecklist };

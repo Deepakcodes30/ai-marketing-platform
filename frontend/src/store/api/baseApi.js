@@ -80,6 +80,7 @@ export const baseApi = createApi({
     'MetaCampaign',
     'CampaignPlan',
     'CampaignDraft',
+    'HomeSummary',
   ],
   endpoints: () => ({}),
 });

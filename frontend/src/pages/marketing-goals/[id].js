@@ -152,12 +152,17 @@ export default function MarketingGoalDetailPage() {
             </Button>
           </form>
 
-          {(goal.metric === 'engagement' || goal.metric === 'social_growth') && (
+          {['engagement', 'social_growth', 'revenue', 'roas'].includes(goal.metric) && (
             <div className="mt-4 border-t border-gray-100 pt-4">
               <p className="mb-2 text-xs text-gray-500">
-                {goal.metric === 'engagement'
-                  ? 'Or record real numbers straight from your Social Inbox (comments + messages, last 30 days) instead of typing a guess.'
-                  : 'Or record real follower growth from your connected accounts (last 30 days) instead of typing a guess.'}
+                {
+                  {
+                    engagement: 'Or record real numbers straight from your Social Inbox (comments + messages, last 30 days) instead of typing a guess.',
+                    social_growth: 'Or record real follower growth from your connected accounts (last 30 days) instead of typing a guess.',
+                    revenue: 'Or record real tracked revenue from your Meta Ads Dashboard instead of typing a guess.',
+                    roas: 'Or record real ROAS from your Meta Ads Dashboard instead of typing a guess.',
+                  }[goal.metric]
+                }
               </p>
               <FormError message={autoAddError?.data?.message} />
               <button
@@ -166,7 +171,14 @@ export default function MarketingGoalDetailPage() {
                 disabled={autoAdding}
                 className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50"
               >
-                {goal.metric === 'engagement' ? 'Auto check-in from real Inbox data' : 'Auto check-in from real follower counts'}
+                {
+                  {
+                    engagement: 'Auto check-in from real Inbox data',
+                    social_growth: 'Auto check-in from real follower counts',
+                    revenue: 'Auto check-in from Meta Ads Dashboard',
+                    roas: 'Auto check-in from Meta Ads Dashboard',
+                  }[goal.metric]
+                }
               </button>
             </div>
           )}
