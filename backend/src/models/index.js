@@ -53,6 +53,9 @@ db.CampaignPlan = require('./campaignPlan.model')(sequelize, DataTypes);
 db.CampaignDraft = require('./campaignDraft.model')(sequelize, DataTypes);
 db.CampaignDraftAdSet = require('./campaignDraftAdSet.model')(sequelize, DataTypes);
 db.CampaignDraftAd = require('./campaignDraftAd.model')(sequelize, DataTypes);
+db.MetaAdInsight = require('./metaAdInsight.model')(sequelize, DataTypes);
+db.CreativeAnalysis = require('./creativeAnalysis.model')(sequelize, DataTypes);
+db.CreativeDnaReport = require('./creativeDnaReport.model')(sequelize, DataTypes);
 db.Video = require('./video.model')(sequelize, DataTypes);
 db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
 
@@ -172,6 +175,15 @@ db.MetaAdSet.belongsTo(db.MetaCampaign, { foreignKey: 'campaignId', as: 'campaig
 
 db.MetaAdSet.hasMany(db.MetaAd, { foreignKey: 'adSetId', as: 'ads' });
 db.MetaAd.belongsTo(db.MetaAdSet, { foreignKey: 'adSetId', as: 'adSet' });
+
+db.MetaAd.hasMany(db.MetaAdInsight, { foreignKey: 'adId', as: 'insights' });
+db.MetaAdInsight.belongsTo(db.MetaAd, { foreignKey: 'adId', as: 'ad' });
+
+db.CampaignDraftAd.hasOne(db.CreativeAnalysis, { foreignKey: 'campaignDraftAdId', as: 'analysis' });
+db.CreativeAnalysis.belongsTo(db.CampaignDraftAd, { foreignKey: 'campaignDraftAdId', as: 'ad' });
+
+db.Organization.hasMany(db.CreativeDnaReport, { foreignKey: 'organizationId', as: 'creativeDnaReports' });
+db.CreativeDnaReport.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 
 db.MetaAdAccount.hasMany(db.MetaAdCreative, { foreignKey: 'adAccountId', as: 'creatives' });
 db.MetaAdCreative.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });

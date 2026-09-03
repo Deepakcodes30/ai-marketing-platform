@@ -156,6 +156,7 @@ const addSelectedVariations = async (organizationId, userId, data) => {
       creativeSourceType: v.creativeSourceType,
       creativeSourceId: v.creativeSourceId,
       testBatchId: v.testBatchId,
+      hookType: v.hookType,
     });
     created.push(ad);
   }

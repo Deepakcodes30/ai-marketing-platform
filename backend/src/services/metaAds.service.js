@@ -8,6 +8,7 @@ const {
   MetaAd,
   MetaAudience,
   MetaCampaignInsight,
+  MetaAdInsight,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { encrypt, decrypt } = require('../utils/tokenEncryption.util');
@@ -148,6 +149,19 @@ const hasInsightSnapshotToday = async (campaignId) => {
   return !!existing;
 };
 
+// Ad-level insights are the genuinely new capability Step 35 (Creative
+// Intelligence) needs - campaign-level aggregates can't distinguish
+// between different creatives running in the same campaign. Same daily
+// throttle pattern as campaign insights, for the same reason.
+const hasAdInsightSnapshotToday = async (adId) => {
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const existing = await MetaAdInsight.findOne({
+    where: { adId, syncedAt: { [Op.gte]: startOfToday } },
+  });
+  return !!existing;
+};
+
 // Pulls campaigns, ad sets, ads, creatives, audiences, and a 30-day
 // insights snapshot for one connected ad account - real, separate Graph
 // API calls per the Marketing API's node/edge structure (an ad account
@@ -231,6 +245,42 @@ const syncAdAccount = async (account) => {
           creativeId: creativeRecord?.id || null,
           lastSyncedAt: new Date(),
         });
+
+        try {
+          if (!(await hasAdInsightSnapshotToday(adRecord.id))) {
+            const adInsightsResponse = await axios.get(`${MARKETING_BASE}/${ad.id}/insights`, {
+              params: {
+                fields: 'spend,impressions,clicks,ctr,cpc,cpm,reach,frequency,actions,action_values',
+                date_preset: 'last_30d',
+                access_token: accessToken,
+              },
+            });
+            const row = adInsightsResponse.data.data?.[0];
+            if (row) {
+              await MetaAdInsight.create({
+                adId: adRecord.id,
+                spend: row.spend || 0,
+                impressions: row.impressions || 0,
+                clicks: row.clicks || 0,
+                ctr: row.ctr || 0,
+                cpc: row.cpc || 0,
+                cpm: row.cpm || 0,
+                reach: row.reach || 0,
+                frequency: row.frequency || 0,
+                conversions: extractConversionCount(row.actions),
+                revenue: extractRevenue(row.action_values),
+                dateStart: row.date_start || null,
+                dateStop: row.date_stop || null,
+                syncedAt: new Date(),
+              });
+            }
+          }
+        } catch (err) {
+          // Same reasoning as campaign insights - a brand-new ad with no
+          // delivery yet can fail here independently of the structural
+          // sync succeeding, so log and continue rather than aborting.
+          console.error(`[metaAds] ad-level insights fetch failed for ad ${ad.id}:`, err.response?.data || err.message);
+        }
       }
     }
 

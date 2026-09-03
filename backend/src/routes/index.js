@@ -34,6 +34,8 @@ const campaignPlannerRoutes = require('./campaignPlanner.routes');
 const campaignBuilderRoutes = require('./campaignBuilder.routes');
 const creativeTestingRoutes = require('./creativeTesting.routes');
 const homeDashboardRoutes = require('./homeDashboard.routes');
+const creativeIntelligenceRoutes = require('./creativeIntelligence.routes');
+const creativeDnaRoutes = require('./creativeDna.routes');
 
 const router = express.Router();
 
@@ -71,6 +73,8 @@ router.use('/organizations', campaignPlannerRoutes);
 router.use('/organizations', campaignBuilderRoutes);
 router.use('/organizations', creativeTestingRoutes);
 router.use('/organizations', homeDashboardRoutes);
+router.use('/organizations', creativeIntelligenceRoutes);
+router.use('/organizations', creativeDnaRoutes);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;
