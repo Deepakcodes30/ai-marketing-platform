@@ -4,6 +4,10 @@ const {
   SocialAccount,
   InboxItem,
   CampaignDraft,
+  CampaignDraftAd,
+  CampaignDraftAdSet,
+  CreativeAnalysis,
+  CreativeDnaReport,
   BrandProfile,
   Persona,
   MarketingGoal,
@@ -12,6 +16,7 @@ const {
 const { assertMembership } = require('./organizationAccess.service');
 const { listGoals } = require('./marketingGoal.service');
 const { getDashboardSummary } = require('./metaAds.service');
+const { MIN_ADS_FOR_REPORT } = require('./creativeDna.service');
 
 // Everything a person actually needs to see on login: real goal progress,
 // what's about to publish, what needs attention right now, and real ad
@@ -20,21 +25,46 @@ const { getDashboardSummary } = require('./metaAds.service');
 const getHomeSummary = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
 
-  const [goals, upcomingPosts, pendingApprovalCount, unreadCount, escalatedCount, draftAwaitingReviewCount, adsSummary] =
-    await Promise.all([
-      listGoals(organizationId, userId),
-      SocialPost.findAll({
-        where: { organizationId, status: 'scheduled', scheduledAt: { [Op.gte]: new Date() } },
-        include: [{ model: SocialAccount, as: 'socialAccount', attributes: ['platform', 'accountName'] }],
-        order: [['scheduledAt', 'ASC']],
-        limit: 5,
-      }),
-      SocialPost.count({ where: { organizationId, approvalStatus: 'pending' } }),
-      InboxItem.count({ where: { organizationId, status: 'unread' } }),
-      InboxItem.count({ where: { organizationId, escalated: true, status: { [Op.ne]: 'archived' } } }),
-      CampaignDraft.count({ where: { organizationId, status: 'draft' } }),
-      getDashboardSummary(organizationId, userId).catch(() => null), // no ad account connected yet is a normal state, not an error
-    ]);
+  const [
+    goals,
+    upcomingPosts,
+    pendingApprovalCount,
+    unreadCount,
+    escalatedCount,
+    draftAwaitingReviewCount,
+    adsSummary,
+    createdAdIds,
+    analyzedAdIds,
+    dnaReportCount,
+  ] = await Promise.all([
+    listGoals(organizationId, userId),
+    SocialPost.findAll({
+      where: { organizationId, status: 'scheduled', scheduledAt: { [Op.gte]: new Date() } },
+      include: [{ model: SocialAccount, as: 'socialAccount', attributes: ['platform', 'accountName'] }],
+      order: [['scheduledAt', 'ASC']],
+      limit: 5,
+    }),
+    SocialPost.count({ where: { organizationId, approvalStatus: 'pending' } }),
+    InboxItem.count({ where: { organizationId, status: 'unread' } }),
+    InboxItem.count({ where: { organizationId, escalated: true, status: { [Op.ne]: 'archived' } } }),
+    CampaignDraft.count({ where: { organizationId, status: 'draft' } }),
+    getDashboardSummary(organizationId, userId).catch(() => null), // no ad account connected yet is a normal state, not an error
+    CampaignDraftAd.findAll({
+      where: { metaAdId: { [Op.ne]: null } },
+      include: [{ model: CampaignDraftAdSet, as: 'adSet', include: [{ model: CampaignDraft, as: 'campaignDraft', where: { organizationId }, attributes: [] }] }],
+      attributes: ['id'],
+    }),
+    CreativeAnalysis.findAll({ where: { organizationId }, attributes: ['campaignDraftAdId'] }),
+    CreativeDnaReport.count({ where: { organizationId } }),
+  ]);
+
+  const analyzedIdSet = new Set(analyzedAdIds.map((a) => a.campaignDraftAdId));
+  const unanalyzedAdCount = createdAdIds.filter((ad) => !analyzedIdSet.has(ad.id)).length;
+  // Only nudge toward generating a DNA report once there's realistically
+  // enough analyzed data for one to be meaningful - matches the same
+  // MIN_ADS_FOR_REPORT threshold Creative DNA itself enforces, so the
+  // dashboard never suggests an action that would just fail.
+  const readyForDnaReport = dnaReportCount === 0 && analyzedIdSet.size >= MIN_ADS_FOR_REPORT;
 
   return {
     goals: goals.map((g) => ({
@@ -56,6 +86,8 @@ const getHomeSummary = async (organizationId, userId) => {
       unreadInboxCount: unreadCount,
       escalatedComplaintCount: escalatedCount,
       draftCampaignCount: draftAwaitingReviewCount,
+      unanalyzedAdCount,
+      readyForDnaReport,
     },
     ads: adsSummary && adsSummary.campaignsWithData > 0 ? adsSummary : null,
   };

@@ -24,6 +24,16 @@ function AttentionItem({ count, label, href }) {
   );
 }
 
+function AttentionFlag({ show, label, href, cta }) {
+  if (!show) return null;
+  return (
+    <Link href={href} className="flex items-center justify-between rounded-xl bg-white p-4 shadow-sm hover:shadow-md">
+      <span className="text-sm font-medium text-ink-900">{label}</span>
+      <span className="text-xs font-medium text-primary-600">{cta} →</span>
+    </Link>
+  );
+}
+
 function GoalCard({ goal }) {
   const progress = goal.latestValue != null && goal.targetValue > 0 ? Math.min((goal.latestValue / goal.targetValue) * 100, 100) : null;
   return (
@@ -90,7 +100,8 @@ export default function DashboardPage() {
   const summary = summaryData?.summary;
   const checklist = checklistData?.checklist || [];
   const attn = summary?.needsAttention || {};
-  const hasAnyAttention = attn.pendingApprovalCount || attn.unreadInboxCount || attn.escalatedComplaintCount || attn.draftCampaignCount;
+  const hasAnyAttention =
+    attn.pendingApprovalCount || attn.unreadInboxCount || attn.escalatedComplaintCount || attn.draftCampaignCount || attn.unanalyzedAdCount || attn.readyForDnaReport;
 
   return (
     <AppLayout user={user} workspaceName={organization?.name}>
@@ -105,6 +116,13 @@ export default function DashboardPage() {
             <AttentionItem count={attn.unreadInboxCount} label="Unread inbox item(s)" href="/inbox" />
             <AttentionItem count={attn.pendingApprovalCount} label="Post(s) awaiting approval" href="/scheduler" />
             <AttentionItem count={attn.draftCampaignCount} label="Campaign draft(s) to review" href="/campaign-builder" />
+            <AttentionItem count={attn.unanalyzedAdCount} label="Ad(s) ready to analyze" href="/creative-intelligence" />
+            <AttentionFlag
+              show={attn.readyForDnaReport}
+              label="Enough data for a Creative DNA report"
+              href="/creative-dna"
+              cta="Generate it"
+            />
           </div>
         </div>
       )}

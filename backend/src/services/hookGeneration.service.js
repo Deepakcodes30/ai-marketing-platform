@@ -1,5 +1,6 @@
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const { getLatestDnaContext } = require('./creativeDna.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
@@ -28,12 +29,16 @@ Respond with ONLY a JSON object, no other text, no markdown fences, matching exa
 const generateHooks = async (organizationId, userId, topic, pillarName) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
-  const context = await buildContext(organizationId);
+  const [context, dnaContext] = await Promise.all([
+    buildContext(organizationId),
+    getLatestDnaContext(organizationId).catch(() => null),
+  ]);
   const contextText = formatContextAsText(context);
 
   const promptParts = [
     `Topic: ${topic}`,
     pillarName ? `\nContent pillar: ${pillarName}` : '',
+    dnaContext ? `\n\n${dnaContext}` : '',
     `\n\nBusiness context:\n${contextText}`,
   ];
 

@@ -12,7 +12,6 @@ const { generateHooks } = require('./hookGeneration.service');
 const { createHook } = require('./hook.service');
 const { generateAdCopy } = require('./adCopyGeneration.service');
 const { VALID_CTA_TYPES } = require('./campaignBuilder.service');
-const { getLatestDnaContext } = require('./creativeDna.service');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -89,8 +88,9 @@ const generateTestMatrix = async (organizationId, userId, data) => {
   // persisted immediately (same as Variant Testing) so generateAdCopy can
   // anchor the copy to its real, stored text via a real hook ID - hooks
   // are a reusable content-library asset independent of which specific
-  // ad combinations end up selected below.
-  const dnaContext = await getLatestDnaContext(organizationId).catch(() => null);
+  // ad combinations end up selected below. generateAdCopy automatically
+  // pulls in the latest Creative DNA findings itself, no need to fetch
+  // and pass it here.
   const copyByHookType = {};
   for (const hookData of selectedHooks) {
     const hook = await createHook(organizationId, userId, {
@@ -105,7 +105,6 @@ const generateTestMatrix = async (organizationId, userId, data) => {
       productName: data.productName,
       hookId: hook.id,
       count: 1,
-      additionalContext: dnaContext,
     });
     copyByHookType[hookData.type] = { hookText: hookData.text, ...variations[0] };
   }

@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { Product, Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const { getLatestDnaContext } = require('./creativeDna.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
@@ -31,6 +32,11 @@ const generateAdCopy = async (organizationId, userId, { topic, productName, hook
 
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
+  // Fetched automatically for every caller, present and future - a
+  // caller can still pass its own additionalContext for something
+  // call-specific, but never has to remember to wire in the learning
+  // loop separately the way earlier callers had to be patched to do.
+  const dnaContext = additionalContext !== undefined ? additionalContext : await getLatestDnaContext(organizationId).catch(() => null);
 
   let hookText = null;
   if (hookId) {
@@ -58,7 +64,7 @@ const generateAdCopy = async (organizationId, userId, { topic, productName, hook
     `\nNumber of variations requested: ${count}`,
     hookText ? `\nExisting hook for inspiration: "${hookText}"` : '',
     productDetail ? `\n\nSpecific product this ad is about:\n${productDetail}` : '',
-    additionalContext ? `\n\n${additionalContext}` : '',
+    dnaContext ? `\n\n${dnaContext}` : '',
     `\n\nBusiness context:\n${contextText}`,
   ];
 
@@ -121,7 +127,8 @@ const generateVariantSet = async (organizationId, userId, { topic, productName, 
     // count: 1 keeps this one variation tightly anchored to its own hook,
     // rather than the multi-variation "one hook-inspired, others
     // divergent" behavior generateAdCopy uses for a normal, single
-    // generation call.
+    // generation call. generateAdCopy automatically pulls in the latest
+    // Creative DNA findings itself.
     const variations = await generateAdCopy(organizationId, userId, { topic, productName, hookId: hook.id, count: 1 });
     const adCopy = await createAdCopy(organizationId, userId, {
       ...variations[0],
