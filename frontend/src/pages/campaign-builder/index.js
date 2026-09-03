@@ -13,6 +13,7 @@ import { useGenerateTestMatrixMutation, useAddSelectedTestVariationsMutation } f
 import { useGetCreativesQuery } from '../../store/api/creativeApi';
 import { useGetCarouselsQuery } from '../../store/api/carouselApi';
 import { useGetVideosQuery } from '../../store/api/videoApi';
+import { useGetCreativeDnaReportsQuery } from '../../store/api/creativeDnaApi';
 import AppLayout from '../../components/layout/AppLayout';
 import TextField from '../../components/common/TextField';
 import TextArea from '../../components/common/TextArea';
@@ -388,6 +389,7 @@ export default function CampaignBuilderPage() {
   });
   const { data: accountsData } = useGetMetaAdAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: plansData } = useGetCampaignPlansQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const { data: dnaData } = useGetCreativeDnaReportsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const [generate, { isLoading: generating, error: generateError }] = useGenerateCampaignDraftMutation();
 
   if (authLoading || workspaceLoading || draftsLoading) {
@@ -422,6 +424,11 @@ export default function CampaignBuilderPage() {
       <h1 className="font-display text-2xl font-bold text-ink-900">AI Campaign Builder</h1>
       <p className="mt-1 text-base text-gray-500">Generate a launch-ready campaign structure — nothing goes live until you approve it.</p>
       <Notice message="Every campaign, ad set, and ad is created PAUSED on Meta, even after approval. A separate action in Meta Ads Manager is required to actually start spending." />
+      {dnaData?.reports?.length > 0 && (
+        <div className="mt-3">
+          <Notice message="Generated drafts and creative test copy are also informed by your Creative DNA — the proven patterns from your own past-performing ads." />
+        </div>
+      )}
 
       <form onSubmit={handleGenerate} className="mt-6 flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-sm">
         <div className="flex flex-wrap gap-4">

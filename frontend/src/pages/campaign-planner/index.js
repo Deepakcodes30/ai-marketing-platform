@@ -6,6 +6,7 @@ import {
   useDeleteCampaignPlanMutation,
 } from '../../store/api/campaignPlannerApi';
 import { useGetMetaAdAccountsQuery } from '../../store/api/metaAdsApi';
+import { useGetCreativeDnaReportsQuery } from '../../store/api/creativeDnaApi';
 import AppLayout from '../../components/layout/AppLayout';
 import TextField from '../../components/common/TextField';
 import TextArea from '../../components/common/TextArea';
@@ -116,6 +117,7 @@ export default function CampaignPlannerPage() {
     skip: !activeOrganizationId,
   });
   const { data: accountsData } = useGetMetaAdAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const { data: dnaData } = useGetCreativeDnaReportsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const [generate, { isLoading: generating, error: generateError }] = useGenerateCampaignPlanMutation();
 
   if (authLoading || workspaceLoading || plansLoading) {
@@ -149,6 +151,11 @@ export default function CampaignPlannerPage() {
       <h1 className="font-display text-2xl font-bold text-ink-900">AI Campaign Planner</h1>
       <p className="mt-1 text-base text-gray-500">Describe your budget and goal — get a grounded, reviewable plan.</p>
       <Notice message="This only produces a recommendation to review — nothing here creates a real campaign or spends money. That's a separate, later step you'll explicitly approve." />
+      {dnaData?.reports?.length > 0 && (
+        <div className="mt-3">
+          <Notice message="This recommendation is also informed by your Creative DNA — the proven patterns from your own past-performing ads." />
+        </div>
+      )}
 
       <form onSubmit={handleGenerate} className="mt-6 flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-sm">
         <TextArea

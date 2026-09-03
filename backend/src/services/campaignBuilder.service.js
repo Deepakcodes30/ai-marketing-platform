@@ -14,6 +14,7 @@ const {
 const { assertMembership } = require('./organizationAccess.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const { getLatestDnaContext } = require('./creativeDna.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const env = require('../config/env');
@@ -81,11 +82,12 @@ const generateDraft = async (organizationId, userId, data) => {
     plan = await CampaignPlan.findOne({ where: { id: data.campaignPlanId, organizationId } });
   }
 
-  const [creatives, carousels, videos, businessContext] = await Promise.all([
+  const [creatives, carousels, videos, businessContext, dnaContext] = await Promise.all([
     Creative.findAll({ where: { organizationId, status: 'completed' }, limit: 15, order: [['createdAt', 'DESC']] }),
     Carousel.findAll({ where: { organizationId, status: 'completed' }, limit: 15, order: [['createdAt', 'DESC']] }),
     Video.findAll({ where: { organizationId, status: 'completed' }, limit: 15, order: [['createdAt', 'DESC']] }),
     buildContext(organizationId),
+    getLatestDnaContext(organizationId).catch(() => null),
   ]);
 
   const assetList = [
@@ -111,6 +113,9 @@ const generateDraft = async (organizationId, userId, data) => {
     promptParts.push(
       `\nA prior strategic plan for this budget/goal recommended:\nObjective: ${plan.recommendedObjective}\nStructure: ${plan.campaignStructure}\nAudiences: ${JSON.stringify(plan.audienceRecommendations)}\nCreative strategy: ${plan.creativeStrategy}`
     );
+  }
+  if (dnaContext) {
+    promptParts.push(`\n${dnaContext}`);
   }
 
   let raw;

@@ -125,4 +125,29 @@ const listReports = async (organizationId, userId) => {
   return CreativeDnaReport.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
 };
 
-module.exports = { generateReport, listReports, computeAttributeStats, MIN_ADS_FOR_REPORT };
+// The actual "AI Creative Learning" mechanism - formats the most recent
+// proven-pattern findings as prompt context, so new generation calls are
+// informed by what's already worked for THIS business, not starting from
+// a blank slate every time. Returns null when no report exists yet, so
+// callers can skip this section entirely rather than injecting an empty
+// or confusing block.
+const getLatestDnaContext = async (organizationId) => {
+  const latest = await CreativeDnaReport.findOne({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+  if (!latest) return null;
+
+  const winners = [
+    latest.winningHook && `hook: ${latest.winningHook}`,
+    latest.winningFormat && `format: ${latest.winningFormat}`,
+    latest.winningAudience && `audience: ${latest.winningAudience}`,
+    latest.winningCtaCategory && `CTA: ${latest.winningCtaCategory}`,
+    latest.winningLengthCategory && `length: ${latest.winningLengthCategory}`,
+    latest.winningEmotion && `emotion: ${latest.winningEmotion}`,
+    latest.winningFunnelStage && `funnel stage: ${latest.winningFunnelStage}`,
+  ].filter(Boolean);
+
+  if (winners.length === 0) return null;
+
+  return `Proven winning creative pattern for this business (from ${latest.adsAnalyzedCount} real analyzed ads, use this as a genuine reference point, not a rigid formula to copy verbatim - some fresh variation is still valuable): ${winners.join(', ')}.${latest.narrative ? ` ${latest.narrative}` : ''}`;
+};
+
+module.exports = { generateReport, listReports, computeAttributeStats, getLatestDnaContext, MIN_ADS_FOR_REPORT };

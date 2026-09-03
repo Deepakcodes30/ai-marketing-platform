@@ -4,6 +4,7 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { listPersonas } = require('./persona.service');
 const { listGoals } = require('./marketingGoal.service');
 const { listStrategies } = require('./marketingStrategy.service');
+const { getLatestDnaContext } = require('./creativeDna.service');
 const { listHooks } = require('./hook.service');
 const { listPillars } = require('./contentPillar.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -59,13 +60,14 @@ const generatePlan = async (organizationId, userId, data) => {
     realAudiences = await MetaAudience.findAll({ where: { adAccountId: adAccount.id } });
   }
 
-  const [businessContext, personas, goals, hooks, pillars, strategies] = await Promise.all([
+  const [businessContext, personas, goals, hooks, pillars, strategies, dnaContext] = await Promise.all([
     buildContext(organizationId),
     listPersonas(organizationId, userId).catch(() => []),
     listGoals(organizationId, userId).catch(() => []),
     listHooks(organizationId, userId).catch(() => []),
     listPillars(organizationId, userId).catch(() => []),
     listStrategies(organizationId, userId).catch(() => []),
+    getLatestDnaContext(organizationId).catch(() => null),
   ]);
 
   const promptParts = [
@@ -102,6 +104,9 @@ const generatePlan = async (organizationId, userId, data) => {
   }
   if (pillars.length > 0) {
     promptParts.push(`\nContent pillars:\n${pillars.map((p) => `- ${p.name}`).join('\n')}`);
+  }
+  if (dnaContext) {
+    promptParts.push(`\n${dnaContext}`);
   }
 
   let raw;

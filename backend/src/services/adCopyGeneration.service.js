@@ -26,7 +26,7 @@ Respond with ONLY a JSON object, no other text, no markdown fences, matching exa
   ]
 }`;
 
-const generateAdCopy = async (organizationId, userId, { topic, productName, hookId, count }) => {
+const generateAdCopy = async (organizationId, userId, { topic, productName, hookId, count, additionalContext }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const context = await buildContext(organizationId);
@@ -58,6 +58,7 @@ const generateAdCopy = async (organizationId, userId, { topic, productName, hook
     `\nNumber of variations requested: ${count}`,
     hookText ? `\nExisting hook for inspiration: "${hookText}"` : '',
     productDetail ? `\n\nSpecific product this ad is about:\n${productDetail}` : '',
+    additionalContext ? `\n\n${additionalContext}` : '',
     `\n\nBusiness context:\n${contextText}`,
   ];
 
