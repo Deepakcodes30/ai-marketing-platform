@@ -36,6 +36,11 @@ const creativeTestingRoutes = require('./creativeTesting.routes');
 const homeDashboardRoutes = require('./homeDashboard.routes');
 const creativeIntelligenceRoutes = require('./creativeIntelligence.routes');
 const creativeDnaRoutes = require('./creativeDna.routes');
+const anomalyDetectionRoutes = require('./anomalyDetection.routes');
+const optimizationRoutes = require('./optimization.routes');
+const marketingDashboardRoutes = require('./marketingDashboard.routes');
+const weeklyReportRoutes = require('./weeklyReport.routes');
+const marketingHealthScoreRoutes = require('./marketingHealthScore.routes');
 
 const router = express.Router();
 
@@ -75,6 +80,11 @@ router.use('/organizations', creativeTestingRoutes);
 router.use('/organizations', homeDashboardRoutes);
 router.use('/organizations', creativeIntelligenceRoutes);
 router.use('/organizations', creativeDnaRoutes);
+router.use('/organizations', anomalyDetectionRoutes);
+router.use('/organizations', optimizationRoutes);
+router.use('/organizations', marketingDashboardRoutes);
+router.use('/organizations', weeklyReportRoutes);
+router.use('/organizations', marketingHealthScoreRoutes);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;

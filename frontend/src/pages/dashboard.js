@@ -101,7 +101,7 @@ export default function DashboardPage() {
   const checklist = checklistData?.checklist || [];
   const attn = summary?.needsAttention || {};
   const hasAnyAttention =
-    attn.pendingApprovalCount || attn.unreadInboxCount || attn.escalatedComplaintCount || attn.draftCampaignCount || attn.unanalyzedAdCount || attn.readyForDnaReport;
+    attn.pendingApprovalCount || attn.unreadInboxCount || attn.escalatedComplaintCount || attn.draftCampaignCount || attn.unanalyzedAdCount || attn.readyForDnaReport || attn.activeAnomalyCount || attn.pendingOptimizationCount;
 
   return (
     <AppLayout user={user} workspaceName={organization?.name}>
@@ -117,6 +117,8 @@ export default function DashboardPage() {
             <AttentionItem count={attn.pendingApprovalCount} label="Post(s) awaiting approval" href="/scheduler" />
             <AttentionItem count={attn.draftCampaignCount} label="Campaign draft(s) to review" href="/campaign-builder" />
             <AttentionItem count={attn.unanalyzedAdCount} label="Ad(s) ready to analyze" href="/creative-intelligence" />
+            <AttentionItem count={attn.activeAnomalyCount} label="Campaign anomal(y/ies) detected" href="/meta-ads" />
+            <AttentionItem count={attn.pendingOptimizationCount} label="Optimization action(s) awaiting review" href="/optimization" />
             <AttentionFlag
               show={attn.readyForDnaReport}
               label="Enough data for a Creative DNA report"

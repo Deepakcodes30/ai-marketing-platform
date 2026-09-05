@@ -13,6 +13,7 @@ router.delete('/:organizationId/meta-ads/ad-accounts/:adAccountId', requireFeatu
 router.post('/:organizationId/meta-ads/sync-now', requireFeature('meta_ads'), controller.syncNow);
 router.get('/:organizationId/meta-ads/campaigns', requireFeature('meta_ads'), controller.listCampaigns);
 router.get('/:organizationId/meta-ads/campaigns/:campaignId', requireFeature('meta_ads'), controller.getCampaign);
+router.get('/:organizationId/meta-ads/campaigns/:campaignId/monitoring', requireFeature('meta_ads'), controller.getCampaignMonitoring);
 router.get('/:organizationId/meta-ads/audiences', requireFeature('meta_ads'), controller.listAudiences);
 router.get('/:organizationId/meta-ads/dashboard', requireFeature('meta_ads'), controller.getDashboard);
 router.get('/:organizationId/meta-ads/spend-trend', requireFeature('meta_ads'), controller.getSpendTrend);

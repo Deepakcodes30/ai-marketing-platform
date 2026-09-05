@@ -83,6 +83,15 @@ const NAV_GROUPS = [
       { href: '/campaign-builder', label: 'AI Campaign Builder' },
       { href: '/creative-intelligence', label: 'Creative Intelligence' },
       { href: '/creative-dna', label: 'Creative DNA' },
+      { href: '/optimization', label: 'Automated Optimization' },
+    ],
+  },
+  {
+    label: 'Analytics',
+    items: [
+      { href: '/marketing-dashboard', label: 'Marketing Dashboard' },
+      { href: '/weekly-reports', label: 'AI Weekly Report' },
+      { href: '/health-score', label: 'Marketing Health Score' },
     ],
   },
   {

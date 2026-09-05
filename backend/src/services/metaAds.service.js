@@ -459,6 +459,78 @@ const listCampaigns = async (organizationId, userId) => {
   });
 };
 
+// Real, continuous monitoring for one campaign - the daily insight history
+// already accumulates from the throttled sync (Step 31), this just
+// exposes it as a proper time series instead of only the latest snapshot,
+// and adds the one derived metric never computed before (conversion
+// rate). Period-over-period comparison is included specifically because
+// it's what Step 39 (Anomaly Detection) will need to build on - "CPA
+// increased 34% over the last 72 hours" requires exactly this kind of
+// before/after framing to already exist.
+// The actual monitoring logic, with no membership check - usable both by
+// the public, user-facing function below AND by system-level callers
+// (the anomaly detection scheduler) that have no user context to check
+// membership against, matching how syncAllAdAccounts has no userId either.
+const getCampaignMonitoringInternal = async (campaign, days = 30) => {
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const rows = await MetaCampaignInsight.findAll({
+    where: { campaignId: campaign.id, syncedAt: { [Op.gte]: since } },
+    order: [['syncedAt', 'ASC']],
+  });
+
+  const withDerived = (row) => ({
+    date: row.syncedAt.toISOString().slice(0, 10),
+    spend: Number(row.spend || 0),
+    ctr: row.ctr != null ? Number(row.ctr) : null,
+    cpm: row.cpm != null ? Number(row.cpm) : null,
+    frequency: row.frequency != null ? Number(row.frequency) : null,
+    conversions: Number(row.conversions || 0),
+    revenue: Number(row.revenue || 0),
+    cpa: row.conversions > 0 ? Number(row.spend) / Number(row.conversions) : null,
+    roas: row.spend > 0 && row.revenue != null ? Number(row.revenue) / Number(row.spend) : null,
+    // The one metric never computed anywhere before this step.
+    conversionRate: row.clicks > 0 ? (Number(row.conversions) / Number(row.clicks)) * 100 : null,
+  });
+
+  const series = rows.map(withDerived);
+
+  // Split the window in half for a genuine before/after comparison,
+  // rather than just "first day vs last day" which would be noisy.
+  const midpoint = Math.floor(rows.length / 2);
+  const previousHalf = series.slice(0, midpoint);
+  const currentHalf = series.slice(midpoint);
+
+  const avgMetric = (list, key) => {
+    const values = list.map((r) => r[key]).filter((v) => v != null);
+    return values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  };
+
+  const MONITORED_METRICS = ['spend', 'cpa', 'roas', 'ctr', 'cpm', 'frequency', 'conversionRate'];
+  const comparison = {};
+  for (const metric of MONITORED_METRICS) {
+    const previous = avgMetric(previousHalf, metric);
+    const current = avgMetric(currentHalf, metric);
+    const percentChange = previous != null && previous !== 0 && current != null ? ((current - previous) / previous) * 100 : null;
+    comparison[metric] = { previous, current, percentChange };
+  }
+
+  return {
+    campaign: { id: campaign.id, name: campaign.name, status: campaign.status, currency: campaign.adAccount?.currency },
+    series,
+    comparison,
+    daysCovered: days,
+  };
+};
+
+// Public, user-facing version - checks membership, looks up the real
+// campaign, then delegates to the internal core above.
+const getCampaignMonitoring = async (organizationId, userId, campaignId, days = 30) => {
+  await assertMembership(organizationId, userId);
+  const campaign = await MetaCampaign.findOne({ where: { id: campaignId, organizationId }, include: [{ model: MetaAdAccount, as: 'adAccount' }] });
+  if (!campaign) throw new AppError('Campaign not found.', 404, 'NOT_FOUND');
+  return getCampaignMonitoringInternal(campaign, days);
+};
+
 const getCampaignDetail = async (organizationId, userId, campaignId) => {
   await assertMembership(organizationId, userId);
   const campaign = await MetaCampaign.findOne({
@@ -495,6 +567,8 @@ module.exports = {
   syncAllAdAccounts,
   listCampaigns,
   getCampaignDetail,
+  getCampaignMonitoring,
+  getCampaignMonitoringInternal,
   listAudiences,
   getDashboardSummary,
   getSpendTrend,

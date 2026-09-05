@@ -83,6 +83,12 @@ export const baseApi = createApi({
     'HomeSummary',
     'CreativeAnalysis',
     'CreativeDna',
+    'Anomaly',
+    'OptimizationSetting',
+    'OptimizationAction',
+    'MarketingDashboard',
+    'WeeklyReport',
+    'HealthScore',
   ],
   endpoints: () => ({}),
 });

@@ -56,6 +56,11 @@ db.CampaignDraftAd = require('./campaignDraftAd.model')(sequelize, DataTypes);
 db.MetaAdInsight = require('./metaAdInsight.model')(sequelize, DataTypes);
 db.CreativeAnalysis = require('./creativeAnalysis.model')(sequelize, DataTypes);
 db.CreativeDnaReport = require('./creativeDnaReport.model')(sequelize, DataTypes);
+db.CampaignAnomaly = require('./campaignAnomaly.model')(sequelize, DataTypes);
+db.OptimizationSetting = require('./optimizationSetting.model')(sequelize, DataTypes);
+db.OptimizationAction = require('./optimizationAction.model')(sequelize, DataTypes);
+db.WeeklyReport = require('./weeklyReport.model')(sequelize, DataTypes);
+db.MarketingHealthScore = require('./marketingHealthScore.model')(sequelize, DataTypes);
 db.Video = require('./video.model')(sequelize, DataTypes);
 db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
 
@@ -184,6 +189,23 @@ db.CreativeAnalysis.belongsTo(db.CampaignDraftAd, { foreignKey: 'campaignDraftAd
 
 db.Organization.hasMany(db.CreativeDnaReport, { foreignKey: 'organizationId', as: 'creativeDnaReports' });
 db.CreativeDnaReport.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.MetaCampaign.hasMany(db.CampaignAnomaly, { foreignKey: 'campaignId', as: 'anomalies' });
+db.CampaignAnomaly.belongsTo(db.MetaCampaign, { foreignKey: 'campaignId', as: 'campaign' });
+db.CampaignAnomaly.belongsTo(db.MetaAd, { foreignKey: 'targetAdId', as: 'targetAd' });
+
+db.Organization.hasMany(db.OptimizationSetting, { foreignKey: 'organizationId', as: 'optimizationSettings' });
+db.OptimizationSetting.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.OptimizationAction, { foreignKey: 'organizationId', as: 'optimizationActions' });
+db.OptimizationAction.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.OptimizationAction.belongsTo(db.CampaignAnomaly, { foreignKey: 'anomalyId', as: 'anomaly' });
+
+db.Organization.hasMany(db.WeeklyReport, { foreignKey: 'organizationId', as: 'weeklyReports' });
+db.WeeklyReport.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.MarketingHealthScore, { foreignKey: 'organizationId', as: 'healthScores' });
+db.MarketingHealthScore.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 
 db.MetaAdAccount.hasMany(db.MetaAdCreative, { foreignKey: 'adAccountId', as: 'creatives' });
 db.MetaAdCreative.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });

@@ -42,6 +42,10 @@ export const metaAdsApi = baseApi.injectEndpoints({
       query: ({ organizationId, days }) => `/organizations/${organizationId}/meta-ads/spend-trend?days=${days || 30}`,
       providesTags: ['MetaCampaign'],
     }),
+    getCampaignMonitoring: builder.query({
+      query: ({ organizationId, campaignId, days }) => `/organizations/${organizationId}/meta-ads/campaigns/${campaignId}/monitoring?days=${days || 30}`,
+      providesTags: ['MetaCampaign'],
+    }),
   }),
 });
 
@@ -55,4 +59,5 @@ export const {
   useGetMetaAudiencesQuery,
   useGetMetaAdsDashboardQuery,
   useGetMetaAdsSpendTrendQuery,
+  useGetCampaignMonitoringQuery,
 } = metaAdsApi;

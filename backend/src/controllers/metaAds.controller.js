@@ -47,6 +47,16 @@ const getCampaign = catchAsync(async (req, res) => {
   return success(res, { campaign });
 });
 
+const getCampaignMonitoring = catchAsync(async (req, res) => {
+  const monitoring = await metaAdsService.getCampaignMonitoring(
+    req.params.organizationId,
+    req.user.id,
+    req.params.campaignId,
+    req.query.days ? Number(req.query.days) : undefined
+  );
+  return success(res, { monitoring });
+});
+
 const listAudiences = catchAsync(async (req, res) => {
   const audiences = await metaAdsService.listAudiences(req.params.organizationId, req.user.id);
   return success(res, { audiences });
@@ -62,4 +72,4 @@ const getSpendTrend = catchAsync(async (req, res) => {
   return success(res, { trend });
 });
 
-module.exports = { getConnectUrl, callback, list, disconnect, syncNow, listCampaigns, getCampaign, listAudiences, getDashboard, getSpendTrend };
+module.exports = { getConnectUrl, callback, list, disconnect, syncNow, listCampaigns, getCampaign, getCampaignMonitoring, listAudiences, getDashboard, getSpendTrend };

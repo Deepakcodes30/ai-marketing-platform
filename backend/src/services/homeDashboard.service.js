@@ -12,6 +12,8 @@ const {
   Persona,
   MarketingGoal,
   Creative,
+  CampaignAnomaly,
+  OptimizationAction,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { listGoals } = require('./marketingGoal.service');
@@ -36,6 +38,8 @@ const getHomeSummary = async (organizationId, userId) => {
     createdAdIds,
     analyzedAdIds,
     dnaReportCount,
+    activeAnomalyCount,
+    pendingOptimizationCount,
   ] = await Promise.all([
     listGoals(organizationId, userId),
     SocialPost.findAll({
@@ -56,6 +60,8 @@ const getHomeSummary = async (organizationId, userId) => {
     }),
     CreativeAnalysis.findAll({ where: { organizationId }, attributes: ['campaignDraftAdId'] }),
     CreativeDnaReport.count({ where: { organizationId } }),
+    CampaignAnomaly.count({ where: { organizationId, status: 'active' } }),
+    OptimizationAction.count({ where: { organizationId, status: 'proposed' } }),
   ]);
 
   const analyzedIdSet = new Set(analyzedAdIds.map((a) => a.campaignDraftAdId));
@@ -88,6 +94,8 @@ const getHomeSummary = async (organizationId, userId) => {
       draftCampaignCount: draftAwaitingReviewCount,
       unanalyzedAdCount,
       readyForDnaReport,
+      activeAnomalyCount,
+      pendingOptimizationCount,
     },
     ads: adsSummary && adsSummary.campaignsWithData > 0 ? adsSummary : null,
   };

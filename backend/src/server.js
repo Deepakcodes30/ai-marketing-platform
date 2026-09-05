@@ -5,6 +5,7 @@ const { startAutoPublishScheduler } = require('./services/socialPost.scheduler')
 const { startInboxScheduler } = require('./services/inbox.scheduler');
 const { startSocialGrowthScheduler } = require('./services/socialGrowth.scheduler');
 const { startMetaAdsScheduler } = require('./services/metaAds.scheduler');
+const { startWeeklyReportScheduler } = require('./services/weeklyReport.scheduler');
 
 const start = async () => {
   try {
@@ -19,6 +20,7 @@ const start = async () => {
     startInboxScheduler();
     startSocialGrowthScheduler();
     startMetaAdsScheduler();
+    startWeeklyReportScheduler();
   } catch (err) {
     console.error('Unable to start server:', err);
     process.exit(1);

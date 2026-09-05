@@ -9,7 +9,9 @@ import {
   useGetMetaCampaignsQuery,
   useGetMetaAdsDashboardQuery,
   useGetMetaAdsSpendTrendQuery,
+  useGetCampaignMonitoringQuery,
 } from '../../store/api/metaAdsApi';
+import { useGetAnomaliesQuery, useDetectAnomaliesMutation, useDismissAnomalyMutation, useGenerateAnomalyRecommendationMutation, useGenerateMissingRecommendationsMutation } from '../../store/api/anomalyDetectionApi';
 import AppLayout from '../../components/layout/AppLayout';
 import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
@@ -86,7 +88,49 @@ function AdAccountRow({ account, organizationId }) {
   );
 }
 
-function CampaignRow({ campaign }) {
+const METRIC_LABELS = { spend: 'Spend', cpa: 'CPA', roas: 'ROAS', ctr: 'CTR', cpm: 'CPM', frequency: 'Frequency', conversionRate: 'Conversion rate' };
+
+function ChangeBadge({ percentChange }) {
+  if (percentChange == null) return <span className="text-gray-400">—</span>;
+  const isUp = percentChange > 0;
+  const color = isUp ? 'text-danger-500' : 'text-emerald-600'; // for cost-side metrics going up is usually bad; kept neutral color-wise since not every metric here is "up = bad" (ROAS up is good)
+  return (
+    <span className="font-medium text-ink-900">
+      {isUp ? '+' : ''}
+      {percentChange.toFixed(1)}%
+    </span>
+  );
+}
+
+// Continuous monitoring for one campaign - real historical data already
+// collected by the daily sync, shown as a trend rather than only the
+// latest snapshot. The period-over-period comparison here is deliberately
+// the same before/after framing Step 39 (Anomaly Detection) will need.
+function CampaignMonitoringPanel({ organizationId, campaignId }) {
+  const { data, isLoading } = useGetCampaignMonitoringQuery({ organizationId, campaignId, days: 30 });
+  if (isLoading) return <p className="mt-3 text-xs text-gray-400">Loading monitoring data…</p>;
+  const monitoring = data?.monitoring;
+  if (!monitoring || monitoring.series.length === 0) {
+    return <p className="mt-3 text-xs text-gray-400">Not enough history yet — check back after a few days of syncing.</p>;
+  }
+
+  return (
+    <div className="mt-3 border-t border-gray-100 pt-3">
+      <p className="mb-2 text-xs font-medium text-gray-500">Last {monitoring.daysCovered} days, recent half vs. earlier half</p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {Object.entries(METRIC_LABELS).map(([key, label]) => (
+          <div key={key} className="rounded-lg bg-gray-50 p-2 text-center">
+            <p className="text-[10px] text-gray-400">{label}</p>
+            <ChangeBadge percentChange={monitoring.comparison[key]?.percentChange} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CampaignRow({ campaign, organizationId }) {
+  const [showMonitoring, setShowMonitoring] = useState(false);
   const insight = campaign.insights?.[0];
   const currency = campaign.adAccount?.currency;
   const roas = insight?.spend > 0 && insight?.revenue != null ? Number(insight.revenue) / Number(insight.spend) : null;
@@ -126,6 +170,133 @@ function CampaignRow({ campaign }) {
         </div>
       ) : (
         <p className="mt-3 border-t border-gray-100 pt-3 text-xs text-gray-400">No performance data yet.</p>
+      )}
+      {insight && (
+        <button
+          type="button"
+          onClick={() => setShowMonitoring((v) => !v)}
+          className="mt-3 text-xs font-medium text-primary-600 hover:underline"
+        >
+          {showMonitoring ? 'Hide monitoring' : 'View monitoring'}
+        </button>
+      )}
+      {showMonitoring && <CampaignMonitoringPanel organizationId={organizationId} campaignId={campaign.id} />}
+    </div>
+  );
+}
+
+const SEVERITY_STYLES = { high: 'bg-danger-50 text-danger-600', medium: 'bg-amber-50 text-amber-700', low: 'bg-gray-100 text-gray-500' };
+const ANOMALY_LABELS = {
+  cpa_spike: 'CPA spike',
+  ctr_drop: 'CTR drop',
+  creative_fatigue: 'Creative fatigue',
+  budget_underspend: 'Budget underspend',
+  budget_capped: 'Budget capped',
+  tracking_problem: 'Possible tracking problem',
+  conversion_drop: 'Conversion drop',
+};
+
+// Detected anomalies across every campaign, using research-backed
+// thresholds (not arbitrary guesses) applied to the real monitoring data
+// already being collected. Detection also runs automatically every 30
+// minutes alongside the regular sync - this panel is for reviewing and
+// dismissing, not the only way detection happens.
+const ACTION_LABELS = {
+  replace_creative: 'Replace creative',
+  pause_ad: 'Pause ad',
+  increase_budget: 'Increase budget',
+  decrease_budget: 'Decrease budget',
+  shift_budget: 'Shift budget',
+  refresh_creative: 'Refresh creative',
+  investigate_tracking: 'Investigate tracking',
+  no_action_needed: 'No action needed',
+};
+
+function AnomaliesPanel({ organizationId }) {
+  const { data, isLoading } = useGetAnomaliesQuery(organizationId, { skip: !organizationId });
+  const [detect, { isLoading: detecting, data: detectResult }] = useDetectAnomaliesMutation();
+  const [dismiss] = useDismissAnomalyMutation();
+  const [generateOne, { isLoading: generatingOne }] = useGenerateAnomalyRecommendationMutation();
+  const [generateMissing, { isLoading: generatingMissing }] = useGenerateMissingRecommendationsMutation();
+
+  if (isLoading) return null;
+  const anomalies = data?.anomalies || [];
+  const missingCount = anomalies.filter((a) => !a.recommendationText).length;
+
+  return (
+    <div className="mb-6">
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="font-display text-lg font-semibold text-ink-900">Anomalies</h2>
+        <div className="flex gap-3">
+          {missingCount > 0 && (
+            <button
+              type="button"
+              onClick={() => generateMissing(organizationId)}
+              disabled={generatingMissing}
+              className="text-xs font-medium text-primary-600 hover:underline"
+            >
+              {generatingMissing ? 'Generating…' : `Get recommendations (${missingCount})`}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => detect(organizationId)}
+            disabled={detecting}
+            className="text-xs font-medium text-primary-600 hover:underline"
+          >
+            {detecting ? 'Checking…' : 'Run detection now'}
+          </button>
+        </div>
+      </div>
+      {detectResult && (
+        <p className="mb-2 text-xs text-gray-400">
+          Checked {detectResult.campaignsChecked} campaign(s), found {detectResult.newAnomaliesFound} new.
+        </p>
+      )}
+      {anomalies.length === 0 ? (
+        <p className="text-sm text-gray-400">No active anomalies right now.</p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {anomalies.map((a) => (
+            <div key={a.id} className="rounded-xl bg-white p-4 shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="mb-1 flex items-center gap-2">
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${SEVERITY_STYLES[a.severity]}`}>{a.severity}</span>
+                    <span className="text-sm font-medium text-ink-900">{ANOMALY_LABELS[a.type] || a.type}</span>
+                    <span className="text-xs text-gray-400">· {a.campaign?.name}</span>
+                  </div>
+                  <p className="text-sm text-gray-600">{a.explanation}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => dismiss({ organizationId, anomalyId: a.id })}
+                  className="shrink-0 text-xs text-gray-400 hover:text-gray-600"
+                >
+                  Dismiss
+                </button>
+              </div>
+
+              {a.recommendationText ? (
+                <div className="mt-3 rounded-lg bg-primary-50/50 p-3">
+                  <span className="mb-1 inline-block rounded-full bg-primary-100 px-2 py-0.5 text-[11px] font-medium text-primary-700">
+                    {ACTION_LABELS[a.recommendedAction] || a.recommendedAction}
+                  </span>
+                  <p className="text-sm text-ink-900">{a.recommendationText}</p>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => generateOne({ organizationId, anomalyId: a.id })}
+                  disabled={generatingOne}
+                  className="mt-2 text-xs font-medium text-primary-600 hover:underline"
+                >
+                  Get AI recommendation
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -260,6 +431,10 @@ export default function MetaAdsPage() {
       )}
 
       <div className="mt-8">
+        <AnomaliesPanel organizationId={activeOrganizationId} />
+      </div>
+
+      <div className="mt-8">
         <h2 className="mb-3 font-display text-lg font-semibold text-ink-900">Campaigns</h2>
         {campaigns.length === 0 ? (
           <p className="text-sm text-gray-400">
@@ -268,7 +443,7 @@ export default function MetaAdsPage() {
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {campaigns.map((campaign) => (
-              <CampaignRow key={campaign.id} campaign={campaign} />
+              <CampaignRow key={campaign.id} campaign={campaign} organizationId={activeOrganizationId} />
             ))}
           </div>
         )}
