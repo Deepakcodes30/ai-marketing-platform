@@ -1,5 +1,6 @@
 import { useSelector } from 'react-redux';
 import Link from 'next/link';
+import { AlertCircle, ArrowRight, Check } from 'lucide-react';
 import { useGetMeQuery } from '../store/api/userApi';
 import { useGetOrganizationQuery } from '../store/api/organizationApi';
 import { useGetHomeSummaryQuery, useGetSetupChecklistQuery } from '../store/api/homeDashboardApi';
@@ -14,12 +15,19 @@ const METRIC_LABELS = {
   website_traffic: 'Website traffic', social_growth: 'Social growth', engagement: 'Engagement',
 };
 
+// Attention items get a visibly different treatment from everything else
+// on the page - a warm left accent and tinted background, not another
+// identical white card - because they're the one thing here that's
+// actually urgent, and should look like it.
 function AttentionItem({ count, label, href }) {
   if (!count) return null;
   return (
-    <Link href={href} className="flex items-center justify-between rounded-xl bg-white p-4 shadow-sm hover:shadow-md">
-      <span className="text-sm font-medium text-ink-900">{label}</span>
-      <span className="rounded-full bg-danger-500 px-2.5 py-0.5 text-xs font-semibold text-white">{count}</span>
+    <Link
+      href={href}
+      className="flex items-center justify-between rounded-lg border-l-[3px] border-amber-400 bg-amber-50/60 py-2.5 pl-3 pr-3 transition hover:bg-amber-50"
+    >
+      <span className="text-sm text-ink-900">{label}</span>
+      <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-semibold text-white">{count}</span>
     </Link>
   );
 }
@@ -27,9 +35,14 @@ function AttentionItem({ count, label, href }) {
 function AttentionFlag({ show, label, href, cta }) {
   if (!show) return null;
   return (
-    <Link href={href} className="flex items-center justify-between rounded-xl bg-white p-4 shadow-sm hover:shadow-md">
-      <span className="text-sm font-medium text-ink-900">{label}</span>
-      <span className="text-xs font-medium text-primary-600">{cta} →</span>
+    <Link
+      href={href}
+      className="flex items-center justify-between rounded-lg border-l-[3px] border-amber-400 bg-amber-50/60 py-2.5 pl-3 pr-3 transition hover:bg-amber-50"
+    >
+      <span className="text-sm text-ink-900">{label}</span>
+      <span className="flex items-center gap-1 text-xs font-medium text-primary-600">
+        {cta} <ArrowRight size={12} />
+      </span>
     </Link>
   );
 }
@@ -37,8 +50,8 @@ function AttentionFlag({ show, label, href, cta }) {
 function GoalCard({ goal }) {
   const progress = goal.latestValue != null && goal.targetValue > 0 ? Math.min((goal.latestValue / goal.targetValue) * 100, 100) : null;
   return (
-    <Link href={`/marketing-goals/${goal.id}`} className="rounded-xl bg-white p-4 shadow-sm hover:shadow-md">
-      <p className="text-xs font-medium uppercase tracking-wide text-gray-400">{METRIC_LABELS[goal.metric] || goal.metric}</p>
+    <Link href={`/marketing-goals/${goal.id}`} className="rounded-xl border border-gray-100 bg-white p-4 transition hover:border-primary-200">
+      <p className="text-xs text-gray-400">{METRIC_LABELS[goal.metric] || goal.metric}</p>
       <p className="mt-1 text-lg font-semibold text-ink-900">
         {goal.latestValue != null ? goal.latestValue : '—'} <span className="text-sm font-normal text-gray-400">/ {goal.targetValue}</span>
       </p>
@@ -56,18 +69,24 @@ function SetupChecklist({ checklist }) {
   const incomplete = checklist.filter((c) => !c.complete);
   if (incomplete.length === 0) return null;
   return (
-    <div className="rounded-2xl bg-white p-5 shadow-sm">
-      <p className="font-display text-lg font-semibold text-ink-900">Get set up</p>
-      <p className="mt-1 text-sm text-gray-500">A few things worth doing before everything else works at its best.</p>
-      <div className="mt-4 flex flex-col gap-2">
+    <div className="rounded-xl bg-primary-500 p-5 text-white">
+      <p className="font-display text-lg font-semibold">Get set up</p>
+      <p className="mt-1 text-sm text-primary-100">A few things worth doing before everything else works at its best.</p>
+      <div className="mt-4 flex flex-col gap-1">
         {checklist.map((item) => (
           <Link
             key={item.key}
             href={item.href}
-            className={`flex items-center gap-3 rounded-lg p-2.5 text-sm ${item.complete ? 'text-gray-400 line-through' : 'text-ink-900 hover:bg-gray-50'}`}
+            className={`flex items-center gap-3 rounded-lg p-2 text-sm transition ${
+              item.complete ? 'text-primary-200 line-through' : 'text-white hover:bg-white/10'
+            }`}
           >
-            <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs ${item.complete ? 'bg-emerald-100 text-emerald-600' : 'bg-gray-100 text-gray-400'}`}>
-              {item.complete ? '✓' : ''}
+            <span
+              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs ${
+                item.complete ? 'bg-white/20' : 'border border-white/40'
+              }`}
+            >
+              {item.complete && <Check size={12} />}
             </span>
             {item.label}
           </Link>
@@ -110,8 +129,11 @@ export default function DashboardPage() {
 
       {hasAnyAttention > 0 && (
         <div className="mt-6">
-          <h2 className="mb-2 text-sm font-medium uppercase tracking-wide text-gray-400">Needs your attention</h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mb-2 flex items-center gap-1.5">
+            <AlertCircle size={15} className="text-amber-500" />
+            <h2 className="text-sm font-medium text-ink-900">Needs your attention</h2>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <AttentionItem count={attn.escalatedComplaintCount} label="Escalated complaint(s)" href="/inbox" />
             <AttentionItem count={attn.unreadInboxCount} label="Unread inbox item(s)" href="/inbox" />
             <AttentionItem count={attn.pendingApprovalCount} label="Post(s) awaiting approval" href="/scheduler" />
@@ -129,12 +151,12 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 flex flex-col gap-6">
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-3">
+        <div className="lg:col-span-2 flex flex-col gap-8">
           {summary?.goals?.length > 0 && (
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="text-sm font-medium uppercase tracking-wide text-gray-400">Goal progress</h2>
+              <div className="mb-2 flex items-baseline justify-between">
+                <h2 className="font-display text-base font-semibold text-ink-900">Goal progress</h2>
                 <Link href="/marketing-goals" className="text-xs font-medium text-primary-600 hover:underline">View all</Link>
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -147,11 +169,11 @@ export default function DashboardPage() {
 
           {summary?.ads && (
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="text-sm font-medium uppercase tracking-wide text-gray-400">Meta Ads</h2>
+              <div className="mb-2 flex items-baseline justify-between">
+                <h2 className="font-display text-base font-semibold text-ink-900">Meta Ads</h2>
                 <Link href="/meta-ads" className="text-xs font-medium text-primary-600 hover:underline">Full dashboard</Link>
               </div>
-              <div className="grid grid-cols-3 gap-3 rounded-xl bg-white p-4 shadow-sm sm:grid-cols-5">
+              <div className="grid grid-cols-3 gap-4 rounded-xl border border-gray-100 bg-white p-4 sm:grid-cols-5">
                 <div><p className="text-xs text-gray-400">Spend</p><p className="text-sm font-semibold text-ink-900">{summary.ads.spend?.toLocaleString()}</p></div>
                 <div><p className="text-xs text-gray-400">Revenue</p><p className="text-sm font-semibold text-ink-900">{summary.ads.revenue?.toLocaleString()}</p></div>
                 <div><p className="text-xs text-gray-400">ROAS</p><p className="text-sm font-semibold text-ink-900">{summary.ads.roas != null ? `${summary.ads.roas.toFixed(2)}x` : '—'}</p></div>
@@ -163,16 +185,16 @@ export default function DashboardPage() {
 
           {summary?.upcomingPosts?.length > 0 && (
             <div>
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="text-sm font-medium uppercase tracking-wide text-gray-400">Coming up</h2>
+              <div className="mb-2 flex items-baseline justify-between">
+                <h2 className="font-display text-base font-semibold text-ink-900">Coming up</h2>
                 <Link href="/scheduler" className="text-xs font-medium text-primary-600 hover:underline">View scheduler</Link>
               </div>
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col divide-y divide-gray-100 rounded-xl border border-gray-100 bg-white">
                 {summary.upcomingPosts.map((p) => (
-                  <div key={p.id} className="rounded-xl bg-white p-3 text-sm shadow-sm">
+                  <div key={p.id} className="p-3 text-sm">
                     <span className="font-medium text-ink-900">{p.accountName || p.platform}</span>{' '}
                     <span className="text-gray-400">· {new Date(p.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
-                    <p className="text-gray-500">{p.caption}</p>
+                    <p className="mt-0.5 text-gray-500">{p.caption}</p>
                   </div>
                 ))}
               </div>
