@@ -89,6 +89,8 @@ export const baseApi = createApi({
     'MarketingDashboard',
     'WeeklyReport',
     'HealthScore',
+    'GoogleAdAccount',
+    'GoogleCampaign',
   ],
   endpoints: () => ({}),
 });

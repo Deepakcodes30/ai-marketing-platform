@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   Share2,
   Megaphone,
+  Search,
   BarChart3,
   Sparkles,
   Compass,
@@ -54,6 +55,12 @@ const PRIMARY_GROUPS = [
       { href: '/creative-dna', label: 'Creative DNA' },
       { href: '/optimization', label: 'Automated Optimization' },
     ],
+  },
+  {
+    key: 'google-ads',
+    label: 'Google Ads',
+    icon: Search,
+    items: [{ href: '/google-ads', label: 'Campaigns' }],
   },
   {
     key: 'analytics',

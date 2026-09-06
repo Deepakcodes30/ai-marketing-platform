@@ -89,4 +89,20 @@ module.exports = {
     marketingApiVersion: process.env.META_MARKETING_API_VERSION || 'v25.0',
     adsRedirectUri: process.env.META_ADS_REDIRECT_URI || 'http://localhost:5050/api/v1/meta-ads/callback',
   },
+  google: {
+    adsClientId: process.env.GOOGLE_ADS_CLIENT_ID,
+    adsClientSecret: process.env.GOOGLE_ADS_CLIENT_SECRET,
+    // A SEPARATE credential from the OAuth client above - approved
+    // independently by Google, often more slowly than App Review. Real
+    // API access requires both; the OAuth client alone isn't enough.
+    adsDeveloperToken: process.env.GOOGLE_ADS_DEVELOPER_TOKEN,
+    adsRedirectUri: process.env.GOOGLE_ADS_REDIRECT_URI || 'http://localhost:5050/api/v1/google-ads/callback',
+    // Google ships major versions roughly every 3 months with ~10-12
+    // month support windows (confirmed as of this build: v20-v22 released
+    // through 2025, v23/v23.1 in Jan/Feb 2026, v24 by April 2026 with v23
+    // support dropped the same release) - configurable for the same
+    // reason as Meta's marketingApiVersion above. Verify this is still
+    // current before relying on it; Google's cadence is faster than Meta's.
+    adsApiVersion: process.env.GOOGLE_ADS_API_VERSION || 'v24',
+  },
 };

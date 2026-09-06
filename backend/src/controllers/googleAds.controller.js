@@ -1,0 +1,46 @@
+const catchAsync = require('../utils/catchAsync.util');
+const { success } = require('../utils/apiResponse.util');
+const googleAdsService = require('../services/googleAds.service');
+const env = require('../config/env');
+
+const getConnectUrl = catchAsync(async (req, res) => {
+  const url = googleAdsService.buildAuthUrl(req.params.organizationId, req.user.id);
+  return success(res, { url });
+});
+
+// Public - Google calls this directly, not the logged-in browser session,
+// protected by the same signed-state pattern as Meta's callback.
+const callback = catchAsync(async (req, res) => {
+  const { code, state, error } = req.query;
+  if (error) {
+    return res.redirect(`${env.clientUrl}/google-ads?error=${encodeURIComponent(error)}`);
+  }
+  try {
+    await googleAdsService.handleCallback(code, state);
+    return res.redirect(`${env.clientUrl}/google-ads?connected=1`);
+  } catch (err) {
+    return res.redirect(`${env.clientUrl}/google-ads?error=${encodeURIComponent(err.message)}`);
+  }
+});
+
+const list = catchAsync(async (req, res) => {
+  const adAccounts = await googleAdsService.listAdAccounts(req.params.organizationId, req.user.id);
+  return success(res, { adAccounts });
+});
+
+const disconnect = catchAsync(async (req, res) => {
+  const adAccount = await googleAdsService.disconnectAdAccount(req.params.organizationId, req.user.id, req.params.adAccountId);
+  return success(res, { adAccount });
+});
+
+const syncNow = catchAsync(async (req, res) => {
+  const result = await googleAdsService.syncNow(req.params.organizationId, req.user.id);
+  return success(res, result);
+});
+
+const listCampaigns = catchAsync(async (req, res) => {
+  const campaigns = await googleAdsService.listCampaigns(req.params.organizationId, req.user.id);
+  return success(res, { campaigns });
+});
+
+module.exports = { getConnectUrl, callback, list, disconnect, syncNow, listCampaigns };
