@@ -5,9 +5,16 @@ import {
   useGenerateCampaignPlanMutation,
   useDeleteCampaignPlanMutation,
 } from '../../store/api/campaignPlannerApi';
+import {
+  useGetGoogleCampaignPlansQuery,
+  useGenerateGoogleCampaignPlanMutation,
+  useDeleteGoogleCampaignPlanMutation,
+} from '../../store/api/googleCampaignPlannerApi';
 import { useGetMetaAdAccountsQuery } from '../../store/api/metaAdsApi';
+import { useGetGoogleAdAccountsQuery } from '../../store/api/googleAdsApi';
 import { useGetCreativeDnaReportsQuery } from '../../store/api/creativeDnaApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PlatformTabs from '../../components/common/PlatformTabs';
 import TextField from '../../components/common/TextField';
 import TextArea from '../../components/common/TextArea';
 import SelectField from '../../components/common/SelectField';
@@ -27,7 +34,7 @@ const OBJECTIVE_LABELS = {
   OUTCOME_SALES: 'Sales',
 };
 
-function PlanCard({ plan, organizationId }) {
+function MetaPlanCard({ plan, organizationId }) {
   const [remove, { isLoading }] = useDeleteCampaignPlanMutation();
   return (
     <div className="rounded-2xl bg-white p-6 shadow-sm">
@@ -43,9 +50,7 @@ function PlanCard({ plan, organizationId }) {
           {OBJECTIVE_LABELS[plan.recommendedObjective] || plan.recommendedObjective}
         </span>
       </div>
-
       {plan.reasoning && <p className="mb-3 text-sm text-ink-900">{plan.reasoning}</p>}
-
       <div className="grid grid-cols-1 gap-3 border-t border-gray-100 pt-3 sm:grid-cols-2">
         {plan.campaignStructure && (
           <div>
@@ -90,7 +95,72 @@ function PlanCard({ plan, organizationId }) {
           </div>
         )}
       </div>
+      <button
+        type="button"
+        onClick={() => remove({ organizationId, planId: plan.id })}
+        disabled={isLoading}
+        className="mt-4 text-xs font-medium text-gray-400 hover:text-danger-500"
+      >
+        Delete
+      </button>
+    </div>
+  );
+}
 
+function GooglePlanCard({ plan, organizationId }) {
+  const [remove, { isLoading }] = useDeleteGoogleCampaignPlanMutation();
+  return (
+    <div className="rounded-2xl bg-white p-6 shadow-sm">
+      <div className="mb-3 flex items-start justify-between">
+        <div>
+          <p className="text-sm text-gray-500">&ldquo;{plan.goalDescription}&rdquo;</p>
+          <p className="mt-1 text-xs text-gray-400">
+            Budget: {plan.budgetAmount} {plan.budgetCurrency}
+            {plan.adAccount && ` · ${plan.adAccount.name}`}
+          </p>
+        </div>
+        <span className="rounded-full bg-primary-50 px-3 py-1 text-xs font-medium text-primary-600">
+          {plan.recommendedChannelType === 'SEARCH' ? 'Search' : 'Performance Max'}
+        </span>
+      </div>
+      {plan.reasoning && <p className="mb-3 text-sm text-ink-900">{plan.reasoning}</p>}
+      <div className="grid grid-cols-1 gap-3 border-t border-gray-100 pt-3 sm:grid-cols-2">
+        {plan.adGroupStructure && (
+          <div>
+            <p className="text-xs font-medium text-gray-400">Ad group structure</p>
+            <p className="text-sm text-gray-700">{plan.adGroupStructure}</p>
+          </div>
+        )}
+        {plan.budgetAllocation && (
+          <div>
+            <p className="text-xs font-medium text-gray-400">Budget allocation</p>
+            <p className="text-sm text-gray-700">{plan.budgetAllocation}</p>
+          </div>
+        )}
+        {plan.adCopyStrategy && (
+          <div>
+            <p className="text-xs font-medium text-gray-400">Ad copy strategy</p>
+            <p className="text-sm text-gray-700">{plan.adCopyStrategy}</p>
+          </div>
+        )}
+        {plan.testingStrategy && (
+          <div>
+            <p className="text-xs font-medium text-gray-400">Testing strategy</p>
+            <p className="text-sm text-gray-700">{plan.testingStrategy}</p>
+          </div>
+        )}
+        {plan.keywordRecommendations?.length > 0 && (
+          <div className="sm:col-span-2">
+            <p className="text-xs font-medium text-gray-400">Keyword groups</p>
+            {plan.keywordRecommendations.map((g, i) => (
+              <div key={i} className="mt-1 text-sm text-gray-700">
+                <span className="font-medium">{g.adGroupName}:</span>{' '}
+                {g.keywords.map((k) => `${k.text} (${k.matchType.toLowerCase()})`).join(', ')}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
       <button
         type="button"
         onClick={() => remove({ organizationId, planId: plan.id })}
@@ -107,19 +177,26 @@ export default function CampaignPlannerPage() {
   const { isLoading: authLoading } = useAuthGuard();
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
+  const [platform, setPlatform] = useState('meta');
 
   const [goalDescription, setGoalDescription] = useState('');
   const [budgetAmount, setBudgetAmount] = useState('');
   const [budgetCurrency, setBudgetCurrency] = useState('INR');
   const [adAccountId, setAdAccountId] = useState('');
 
-  const { data: plansData, isLoading: plansLoading } = useGetCampaignPlansQuery(activeOrganizationId, {
-    skip: !activeOrganizationId,
+  const { data: metaPlansData, isLoading: metaPlansLoading } = useGetCampaignPlansQuery(activeOrganizationId, {
+    skip: !activeOrganizationId || platform !== 'meta',
   });
-  const { data: accountsData } = useGetMetaAdAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const { data: googlePlansData, isLoading: googlePlansLoading } = useGetGoogleCampaignPlansQuery(activeOrganizationId, {
+    skip: !activeOrganizationId || platform !== 'google',
+  });
+  const { data: metaAccountsData } = useGetMetaAdAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const { data: googleAccountsData } = useGetGoogleAdAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: dnaData } = useGetCreativeDnaReportsQuery(activeOrganizationId, { skip: !activeOrganizationId });
-  const [generate, { isLoading: generating, error: generateError }] = useGenerateCampaignPlanMutation();
+  const [generateMeta, { isLoading: generatingMeta, error: metaError }] = useGenerateCampaignPlanMutation();
+  const [generateGoogle, { isLoading: generatingGoogle, error: googleError }] = useGenerateGoogleCampaignPlanMutation();
 
+  const plansLoading = platform === 'meta' ? metaPlansLoading : googlePlansLoading;
   if (authLoading || workspaceLoading || plansLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gray-50">
@@ -128,18 +205,23 @@ export default function CampaignPlannerPage() {
     );
   }
 
-  const plans = plansData?.plans || [];
-  const accounts = (accountsData?.adAccounts || []).filter((a) => a.status === 'connected');
+  const metaAccounts = (metaAccountsData?.adAccounts || []).filter((a) => a.status === 'connected');
+  const googleAccounts = (googleAccountsData?.adAccounts || []).filter((a) => a.status === 'connected');
+  const accounts = platform === 'meta' ? metaAccounts : googleAccounts;
+  const plans = (platform === 'meta' ? metaPlansData?.plans : googlePlansData?.plans) || [];
+  const generating = platform === 'meta' ? generatingMeta : generatingGoogle;
+  const generateError = platform === 'meta' ? metaError : googleError;
 
   const handleGenerate = async (e) => {
     e.preventDefault();
-    const result = await generate({
+    const payload = {
       organizationId: activeOrganizationId,
       goalDescription,
       budgetAmount: Number(budgetAmount),
       budgetCurrency,
       adAccountId: adAccountId || undefined,
-    });
+    };
+    const result = platform === 'meta' ? await generateMeta(payload) : await generateGoogle(payload);
     if (result.data) {
       setGoalDescription('');
       setBudgetAmount('');
@@ -153,11 +235,13 @@ export default function CampaignPlannerPage() {
       <Notice message="This only produces a recommendation to review — nothing here creates a real campaign or spends money. That's a separate, later step you'll explicitly approve." />
       {dnaData?.reports?.length > 0 && (
         <div className="mt-3">
-          <Notice message="This recommendation is also informed by your Creative DNA — the proven patterns from your own past-performing ads." />
+          <Notice message="This recommendation is also informed by your proven creative/ad-copy patterns from past performance." />
         </div>
       )}
 
-      <form onSubmit={handleGenerate} className="mt-6 flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-sm">
+      <PlatformTabs value={platform} onChange={setPlatform} />
+
+      <form onSubmit={handleGenerate} className="flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-sm">
         <TextArea
           id="goalDescription"
           label="What's your budget and goal?"
@@ -193,14 +277,14 @@ export default function CampaignPlannerPage() {
               <SelectField
                 id="adAccountId"
                 label="Ad account (optional)"
-                options={['None', ...accounts.map((a) => a.name || a.metaAdAccountId)]}
+                options={['None', ...accounts.map((a) => a.name || a.metaAdAccountId || a.googleCustomerId)]}
                 value={adAccountId ? accounts.find((a) => String(a.id) === adAccountId)?.name : 'None'}
                 onChange={(e) => {
                   if (e.target.value === 'None') {
                     setAdAccountId('');
                     return;
                   }
-                  const match = accounts.find((a) => (a.name || a.metaAdAccountId) === e.target.value);
+                  const match = accounts.find((a) => (a.name || a.metaAdAccountId || a.googleCustomerId) === e.target.value);
                   setAdAccountId(match ? String(match.id) : '');
                 }}
               />
@@ -215,9 +299,11 @@ export default function CampaignPlannerPage() {
 
       <div className="mt-8 flex flex-col gap-4">
         {plans.length === 0 ? (
-          <p className="text-sm text-gray-400">No plans generated yet.</p>
+          <p className="text-sm text-gray-400">No {platform === 'meta' ? 'Meta' : 'Google'} plans generated yet.</p>
+        ) : platform === 'meta' ? (
+          plans.map((plan) => <MetaPlanCard key={plan.id} plan={plan} organizationId={activeOrganizationId} />)
         ) : (
-          plans.map((plan) => <PlanCard key={plan.id} plan={plan} organizationId={activeOrganizationId} />)
+          plans.map((plan) => <GooglePlanCard key={plan.id} plan={plan} organizationId={activeOrganizationId} />)
         )}
       </div>
     </AppLayout>

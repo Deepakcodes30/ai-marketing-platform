@@ -214,4 +214,25 @@ const listReports = async (organizationId, userId) => {
   return GoogleAdDnaReport.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
 };
 
-module.exports = { analyzeAd, analyzeAllUnanalyzed, getPerformanceReport, computeAttributeStats, generateReport, listReports, MIN_ADS_FOR_REPORT };
+// Mirrors creativeDna.service.js's getLatestDnaContext exactly - the
+// same reusable pattern feeding Meta's Campaign Planner/Builder, just
+// formatting Google's real winning attributes (headline theme,
+// description angle) instead of Meta's visual-creative ones.
+const getLatestDnaContext = async (organizationId) => {
+  const latest = await GoogleAdDnaReport.findOne({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+  if (!latest) return null;
+
+  const winners = [
+    latest.winningHeadlineTheme && `headline theme: ${latest.winningHeadlineTheme}`,
+    latest.winningDescriptionAngle && `description angle: ${latest.winningDescriptionAngle}`,
+    latest.winningHasNumbers != null && `${latest.winningHasNumbers ? 'includes' : 'avoids'} numbers`,
+    latest.winningHasPrice != null && `${latest.winningHasPrice ? 'includes' : 'avoids'} price mentions`,
+    latest.winningLengthCategory && `headline length: ${latest.winningLengthCategory}`,
+  ].filter(Boolean);
+
+  if (winners.length === 0) return null;
+
+  return `Proven winning Google ad copy pattern for this business (from ${latest.adsAnalyzedCount} real analyzed ads, use this as a genuine reference point, not a rigid formula to copy verbatim): ${winners.join(', ')}.${latest.narrative ? ` ${latest.narrative}` : ''}`;
+};
+
+module.exports = { analyzeAd, analyzeAllUnanalyzed, getPerformanceReport, computeAttributeStats, generateReport, listReports, getLatestDnaContext, MIN_ADS_FOR_REPORT };

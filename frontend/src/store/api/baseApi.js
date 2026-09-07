@@ -94,6 +94,8 @@ export const baseApi = createApi({
     'GoogleAdReport',
     'GoogleAdDna',
     'ContentBatch',
+    'GoogleCampaignPlan',
+    'GoogleCampaignDraft',
   ],
   endpoints: () => ({}),
 });

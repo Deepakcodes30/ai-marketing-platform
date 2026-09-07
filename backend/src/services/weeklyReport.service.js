@@ -10,6 +10,8 @@ const {
   CreativeDnaReport,
   GoogleAdDnaReport,
   MarketingHealthScore,
+  CampaignDraft,
+  GoogleCampaignDraft,
   Organization,
   OrganizationMember,
 } = require('../models');
@@ -64,7 +66,7 @@ const getWeekOverWeekAds = async (organizationId) => {
 const getWeeklyEvents = async (organizationId) => {
   const since = new Date(Date.now() - WEEK_MS);
 
-  const [anomalies, actions, dnaReport, googleDnaReport] = await Promise.all([
+  const [anomalies, actions, dnaReport, googleDnaReport, pendingMetaDrafts, pendingGoogleDrafts] = await Promise.all([
     CampaignAnomaly.findAll({
       where: { organizationId, detectedAt: { [Op.gte]: since } },
       include: [
@@ -75,9 +77,11 @@ const getWeeklyEvents = async (organizationId) => {
     OptimizationAction.findAll({ where: { organizationId, createdAt: { [Op.gte]: since } } }),
     CreativeDnaReport.findOne({ where: { organizationId, createdAt: { [Op.gte]: since } }, order: [['createdAt', 'DESC']] }),
     GoogleAdDnaReport.findOne({ where: { organizationId, createdAt: { [Op.gte]: since } }, order: [['createdAt', 'DESC']] }),
+    CampaignDraft.count({ where: { organizationId, status: 'draft' } }),
+    GoogleCampaignDraft.count({ where: { organizationId, status: 'draft' } }),
   ]);
 
-  return { anomalies, actions, dnaReport, googleDnaReport };
+  return { anomalies, actions, dnaReport, googleDnaReport, pendingMetaDrafts, pendingGoogleDrafts };
 };
 
 const SYSTEM_PROMPT = `You are writing a weekly marketing report from real, already-computed data - you are NOT inventing numbers or events, only explaining and contextualizing what's given to you. Follow this exact 4-part structure:
@@ -136,6 +140,12 @@ const generateReport = async (organizationId, userId) => {
   if (proposedActions.length > 0) {
     promptParts.push(`\nOptimization actions awaiting your review:\n${proposedActions.map((a) => `- ${a.description}`).join('\n')}`);
   }
+  const totalPendingDrafts = events.pendingMetaDrafts + events.pendingGoogleDrafts;
+  if (totalPendingDrafts > 0) {
+    promptParts.push(
+      `\n${totalPendingDrafts} campaign draft(s) are sitting unapproved, waiting for review before they can go live: ${events.pendingMetaDrafts} on Meta, ${events.pendingGoogleDrafts} on Google.`
+    );
+  }
 
   if (events.dnaReport) {
     promptParts.push(`\nNew Meta Creative DNA findings this week: ${events.dnaReport.narrative || 'winning pattern updated'}`);
@@ -175,6 +185,8 @@ const generateReport = async (organizationId, userId) => {
       actionsProposed: proposedActions.length,
       healthScore: recentHealthScores[0]?.overallScore ?? null,
       previousHealthScore: recentHealthScores[1]?.overallScore ?? null,
+      pendingMetaDrafts: events.pendingMetaDrafts,
+      pendingGoogleDrafts: events.pendingGoogleDrafts,
     },
     createdByUserId: userId,
   });

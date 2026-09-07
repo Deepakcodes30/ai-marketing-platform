@@ -120,7 +120,7 @@ export default function DashboardPage() {
   const checklist = checklistData?.checklist || [];
   const attn = summary?.needsAttention || {};
   const hasAnyAttention =
-    attn.pendingApprovalCount || attn.unreadInboxCount || attn.escalatedComplaintCount || attn.draftCampaignCount || attn.unanalyzedAdCount || attn.readyForDnaReport || attn.activeAnomalyCount || attn.pendingOptimizationCount || attn.unanalyzedGoogleAdCount || attn.readyForGoogleAdDnaReport || attn.contentItemsReadyCount;
+    attn.pendingApprovalCount || attn.unreadInboxCount || attn.escalatedComplaintCount || attn.draftCampaignCount || attn.unanalyzedAdCount || attn.readyForDnaReport || attn.activeAnomalyCount || attn.pendingOptimizationCount || attn.unanalyzedGoogleAdCount || attn.readyForGoogleAdDnaReport || attn.contentItemsReadyCount || attn.googleDraftCampaignCount;
 
   return (
     <AppLayout user={user} workspaceName={organization?.name}>
@@ -139,6 +139,7 @@ export default function DashboardPage() {
             <AttentionItem count={attn.pendingApprovalCount} label="Post(s) awaiting approval" href="/scheduler" />
             <AttentionItem count={attn.contentItemsReadyCount} label="Generated post(s) ready to review" href="/content-batches" />
             <AttentionItem count={attn.draftCampaignCount} label="Campaign draft(s) to review" href="/campaign-builder" />
+            <AttentionItem count={attn.googleDraftCampaignCount} label="Google campaign draft(s) to review" href="/campaign-builder?platform=google" />
             <AttentionItem count={attn.unanalyzedAdCount} label="Ad(s) ready to analyze" href="/creative-intelligence" />
             <AttentionItem count={attn.unanalyzedGoogleAdCount} label="Google ad(s) ready to analyze" href="/google-creative-intelligence" />
             <AttentionItem count={attn.activeAnomalyCount} label="Campaign anomal(y/ies) detected" href="/meta-ads" />

@@ -70,6 +70,10 @@ db.GoogleAd = require('./googleAd.model')(sequelize, DataTypes);
 db.GoogleAdInsight = require('./googleAdInsight.model')(sequelize, DataTypes);
 db.GoogleAdAnalysis = require('./googleAdAnalysis.model')(sequelize, DataTypes);
 db.GoogleAdDnaReport = require('./googleAdDnaReport.model')(sequelize, DataTypes);
+db.GoogleCampaignPlan = require('./googleCampaignPlan.model')(sequelize, DataTypes);
+db.GoogleCampaignDraft = require('./googleCampaignDraft.model')(sequelize, DataTypes);
+db.GoogleCampaignDraftAdGroup = require('./googleCampaignDraftAdGroup.model')(sequelize, DataTypes);
+db.GoogleCampaignDraftAd = require('./googleCampaignDraftAd.model')(sequelize, DataTypes);
 db.Video = require('./video.model')(sequelize, DataTypes);
 db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
 
@@ -250,6 +254,21 @@ db.GoogleAdAnalysis.belongsTo(db.GoogleAd, { foreignKey: 'googleAdId', as: 'ad' 
 
 db.Organization.hasMany(db.GoogleAdDnaReport, { foreignKey: 'organizationId', as: 'googleAdDnaReports' });
 db.GoogleAdDnaReport.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.Organization.hasMany(db.GoogleCampaignPlan, { foreignKey: 'organizationId', as: 'googleCampaignPlans' });
+db.GoogleCampaignPlan.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.GoogleCampaignPlan.belongsTo(db.GoogleAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });
+
+db.Organization.hasMany(db.GoogleCampaignDraft, { foreignKey: 'organizationId', as: 'googleCampaignDrafts' });
+db.GoogleCampaignDraft.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.GoogleCampaignDraft.belongsTo(db.GoogleAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });
+db.GoogleCampaignDraft.belongsTo(db.GoogleCampaignPlan, { foreignKey: 'googleCampaignPlanId', as: 'plan' });
+
+db.GoogleCampaignDraft.hasMany(db.GoogleCampaignDraftAdGroup, { foreignKey: 'campaignDraftId', as: 'adGroups' });
+db.GoogleCampaignDraftAdGroup.belongsTo(db.GoogleCampaignDraft, { foreignKey: 'campaignDraftId', as: 'campaignDraft' });
+
+db.GoogleCampaignDraftAdGroup.hasMany(db.GoogleCampaignDraftAd, { foreignKey: 'campaignDraftAdGroupId', as: 'ads' });
+db.GoogleCampaignDraftAd.belongsTo(db.GoogleCampaignDraftAdGroup, { foreignKey: 'campaignDraftAdGroupId', as: 'adGroup' });
 
 db.MetaAdAccount.hasMany(db.MetaAdCreative, { foreignKey: 'adAccountId', as: 'creatives' });
 db.MetaAdCreative.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });

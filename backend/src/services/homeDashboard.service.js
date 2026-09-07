@@ -20,6 +20,7 @@ const {
   GoogleAdAnalysis,
   GoogleAdDnaReport,
   ContentBatchItem,
+  GoogleCampaignDraft,
 } = require('../models');
 const { MIN_ADS_FOR_REPORT: GOOGLE_MIN_ADS_FOR_REPORT } = require('./googleCreativeIntelligence.service');
 const { assertMembership } = require('./organizationAccess.service');
@@ -51,6 +52,7 @@ const getHomeSummary = async (organizationId, userId) => {
     googleAnalyzedAdIds,
     googleDnaReportCount,
     contentItemsReadyCount,
+    googleDraftAwaitingReviewCount,
   ] = await Promise.all([
     listGoals(organizationId, userId),
     SocialPost.findAll({
@@ -80,6 +82,7 @@ const getHomeSummary = async (organizationId, userId) => {
     GoogleAdAnalysis.findAll({ where: { organizationId }, attributes: ['googleAdId'] }),
     GoogleAdDnaReport.count({ where: { organizationId } }),
     ContentBatchItem.count({ where: { organizationId, status: 'ready' } }),
+    GoogleCampaignDraft.count({ where: { organizationId, status: 'draft' } }),
   ]);
 
   const analyzedIdSet = new Set(analyzedAdIds.map((a) => a.campaignDraftAdId));
@@ -121,6 +124,7 @@ const getHomeSummary = async (organizationId, userId) => {
       unanalyzedGoogleAdCount,
       readyForGoogleAdDnaReport,
       contentItemsReadyCount,
+      googleDraftCampaignCount: googleDraftAwaitingReviewCount,
     },
     ads: adsSummary && adsSummary.campaignsWithData > 0 ? adsSummary : null,
   };

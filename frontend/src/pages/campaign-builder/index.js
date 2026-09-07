@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import {
   useGetCampaignDraftsQuery,
@@ -17,7 +18,16 @@ import { useGetCreativesQuery } from '../../store/api/creativeApi';
 import { useGetCarouselsQuery } from '../../store/api/carouselApi';
 import { useGetVideosQuery } from '../../store/api/videoApi';
 import { useGetCreativeDnaReportsQuery } from '../../store/api/creativeDnaApi';
+import { useGetGoogleAdAccountsQuery } from '../../store/api/googleAdsApi';
+import { useGetGoogleCampaignPlansQuery } from '../../store/api/googleCampaignPlannerApi';
+import {
+  useGetGoogleCampaignDraftsQuery,
+  useGenerateGoogleCampaignDraftMutation,
+  useRejectGoogleCampaignDraftMutation,
+  useApproveGoogleCampaignDraftMutation,
+} from '../../store/api/googleCampaignBuilderApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PlatformTabs from '../../components/common/PlatformTabs';
 import TextField from '../../components/common/TextField';
 import TextArea from '../../components/common/TextArea';
 import SelectField from '../../components/common/SelectField';
@@ -426,11 +436,7 @@ function DraftCard({ draft, organizationId }) {
   );
 }
 
-export default function CampaignBuilderPage() {
-  const { isLoading: authLoading } = useAuthGuard();
-  const { isLoading: workspaceLoading } = useWorkspaceGuard();
-  const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
-
+function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const [adAccountId, setAdAccountId] = useState('');
   const [campaignPlanId, setCampaignPlanId] = useState('');
   const [goalDescription, setGoalDescription] = useState('');
@@ -447,7 +453,7 @@ export default function CampaignBuilderPage() {
   const { data: productsData } = useGetProductsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const [generate, { isLoading: generating, error: generateError }] = useGenerateCampaignDraftMutation();
 
-  if (authLoading || workspaceLoading || draftsLoading) {
+  if (draftsLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gray-50">
         <Spinner />
@@ -478,9 +484,7 @@ export default function CampaignBuilderPage() {
   };
 
   return (
-    <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">AI Campaign Builder</h1>
-      <p className="mt-1 text-base text-gray-500">Generate a launch-ready campaign structure — nothing goes live until you approve it.</p>
+    <>
       <Notice message="Every campaign, ad set, and ad is created PAUSED on Meta, even after approval. A separate action in Meta Ads Manager is required to actually start spending." />
       {dnaData?.reports?.length > 0 && (
         <div className="mt-3">
@@ -577,6 +581,231 @@ export default function CampaignBuilderPage() {
           drafts.map((draft) => <DraftCard key={draft.id} draft={draft} organizationId={activeOrganizationId} />)
         )}
       </div>
+    </>
+  );
+}
+
+function GoogleDraftCard({ draft, organizationId }) {
+  const [reject, { isLoading: rejecting }] = useRejectGoogleCampaignDraftMutation();
+  const [approve, { isLoading: approving, error: approveError }] = useApproveGoogleCampaignDraftMutation();
+
+  return (
+    <div className="rounded-2xl bg-white p-6 shadow-sm">
+      <div className="mb-3 flex items-start justify-between">
+        <div>
+          <p className="font-medium text-ink-900">{draft.name}</p>
+          <p className="text-xs text-gray-400">
+            {draft.advertisingChannelType} · {draft.dailyBudget} {draft.currency}/day · {draft.adAccount?.name}
+          </p>
+        </div>
+        <span
+          className={`rounded-full px-3 py-1 text-xs font-medium ${
+            draft.status === 'approved' ? 'bg-emerald-50 text-emerald-700' : draft.status === 'failed' ? 'bg-danger-50 text-danger-600' : 'bg-amber-50 text-amber-700'
+          }`}
+        >
+          {draft.status}
+        </span>
+      </div>
+
+      {draft.adGroups?.map((adGroup) => (
+        <div key={adGroup.id} className="mt-3 rounded-lg bg-gray-50 p-3">
+          <p className="text-sm font-medium text-ink-900">{adGroup.name}</p>
+          {adGroup.keywords?.length > 0 && (
+            <p className="mt-1 text-xs text-gray-500">
+              Keywords: {adGroup.keywords.map((k) => `${k.text} (${k.matchType.toLowerCase()})`).join(', ')}
+            </p>
+          )}
+          {adGroup.ads?.map((ad) => (
+            <div key={ad.id} className="mt-2 rounded-lg bg-white p-2">
+              <p className="text-xs font-medium text-gray-500">Headlines</p>
+              <p className="text-sm text-ink-900">{ad.headlines.join(' / ')}</p>
+              <p className="mt-1 text-xs font-medium text-gray-500">Descriptions</p>
+              <p className="text-sm text-gray-700">{ad.descriptions.join(' / ')}</p>
+              {ad.googleAdId && <p className="mt-1 text-xs text-emerald-600">Real Google ad ID: {ad.googleAdId}</p>}
+            </div>
+          ))}
+        </div>
+      ))}
+
+      {draft.errorMessage && <p className="mt-3 text-xs text-danger-500">{draft.errorMessage}</p>}
+      <FormError message={approveError?.data?.message} />
+
+      {draft.status === 'draft' && (
+        <div className="mt-4 flex gap-2 border-t border-gray-100 pt-4">
+          <button
+            type="button"
+            onClick={() => reject({ organizationId, draftId: draft.id })}
+            disabled={rejecting}
+            className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-200"
+          >
+            Reject
+          </button>
+          <button
+            type="button"
+            onClick={() => approve({ organizationId, draftId: draft.id })}
+            disabled={approving}
+            className="rounded-lg bg-primary-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-600"
+          >
+            {approving ? 'Creating on Google…' : 'Approve & create (paused)'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Genuinely separate from the Meta section above, not threaded through
+// its ad-set/creative-picker complexity - Google's Search-only flow is
+// simpler (keywords instead of audiences, no visual creative selection)
+// and deserves its own clear, self-contained UI rather than overloading
+// Meta's more complex one.
+function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) {
+  const [adAccountId, setAdAccountId] = useState('');
+  const [campaignPlanId, setCampaignPlanId] = useState('');
+  const [goalDescription, setGoalDescription] = useState('');
+  const [budgetAmount, setBudgetAmount] = useState('');
+  const [finalUrl, setFinalUrl] = useState('');
+
+  const { data: draftsData, isLoading: draftsLoading } = useGetGoogleCampaignDraftsQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const { data: accountsData } = useGetGoogleAdAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const { data: plansData } = useGetGoogleCampaignPlansQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const [generate, { isLoading: generating, error: generateError }] = useGenerateGoogleCampaignDraftMutation();
+
+  if (draftsLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50">
+        <Spinner />
+      </div>
+    );
+  }
+
+  const drafts = draftsData?.drafts || [];
+  const accounts = (accountsData?.adAccounts || []).filter((a) => a.status === 'connected');
+  const plans = (plansData?.plans || []).filter((p) => p.recommendedChannelType === 'SEARCH');
+
+  const handleGenerate = async (e) => {
+    e.preventDefault();
+    const result = await generate({
+      organizationId: activeOrganizationId,
+      adAccountId: Number(adAccountId),
+      campaignPlanId: campaignPlanId || undefined,
+      goalDescription,
+      budgetAmount: Number(budgetAmount),
+      finalUrl: finalUrl || undefined,
+    });
+    if (result.data) {
+      setGoalDescription('');
+      setBudgetAmount('');
+    }
+  };
+
+  return (
+    <>
+      <Notice message="Every campaign and ad is created PAUSED on Google, even after approval. A separate action in Google Ads is required to actually start spending. Only Search campaigns can be built and launched here for now." />
+
+      <form onSubmit={handleGenerate} className="mt-6 flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-sm">
+        <div className="flex flex-wrap gap-4">
+          <div className="w-64">
+            <SelectField
+              id="googleAdAccountId"
+              label="Ad account"
+              options={accounts.map((a) => a.name || a.googleCustomerId)}
+              value={accounts.find((a) => String(a.id) === adAccountId)?.name || ''}
+              onChange={(e) => {
+                const match = accounts.find((a) => (a.name || a.googleCustomerId) === e.target.value);
+                setAdAccountId(match ? String(match.id) : '');
+              }}
+              required
+            />
+          </div>
+          {plans.length > 0 && (
+            <div className="w-64">
+              <SelectField
+                id="googleCampaignPlanId"
+                label="Use a plan (optional)"
+                options={['None', ...plans.map((p) => p.goalDescription.slice(0, 40))]}
+                value={campaignPlanId ? plans.find((p) => String(p.id) === campaignPlanId)?.goalDescription.slice(0, 40) : 'None'}
+                onChange={(e) => {
+                  if (e.target.value === 'None') {
+                    setCampaignPlanId('');
+                    return;
+                  }
+                  const match = plans.find((p) => p.goalDescription.slice(0, 40) === e.target.value);
+                  setCampaignPlanId(match ? String(match.id) : '');
+                }}
+              />
+            </div>
+          )}
+          <div className="w-40">
+            <TextField id="googleBudgetAmount" label="Daily budget" type="number" value={budgetAmount} onChange={(e) => setBudgetAmount(e.target.value)} required />
+          </div>
+          <div className="w-64">
+            <TextField
+              id="finalUrl"
+              label="Landing page URL (optional)"
+              placeholder="Defaults to your Brand Profile website"
+              value={finalUrl}
+              onChange={(e) => setFinalUrl(e.target.value)}
+            />
+          </div>
+        </div>
+        <TextArea
+          id="googleGoalDescription"
+          label="Goal"
+          placeholder="e.g. I have ₹500/day and want purchases"
+          rows={2}
+          value={goalDescription}
+          onChange={(e) => setGoalDescription(e.target.value)}
+          required
+        />
+        <FormError message={generateError?.data?.message} />
+        <Button type="submit" isLoading={generating} disabled={!adAccountId} className="w-fit">
+          Generate draft
+        </Button>
+      </form>
+
+      <div className="mt-8 flex flex-col gap-4">
+        {drafts.length === 0 ? (
+          <p className="text-sm text-gray-400">No Google campaign drafts yet.</p>
+        ) : (
+          drafts.map((draft) => <GoogleDraftCard key={draft.id} draft={draft} organizationId={activeOrganizationId} />)
+        )}
+      </div>
+    </>
+  );
+}
+
+export default function CampaignBuilderPage() {
+  const { isLoading: authLoading } = useAuthGuard();
+  const { isLoading: workspaceLoading } = useWorkspaceGuard();
+  const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
+  const router = useRouter();
+  const [platform, setPlatform] = useState('meta');
+
+  useEffect(() => {
+    if (router.query.platform === 'google' || router.query.platform === 'meta') {
+      setPlatform(router.query.platform);
+    }
+  }, [router.query.platform]);
+
+  if (authLoading || workspaceLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50">
+        <Spinner />
+      </div>
+    );
+  }
+
+  return (
+    <AppLayout>
+      <h1 className="font-display text-2xl font-bold text-ink-900">AI Campaign Builder</h1>
+      <p className="mt-1 text-base text-gray-500">Generate a launch-ready campaign structure — nothing goes live until you approve it.</p>
+      <PlatformTabs value={platform} onChange={setPlatform} />
+      {platform === 'meta' ? (
+        <MetaCampaignBuilderSection organizationId={activeOrganizationId} />
+      ) : (
+        <GoogleCampaignBuilderSection organizationId={activeOrganizationId} />
+      )}
     </AppLayout>
   );
 }
