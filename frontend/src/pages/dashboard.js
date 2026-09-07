@@ -120,7 +120,7 @@ export default function DashboardPage() {
   const checklist = checklistData?.checklist || [];
   const attn = summary?.needsAttention || {};
   const hasAnyAttention =
-    attn.pendingApprovalCount || attn.unreadInboxCount || attn.escalatedComplaintCount || attn.draftCampaignCount || attn.unanalyzedAdCount || attn.readyForDnaReport || attn.activeAnomalyCount || attn.pendingOptimizationCount;
+    attn.pendingApprovalCount || attn.unreadInboxCount || attn.escalatedComplaintCount || attn.draftCampaignCount || attn.unanalyzedAdCount || attn.readyForDnaReport || attn.activeAnomalyCount || attn.pendingOptimizationCount || attn.unanalyzedGoogleAdCount || attn.readyForGoogleAdDnaReport || attn.contentItemsReadyCount;
 
   return (
     <AppLayout user={user} workspaceName={organization?.name}>
@@ -137,14 +137,22 @@ export default function DashboardPage() {
             <AttentionItem count={attn.escalatedComplaintCount} label="Escalated complaint(s)" href="/inbox" />
             <AttentionItem count={attn.unreadInboxCount} label="Unread inbox item(s)" href="/inbox" />
             <AttentionItem count={attn.pendingApprovalCount} label="Post(s) awaiting approval" href="/scheduler" />
+            <AttentionItem count={attn.contentItemsReadyCount} label="Generated post(s) ready to review" href="/content-batches" />
             <AttentionItem count={attn.draftCampaignCount} label="Campaign draft(s) to review" href="/campaign-builder" />
             <AttentionItem count={attn.unanalyzedAdCount} label="Ad(s) ready to analyze" href="/creative-intelligence" />
+            <AttentionItem count={attn.unanalyzedGoogleAdCount} label="Google ad(s) ready to analyze" href="/google-creative-intelligence" />
             <AttentionItem count={attn.activeAnomalyCount} label="Campaign anomal(y/ies) detected" href="/meta-ads" />
             <AttentionItem count={attn.pendingOptimizationCount} label="Optimization action(s) awaiting review" href="/optimization" />
             <AttentionFlag
               show={attn.readyForDnaReport}
               label="Enough data for a Creative DNA report"
               href="/creative-dna"
+              cta="Generate it"
+            />
+            <AttentionFlag
+              show={attn.readyForGoogleAdDnaReport}
+              label="Enough data for a Google Ad Copy DNA report"
+              href="/google-creative-intelligence"
               cta="Generate it"
             />
           </div>

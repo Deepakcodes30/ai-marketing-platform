@@ -40,6 +40,18 @@ export const campaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['CampaignDraft'],
     }),
+    getAvailableCreatives: builder.query({
+      query: (organizationId) => `/organizations/${organizationId}/campaign-drafts/available-creatives`,
+      providesTags: ['CampaignDraft'],
+    }),
+    updateDraftAdCreative: builder.mutation({
+      query: ({ organizationId, adId, ...body }) => ({
+        url: `/organizations/${organizationId}/campaign-drafts/ads/${adId}/creative`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['CampaignDraft'],
+    }),
   }),
 });
 
@@ -50,4 +62,6 @@ export const {
   useUpdateDraftAdSetMutation,
   useRejectCampaignDraftMutation,
   useApproveCampaignDraftMutation,
+  useGetAvailableCreativesQuery,
+  useUpdateDraftAdCreativeMutation,
 } = campaignBuilderApi;

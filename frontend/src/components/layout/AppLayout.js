@@ -6,7 +6,6 @@ import {
   LayoutDashboard,
   Share2,
   Megaphone,
-  Search,
   BarChart3,
   Sparkles,
   Compass,
@@ -38,6 +37,7 @@ const PRIMARY_GROUPS = [
     label: 'Social Media',
     icon: Share2,
     items: [
+      { href: '/content-batches', label: 'AI Content Generator' },
       { href: '/social-accounts', label: 'Connected Accounts' },
       { href: '/scheduler', label: 'Scheduler' },
       { href: '/inbox', label: 'Inbox' },
@@ -45,22 +45,18 @@ const PRIMARY_GROUPS = [
   },
   {
     key: 'ads',
-    label: 'Meta Ads',
+    label: 'Ads Manager',
     icon: Megaphone,
     items: [
-      { href: '/meta-ads', label: 'Campaigns' },
+      { href: '/meta-ads', label: 'Meta Campaigns' },
+      { href: '/google-ads', label: 'Google Campaigns' },
+      { href: '/google-creative-intelligence', label: 'Google Ad Copy Intelligence' },
       { href: '/campaign-planner', label: 'AI Campaign Planner' },
       { href: '/campaign-builder', label: 'AI Campaign Builder' },
       { href: '/creative-intelligence', label: 'Creative Intelligence' },
       { href: '/creative-dna', label: 'Creative DNA' },
       { href: '/optimization', label: 'Automated Optimization' },
     ],
-  },
-  {
-    key: 'google-ads',
-    label: 'Google Ads',
-    icon: Search,
-    items: [{ href: '/google-ads', label: 'Campaigns' }],
   },
   {
     key: 'analytics',

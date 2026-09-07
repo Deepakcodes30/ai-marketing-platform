@@ -264,7 +264,10 @@ function AnomaliesPanel({ organizationId }) {
                   <div className="mb-1 flex items-center gap-2">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${SEVERITY_STYLES[a.severity]}`}>{a.severity}</span>
                     <span className="text-sm font-medium text-ink-900">{ANOMALY_LABELS[a.type] || a.type}</span>
-                    <span className="text-xs text-gray-400">· {a.campaign?.name}</span>
+                    <span className="text-xs text-gray-400">· {a.campaign?.name || a.googleCampaign?.name}</span>
+                    <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500">
+                      {a.platform === 'google' ? 'Google' : 'Meta'}
+                    </span>
                   </div>
                   <p className="text-sm text-gray-600">{a.explanation}</p>
                 </div>

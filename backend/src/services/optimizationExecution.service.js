@@ -7,6 +7,11 @@ const {
   MetaAdAccount,
   MetaCampaign,
   MetaAdInsight,
+  GoogleAd,
+  GoogleAdGroup,
+  GoogleCampaign,
+  GoogleAdAccount,
+  GoogleAdInsight,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
@@ -17,39 +22,59 @@ const {
   getApprovalLevel,
   hasReachedDailyActionCap,
 } = require('./optimization.service');
+const { microsToUnits } = require('./googleAds.service');
 const env = require('../config/env');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const MARKETING_BASE = `https://graph.facebook.com/${env.meta.marketingApiVersion}`;
+const GOOGLE_ADS_BASE = `https://googleads.googleapis.com/${env.google.adsApiVersion}`;
 // Fixed, conservative step size for autonomous budget actions - not
 // whatever percentage an AI recommendation's free text might imply.
 // Real safety caps need a bounded, predictable number, not something
-// parsed out of prose.
+// parsed out of prose. Same value, same reasoning, for both platforms -
+// this is a policy decision, not something that should vary by platform.
 const AUTONOMOUS_BUDGET_STEP = 0.15; // 15%, well inside the 30% hard cap
+const MICROS_PER_UNIT = 1_000_000;
 
-const getAccessTokenForCampaign = async (campaignId) => {
+const getMetaAccessTokenForCampaign = async (campaignId) => {
   const campaign = await MetaCampaign.findByPk(campaignId);
   const account = await MetaAdAccount.findByPk(campaign.adAccountId);
-  return { account, accessToken: decrypt(account.accessToken) };
+  return { campaign, accessToken: decrypt(account.accessToken) };
 };
 
-// Pause a specific real ad on Meta - status change only, no budget/spend
-// implications beyond stopping delivery, which is why this is the
-// lowest-risk action type to allow fully automatic.
-const executePauseAd = async (action, ad, accessToken) => {
+const getGoogleAccessTokenForCampaign = async (campaignId) => {
+  const campaign = await GoogleCampaign.findByPk(campaignId);
+  const account = await GoogleAdAccount.findByPk(campaign.adAccountId);
+  const tokenResponse = await axios.post('https://oauth2.googleapis.com/token', null, {
+    params: {
+      client_id: env.google.adsClientId,
+      client_secret: env.google.adsClientSecret,
+      refresh_token: decrypt(account.refreshToken),
+      grant_type: 'refresh_token',
+    },
+  });
+  return { campaign, account, accessToken: tokenResponse.data.access_token };
+};
+
+const googleHeaders = (accessToken) => ({
+  Authorization: `Bearer ${accessToken}`,
+  'developer-token': env.google.adsDeveloperToken,
+  'Content-Type': 'application/json',
+});
+
+// ---- Meta executors (unchanged from the original Step 41 build) ----
+
+const executePauseAd = async (ad, accessToken) => {
   const previousStatus = ad.status;
   await axios.post(`${MARKETING_BASE}/${ad.metaAdId}`, null, { params: { status: 'PAUSED', access_token: accessToken } });
   await ad.update({ status: 'PAUSED' });
   return { previousValue: { status: previousStatus }, newValue: { status: 'PAUSED' }, description: `Paused ad "${ad.name}".` };
 };
 
-// Adjusts a real ad set's daily budget by a fixed, conservative step
-// (never whatever an AI's prose implied), applying the hard cap.
-const executeBudgetChange = async (action, adSet, accessToken, direction) => {
+const executeBudgetChange = async (adSet, accessToken, direction) => {
   const currentBudget = Number(adSet.dailyBudget || 0);
   if (currentBudget <= 0) throw new AppError('No current budget to adjust.', 400, 'VALIDATION_ERROR');
-
   const ratio = Math.min(AUTONOMOUS_BUDGET_STEP, MAX_BUDGET_CHANGE_RATIO);
   const newBudget = direction === 'increase' ? currentBudget * (1 + ratio) : currentBudget * (1 - ratio);
   const newBudgetRounded = Math.round(newBudget * 100) / 100;
@@ -66,14 +91,9 @@ const executeBudgetChange = async (action, adSet, accessToken, direction) => {
   };
 };
 
-// Moves budget between the best and worst-performing ad set in a
-// campaign - only applicable with 2+ ad sets, and uses the same fixed,
-// conservative step as a single budget change.
-const executeShiftBudget = async (action, campaign, accessToken) => {
+const executeShiftBudget = async (campaign, accessToken) => {
   const adSets = await MetaAdSet.findAll({ where: { campaignId: campaign.id } });
-  if (adSets.length < 2) {
-    throw new AppError('Shifting budget needs at least 2 ad sets in this campaign.', 400, 'VALIDATION_ERROR');
-  }
+  if (adSets.length < 2) throw new AppError('Shifting budget needs at least 2 ad sets in this campaign.', 400, 'VALIDATION_ERROR');
 
   const scored = [];
   for (const as of adSets) {
@@ -106,56 +126,174 @@ const executeShiftBudget = async (action, campaign, accessToken) => {
   };
 };
 
-// Deliberately does NOT auto-launch a new real ad - that would just be
-// launch_replacement by another name, contradicting this step's own
-// design decision. Autonomous "refresh" only ever generates draft
-// content for a human to review and launch through the existing,
-// approval-gated Campaign Builder flow.
-const executeRefreshCreative = async () => {
+// ---- Google executors ----
+// Same safety caps and step size, real, distinct mechanics: pausing an
+// ad uses Google's compound resource name (ad_group~ad), and budget
+// changes mutate the separate campaignBudget resource referenced by the
+// campaign's stored google_budget_id, rather than a field on the
+// campaign itself.
+
+const executePauseAdGoogle = async (ad, customerId, accessToken) => {
+  const previousStatus = ad.status;
+  const adGroup = await GoogleAdGroup.findByPk(ad.adGroupId);
+  const resourceName = `customers/${customerId}/adGroupAds/${adGroup.googleAdGroupId}~${ad.googleAdId}`;
+  await axios.post(
+    `${GOOGLE_ADS_BASE}/customers/${customerId}/adGroupAds:mutate`,
+    { operations: [{ update: { resourceName, status: 'PAUSED' }, updateMask: 'status' }] },
+    { headers: googleHeaders(accessToken) }
+  );
+  await ad.update({ status: 'PAUSED' });
+  return { previousValue: { status: previousStatus }, newValue: { status: 'PAUSED' }, description: `Paused ad "${ad.name}".` };
+};
+
+const executeBudgetChangeGoogle = async (campaign, customerId, accessToken, direction) => {
+  const currentBudget = Number(campaign.dailyBudget || 0);
+  if (currentBudget <= 0) throw new AppError('No current budget to adjust.', 400, 'VALIDATION_ERROR');
+  if (!campaign.googleBudgetId) throw new AppError('No budget resource found for this campaign.', 400, 'VALIDATION_ERROR');
+
+  const ratio = Math.min(AUTONOMOUS_BUDGET_STEP, MAX_BUDGET_CHANGE_RATIO);
+  const newBudget = direction === 'increase' ? currentBudget * (1 + ratio) : currentBudget * (1 - ratio);
+  const newBudgetRounded = Math.round(newBudget * 100) / 100;
+
+  await axios.post(
+    `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignBudgets:mutate`,
+    { operations: [{ update: { resourceName: campaign.googleBudgetId, amountMicros: Math.round(newBudgetRounded * MICROS_PER_UNIT) }, updateMask: 'amount_micros' }] },
+    { headers: googleHeaders(accessToken) }
+  );
+  await campaign.update({ dailyBudget: newBudgetRounded });
+
   return {
-    previousValue: null,
-    newValue: null,
-    description: 'Flagged for creative refresh - generate new test variations in Creative Testing and review before launching, this is not auto-launched.',
+    previousValue: { dailyBudget: currentBudget },
+    newValue: { dailyBudget: newBudgetRounded },
+    description: `${direction === 'increase' ? 'Increased' : 'Decreased'} daily budget for campaign "${campaign.name}" from ${currentBudget} to ${newBudgetRounded} (${(ratio * 100).toFixed(0)}% step, capped at ${(MAX_BUDGET_CHANGE_RATIO * 100).toFixed(0)}%).`,
   };
 };
 
-// The actual dispatcher - resolves the real target, checks the hard
-// block and the daily cap, then executes via the correct real Meta call.
-// Used both for a genuinely autonomous run (ai_executes) and for a
-// human explicitly approving a proposed action manually.
+// Google's budget granularity lives at the campaign level (not an
+// ad-set-within-campaign level like Meta), so "shifting" for Google
+// genuinely means moving budget between two DIFFERENT campaigns in the
+// same account, not within one - a real structural difference, not an
+// arbitrary choice.
+const executeShiftBudgetGoogle = async (campaign, customerId, accessToken) => {
+  const siblingCampaigns = await GoogleCampaign.findAll({ where: { adAccountId: campaign.adAccountId, status: 'ENABLED' } });
+  if (siblingCampaigns.length < 2) throw new AppError('Shifting budget needs at least 2 active campaigns in this account.', 400, 'VALIDATION_ERROR');
+
+  const scored = [];
+  for (const c of siblingCampaigns) {
+    const insight = await GoogleAdInsight.findOne({ where: { campaignId: c.id }, order: [['syncedAt', 'DESC']] });
+    const score = insight?.conversionsValue && insight?.spend > 0 ? Number(insight.conversionsValue) / Number(insight.spend) : Number(insight?.ctr || 0);
+    scored.push({ campaign: c, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  const best = scored[0].campaign;
+  const worst = scored[scored.length - 1].campaign;
+  if (best.id === worst.id) throw new AppError('No clear best/worst campaign to shift budget between.', 400, 'VALIDATION_ERROR');
+
+  const ratio = Math.min(AUTONOMOUS_BUDGET_STEP, MAX_BUDGET_CHANGE_RATIO);
+  const worstBudget = Number(worst.dailyBudget || 0);
+  const bestBudget = Number(best.dailyBudget || 0);
+  const shiftAmount = Math.round(worstBudget * ratio * 100) / 100;
+  const newWorstBudget = Math.round((worstBudget - shiftAmount) * 100) / 100;
+  const newBestBudget = Math.round((bestBudget + shiftAmount) * 100) / 100;
+
+  await axios.post(
+    `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignBudgets:mutate`,
+    { operations: [{ update: { resourceName: worst.googleBudgetId, amountMicros: Math.round(newWorstBudget * MICROS_PER_UNIT) }, updateMask: 'amount_micros' }] },
+    { headers: googleHeaders(accessToken) }
+  );
+  await worst.update({ dailyBudget: newWorstBudget });
+  await axios.post(
+    `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignBudgets:mutate`,
+    { operations: [{ update: { resourceName: best.googleBudgetId, amountMicros: Math.round(newBestBudget * MICROS_PER_UNIT) }, updateMask: 'amount_micros' }] },
+    { headers: googleHeaders(accessToken) }
+  );
+  await best.update({ dailyBudget: newBestBudget });
+
+  return {
+    previousValue: { worst: { name: worst.name, dailyBudget: worstBudget }, best: { name: best.name, dailyBudget: bestBudget } },
+    newValue: { worst: { name: worst.name, dailyBudget: newWorstBudget }, best: { name: best.name, dailyBudget: newBestBudget } },
+    description: `Shifted ${shiftAmount} from campaign "${worst.name}" (lower performing) to "${best.name}" (higher performing).`,
+  };
+};
+
+// Deliberately does NOT auto-launch a new real ad on either platform -
+// that would just be launch_replacement by another name.
+const executeRefreshCreative = async () => ({
+  previousValue: null,
+  newValue: null,
+  description: 'Flagged for creative refresh - generate new test variations and review before launching, this is not auto-launched.',
+});
+
+// The actual dispatcher - resolves the anomaly's platform, the real
+// target, checks the hard block and the daily cap, then executes via the
+// correct real API call for that platform. Used both for a genuinely
+// autonomous run (ai_executes) and for a human explicitly approving a
+// proposed action manually.
 const executeAction = async (action) => {
   if (NEVER_AUTO_EXECUTABLE.includes(action.actionType) && action.executedAutonomously) {
     // Defense in depth - this should never be reachable given the
     // settings-layer block, but the execution engine independently
-    // refuses too, rather than trusting a single check point.
+    // refuses too, regardless of platform, rather than trusting a
+    // single check point.
     throw new AppError('This action type can never be executed autonomously.', 400, 'VALIDATION_ERROR');
   }
 
-  const anomaly = await CampaignAnomaly.findByPk(action.anomalyId, { include: [{ model: MetaAd, as: 'targetAd' }] });
+  const anomaly = await CampaignAnomaly.findByPk(action.anomalyId, {
+    include: [
+      { model: MetaAd, as: 'targetAd' },
+      { model: GoogleAd, as: 'targetGoogleAd' },
+    ],
+  });
   if (!anomaly) throw new AppError('The anomaly behind this action no longer exists.', 400, 'VALIDATION_ERROR');
-  const { accessToken } = await getAccessTokenForCampaign(anomaly.campaignId);
-  const campaign = await MetaCampaign.findByPk(anomaly.campaignId);
 
   let result;
-  if (action.actionType === 'pause_ad') {
-    const ad = action.targetId ? await MetaAd.findByPk(action.targetId) : await MetaAd.findOne({ where: { metaAdId: anomaly.targetAd?.metaAdId } });
-    if (!ad) throw new AppError('No specific ad found to pause.', 400, 'VALIDATION_ERROR');
-    if (await hasReachedDailyActionCap('meta_ad', ad.id)) throw new AppError('Daily autonomous action limit reached for this ad.', 400, 'VALIDATION_ERROR');
-    result = await executePauseAd(action, ad, accessToken);
-    await action.update({ targetType: 'meta_ad', targetId: ad.id });
-  } else if (action.actionType === 'increase_budget' || action.actionType === 'decrease_budget') {
-    const adSets = await MetaAdSet.findAll({ where: { campaignId: campaign.id } });
-    if (adSets.length === 0) throw new AppError('No ad set found for this campaign.', 400, 'VALIDATION_ERROR');
-    const adSet = adSets[0];
-    if (await hasReachedDailyActionCap('meta_ad_set', adSet.id)) throw new AppError('Daily autonomous action limit reached for this ad set.', 400, 'VALIDATION_ERROR');
-    result = await executeBudgetChange(action, adSet, accessToken, action.actionType === 'increase_budget' ? 'increase' : 'decrease');
-    await action.update({ targetType: 'meta_ad_set', targetId: adSet.id });
-  } else if (action.actionType === 'shift_budget') {
-    result = await executeShiftBudget(action, campaign, accessToken);
-  } else if (action.actionType === 'refresh_creative') {
-    result = await executeRefreshCreative();
+  if (anomaly.platform === 'google') {
+    const { campaign, account, accessToken } = await getGoogleAccessTokenForCampaign(anomaly.googleCampaignId);
+    const customerId = account.googleCustomerId;
+
+    if (action.actionType === 'pause_ad') {
+      const ad = action.targetId ? await GoogleAd.findByPk(action.targetId) : anomaly.targetGoogleAd;
+      if (!ad) throw new AppError('No specific ad found to pause.', 400, 'VALIDATION_ERROR');
+      if (await hasReachedDailyActionCap('google_ad', ad.id)) throw new AppError('Daily autonomous action limit reached for this ad.', 400, 'VALIDATION_ERROR');
+      result = await executePauseAdGoogle(ad, customerId, accessToken);
+      await action.update({ platform: 'google', targetType: 'google_ad', targetId: ad.id });
+    } else if (action.actionType === 'increase_budget' || action.actionType === 'decrease_budget') {
+      if (await hasReachedDailyActionCap('google_campaign', campaign.id)) throw new AppError('Daily autonomous action limit reached for this campaign.', 400, 'VALIDATION_ERROR');
+      result = await executeBudgetChangeGoogle(campaign, customerId, accessToken, action.actionType === 'increase_budget' ? 'increase' : 'decrease');
+      await action.update({ platform: 'google', targetType: 'google_campaign', targetId: campaign.id });
+    } else if (action.actionType === 'shift_budget') {
+      result = await executeShiftBudgetGoogle(campaign, customerId, accessToken);
+      await action.update({ platform: 'google' });
+    } else if (action.actionType === 'refresh_creative') {
+      result = await executeRefreshCreative();
+      await action.update({ platform: 'google' });
+    } else {
+      throw new AppError(`Action type "${action.actionType}" is not executable directly.`, 400, 'VALIDATION_ERROR');
+    }
   } else {
-    throw new AppError(`Action type "${action.actionType}" is not executable directly.`, 400, 'VALIDATION_ERROR');
+    const { accessToken } = await getMetaAccessTokenForCampaign(anomaly.campaignId);
+    const campaign = await MetaCampaign.findByPk(anomaly.campaignId);
+
+    if (action.actionType === 'pause_ad') {
+      const ad = action.targetId ? await MetaAd.findByPk(action.targetId) : await MetaAd.findOne({ where: { metaAdId: anomaly.targetAd?.metaAdId } });
+      if (!ad) throw new AppError('No specific ad found to pause.', 400, 'VALIDATION_ERROR');
+      if (await hasReachedDailyActionCap('meta_ad', ad.id)) throw new AppError('Daily autonomous action limit reached for this ad.', 400, 'VALIDATION_ERROR');
+      result = await executePauseAd(ad, accessToken);
+      await action.update({ targetType: 'meta_ad', targetId: ad.id });
+    } else if (action.actionType === 'increase_budget' || action.actionType === 'decrease_budget') {
+      const adSets = await MetaAdSet.findAll({ where: { campaignId: campaign.id } });
+      if (adSets.length === 0) throw new AppError('No ad set found for this campaign.', 400, 'VALIDATION_ERROR');
+      const adSet = adSets[0];
+      if (await hasReachedDailyActionCap('meta_ad_set', adSet.id)) throw new AppError('Daily autonomous action limit reached for this ad set.', 400, 'VALIDATION_ERROR');
+      result = await executeBudgetChange(adSet, accessToken, action.actionType === 'increase_budget' ? 'increase' : 'decrease');
+      await action.update({ targetType: 'meta_ad_set', targetId: adSet.id });
+    } else if (action.actionType === 'shift_budget') {
+      result = await executeShiftBudget(campaign, accessToken);
+    } else if (action.actionType === 'refresh_creative') {
+      result = await executeRefreshCreative();
+    } else {
+      throw new AppError(`Action type "${action.actionType}" is not executable directly.`, 400, 'VALIDATION_ERROR');
+    }
   }
 
   await action.update({
@@ -169,21 +307,24 @@ const executeAction = async (action) => {
 };
 
 // Called by the scheduler after a new recommendation exists - checks the
-// org's real, configured approval level for this action type, and only
+// org's real, configured approval level for this action type (the SAME
+// setting regardless of which platform the anomaly is on - this is
+// exactly the point of unifying the decision layer), and only
 // auto-executes when it's genuinely set to ai_executes (never for
 // launch_replacement, hard-blocked regardless of any setting).
 const processRecommendationForAutomation = async (anomaly) => {
   const actionType = RECOMMENDATION_TO_ACTION[anomaly.recommendedAction];
-  if (!actionType) return null; // e.g. investigate_tracking / no_action_needed aren't executable actions
+  if (!actionType) return null;
 
   const existingAction = await OptimizationAction.findOne({ where: { anomalyId: anomaly.id } });
-  if (existingAction) return null; // already proposed/executed for this anomaly
+  if (existingAction) return null;
 
   const approvalLevel = await getApprovalLevel(anomaly.organizationId, actionType);
   const shouldAutoExecute = approvalLevel === 'ai_executes' && !NEVER_AUTO_EXECUTABLE.includes(actionType);
 
   const action = await OptimizationAction.create({
     organizationId: anomaly.organizationId,
+    platform: anomaly.platform,
     anomalyId: anomaly.id,
     actionType,
     status: 'proposed',
@@ -206,14 +347,20 @@ const listActions = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
   return OptimizationAction.findAll({
     where: { organizationId },
-    include: [{ model: CampaignAnomaly, as: 'anomaly', include: [{ model: MetaCampaign, as: 'campaign', attributes: ['id', 'name'] }] }],
+    include: [
+      {
+        model: CampaignAnomaly,
+        as: 'anomaly',
+        include: [
+          { model: MetaCampaign, as: 'campaign', attributes: ['id', 'name'] },
+          { model: GoogleCampaign, as: 'googleCampaign', attributes: ['id', 'name'] },
+        ],
+      },
+    ],
     order: [['createdAt', 'DESC']],
   });
 };
 
-// A human explicitly approving and running a proposed action - the
-// manual path for anything at 'manual' or 'ai_recommends' approval
-// level, or for launch_replacement which can only ever be manual.
 const approveAndExecute = async (organizationId, userId, actionId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const action = await OptimizationAction.findOne({ where: { id: actionId, organizationId } });
@@ -239,11 +386,15 @@ const rejectAction = async (organizationId, userId, actionId) => {
 };
 
 // System-level - no user context, for the scheduler to process every
-// active anomaly with a recommendation across the entire system.
+// active anomaly with a recommendation across the entire system,
+// regardless of platform.
 const processAllForAutomation = async () => {
   const anomalies = await CampaignAnomaly.findAll({
     where: { status: 'active' },
-    include: [{ model: MetaAd, as: 'targetAd' }],
+    include: [
+      { model: MetaAd, as: 'targetAd' },
+      { model: GoogleAd, as: 'targetGoogleAd' },
+    ],
   });
   let processed = 0;
   for (const anomaly of anomalies) {

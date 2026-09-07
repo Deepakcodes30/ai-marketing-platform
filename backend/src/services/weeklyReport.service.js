@@ -3,9 +3,12 @@ const {
   WeeklyReport,
   MetaCampaignInsight,
   MetaCampaign,
+  GoogleCampaign,
+  GoogleAdInsight,
   CampaignAnomaly,
   OptimizationAction,
   CreativeDnaReport,
+  GoogleAdDnaReport,
   MarketingHealthScore,
   Organization,
   OrganizationMember,
@@ -23,21 +26,30 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 // in two explicit 7-day windows - not a rolling average, an actual
 // this-week-vs-last-week comparison.
 const getWeekOverWeekAds = async (organizationId) => {
-  const campaigns = await MetaCampaign.findAll({ where: { organizationId }, attributes: ['id'] });
-  const campaignIds = campaigns.map((c) => c.id);
-  if (campaignIds.length === 0) return null;
+  const metaCampaigns = await MetaCampaign.findAll({ where: { organizationId }, attributes: ['id'] });
+  const metaCampaignIds = metaCampaigns.map((c) => c.id);
+  const googleCampaigns = await GoogleCampaign.findAll({ where: { organizationId }, attributes: ['id'] });
+  const googleCampaignIds = googleCampaigns.map((c) => c.id);
+  if (metaCampaignIds.length === 0 && googleCampaignIds.length === 0) return null;
 
   const now = new Date();
   const thisWeekStart = new Date(now.getTime() - WEEK_MS);
   const lastWeekStart = new Date(now.getTime() - 2 * WEEK_MS);
 
   const sumWindow = async (start, end) => {
-    const rows = await MetaCampaignInsight.findAll({
-      where: { campaignId: { [Op.in]: campaignIds }, syncedAt: { [Op.gte]: start, [Op.lt]: end } },
-    });
-    const spend = rows.reduce((s, r) => s + Number(r.spend || 0), 0);
-    const revenue = rows.reduce((s, r) => s + Number(r.revenue || 0), 0);
-    const conversions = rows.reduce((s, r) => s + Number(r.conversions || 0), 0);
+    const [metaRows, googleRows] = await Promise.all([
+      metaCampaignIds.length > 0
+        ? MetaCampaignInsight.findAll({ where: { campaignId: { [Op.in]: metaCampaignIds }, syncedAt: { [Op.gte]: start, [Op.lt]: end } } })
+        : [],
+      googleCampaignIds.length > 0
+        ? GoogleAdInsight.findAll({ where: { campaignId: { [Op.in]: googleCampaignIds }, syncedAt: { [Op.gte]: start, [Op.lt]: end } } })
+        : [],
+    ]);
+    const spend = metaRows.reduce((s, r) => s + Number(r.spend || 0), 0) + googleRows.reduce((s, r) => s + Number(r.spend || 0), 0);
+    const revenue =
+      metaRows.reduce((s, r) => s + Number(r.revenue || 0), 0) + googleRows.reduce((s, r) => s + Number(r.conversionsValue || 0), 0);
+    const conversions =
+      metaRows.reduce((s, r) => s + Number(r.conversions || 0), 0) + googleRows.reduce((s, r) => s + Number(r.conversions || 0), 0);
     return { spend, revenue, conversions, roas: spend > 0 ? revenue / spend : null };
   };
 
@@ -52,16 +64,20 @@ const getWeekOverWeekAds = async (organizationId) => {
 const getWeeklyEvents = async (organizationId) => {
   const since = new Date(Date.now() - WEEK_MS);
 
-  const [anomalies, actions, dnaReport] = await Promise.all([
+  const [anomalies, actions, dnaReport, googleDnaReport] = await Promise.all([
     CampaignAnomaly.findAll({
       where: { organizationId, detectedAt: { [Op.gte]: since } },
-      include: [{ model: MetaCampaign, as: 'campaign', attributes: ['name'] }],
+      include: [
+        { model: MetaCampaign, as: 'campaign', attributes: ['name'] },
+        { model: GoogleCampaign, as: 'googleCampaign', attributes: ['name'] },
+      ],
     }),
     OptimizationAction.findAll({ where: { organizationId, createdAt: { [Op.gte]: since } } }),
     CreativeDnaReport.findOne({ where: { organizationId, createdAt: { [Op.gte]: since } }, order: [['createdAt', 'DESC']] }),
+    GoogleAdDnaReport.findOne({ where: { organizationId, createdAt: { [Op.gte]: since } }, order: [['createdAt', 'DESC']] }),
   ]);
 
-  return { anomalies, actions, dnaReport };
+  return { anomalies, actions, dnaReport, googleDnaReport };
 };
 
 const SYSTEM_PROMPT = `You are writing a weekly marketing report from real, already-computed data - you are NOT inventing numbers or events, only explaining and contextualizing what's given to you. Follow this exact 4-part structure:
@@ -87,11 +103,11 @@ const generateReport = async (organizationId, userId) => {
   if (adsComparison) {
     const { thisWeek, lastWeek } = adsComparison;
     promptParts.push(
-      `This week's ad performance: spend ${thisWeek.spend.toFixed(2)}, revenue ${thisWeek.revenue.toFixed(2)}, conversions ${thisWeek.conversions}, ROAS ${thisWeek.roas?.toFixed(2) ?? 'n/a'}`,
-      `Prior week's ad performance: spend ${lastWeek.spend.toFixed(2)}, revenue ${lastWeek.revenue.toFixed(2)}, conversions ${lastWeek.conversions}, ROAS ${lastWeek.roas?.toFixed(2) ?? 'n/a'}`
+      `This week's combined ad performance (Meta + Google Ads): spend ${thisWeek.spend.toFixed(2)}, revenue ${thisWeek.revenue.toFixed(2)}, conversions ${thisWeek.conversions}, ROAS ${thisWeek.roas?.toFixed(2) ?? 'n/a'}`,
+      `Prior week's combined ad performance: spend ${lastWeek.spend.toFixed(2)}, revenue ${lastWeek.revenue.toFixed(2)}, conversions ${lastWeek.conversions}, ROAS ${lastWeek.roas?.toFixed(2) ?? 'n/a'}`
     );
   } else {
-    promptParts.push('No Meta Ads data connected yet this week.');
+    promptParts.push('No ad platform data connected yet this week.');
   }
   promptParts.push(`Organic follower growth this week: ${organicGrowth.growth >= 0 ? '+' : ''}${organicGrowth.growth} across ${organicGrowth.accountsWithData} connected account(s).`);
 
@@ -107,7 +123,7 @@ const generateReport = async (organizationId, userId) => {
   }
 
   if (events.anomalies.length > 0) {
-    promptParts.push(`\nAnomalies detected this week:\n${events.anomalies.map((a) => `- [${a.severity}] ${a.type} on "${a.campaign?.name}": ${a.explanation}`).join('\n')}`);
+    promptParts.push(`\nAnomalies detected this week:\n${events.anomalies.map((a) => `- [${a.severity}] ${a.type} on "${a.campaign?.name || a.googleCampaign?.name}": ${a.explanation}`).join('\n')}`);
   } else {
     promptParts.push('\nNo anomalies detected this week.');
   }
@@ -122,7 +138,10 @@ const generateReport = async (organizationId, userId) => {
   }
 
   if (events.dnaReport) {
-    promptParts.push(`\nNew Creative DNA findings this week: ${events.dnaReport.narrative || 'winning pattern updated'}`);
+    promptParts.push(`\nNew Meta Creative DNA findings this week: ${events.dnaReport.narrative || 'winning pattern updated'}`);
+  }
+  if (events.googleDnaReport) {
+    promptParts.push(`\nNew Google Ad Copy DNA findings this week: ${events.googleDnaReport.narrative || 'winning pattern updated'}`);
   }
 
   let raw;

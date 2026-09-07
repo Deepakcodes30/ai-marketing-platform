@@ -4,7 +4,9 @@ module.exports = (sequelize, DataTypes) => {
     {
       id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
       organizationId: { type: DataTypes.INTEGER, allowNull: false, field: 'organization_id' },
-      campaignId: { type: DataTypes.INTEGER, allowNull: false, field: 'campaign_id' },
+      platform: { type: DataTypes.ENUM('meta', 'google'), allowNull: false, defaultValue: 'meta' },
+      campaignId: { type: DataTypes.INTEGER, allowNull: true, field: 'campaign_id' },
+      googleCampaignId: { type: DataTypes.INTEGER, allowNull: true, field: 'google_campaign_id' },
       type: {
         type: DataTypes.ENUM('cpa_spike', 'ctr_drop', 'creative_fatigue', 'budget_underspend', 'budget_capped', 'tracking_problem', 'conversion_drop'),
         allowNull: false,
@@ -31,6 +33,7 @@ module.exports = (sequelize, DataTypes) => {
         field: 'recommended_action',
       },
       targetAdId: { type: DataTypes.INTEGER, allowNull: true, field: 'target_ad_id' },
+      targetGoogleAdId: { type: DataTypes.INTEGER, allowNull: true, field: 'target_google_ad_id' },
       recommendationGeneratedAt: { type: DataTypes.DATE, allowNull: true, field: 'recommendation_generated_at' },
     },
     { tableName: 'campaign_anomalies', underscored: true, timestamps: true }

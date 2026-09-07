@@ -1,0 +1,332 @@
+const { ContentBatch, ContentBatchItem, CalendarEntry, Hook, Caption, Creative } = require('../models');
+const { assertMembership } = require('./organizationAccess.service');
+const { generateCalendarEntries } = require('./calendarGeneration.service');
+const { generateHooks } = require('./hookGeneration.service');
+const { createHook } = require('./hook.service');
+const { generateCaptions } = require('./captionGeneration.service');
+const { createCaption } = require('./caption.service');
+const { generateCreative } = require('./creativeGeneration.service');
+const { createPost } = require('./socialPost.service');
+const { parseAiJson } = require('../utils/parseAiJson.util');
+const aiProvider = require('./ai');
+const AppError = require('../errors/AppError');
+
+const EDITOR_ROLES = ['owner', 'admin', 'editor'];
+const MAX_COUNT = 20; // matches Content Calendar's own cap, for consistency
+
+// Honest scope, stated directly in the prompt itself: a real mood/genre
+// suggestion for the person to search for in the platform's own audio
+// library, never a specific song title or embedded audio - actual song
+// selection would need a licensed music catalog this platform doesn't
+// have access to, and recommending copyrighted tracks by name without
+// one would be a real, meaningful overstatement of what's actually here.
+const AUDIO_SYSTEM_PROMPT = `Suggest a real, specific music mood/genre/style that fits this content's tone and platform - concrete enough to search for in Instagram or TikTok's own audio library (e.g. "upbeat pop, high-energy, 120+ BPM" or "calm acoustic guitar, warm and intimate"). NEVER name a specific song, artist, or track - only describe the mood/genre/style, since actual song selection isn't something this can do.
+
+Respond with ONLY a JSON object: {"suggestion": "string"}`;
+
+const generateAudioSuggestion = async (topic, format, contentConcept) => {
+  try {
+    const raw = await aiProvider.generateText({
+      system: AUDIO_SYSTEM_PROMPT,
+      prompt: `Topic: ${topic}\nFormat: ${format}\nContent: ${contentConcept || ''}`,
+      maxTokens: 100,
+    });
+    return parseAiJson(raw)?.suggestion || null;
+  } catch (err) {
+    console.error('[contentBatch] audio suggestion failed:', err.message);
+    return null; // non-critical - a missing suggestion shouldn't fail the whole item
+  }
+};
+
+// Builds one complete, ready-to-review post: a real persisted calendar
+// entry, hook, one caption per requested platform, one generated
+// creative, and an audio mood suggestion - orchestrating four already-
+// real, already-tested generation services rather than re-implementing
+// any of their prompts.
+const generateBatchItem = async (organizationId, userId, batchId, entry, platforms, productName) => {
+  const calendarEntry = await CalendarEntry.create({
+    organizationId,
+    scheduledDate: entry.date,
+    pillarName: entry.pillar,
+    platform: entry.platform,
+    format: entry.format,
+    topic: entry.topic,
+    objective: entry.objective,
+    hook: entry.hook,
+    cta: entry.cta,
+    contentConcept: entry.contentConcept,
+    hashtags: entry.hashtags,
+    bestTime: entry.bestTime,
+    source: 'ai_generated',
+  });
+
+  const item = await ContentBatchItem.create({
+    batchId,
+    organizationId,
+    calendarEntryId: calendarEntry.id,
+    status: 'generating',
+  });
+
+  try {
+    const hook = await createHook(organizationId, userId, {
+      text: entry.hook,
+      hookType: 'benefit', // Content Calendar's own hook text doesn't carry a hookType classification - a reasonable default, refinable via regeneration
+      topic: entry.topic,
+      pillarName: entry.pillar,
+      source: 'ai_generated',
+    });
+
+    const captionVariants = await generateCaptions(organizationId, userId, {
+      topic: entry.topic,
+      pillarName: entry.pillar,
+      hookId: hook.id,
+      platforms,
+    });
+    for (const variant of captionVariants) {
+      await createCaption(organizationId, userId, {
+        platform: variant.platform,
+        topic: entry.topic,
+        text: variant.text,
+        hashtags: variant.hashtags,
+        pillarName: entry.pillar,
+        hookId: hook.id,
+        contentBatchItemId: item.id,
+        source: 'ai_generated',
+      });
+    }
+
+    // Creative generation always requires a real reference (an uploaded
+    // image or a product with photos) - a deliberate, pre-existing rule
+    // in Creative Studio, not something to bypass. A person with no
+    // product photos yet shouldn't lose an otherwise complete hook and
+    // caption set over it, so this failing is non-fatal to the item -
+    // it's left without a creative, clearly, rather than failing
+    // everything generated so far.
+    let creativeId = null;
+    let creativeNote = null;
+    try {
+      const [creative] = await generateCreative(organizationId, userId, {
+        creativeType: 'social_post',
+        prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
+        pillarName: entry.pillar,
+        productName: productName || undefined,
+      });
+      if (creative?.status === 'completed') creativeId = creative.id;
+      else creativeNote = 'Creative generation did not complete - add one manually.';
+    } catch (err) {
+      console.error(`[contentBatch] creative generation skipped for item ${item.id}:`, err.message);
+      creativeNote = err.message?.includes('reference image')
+        ? 'No product photos available yet - add a product or upload a creative manually for this post.'
+        : 'Creative generation failed - add one manually.';
+    }
+
+    const audioSuggestion = await generateAudioSuggestion(entry.topic, entry.format, entry.contentConcept);
+
+    await item.update({
+      hookId: hook.id,
+      creativeId,
+      audioSuggestion,
+      status: 'ready',
+      errorMessage: creativeNote,
+    });
+  } catch (err) {
+    console.error(`[contentBatch] item generation failed for calendar entry ${calendarEntry.id}:`, err.message);
+    await item.update({ status: 'failed', errorMessage: err.message });
+  }
+
+  return item;
+};
+
+// The actual one-click flow: pick a count and platforms, get back N
+// complete, ready-to-review posts. Reuses Content Calendar's real
+// topic-planning prompt for the day-by-day plan, then orchestrates a
+// real hook, real per-platform captions, and a real generated creative
+// for each one - each item's generation failing independently, matching
+// the resilience pattern used throughout this platform's batch operations.
+const generateBatch = async (organizationId, userId, { count, platforms, startDate, productName }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const requestedCount = Math.min(Math.max(Number(count) || 1, 1), MAX_COUNT);
+  const requestedPlatforms = platforms?.length ? platforms : ['instagram', 'facebook'];
+
+  const batch = await ContentBatch.create({
+    organizationId,
+    createdByUserId: userId,
+    requestedCount,
+    platforms: requestedPlatforms,
+    startDate,
+    status: 'generating',
+  });
+
+  let entries;
+  try {
+    entries = await generateCalendarEntries(organizationId, userId, startDate, requestedCount);
+  } catch (err) {
+    await batch.update({ status: 'failed' });
+    throw err;
+  }
+
+  for (const entry of entries) {
+    await generateBatchItem(organizationId, userId, batch.id, entry, requestedPlatforms, productName);
+  }
+
+  await batch.update({ status: 'ready' });
+  return batch;
+};
+
+const getBatch = async (organizationId, userId, batchId) => {
+  await assertMembership(organizationId, userId);
+  const batch = await ContentBatch.findOne({
+    where: { id: batchId, organizationId },
+    include: [
+      {
+        model: ContentBatchItem,
+        as: 'items',
+        include: [
+          { model: CalendarEntry, as: 'calendarEntry' },
+          { model: Hook, as: 'hook' },
+          { model: Creative, as: 'creative' },
+          { model: Caption, as: 'captions' },
+        ],
+      },
+    ],
+    order: [['createdAt', 'DESC']],
+  });
+  if (!batch) throw new AppError('Batch not found.', 404, 'NOT_FOUND');
+  return batch;
+};
+
+const listBatches = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  return ContentBatch.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+};
+
+const getItemWithContext = async (organizationId, itemId) => {
+  const item = await ContentBatchItem.findOne({ where: { id: itemId, organizationId }, include: [{ model: CalendarEntry, as: 'calendarEntry' }] });
+  if (!item) throw new AppError('Content item not found.', 404, 'NOT_FOUND');
+  return item;
+};
+
+// Explicit, per-piece regeneration - exactly what "regeneration options"
+// means: refreshing one part of an already-reviewed post without
+// discarding everything else about it.
+const regenerateHook = async (organizationId, userId, itemId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const item = await getItemWithContext(organizationId, itemId);
+  const entry = item.calendarEntry;
+
+  const generated = await generateHooks(organizationId, userId, entry.topic, entry.pillarName);
+  const freshHookData = generated?.[0];
+  if (!freshHookData) throw new AppError('Could not generate a new hook.', 502, 'AI_PROVIDER_ERROR');
+
+  const hook = await createHook(organizationId, userId, {
+    text: freshHookData.text,
+    hookType: freshHookData.type,
+    topic: entry.topic,
+    pillarName: entry.pillarName,
+    source: 'ai_generated',
+  });
+  await item.update({ hookId: hook.id });
+  return item;
+};
+
+const regenerateCaptions = async (organizationId, userId, itemId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const item = await getItemWithContext(organizationId, itemId);
+  const entry = item.calendarEntry;
+  const batch = await ContentBatch.findByPk(item.batchId);
+
+  await Caption.destroy({ where: { contentBatchItemId: item.id } });
+  const captionVariants = await generateCaptions(organizationId, userId, {
+    topic: entry.topic,
+    pillarName: entry.pillarName,
+    hookId: item.hookId,
+    platforms: batch.platforms,
+  });
+  for (const variant of captionVariants) {
+    await createCaption(organizationId, userId, {
+      platform: variant.platform,
+      topic: entry.topic,
+      text: variant.text,
+      hashtags: variant.hashtags,
+      pillarName: entry.pillarName,
+      hookId: item.hookId,
+      contentBatchItemId: item.id,
+      source: 'ai_generated',
+    });
+  }
+  return item;
+};
+
+const regenerateCreative = async (organizationId, userId, itemId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const item = await getItemWithContext(organizationId, itemId);
+  const entry = item.calendarEntry;
+
+  try {
+    const [creative] = await generateCreative(organizationId, userId, {
+      creativeType: 'social_post',
+      prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
+      pillarName: entry.pillarName,
+    });
+    if (creative?.status === 'completed') await item.update({ creativeId: creative.id, errorMessage: null });
+  } catch (err) {
+    throw new AppError(
+      err.message?.includes('reference image') ? 'No product photos available yet - add a product or upload a creative manually.' : err.message,
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+  return item;
+};
+
+const regenerateAudioSuggestion = async (organizationId, userId, itemId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const item = await getItemWithContext(organizationId, itemId);
+  const entry = item.calendarEntry;
+  const suggestion = await generateAudioSuggestion(entry.topic, entry.format, entry.contentConcept);
+  await item.update({ audioSuggestion: suggestion || item.audioSuggestion });
+  return item;
+};
+
+// Turns one reviewed, approved item into real, real scheduled posts - one
+// per platform the person picks a connected account for, reusing the
+// item's own already-generated creative directly rather than asking for
+// a fresh upload.
+const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt, accountsByPlatform }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const item = await ContentBatchItem.findOne({
+    where: { id: itemId, organizationId },
+    include: [{ model: Caption, as: 'captions' }],
+  });
+  if (!item) throw new AppError('Content item not found.', 404, 'NOT_FOUND');
+  if (item.status !== 'ready') throw new AppError('This item is not ready to schedule.', 400, 'VALIDATION_ERROR');
+
+  const createdPosts = [];
+  for (const caption of item.captions) {
+    const socialAccountId = accountsByPlatform[caption.platform];
+    if (!socialAccountId) continue; // person may only want to publish to some of the generated platforms, not all
+    const hashtagText = caption.hashtags?.length ? `\n\n${caption.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')}` : '';
+    const post = await createPost(organizationId, userId, {
+      socialAccountId,
+      caption: `${caption.text}${hashtagText}`,
+      scheduledAt,
+      sourceType: item.creativeId ? 'creative' : undefined,
+      sourceId: item.creativeId || undefined,
+    });
+    createdPosts.push(post);
+  }
+
+  await item.update({ status: 'scheduled' });
+  return { item, createdPosts };
+};
+
+module.exports = {
+  generateBatch,
+  getBatch,
+  listBatches,
+  regenerateHook,
+  regenerateCaptions,
+  regenerateCreative,
+  regenerateAudioSuggestion,
+  approveAndSchedule,
+};

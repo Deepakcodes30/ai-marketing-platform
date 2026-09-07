@@ -6,10 +6,11 @@ const {
   SocialPost,
   CampaignAnomaly,
   CreativeDnaReport,
+  GoogleAdDnaReport,
   InboxItem,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
-const { getDashboardSummary } = require('./metaAds.service');
+const { getCombinedAdsSummary } = require('./adPlatforms.service');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
@@ -40,29 +41,35 @@ const scoreContent = async (organizationId) => {
 // DNA). ROAS >= 3x is treated as healthy - a commonly-cited baseline for
 // a profitable paid campaign once typical margins are considered.
 const scoreAds = async (organizationId, userId) => {
-  const summary = await getDashboardSummary(organizationId, userId).catch(() => null);
+  const result = await getCombinedAdsSummary(organizationId, userId);
+  const summary = result?.combined;
   if (!summary || summary.campaignsWithData === 0) return { score: null, data: null };
 
   const roasScore = summary.roas != null ? Math.min(summary.roas / 3, 1) * 50 : 0;
-  const [highAnomalies, mediumAnomalies, dnaReport] = await Promise.all([
+  const [highAnomalies, mediumAnomalies, dnaReport, googleDnaReport] = await Promise.all([
     CampaignAnomaly.count({ where: { organizationId, status: 'active', severity: 'high' } }),
     CampaignAnomaly.count({ where: { organizationId, status: 'active', severity: 'medium' } }),
     CreativeDnaReport.findOne({ where: { organizationId } }),
+    GoogleAdDnaReport.findOne({ where: { organizationId } }),
   ]);
   const anomalyPenalty = Math.min(highAnomalies * 10 + mediumAnomalies * 5, 30);
   const anomalyScore = 30 - anomalyPenalty;
-  const dnaScore = dnaReport ? 20 : 0;
+  // Rewards having established proven creative/copy patterns on EITHER
+  // platform - a Google-only advertiser shouldn't be penalized just
+  // because Meta's Creative DNA specifically doesn't exist for them.
+  const dnaScore = dnaReport || googleDnaReport ? 20 : 0;
 
   return {
     score: Math.round(roasScore + anomalyScore + dnaScore),
-    data: { roas: summary.roas, highAnomalies, mediumAnomalies, hasCreativeDna: !!dnaReport },
+    data: { roas: summary.roas, highAnomalies, mediumAnomalies, hasCreativeDna: !!dnaReport, hasGoogleAdDna: !!googleDnaReport },
   };
 };
 
 // Conversion: real conversion rate against a 3% baseline, a reasonable
 // mid-range benchmark for Meta ad campaigns across most industries.
 const scoreConversion = async (organizationId, userId) => {
-  const summary = await getDashboardSummary(organizationId, userId).catch(() => null);
+  const result = await getCombinedAdsSummary(organizationId, userId);
+  const summary = result?.combined;
   if (!summary || summary.campaignsWithData === 0 || summary.clicks === 0) return { score: null, data: null };
 
   const conversionRate = (summary.conversions / summary.clicks) * 100;
@@ -100,11 +107,11 @@ const scoreBrand = async (organizationId) => {
 // against.
 const scoreCustomerAcquisition = async (organizationId, userId) => {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const [leadCount, summary] = await Promise.all([
+  const [leadCount, adsResult] = await Promise.all([
     InboxItem.count({ where: { organizationId, classification: 'lead', createdAt: { [Op.gte]: since } } }),
-    getDashboardSummary(organizationId, userId).catch(() => null),
+    getCombinedAdsSummary(organizationId, userId),
   ]);
-  const hasConversions = summary && summary.conversions > 0;
+  const hasConversions = adsResult?.combined && adsResult.combined.conversions > 0;
   if (leadCount === 0 && !hasConversions) return { score: null, data: { leadCount, hasConversions } };
 
   const leadScore = Math.min(leadCount / 10, 1) * 50; // full marks at 10+ leads/month

@@ -1,0 +1,69 @@
+import { baseApi } from './baseApi';
+
+export const contentBatchApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    generateContentBatch: builder.mutation({
+      query: ({ organizationId, ...body }) => ({
+        url: `/organizations/${organizationId}/content-batches`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['ContentBatch'],
+    }),
+    getContentBatches: builder.query({
+      query: (organizationId) => `/organizations/${organizationId}/content-batches`,
+      providesTags: ['ContentBatch'],
+    }),
+    getContentBatch: builder.query({
+      query: ({ organizationId, batchId }) => `/organizations/${organizationId}/content-batches/${batchId}`,
+      providesTags: ['ContentBatch'],
+    }),
+    regenerateBatchItemHook: builder.mutation({
+      query: ({ organizationId, itemId }) => ({
+        url: `/organizations/${organizationId}/content-batch-items/${itemId}/regenerate-hook`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['ContentBatch'],
+    }),
+    regenerateBatchItemCaptions: builder.mutation({
+      query: ({ organizationId, itemId }) => ({
+        url: `/organizations/${organizationId}/content-batch-items/${itemId}/regenerate-captions`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['ContentBatch'],
+    }),
+    regenerateBatchItemCreative: builder.mutation({
+      query: ({ organizationId, itemId }) => ({
+        url: `/organizations/${organizationId}/content-batch-items/${itemId}/regenerate-creative`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['ContentBatch'],
+    }),
+    regenerateBatchItemAudio: builder.mutation({
+      query: ({ organizationId, itemId }) => ({
+        url: `/organizations/${organizationId}/content-batch-items/${itemId}/regenerate-audio`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['ContentBatch'],
+    }),
+    approveBatchItem: builder.mutation({
+      query: ({ organizationId, itemId, ...body }) => ({
+        url: `/organizations/${organizationId}/content-batch-items/${itemId}/approve`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['ContentBatch'],
+    }),
+  }),
+});
+
+export const {
+  useGenerateContentBatchMutation,
+  useGetContentBatchesQuery,
+  useGetContentBatchQuery,
+  useRegenerateBatchItemHookMutation,
+  useRegenerateBatchItemCaptionsMutation,
+  useRegenerateBatchItemCreativeMutation,
+  useRegenerateBatchItemAudioMutation,
+  useApproveBatchItemMutation,
+} = contentBatchApi;

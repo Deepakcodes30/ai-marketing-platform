@@ -31,6 +31,8 @@ db.CalendarEntry = require('./calendarEntry.model')(sequelize, DataTypes);
 db.BrandVoiceProfile = require('./brandVoiceProfile.model')(sequelize, DataTypes);
 db.Hook = require('./hook.model')(sequelize, DataTypes);
 db.Caption = require('./caption.model')(sequelize, DataTypes);
+db.ContentBatch = require('./contentBatch.model')(sequelize, DataTypes);
+db.ContentBatchItem = require('./contentBatchItem.model')(sequelize, DataTypes);
 db.Script = require('./script.model')(sequelize, DataTypes);
 db.AdCopy = require('./adCopy.model')(sequelize, DataTypes);
 db.Creative = require('./creative.model')(sequelize, DataTypes);
@@ -66,6 +68,8 @@ db.GoogleCampaign = require('./googleCampaign.model')(sequelize, DataTypes);
 db.GoogleAdGroup = require('./googleAdGroup.model')(sequelize, DataTypes);
 db.GoogleAd = require('./googleAd.model')(sequelize, DataTypes);
 db.GoogleAdInsight = require('./googleAdInsight.model')(sequelize, DataTypes);
+db.GoogleAdAnalysis = require('./googleAdAnalysis.model')(sequelize, DataTypes);
+db.GoogleAdDnaReport = require('./googleAdDnaReport.model')(sequelize, DataTypes);
 db.Video = require('./video.model')(sequelize, DataTypes);
 db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
 
@@ -195,9 +199,23 @@ db.CreativeAnalysis.belongsTo(db.CampaignDraftAd, { foreignKey: 'campaignDraftAd
 db.Organization.hasMany(db.CreativeDnaReport, { foreignKey: 'organizationId', as: 'creativeDnaReports' });
 db.CreativeDnaReport.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 
+db.Organization.hasMany(db.ContentBatch, { foreignKey: 'organizationId', as: 'contentBatches' });
+db.ContentBatch.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+db.ContentBatch.hasMany(db.ContentBatchItem, { foreignKey: 'batchId', as: 'items' });
+db.ContentBatchItem.belongsTo(db.ContentBatch, { foreignKey: 'batchId', as: 'batch' });
+
+db.ContentBatchItem.belongsTo(db.CalendarEntry, { foreignKey: 'calendarEntryId', as: 'calendarEntry' });
+db.ContentBatchItem.belongsTo(db.Hook, { foreignKey: 'hookId', as: 'hook' });
+db.ContentBatchItem.belongsTo(db.Creative, { foreignKey: 'creativeId', as: 'creative' });
+db.ContentBatchItem.hasMany(db.Caption, { foreignKey: 'contentBatchItemId', as: 'captions' });
+db.Caption.belongsTo(db.ContentBatchItem, { foreignKey: 'contentBatchItemId', as: 'batchItem' });
+
 db.MetaCampaign.hasMany(db.CampaignAnomaly, { foreignKey: 'campaignId', as: 'anomalies' });
 db.CampaignAnomaly.belongsTo(db.MetaCampaign, { foreignKey: 'campaignId', as: 'campaign' });
 db.CampaignAnomaly.belongsTo(db.MetaAd, { foreignKey: 'targetAdId', as: 'targetAd' });
+db.CampaignAnomaly.belongsTo(db.GoogleCampaign, { foreignKey: 'googleCampaignId', as: 'googleCampaign' });
+db.CampaignAnomaly.belongsTo(db.GoogleAd, { foreignKey: 'targetGoogleAdId', as: 'targetGoogleAd' });
 
 db.Organization.hasMany(db.OptimizationSetting, { foreignKey: 'organizationId', as: 'optimizationSettings' });
 db.OptimizationSetting.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
@@ -226,6 +244,12 @@ db.GoogleAd.belongsTo(db.GoogleAdGroup, { foreignKey: 'adGroupId', as: 'adGroup'
 
 db.GoogleCampaign.hasMany(db.GoogleAdInsight, { foreignKey: 'campaignId', as: 'insights' });
 db.GoogleAdInsight.belongsTo(db.GoogleCampaign, { foreignKey: 'campaignId', as: 'campaign' });
+
+db.GoogleAd.hasOne(db.GoogleAdAnalysis, { foreignKey: 'googleAdId', as: 'analysis' });
+db.GoogleAdAnalysis.belongsTo(db.GoogleAd, { foreignKey: 'googleAdId', as: 'ad' });
+
+db.Organization.hasMany(db.GoogleAdDnaReport, { foreignKey: 'organizationId', as: 'googleAdDnaReports' });
+db.GoogleAdDnaReport.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 
 db.MetaAdAccount.hasMany(db.MetaAdCreative, { foreignKey: 'adAccountId', as: 'creatives' });
 db.MetaAdCreative.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });

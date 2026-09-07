@@ -308,6 +308,103 @@ const listCampaigns = async (organizationId, userId) => {
   });
 };
 
+// Matches getDashboardSummary's exact shape in metaAds.service.js so the
+// two can be combined or compared directly - reach/frequency are
+// genuinely not meaningful for Search campaigns the way they are for
+// Meta's feed placements, so they're honestly null here, not a fabricated 0.
+const getGoogleDashboardSummary = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+
+  const campaigns = await GoogleCampaign.findAll({
+    where: { organizationId },
+    include: [{ model: GoogleAdInsight, as: 'insights', separate: true, order: [['syncedAt', 'DESC']], limit: 1 }],
+  });
+
+  const totals = { spend: 0, revenue: 0, conversions: 0, impressions: 0, clicks: 0 };
+  let campaignsWithData = 0;
+
+  for (const campaign of campaigns) {
+    const insight = campaign.insights?.[0];
+    if (!insight) continue;
+    campaignsWithData++;
+    totals.spend += Number(insight.spend || 0);
+    totals.revenue += Number(insight.conversionsValue || 0);
+    totals.conversions += Number(insight.conversions || 0);
+    totals.impressions += Number(insight.impressions || 0);
+    totals.clicks += Number(insight.clicks || 0);
+  }
+
+  const safeDivide = (numerator, denominator) => (denominator > 0 ? numerator / denominator : null);
+
+  return {
+    campaignCount: campaigns.length,
+    campaignsWithData,
+    spend: totals.spend,
+    revenue: totals.revenue,
+    conversions: totals.conversions,
+    impressions: totals.impressions,
+    clicks: totals.clicks,
+    reach: null, // not a meaningful concept for Search campaigns
+    roas: safeDivide(totals.revenue, totals.spend),
+    cpa: safeDivide(totals.spend, totals.conversions),
+    ctr: safeDivide(totals.clicks, totals.impressions) != null ? safeDivide(totals.clicks, totals.impressions) * 100 : null,
+    cpc: safeDivide(totals.spend, totals.clicks),
+    cpm: safeDivide(totals.spend, totals.impressions) != null ? safeDivide(totals.spend, totals.impressions) * 1000 : null,
+    frequency: null,
+  };
+};
+
+// Mirrors getCampaignMonitoringInternal in metaAds.service.js exactly -
+// same comparison logic, same MONITORED_METRICS shape (minus frequency,
+// which genuinely doesn't apply to Search campaigns), so Anomaly
+// Detection can call either one interchangeably.
+const getGoogleCampaignMonitoringInternal = async (campaign, days = 30) => {
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const rows = await GoogleAdInsight.findAll({
+    where: { campaignId: campaign.id, syncedAt: { [Op.gte]: since } },
+    order: [['syncedAt', 'ASC']],
+  });
+
+  const withDerived = (row) => ({
+    date: row.syncedAt.toISOString().slice(0, 10),
+    spend: Number(row.spend || 0),
+    ctr: row.ctr != null ? Number(row.ctr) : null,
+    cpm: row.impressions > 0 ? (Number(row.spend) / Number(row.impressions)) * 1000 : null,
+    frequency: null, // not a meaningful concept for Search campaigns
+    conversions: Number(row.conversions || 0),
+    revenue: Number(row.conversionsValue || 0),
+    cpa: row.conversions > 0 ? Number(row.spend) / Number(row.conversions) : null,
+    roas: row.spend > 0 && row.conversionsValue != null ? Number(row.conversionsValue) / Number(row.spend) : null,
+    conversionRate: row.clicks > 0 ? (Number(row.conversions) / Number(row.clicks)) * 100 : null,
+  });
+
+  const series = rows.map(withDerived);
+  const midpoint = Math.floor(rows.length / 2);
+  const previousHalf = series.slice(0, midpoint);
+  const currentHalf = series.slice(midpoint);
+
+  const avgMetric = (list, key) => {
+    const values = list.map((r) => r[key]).filter((v) => v != null);
+    return values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  };
+
+  const MONITORED_METRICS = ['spend', 'cpa', 'roas', 'ctr', 'cpm', 'frequency', 'conversionRate'];
+  const comparison = {};
+  for (const metric of MONITORED_METRICS) {
+    const previous = avgMetric(previousHalf, metric);
+    const current = avgMetric(currentHalf, metric);
+    const percentChange = previous != null && previous !== 0 && current != null ? ((current - previous) / previous) * 100 : null;
+    comparison[metric] = { previous, current, percentChange };
+  }
+
+  return {
+    campaign: { id: campaign.id, name: campaign.name, status: campaign.status, currency: campaign.adAccount?.currencyCode },
+    series,
+    comparison,
+    daysCovered: days,
+  };
+};
+
 module.exports = {
   buildAuthUrl,
   handleCallback,
@@ -316,5 +413,7 @@ module.exports = {
   syncNow,
   syncAllAdAccounts,
   listCampaigns,
+  getGoogleDashboardSummary,
+  getGoogleCampaignMonitoringInternal,
   microsToUnits,
 };

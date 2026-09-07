@@ -1,0 +1,45 @@
+const catchAsync = require('../utils/catchAsync.util');
+const { success } = require('../utils/apiResponse.util');
+const service = require('../services/contentBatch.service');
+
+const generate = catchAsync(async (req, res) => {
+  const batch = await service.generateBatch(req.params.organizationId, req.user.id, req.body);
+  return success(res, { batch }, null, 201);
+});
+
+const list = catchAsync(async (req, res) => {
+  const batches = await service.listBatches(req.params.organizationId, req.user.id);
+  return success(res, { batches });
+});
+
+const getOne = catchAsync(async (req, res) => {
+  const batch = await service.getBatch(req.params.organizationId, req.user.id, req.params.batchId);
+  return success(res, { batch });
+});
+
+const regenerateHook = catchAsync(async (req, res) => {
+  const item = await service.regenerateHook(req.params.organizationId, req.user.id, req.params.itemId);
+  return success(res, { item });
+});
+
+const regenerateCaptions = catchAsync(async (req, res) => {
+  const item = await service.regenerateCaptions(req.params.organizationId, req.user.id, req.params.itemId);
+  return success(res, { item });
+});
+
+const regenerateCreative = catchAsync(async (req, res) => {
+  const item = await service.regenerateCreative(req.params.organizationId, req.user.id, req.params.itemId);
+  return success(res, { item });
+});
+
+const regenerateAudio = catchAsync(async (req, res) => {
+  const item = await service.regenerateAudioSuggestion(req.params.organizationId, req.user.id, req.params.itemId);
+  return success(res, { item });
+});
+
+const approveAndSchedule = catchAsync(async (req, res) => {
+  const result = await service.approveAndSchedule(req.params.organizationId, req.user.id, req.params.itemId, req.body);
+  return success(res, result);
+});
+
+module.exports = { generate, list, getOne, regenerateHook, regenerateCaptions, regenerateCreative, regenerateAudio, approveAndSchedule };

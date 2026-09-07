@@ -81,7 +81,10 @@ function ActionRow({ action, organizationId }) {
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[action.status]}`}>{action.status}</span>
         <span className="text-sm font-medium text-ink-900">{ACTION_LABELS[action.actionType] || action.actionType}</span>
         {action.executedAutonomously && <span className="text-xs text-gray-400">· automatic</span>}
-        <span className="text-xs text-gray-400">· {action.anomaly?.campaign?.name}</span>
+        <span className="text-xs text-gray-400">· {action.anomaly?.campaign?.name || action.anomaly?.googleCampaign?.name}</span>
+        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500">
+          {action.platform === 'google' ? 'Google' : 'Meta'}
+        </span>
       </div>
       <p className="text-sm text-gray-600">{action.description}</p>
       {action.errorMessage && <p className="mt-1 text-xs text-danger-500">{action.errorMessage}</p>}

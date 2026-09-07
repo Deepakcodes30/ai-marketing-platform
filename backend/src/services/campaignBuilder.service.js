@@ -15,6 +15,7 @@ const { assertMembership } = require('./organizationAccess.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { getLatestDnaContext } = require('./creativeDna.service');
+const { generateCreative } = require('./creativeGeneration.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const env = require('../config/env');
@@ -71,6 +72,42 @@ Respond with ONLY a JSON object matching exactly this shape:
 // Draft generation only - zero Meta API calls happen here. Everything is
 // persisted to our own database and reviewed before any real object is
 // created on Meta.
+
+// Genuinely generates NEW creative assets for this campaign, rather than
+// requiring the person to have pre-made something in Creative Studio
+// first - the actual gap this closes. Reuses the exact same generation
+// service Creative Studio and the Content Batch Generator both call, so
+// a real product photo is still required (the same deliberate rule that
+// keeps generated creative grounded in the real business, not a
+// hallucination) - this function just makes fresh generation part of the
+// one-click campaign flow instead of a separate manual step.
+//
+// Calls generateCreative exactly once - it already produces several
+// independent candidates per call internally, so looping this would
+// multiply real AI image generation calls unnecessarily (confirmed
+// directly: a naive 3-call loop against a 3-candidates-per-call service
+// produced 9 images, not the intended 3).
+const generateCreativesForCampaign = async (organizationId, userId, { goalDescription, productName }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  if (!productName) {
+    throw new AppError(
+      'Generating fresh creatives needs a real product with photos - select one, or use an existing creative from Creative Studio instead.',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+
+  const candidates = await generateCreative(organizationId, userId, {
+    creativeType: 'ad_creative',
+    prompt: `An ad creative for the campaign goal: ${goalDescription}.`,
+    productName,
+  });
+  const completed = candidates.filter((c) => c.status === 'completed');
+  if (completed.length === 0) {
+    throw new AppError('Could not generate any fresh creatives right now. Please try again, or use an existing one from Creative Studio.', 502, 'AI_PROVIDER_ERROR');
+  }
+  return completed;
+};
 const generateDraft = async (organizationId, userId, data) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
@@ -80,6 +117,18 @@ const generateDraft = async (organizationId, userId, data) => {
   let plan = null;
   if (data.campaignPlanId) {
     plan = await CampaignPlan.findOne({ where: { id: data.campaignPlanId, organizationId } });
+  }
+
+  // The actual one-click improvement: when requested, generate real,
+  // fresh creatives for this specific campaign goal BEFORE gathering the
+  // asset pool, so a person with nothing pre-made in Creative Studio
+  // still gets a complete campaign in one action, not an error telling
+  // them to go make something first.
+  if (data.generateFreshCreatives) {
+    await generateCreativesForCampaign(organizationId, userId, {
+      goalDescription: data.goalDescription,
+      productName: data.productName,
+    });
   }
 
   const [creatives, carousels, videos, businessContext, dnaContext] = await Promise.all([
@@ -97,7 +146,7 @@ const generateDraft = async (organizationId, userId, data) => {
   ];
   if (assetList.length === 0) {
     throw new AppError(
-      'No completed creative assets found (images, carousels, or videos). Generate at least one in Creative Studio first - the campaign builder reuses existing content rather than generating new ad creative from scratch.',
+      'No completed creative assets found. Generate one in Creative Studio first, or pass generateFreshCreatives with a real product to have this generate new ones as part of building the campaign.',
       400,
       'VALIDATION_ERROR'
     );
@@ -196,16 +245,30 @@ const withFullDraft = {
   ],
 };
 
+// Attaches each ad's real, resolved creative image URL to the response -
+// reuses the same lookup approval-time creation uses, so the review UI
+// can show what will actually be used, not just an opaque ID.
+const withResolvedCreativeImages = async (draft) => {
+  const plain = draft.toJSON();
+  for (const adSet of plain.adSets) {
+    for (const ad of adSet.ads) {
+      ad.creativeImageUrl = await getSourceImageUrl(draft.organizationId, ad.creativeSourceType, ad.creativeSourceId);
+    }
+  }
+  return plain;
+};
+
 const listDrafts = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
-  return CampaignDraft.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']], ...withFullDraft });
+  const drafts = await CampaignDraft.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']], ...withFullDraft });
+  return Promise.all(drafts.map(withResolvedCreativeImages));
 };
 
 const getDraft = async (organizationId, userId, draftId) => {
   await assertMembership(organizationId, userId);
   const draft = await CampaignDraft.findOne({ where: { id: draftId, organizationId }, ...withFullDraft });
   if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
-  return draft;
+  return withResolvedCreativeImages(draft);
 };
 
 // Editing is deliberately scoped to budget + targeting only, and only
@@ -226,6 +289,35 @@ const updateAdSet = async (organizationId, userId, adSetId, data) => {
   if (data.targeting != null) updates.targeting = data.targeting;
   await adSet.update(updates);
   return adSet;
+};
+
+// Lets a person pick a different real creative for a draft ad before
+// approval - the actual "select which creative to use" capability. Only
+// allowed while the draft is unapproved, matching updateAdSet's own
+// locking rule, and only ever pointing at a real, validated asset the
+// organization actually owns - never trusting a client-supplied ID blindly.
+const VALID_SOURCE_TYPES = ['creative', 'carousel', 'video'];
+const updateDraftAdCreative = async (organizationId, userId, adId, { creativeSourceType, creativeSourceId }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  if (!VALID_SOURCE_TYPES.includes(creativeSourceType)) {
+    throw new AppError('Invalid creative source type.', 400, 'VALIDATION_ERROR');
+  }
+
+  const ad = await CampaignDraftAd.findOne({
+    where: { id: adId },
+    include: [{ model: CampaignDraftAdSet, as: 'adSet', include: [{ model: CampaignDraft, as: 'campaignDraft', where: { organizationId } }] }],
+  });
+  if (!ad) throw new AppError('Ad not found.', 404, 'NOT_FOUND');
+  if (ad.adSet.campaignDraft.status !== 'draft') {
+    throw new AppError('This campaign has already been approved and can no longer be edited.', 400, 'VALIDATION_ERROR');
+  }
+
+  const Model = { creative: Creative, carousel: Carousel, video: Video }[creativeSourceType];
+  const asset = await Model.findOne({ where: { id: creativeSourceId, organizationId, status: 'completed' } });
+  if (!asset) throw new AppError('That creative asset was not found.', 404, 'NOT_FOUND');
+
+  await ad.update({ creativeSourceType, creativeSourceId });
+  return ad;
 };
 
 const rejectDraft = async (organizationId, userId, draftId) => {
@@ -372,4 +464,32 @@ const approveDraft = async (organizationId, userId, draftId) => {
   }
 };
 
-module.exports = { generateDraft, listDrafts, getDraft, updateAdSet, rejectDraft, approveDraft, VALID_OBJECTIVES, VALID_CTA_TYPES };
+// For the review UI's "pick a different creative" control - every real,
+// completed asset the organization has, across all three types.
+const listAvailableCreatives = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  const [creatives, carousels, videos] = await Promise.all([
+    Creative.findAll({ where: { organizationId, status: 'completed' }, order: [['createdAt', 'DESC']] }),
+    Carousel.findAll({ where: { organizationId, status: 'completed' }, order: [['createdAt', 'DESC']] }),
+    Video.findAll({ where: { organizationId, status: 'completed' }, order: [['createdAt', 'DESC']] }),
+  ]);
+  return {
+    creatives: creatives.map((c) => ({ id: c.id, sourceType: 'creative', imageUrl: c.imageUrl, label: c.prompt?.slice(0, 60) })),
+    carousels: carousels.map((c) => ({ id: c.id, sourceType: 'carousel', imageUrl: c.coverImageUrl, label: c.topic || c.coverHeadline })),
+    videos: videos.map((v) => ({ id: v.id, sourceType: 'video', videoUrl: v.videoUrl, label: v.topic || 'Untitled video' })),
+  };
+};
+
+module.exports = {
+  generateDraft,
+  generateCreativesForCampaign,
+  listDrafts,
+  getDraft,
+  updateAdSet,
+  updateDraftAdCreative,
+  listAvailableCreatives,
+  rejectDraft,
+  approveDraft,
+  VALID_OBJECTIVES,
+  VALID_CTA_TYPES,
+};

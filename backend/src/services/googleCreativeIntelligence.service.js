@@ -1,0 +1,217 @@
+const { Op } = require('sequelize');
+const { GoogleAd, GoogleAdGroup, GoogleCampaign, GoogleAdInsight, GoogleAdAnalysis, GoogleAdDnaReport } = require('../models');
+const { assertMembership } = require('./organizationAccess.service');
+const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const { parseAiJson } = require('../utils/parseAiJson.util');
+const aiProvider = require('./ai');
+const AppError = require('../errors/AppError');
+
+const EDITOR_ROLES = ['owner', 'admin', 'editor'];
+const MIN_ADS_FOR_REPORT = 3; // same threshold as Meta's Creative DNA - fewer than this and any "pattern" is just noise
+const MIN_GROUP_SIZE = 2;
+const WINNING_THRESHOLD = 1.2; // same 20%-above-baseline bar as Meta's Creative DNA
+const ATTRIBUTES = ['headlineTheme', 'descriptionAngle', 'hasNumbers', 'hasPrice', 'lengthCategory'];
+
+const average = (values) => (values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null);
+
+// Deterministic, not AI-guessed - these are objectively checkable facts
+// about the real ad text, more reliable than a subjective category.
+const PRICE_PATTERN = /[$₹€£]\s?\d|(\d+\s?(rs|inr|usd|off|%))/i;
+const NUMBER_PATTERN = /\d/;
+const computeDeterministicAttributes = (headlines, descriptions) => {
+  const allText = [...(headlines || []), ...(descriptions || [])].join(' ');
+  const avgHeadlineLength = headlines?.length > 0 ? headlines.reduce((s, h) => s + h.length, 0) / headlines.length : 0;
+  // Google's real headline character limit is 30 - short/medium/long
+  // bucketed relative to that real constraint, not an arbitrary scale.
+  const lengthCategory = avgHeadlineLength <= 15 ? 'short' : avgHeadlineLength <= 24 ? 'medium' : 'long';
+  return {
+    hasNumbers: NUMBER_PATTERN.test(allText),
+    hasPrice: PRICE_PATTERN.test(allText),
+    lengthCategory,
+  };
+};
+
+const SYSTEM_PROMPT = `Categorize this Google Search ad's real headlines and descriptions. Respond with ONLY a JSON object:
+{"headlineTheme": "one of: price_discount, urgency_scarcity, social_proof, feature_benefit, question_curiosity, brand_authority, direct_cta", "descriptionAngle": "one of: trust_guarantee, feature_list, urgency, social_proof, value_proposition"}`;
+
+// Real ad text first, AI only categorizes what's actually there - the
+// deterministic attributes (hasNumbers/hasPrice/lengthCategory) are
+// computed directly from the text, never guessed by the model.
+const analyzeAd = async (organizationId, userId, googleAdId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+
+  const ad = await GoogleAd.findOne({ where: { id: googleAdId, organizationId } });
+  if (!ad) throw new AppError('Ad not found.', 404, 'NOT_FOUND');
+
+  const deterministic = computeDeterministicAttributes(ad.headlines, ad.descriptions);
+
+  let raw;
+  try {
+    raw = await aiProvider.generateText({
+      system: SYSTEM_PROMPT,
+      prompt: `Headlines: ${(ad.headlines || []).join(' | ')}\nDescriptions: ${(ad.descriptions || []).join(' | ')}`,
+      maxTokens: 150,
+    });
+  } catch (err) {
+    console.error('[googleCreativeIntelligence] AI call failed:', err.message);
+    throw new AppError('Could not analyze this ad right now.', 502, 'AI_PROVIDER_ERROR');
+  }
+  const parsed = parseAiJson(raw) || {};
+
+  const [analysis] = await GoogleAdAnalysis.findOrCreate({
+    where: { googleAdId: ad.id },
+    defaults: { organizationId, googleAdId: ad.id, analyzedAt: new Date() },
+  });
+  await analysis.update({
+    headlineTheme: parsed.headlineTheme || null,
+    descriptionAngle: parsed.descriptionAngle || null,
+    ...deterministic,
+    analyzedAt: new Date(),
+  });
+  return analysis;
+};
+
+const analyzeAllUnanalyzed = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const analyzedIds = (await GoogleAdAnalysis.findAll({ where: { organizationId }, attributes: ['googleAdId'] })).map((a) => a.googleAdId);
+  const unanalyzedAds = await GoogleAd.findAll({
+    where: { organizationId, id: { [Op.notIn]: analyzedIds.length ? analyzedIds : [0] } },
+  });
+
+  let analyzed = 0;
+  for (const ad of unanalyzedAds) {
+    try {
+      await analyzeAd(organizationId, userId, ad.id);
+      analyzed++;
+    } catch (err) {
+      console.error(`[googleCreativeIntelligence] failed to analyze ad ${ad.id}:`, err.message);
+    }
+  }
+  return { analyzed, totalUnanalyzed: unanalyzedAds.length };
+};
+
+// Honest limitation: Google sync (Phase 1) only captures campaign-level
+// insights, not per-ad, since Google Ads doesn't expose per-ad reporting
+// the way Meta does without a deeper reporting integration. Every ad in
+// the same campaign therefore shares that campaign's real performance
+// number here - a real constraint of the current sync depth, not a
+// fabricated per-ad precision.
+const getPerformanceReport = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  const analyses = await GoogleAdAnalysis.findAll({
+    where: { organizationId },
+    include: [{ model: GoogleAd, as: 'ad', include: [{ model: GoogleAdGroup, as: 'adGroup', include: [{ model: GoogleCampaign, as: 'campaign' }] }] }],
+    order: [['analyzedAt', 'DESC']],
+  });
+
+  const rows = [];
+  for (const analysis of analyses) {
+    const campaign = analysis.ad?.adGroup?.campaign;
+    let performance = null;
+    if (campaign) {
+      const insight = await GoogleAdInsight.findOne({ where: { campaignId: campaign.id }, order: [['syncedAt', 'DESC']] });
+      if (insight) {
+        performance = {
+          spend: Number(insight.spend || 0),
+          roas: insight.spend > 0 && insight.conversionsValue != null ? Number(insight.conversionsValue) / Number(insight.spend) : null,
+          ctr: insight.ctr != null ? Number(insight.ctr) : null,
+        };
+      }
+    }
+    rows.push({
+      adName: analysis.ad?.name,
+      attributes: {
+        headlineTheme: analysis.headlineTheme,
+        descriptionAngle: analysis.descriptionAngle,
+        hasNumbers: analysis.hasNumbers,
+        hasPrice: analysis.hasPrice,
+        lengthCategory: analysis.lengthCategory,
+      },
+      performance,
+    });
+  }
+  return rows;
+};
+
+// Real, computed statistics - the exact same methodology as Meta's
+// Creative DNA (same thresholds, same "beat baseline by 20%+ with 2+
+// ads" bar) applied to this platform's genuinely different attributes.
+const computeAttributeStats = async (organizationId, userId) => {
+  const rows = await getPerformanceReport(organizationId, userId);
+  const withPerformance = rows.filter((r) => r.performance && r.performance.spend > 0);
+  if (withPerformance.length < MIN_ADS_FOR_REPORT) {
+    return { sufficientData: false, adsAnalyzedCount: withPerformance.length, stats: null };
+  }
+
+  const overallRoas = average(withPerformance.map((r) => r.performance.roas).filter((v) => v != null));
+  const overallCtr = average(withPerformance.map((r) => r.performance.ctr).filter((v) => v != null));
+
+  const stats = {};
+  for (const attr of ATTRIBUTES) {
+    const groups = {};
+    for (const row of withPerformance) {
+      const value = row.attributes[attr];
+      if (value == null) continue;
+      const key = String(value);
+      groups[key] = groups[key] || [];
+      groups[key].push(row.performance);
+    }
+    const groupStats = Object.entries(groups)
+      .filter(([, perfList]) => perfList.length >= MIN_GROUP_SIZE)
+      .map(([value, perfList]) => {
+        const avgRoas = average(perfList.map((p) => p.roas).filter((v) => v != null));
+        const avgCtr = average(perfList.map((p) => p.ctr).filter((v) => v != null));
+        return { value, count: perfList.length, avgRoas, avgCtr };
+      });
+    const winner = groupStats.find(
+      (g) => (overallRoas && g.avgRoas != null && g.avgRoas >= overallRoas * WINNING_THRESHOLD) ||
+             (overallCtr && g.avgCtr != null && g.avgCtr >= overallCtr * WINNING_THRESHOLD)
+    );
+    stats[attr] = { groups: groupStats, winner: winner || null };
+  }
+
+  return { sufficientData: true, adsAnalyzedCount: withPerformance.length, overallRoas, overallCtr, stats };
+};
+
+const SYSTEM_PROMPT_DNA = `You are narrating real, already-computed statistics about which Google Search ad copy attributes perform best - you are NOT finding the pattern yourself, only explaining numbers already given to you. If no attribute shows a genuine winner, say so honestly rather than forcing a conclusion.
+
+Respond with ONLY a JSON object: {"narrative": "2-4 sentences explaining the real findings"}`;
+
+const generateReport = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const computed = await computeAttributeStats(organizationId, userId);
+  if (!computed.sufficientData) {
+    throw new AppError(
+      `Not enough analyzed ads yet for a reliable report - ${computed.adsAnalyzedCount} analyzed, ${MIN_ADS_FOR_REPORT} needed.`,
+      400,
+      'INSUFFICIENT_DATA'
+    );
+  }
+
+  const raw = await aiProvider.generateText({
+    system: SYSTEM_PROMPT_DNA,
+    prompt: `Real computed stats: ${JSON.stringify(computed.stats)}\nOverall baseline ROAS: ${computed.overallRoas}, CTR: ${computed.overallCtr}`,
+    maxTokens: 500,
+  });
+  const parsed = parseAiJson(raw) || {};
+
+  return GoogleAdDnaReport.create({
+    organizationId,
+    winningHeadlineTheme: computed.stats.headlineTheme.winner?.value || null,
+    winningDescriptionAngle: computed.stats.descriptionAngle.winner?.value || null,
+    winningHasNumbers: computed.stats.hasNumbers.winner ? computed.stats.hasNumbers.winner.value === 'true' : null,
+    winningHasPrice: computed.stats.hasPrice.winner ? computed.stats.hasPrice.winner.value === 'true' : null,
+    winningLengthCategory: computed.stats.lengthCategory.winner?.value || null,
+    narrative: parsed.narrative || 'No clear winning pattern found yet.',
+    supportingStats: computed.stats,
+    adsAnalyzedCount: computed.adsAnalyzedCount,
+    createdByUserId: userId,
+  });
+};
+
+const listReports = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  return GoogleAdDnaReport.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+};
+
+module.exports = { analyzeAd, analyzeAllUnanalyzed, getPerformanceReport, computeAttributeStats, generateReport, listReports, MIN_ADS_FOR_REPORT };

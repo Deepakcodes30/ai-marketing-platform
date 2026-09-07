@@ -4,6 +4,7 @@ module.exports = (sequelize, DataTypes) => {
     {
       id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
       organizationId: { type: DataTypes.INTEGER, allowNull: false, field: 'organization_id' },
+      platform: { type: DataTypes.ENUM('meta', 'google'), allowNull: false, defaultValue: 'meta' },
       anomalyId: { type: DataTypes.INTEGER, allowNull: true, field: 'anomaly_id' },
       actionType: {
         type: DataTypes.ENUM('pause_ad', 'increase_budget', 'decrease_budget', 'shift_budget', 'refresh_creative', 'launch_replacement'),
@@ -11,7 +12,7 @@ module.exports = (sequelize, DataTypes) => {
         field: 'action_type',
       },
       status: { type: DataTypes.ENUM('proposed', 'approved', 'executed', 'rejected', 'failed'), allowNull: false, defaultValue: 'proposed' },
-      targetType: { type: DataTypes.ENUM('meta_ad', 'meta_ad_set'), allowNull: true, field: 'target_type' },
+      targetType: { type: DataTypes.ENUM('meta_ad', 'meta_ad_set', 'google_ad', 'google_campaign'), allowNull: true, field: 'target_type' },
       targetId: { type: DataTypes.INTEGER, allowNull: true, field: 'target_id' },
       previousValue: { type: DataTypes.JSON, allowNull: true, field: 'previous_value' },
       newValue: { type: DataTypes.JSON, allowNull: true, field: 'new_value' },

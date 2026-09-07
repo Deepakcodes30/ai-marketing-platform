@@ -1,7 +1,17 @@
 const { Op } = require('sequelize');
-const { CampaignAnomaly, MetaCampaign, MetaAdAccount, MetaAdSet, MetaCampaignInsight } = require('../models');
+const {
+  CampaignAnomaly,
+  MetaCampaign,
+  MetaAdAccount,
+  MetaAdSet,
+  MetaCampaignInsight,
+  GoogleCampaign,
+  GoogleAdAccount,
+  GoogleAdInsight,
+} = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { getCampaignMonitoringInternal } = require('./metaAds.service');
+const { getGoogleCampaignMonitoringInternal } = require('./googleAds.service');
 const AppError = require('../errors/AppError');
 
 // Thresholds confirmed via research against current (2026) industry
@@ -16,6 +26,9 @@ const AppError = require('../errors/AppError');
 //   25%/20% threshold than the fatigue-specific numbers, since those are
 //   broader "something changed" signals rather than the specific,
 //   well-documented fatigue pattern.
+// These thresholds are platform-agnostic by design - a CPA spike means
+// the same thing whether the campaign is on Meta or Google, which is
+// exactly why detection is unified rather than duplicated per platform.
 const CPA_SPIKE_THRESHOLD = 25; // % increase
 const CTR_DROP_THRESHOLD = -20; // % change
 const CONVERSION_RATE_DROP_THRESHOLD = -20; // % change
@@ -27,16 +40,41 @@ const TRACKING_PROBLEM_MIN_CLICKS = 50; // enough clicks that zero conversions i
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
-// Applies real, researched thresholds to Step 38's comparison data (and a
-// couple of additional raw checks - budget pacing, tracking) to flag
-// genuine anomalies. Deliberately does NOT recommend a fix - that's
-// Step 40's job. This step's job is reliable, explainable detection.
-// The actual detection logic, taking a real MetaCampaign row directly -
-// no membership check, usable by both the public per-org function below
-// and the system-level scheduler, matching the same internal/public
-// split just applied to getCampaignMonitoring.
-const detectAnomaliesInternal = async (campaign) => {
-  const monitoring = await getCampaignMonitoringInternal(campaign, 30);
+// Small platform-specific adapters - the only genuinely different piece
+// per platform (raw click sums and configured budget), everything else
+// below operates on the same normalized monitoring shape regardless of
+// which one is plugged in.
+const sumClicksMeta = async (campaignId) => {
+  const rows = await MetaCampaignInsight.findAll({ where: { campaignId }, attributes: ['clicks'] });
+  return rows.reduce((sum, r) => sum + Number(r.clicks || 0), 0);
+};
+const sumClicksGoogle = async (campaignId) => {
+  const rows = await GoogleAdInsight.findAll({ where: { campaignId }, attributes: ['clicks'] });
+  return rows.reduce((sum, r) => sum + Number(r.clicks || 0), 0);
+};
+
+// Meta budgets live on ad sets (a campaign can have several); Google
+// budgets live directly on the campaign (Search/Display campaigns are
+// typically one budget per campaign) - genuinely different structures,
+// each queried honestly rather than forced into the other's shape.
+const getConfiguredBudgetMeta = async (campaignId) => {
+  const adSets = await MetaAdSet.findAll({ where: { campaignId } });
+  return adSets.reduce((sum, as) => sum + Number(as.dailyBudget || 0), 0);
+};
+const getConfiguredBudgetGoogle = async (campaign) => Number(campaign.dailyBudget || 0);
+
+// Applies real, researched thresholds to the monitoring comparison data
+// (and a couple of additional raw checks - budget pacing, tracking) to
+// flag genuine anomalies, regardless of which platform the campaign is
+// on. Deliberately does NOT recommend a fix - that's the recommendation
+// service's job. This function's job is reliable, explainable detection.
+//
+// Takes a real campaign row (Meta or Google) directly - no membership
+// check, usable by both the public per-org function below and the
+// system-level scheduler.
+const detectAnomaliesInternal = async (campaign, platform) => {
+  const monitoring =
+    platform === 'google' ? await getGoogleCampaignMonitoringInternal(campaign, 30) : await getCampaignMonitoringInternal(campaign, 30);
   const { comparison, series } = monitoring;
   const found = [];
 
@@ -68,8 +106,9 @@ const detectAnomaliesInternal = async (campaign) => {
   }
 
   // Creative fatigue - the combined signal (rising frequency AND
-  // declining CTR), not either alone, matching how the real research
-  // describes it.
+  // declining CTR). Frequency is null for Google (not meaningful for
+  // Search campaigns), so this naturally, correctly never fires there
+  // rather than needing a separate platform check.
   if (
     comparison.frequency.current != null &&
     comparison.frequency.current >= FATIGUE_FREQUENCY_THRESHOLD &&
@@ -86,7 +125,7 @@ const detectAnomaliesInternal = async (campaign) => {
 
   // Tracking problem - real clicks with zero conversions across the
   // entire window, not just a normal low-conversion period.
-  const clicksSum = await sumClicks(campaign.id);
+  const clicksSum = platform === 'google' ? await sumClicksGoogle(campaign.id) : await sumClicksMeta(campaign.id);
   const conversionsSum = series.reduce((sum, row) => sum + row.conversions, 0);
   if (clicksSum >= TRACKING_PROBLEM_MIN_CLICKS && conversionsSum === 0) {
     found.push({
@@ -97,11 +136,10 @@ const detectAnomaliesInternal = async (campaign) => {
     });
   }
 
-  // Budget pacing - compare actual average daily spend to the ad set's
-  // configured budget.
-  const adSets = await MetaAdSet.findAll({ where: { campaignId: monitoring.campaign.id } });
+  // Budget pacing - compare actual average daily spend to the configured
+  // budget, resolved via the appropriate platform-specific structure.
   const avgDailySpend = series.length > 0 ? series.reduce((sum, row) => sum + row.spend, 0) / series.length : 0;
-  const totalConfiguredBudget = adSets.reduce((sum, as) => sum + Number(as.dailyBudget || 0), 0);
+  const totalConfiguredBudget = platform === 'google' ? await getConfiguredBudgetGoogle(campaign) : await getConfiguredBudgetMeta(campaign.id);
   if (totalConfiguredBudget > 0 && avgDailySpend > 0) {
     const ratio = avgDailySpend / totalConfiguredBudget;
     if (ratio < BUDGET_UNDERSPEND_RATIO) {
@@ -121,24 +159,21 @@ const detectAnomaliesInternal = async (campaign) => {
     }
   }
 
-  return { campaignId: monitoring.campaign.id, campaignName: monitoring.campaign.name, anomalies: found };
+  return { campaignId: monitoring.campaign.id, campaignName: monitoring.campaign.name, platform, anomalies: found };
 };
 
 // Public, user-facing version - checks membership, looks up the real
-// campaign, then delegates to the internal core above.
-const detectAnomalies = async (organizationId, userId, campaignId) => {
+// campaign on the specified platform, then delegates to the internal
+// core above. Platform is required since a Meta campaign ID and a
+// Google campaign ID are independent sequences that can collide.
+const detectAnomalies = async (organizationId, userId, campaignId, platform = 'meta') => {
   await assertMembership(organizationId, userId);
-  const campaign = await MetaCampaign.findOne({ where: { id: campaignId, organizationId }, include: [{ model: MetaAdAccount, as: 'adAccount' }] });
+  const campaign =
+    platform === 'google'
+      ? await GoogleCampaign.findOne({ where: { id: campaignId, organizationId }, include: [{ model: GoogleAdAccount, as: 'adAccount' }] })
+      : await MetaCampaign.findOne({ where: { id: campaignId, organizationId }, include: [{ model: MetaAdAccount, as: 'adAccount' }] });
   if (!campaign) throw new AppError('Campaign not found.', 404, 'NOT_FOUND');
-  return detectAnomaliesInternal(campaign);
-};
-
-// Small helper kept separate since it needs a raw sum not exposed by
-// getCampaignMonitoring's per-row series in a directly summable field
-// name (series exposes conversions/spend but not raw clicks per row).
-const sumClicks = async (campaignId) => {
-  const rows = await MetaCampaignInsight.findAll({ where: { campaignId }, attributes: ['clicks'] });
-  return rows.reduce((sum, r) => sum + Number(r.clicks || 0), 0);
+  return detectAnomaliesInternal(campaign, platform);
 };
 
 // Persists newly-found anomalies (skipping ones already active for the
@@ -146,12 +181,16 @@ const sumClicks = async (campaignId) => {
 // and auto-resolves previously-active anomalies that are no longer
 // detected - the system should reflect current reality, not accumulate
 // stale alerts forever.
-// The actual persistence logic, taking a real campaign row directly - no
-// membership check, so it's usable by the scheduler as well as the
-// user-facing paths below.
-const detectAndPersistInternal = async (campaign) => {
-  const result = await detectAnomaliesInternal(campaign);
-  const activeExisting = await CampaignAnomaly.findAll({ where: { organizationId: campaign.organizationId, campaignId: result.campaignId, status: 'active' } });
+//
+// The actual persistence logic, taking a real campaign row and its
+// platform directly - no membership check, so it's usable by the
+// scheduler as well as the user-facing paths below.
+const detectAndPersistInternal = async (campaign, platform) => {
+  const result = await detectAnomaliesInternal(campaign, platform);
+  const campaignFilter = platform === 'google' ? { googleCampaignId: result.campaignId } : { campaignId: result.campaignId };
+  const activeExisting = await CampaignAnomaly.findAll({
+    where: { organizationId: campaign.organizationId, platform, status: 'active', ...campaignFilter },
+  });
   const detectedTypes = new Set(result.anomalies.map((a) => a.type));
 
   for (const existing of activeExisting) {
@@ -166,7 +205,8 @@ const detectAndPersistInternal = async (campaign) => {
     if (alreadyActive) continue;
     const row = await CampaignAnomaly.create({
       organizationId: campaign.organizationId,
-      campaignId: result.campaignId,
+      platform,
+      ...campaignFilter,
       type: anomaly.type,
       severity: anomaly.severity,
       explanation: anomaly.explanation,
@@ -177,60 +217,76 @@ const detectAndPersistInternal = async (campaign) => {
     created.push(row);
   }
 
-  // Anomalies that were already active AND are still detected this run,
-  // plus the newly created ones - a direct count, not a derived formula.
   const stillActiveCount = activeExisting.filter((e) => detectedTypes.has(e.type)).length;
   return { newlyDetected: created.length, totalActive: stillActiveCount + created.length };
 };
 
-// Public, user-facing version - checks membership, looks up the real
-// campaign, then delegates to the internal core above.
-const detectAndPersist = async (organizationId, userId, campaignId) => {
+const detectAndPersist = async (organizationId, userId, campaignId, platform = 'meta') => {
   await assertMembership(organizationId, userId);
-  const campaign = await MetaCampaign.findOne({ where: { id: campaignId, organizationId } });
+  const campaign =
+    platform === 'google'
+      ? await GoogleCampaign.findOne({ where: { id: campaignId, organizationId } })
+      : await MetaCampaign.findOne({ where: { id: campaignId, organizationId } });
   if (!campaign) throw new AppError('Campaign not found.', 404, 'NOT_FOUND');
-  return detectAndPersistInternal(campaign);
+  return detectAndPersistInternal(campaign, platform);
 };
 
 const detectAllForOrganization = async (organizationId, userId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
-  const campaigns = await MetaCampaign.findAll({ where: { organizationId } });
+  const [metaCampaigns, googleCampaigns] = await Promise.all([
+    MetaCampaign.findAll({ where: { organizationId } }),
+    GoogleCampaign.findAll({ where: { organizationId } }),
+  ]);
   let totalNew = 0;
-  for (const campaign of campaigns) {
+  for (const campaign of metaCampaigns) {
     try {
-      const result = await detectAndPersistInternal(campaign);
-      totalNew += result.newlyDetected;
+      totalNew += (await detectAndPersistInternal(campaign, 'meta')).newlyDetected;
     } catch (err) {
-      console.error(`[anomalyDetection] failed for campaign ${campaign.id}:`, err.message);
+      console.error(`[anomalyDetection] failed for Meta campaign ${campaign.id}:`, err.message);
     }
   }
-  return { campaignsChecked: campaigns.length, newAnomaliesFound: totalNew };
+  for (const campaign of googleCampaigns) {
+    try {
+      totalNew += (await detectAndPersistInternal(campaign, 'google')).newlyDetected;
+    } catch (err) {
+      console.error(`[anomalyDetection] failed for Google campaign ${campaign.id}:`, err.message);
+    }
+  }
+  return { campaignsChecked: metaCampaigns.length + googleCampaigns.length, newAnomaliesFound: totalNew };
 };
 
 // Genuinely system-level - no organization or user scoping at all,
 // mirroring syncAllAdAccounts's shape exactly. This is what the
-// scheduler calls after each sync run, across every campaign in the
-// entire system, not just one organization.
+// scheduler calls after each sync run, across every campaign on every
+// platform in the entire system.
 const detectAndPersistAllCampaigns = async () => {
-  const campaigns = await MetaCampaign.findAll();
+  const [metaCampaigns, googleCampaigns] = await Promise.all([MetaCampaign.findAll(), GoogleCampaign.findAll()]);
   let totalNew = 0;
-  for (const campaign of campaigns) {
+  for (const campaign of metaCampaigns) {
     try {
-      const result = await detectAndPersistInternal(campaign);
-      totalNew += result.newlyDetected;
+      totalNew += (await detectAndPersistInternal(campaign, 'meta')).newlyDetected;
     } catch (err) {
-      console.error(`[anomalyDetection] scheduled detection failed for campaign ${campaign.id}:`, err.message);
+      console.error(`[anomalyDetection] scheduled detection failed for Meta campaign ${campaign.id}:`, err.message);
     }
   }
-  return { campaignsChecked: campaigns.length, newAnomaliesFound: totalNew };
+  for (const campaign of googleCampaigns) {
+    try {
+      totalNew += (await detectAndPersistInternal(campaign, 'google')).newlyDetected;
+    } catch (err) {
+      console.error(`[anomalyDetection] scheduled detection failed for Google campaign ${campaign.id}:`, err.message);
+    }
+  }
+  return { campaignsChecked: metaCampaigns.length + googleCampaigns.length, newAnomaliesFound: totalNew };
 };
 
 const listActiveAnomalies = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
   return CampaignAnomaly.findAll({
-
     where: { organizationId, status: 'active' },
-    include: [{ model: MetaCampaign, as: 'campaign', attributes: ['id', 'name'] }],
+    include: [
+      { model: MetaCampaign, as: 'campaign', attributes: ['id', 'name'] },
+      { model: GoogleCampaign, as: 'googleCampaign', attributes: ['id', 'name'] },
+    ],
     order: [['severity', 'DESC'], ['detectedAt', 'DESC']],
   });
 };

@@ -14,7 +14,14 @@ const {
   Creative,
   CampaignAnomaly,
   OptimizationAction,
+  GoogleAd,
+  GoogleAdGroup,
+  GoogleCampaign,
+  GoogleAdAnalysis,
+  GoogleAdDnaReport,
+  ContentBatchItem,
 } = require('../models');
+const { MIN_ADS_FOR_REPORT: GOOGLE_MIN_ADS_FOR_REPORT } = require('./googleCreativeIntelligence.service');
 const { assertMembership } = require('./organizationAccess.service');
 const { listGoals } = require('./marketingGoal.service');
 const { getDashboardSummary } = require('./metaAds.service');
@@ -40,6 +47,10 @@ const getHomeSummary = async (organizationId, userId) => {
     dnaReportCount,
     activeAnomalyCount,
     pendingOptimizationCount,
+    googleCreatedAdIds,
+    googleAnalyzedAdIds,
+    googleDnaReportCount,
+    contentItemsReadyCount,
   ] = await Promise.all([
     listGoals(organizationId, userId),
     SocialPost.findAll({
@@ -62,6 +73,13 @@ const getHomeSummary = async (organizationId, userId) => {
     CreativeDnaReport.count({ where: { organizationId } }),
     CampaignAnomaly.count({ where: { organizationId, status: 'active' } }),
     OptimizationAction.count({ where: { organizationId, status: 'proposed' } }),
+    GoogleAd.findAll({
+      include: [{ model: GoogleAdGroup, as: 'adGroup', include: [{ model: GoogleCampaign, as: 'campaign', where: { organizationId }, attributes: [] }] }],
+      attributes: ['id'],
+    }),
+    GoogleAdAnalysis.findAll({ where: { organizationId }, attributes: ['googleAdId'] }),
+    GoogleAdDnaReport.count({ where: { organizationId } }),
+    ContentBatchItem.count({ where: { organizationId, status: 'ready' } }),
   ]);
 
   const analyzedIdSet = new Set(analyzedAdIds.map((a) => a.campaignDraftAdId));
@@ -71,6 +89,10 @@ const getHomeSummary = async (organizationId, userId) => {
   // MIN_ADS_FOR_REPORT threshold Creative DNA itself enforces, so the
   // dashboard never suggests an action that would just fail.
   const readyForDnaReport = dnaReportCount === 0 && analyzedIdSet.size >= MIN_ADS_FOR_REPORT;
+
+  const googleAnalyzedIdSet = new Set(googleAnalyzedAdIds.map((a) => a.googleAdId));
+  const unanalyzedGoogleAdCount = googleCreatedAdIds.filter((ad) => !googleAnalyzedIdSet.has(ad.id)).length;
+  const readyForGoogleAdDnaReport = googleDnaReportCount === 0 && googleAnalyzedIdSet.size >= GOOGLE_MIN_ADS_FOR_REPORT;
 
   return {
     goals: goals.map((g) => ({
@@ -96,6 +118,9 @@ const getHomeSummary = async (organizationId, userId) => {
       readyForDnaReport,
       activeAnomalyCount,
       pendingOptimizationCount,
+      unanalyzedGoogleAdCount,
+      readyForGoogleAdDnaReport,
+      contentItemsReadyCount,
     },
     ads: adsSummary && adsSummary.campaignsWithData > 0 ? adsSummary : null,
   };
