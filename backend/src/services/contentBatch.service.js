@@ -1,4 +1,4 @@
-const { ContentBatch, ContentBatchItem, CalendarEntry, Hook, Caption, Creative } = require('../models');
+const { ContentBatch, ContentBatchItem, CalendarEntry, Hook, Caption, Creative, Video } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { generateCalendarEntries } = require('./calendarGeneration.service');
 const { generateHooks } = require('./hookGeneration.service');
@@ -6,6 +6,7 @@ const { createHook } = require('./hook.service');
 const { generateCaptions } = require('./captionGeneration.service');
 const { createCaption } = require('./caption.service');
 const { generateCreative } = require('./creativeGeneration.service');
+const { generateReel } = require('./videoGeneration.service');
 const { createPost } = require('./socialPost.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
@@ -20,21 +21,32 @@ const MAX_COUNT = 20; // matches Content Calendar's own cap, for consistency
 // selection would need a licensed music catalog this platform doesn't
 // have access to, and recommending copyrighted tracks by name without
 // one would be a real, meaningful overstatement of what's actually here.
-const AUDIO_SYSTEM_PROMPT = `Suggest a real, specific music mood/genre/style that fits this content's tone and platform - concrete enough to search for in Instagram or TikTok's own audio library (e.g. "upbeat pop, high-energy, 120+ BPM" or "calm acoustic guitar, warm and intimate"). NEVER name a specific song, artist, or track - only describe the mood/genre/style, since actual song selection isn't something this can do.
+const VIDEO_PLAN_SYSTEM_PROMPT = `You are deciding how to produce one piece of content from a real content calendar plan. First, decide whether this entry's format calls for a real video (Reels, TikTok-style shorts, YouTube Shorts) rather than a static image - most calendar formats (Carousel, single image post, blog post, email) do NOT need a video.
 
-Respond with ONLY a JSON object: {"suggestion": "string"}`;
+If it IS video-appropriate, also pick which style genuinely fits this specific piece of content and platform, from EXACTLY these 3 values: ugc, cinematic, voiceover. Pick "ugc" for authentic/testimonial/relatable content, "cinematic" for brand/premium/aspirational content, "voiceover" when the idea is best explained by someone narrating over the footage (e.g. a how-to, a feature explainer).
 
-const generateAudioSuggestion = async (topic, format, contentConcept) => {
+Also suggest a real, specific music mood/genre/style that fits this content's tone - concrete enough to search for in Instagram or TikTok's own audio library (e.g. "upbeat pop, high-energy, 120+ BPM"). NEVER name a specific song, artist, or track.
+
+Respond with ONLY a JSON object: {"isVideoFormat": boolean, "videoStyle": "ugc" | "cinematic" | "voiceover" | null, "audioSuggestion": "string"}`;
+
+const VALID_VIDEO_STYLES_FOR_PLAN = ['ugc', 'cinematic', 'voiceover'];
+
+const planVideoDecision = async (topic, format, contentConcept) => {
   try {
     const raw = await aiProvider.generateText({
-      system: AUDIO_SYSTEM_PROMPT,
+      system: VIDEO_PLAN_SYSTEM_PROMPT,
       prompt: `Topic: ${topic}\nFormat: ${format}\nContent: ${contentConcept || ''}`,
-      maxTokens: 100,
+      maxTokens: 150,
     });
-    return parseAiJson(raw)?.suggestion || null;
+    const parsed = parseAiJson(raw) || {};
+    return {
+      isVideoFormat: parsed.isVideoFormat === true && VALID_VIDEO_STYLES_FOR_PLAN.includes(parsed.videoStyle),
+      videoStyle: VALID_VIDEO_STYLES_FOR_PLAN.includes(parsed.videoStyle) ? parsed.videoStyle : null,
+      audioSuggestion: parsed.audioSuggestion || null,
+    };
   } catch (err) {
-    console.error('[contentBatch] audio suggestion failed:', err.message);
-    return null; // non-critical - a missing suggestion shouldn't fail the whole item
+    console.error('[contentBatch] video plan decision failed:', err.message);
+    return { isVideoFormat: false, videoStyle: null, audioSuggestion: null }; // non-critical - falls back to a static image, matching the existing safe default
   }
 };
 
@@ -95,37 +107,66 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
       });
     }
 
-    // Creative generation always requires a real reference (an uploaded
-    // image or a product with photos) - a deliberate, pre-existing rule
-    // in Creative Studio, not something to bypass. A person with no
-    // product photos yet shouldn't lose an otherwise complete hook and
-    // caption set over it, so this failing is non-fatal to the item -
-    // it's left without a creative, clearly, rather than failing
-    // everything generated so far.
-    let creativeId = null;
-    let creativeNote = null;
-    try {
-      const [creative] = await generateCreative(organizationId, userId, {
-        creativeType: 'social_post',
-        prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
-        pillarName: entry.pillar,
-        productName: productName || undefined,
-      });
-      if (creative?.status === 'completed') creativeId = creative.id;
-      else creativeNote = 'Creative generation did not complete - add one manually.';
-    } catch (err) {
-      console.error(`[contentBatch] creative generation skipped for item ${item.id}:`, err.message);
-      creativeNote = err.message?.includes('reference image')
-        ? 'No product photos available yet - add a product or upload a creative manually for this post.'
-        : 'Creative generation failed - add one manually.';
-    }
+    // One combined decision: does this entry's format call for a real
+    // video, and if so, which style - made once per item rather than a
+    // separate round-trip, since the audio suggestion is only meaningful
+    // in the first place when the content is a video.
+    const videoPlan = await planVideoDecision(entry.topic, entry.format, entry.contentConcept);
 
-    const audioSuggestion = await generateAudioSuggestion(entry.topic, entry.format, entry.contentConcept);
+    let creativeId = null;
+    let videoId = null;
+    let creativeNote = null;
+
+    if (videoPlan.isVideoFormat) {
+      // Real AI-generated Reel (via fal.ai's Seedance model) grounded in
+      // a real product photo - genuinely different output from the
+      // static-image path below, matching whichever style the plan
+      // itself decided fits this piece of content.
+      try {
+        const video = await generateReel(organizationId, userId, {
+          topic: entry.topic,
+          contentConcept: entry.contentConcept,
+          videoStyle: videoPlan.videoStyle,
+          productName: productName || undefined,
+        });
+        if (video.status === 'completed') videoId = video.id;
+        else creativeNote = video.errorMessage || 'Video generation did not complete - add one manually.';
+      } catch (err) {
+        console.error(`[contentBatch] reel generation skipped for item ${item.id}:`, err.message);
+        creativeNote = err.message?.includes('has no photos')
+          ? 'No product photos available yet - add a product to generate a real video for this post.'
+          : 'Video generation failed - add one manually.';
+      }
+    } else {
+      // Creative generation always requires a real reference (an uploaded
+      // image or a product with photos) - a deliberate, pre-existing rule
+      // in Creative Studio, not something to bypass. A person with no
+      // product photos yet shouldn't lose an otherwise complete hook and
+      // caption set over it, so this failing is non-fatal to the item -
+      // it's left without a creative, clearly, rather than failing
+      // everything generated so far.
+      try {
+        const [creative] = await generateCreative(organizationId, userId, {
+          creativeType: 'social_post',
+          prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
+          pillarName: entry.pillar,
+          productName: productName || undefined,
+        });
+        if (creative?.status === 'completed') creativeId = creative.id;
+        else creativeNote = 'Creative generation did not complete - add one manually.';
+      } catch (err) {
+        console.error(`[contentBatch] creative generation skipped for item ${item.id}:`, err.message);
+        creativeNote = err.message?.includes('reference image')
+          ? 'No product photos available yet - add a product or upload a creative manually for this post.'
+          : 'Creative generation failed - add one manually.';
+      }
+    }
 
     await item.update({
       hookId: hook.id,
       creativeId,
-      audioSuggestion,
+      videoId,
+      audioSuggestion: videoPlan.audioSuggestion,
       status: 'ready',
       errorMessage: creativeNote,
     });
@@ -185,6 +226,7 @@ const getBatch = async (organizationId, userId, batchId) => {
           { model: CalendarEntry, as: 'calendarEntry' },
           { model: Hook, as: 'hook' },
           { model: Creative, as: 'creative' },
+          { model: Video, as: 'video' },
           { model: Caption, as: 'captions' },
         ],
       },
@@ -279,12 +321,44 @@ const regenerateCreative = async (organizationId, userId, itemId) => {
   return item;
 };
 
+// Regenerates the video specifically, for items whose plan called for a
+// real AI reel rather than a static image - a genuinely different asset
+// type, so this is a distinct function rather than overloading
+// regenerateCreative above with a video/image branch.
+const regenerateVideo = async (organizationId, userId, itemId, { videoStyle, productName } = {}) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const item = await getItemWithContext(organizationId, itemId);
+  const entry = item.calendarEntry;
+  const existingVideo = item.videoId ? await Video.findByPk(item.videoId) : null;
+
+  try {
+    const video = await generateReel(organizationId, userId, {
+      topic: entry.topic,
+      contentConcept: entry.contentConcept,
+      videoStyle: videoStyle || existingVideo?.videoStyle,
+      productName: productName || undefined,
+    });
+    if (video.status === 'completed') {
+      await item.update({ videoId: video.id, errorMessage: null });
+    } else {
+      throw new AppError(video.errorMessage || 'Video generation did not complete.', 502, 'AI_PROVIDER_ERROR');
+    }
+  } catch (err) {
+    throw new AppError(
+      err.message?.includes('has no photos') ? 'No product photos available yet - add a product with photos to generate a video.' : err.message,
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+  return item;
+};
+
 const regenerateAudioSuggestion = async (organizationId, userId, itemId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const item = await getItemWithContext(organizationId, itemId);
   const entry = item.calendarEntry;
-  const suggestion = await generateAudioSuggestion(entry.topic, entry.format, entry.contentConcept);
-  await item.update({ audioSuggestion: suggestion || item.audioSuggestion });
+  const videoPlan = await planVideoDecision(entry.topic, entry.format, entry.contentConcept);
+  await item.update({ audioSuggestion: videoPlan.audioSuggestion || item.audioSuggestion });
   return item;
 };
 
@@ -327,6 +401,7 @@ module.exports = {
   regenerateHook,
   regenerateCaptions,
   regenerateCreative,
+  regenerateVideo,
   regenerateAudioSuggestion,
   approveAndSchedule,
 };

@@ -12,6 +12,7 @@ const router = express.Router();
 router.use(authenticate); // every route below this line is a protected route
 
 router.get('/:organizationId/videos', requireFeature('video_generator'), controller.list);
+router.get('/:organizationId/videos/spend-summary', requireFeature('video_generator'), controller.spendSummary);
 router.post('/:organizationId/videos/generate', requireFeature('video_generator'),
   aiRateLimiter,
   uploadMultiple('music', 1),

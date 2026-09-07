@@ -39,6 +39,13 @@ export const contentBatchApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['ContentBatch'],
     }),
+    regenerateBatchItemVideo: builder.mutation({
+      query: ({ organizationId, itemId }) => ({
+        url: `/organizations/${organizationId}/content-batch-items/${itemId}/regenerate-video`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['ContentBatch'],
+    }),
     regenerateBatchItemAudio: builder.mutation({
       query: ({ organizationId, itemId }) => ({
         url: `/organizations/${organizationId}/content-batch-items/${itemId}/regenerate-audio`,
@@ -64,6 +71,7 @@ export const {
   useRegenerateBatchItemHookMutation,
   useRegenerateBatchItemCaptionsMutation,
   useRegenerateBatchItemCreativeMutation,
+  useRegenerateBatchItemVideoMutation,
   useRegenerateBatchItemAudioMutation,
   useApproveBatchItemMutation,
 } = contentBatchApi;

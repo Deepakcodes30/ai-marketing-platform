@@ -6,6 +6,10 @@ export const videoApi = baseApi.injectEndpoints({
       query: (organizationId) => `/organizations/${organizationId}/videos`,
       providesTags: ['Video'],
     }),
+    getReelSpendSummary: builder.query({
+      query: (organizationId) => `/organizations/${organizationId}/videos/spend-summary`,
+      providesTags: ['Video'],
+    }),
     generateVideo: builder.mutation({
       query: ({ organizationId, formData }) => ({
         url: `/organizations/${organizationId}/videos/generate`,
@@ -24,4 +28,4 @@ export const videoApi = baseApi.injectEndpoints({
   }),
 });
 
-export const { useGetVideosQuery, useGenerateVideoMutation, useDeleteVideoMutation } = videoApi;
+export const { useGetVideosQuery, useGetReelSpendSummaryQuery, useGenerateVideoMutation, useDeleteVideoMutation } = videoApi;

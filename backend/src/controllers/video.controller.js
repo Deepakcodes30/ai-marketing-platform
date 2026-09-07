@@ -7,6 +7,11 @@ const list = catchAsync(async (req, res) => {
   return success(res, { videos });
 });
 
+const spendSummary = catchAsync(async (req, res) => {
+  const summary = await videoGeneration.getReelSpendSummary(req.params.organizationId, req.user.id);
+  return success(res, summary);
+});
+
 const generate = catchAsync(async (req, res) => {
   const musicFile = req.files?.[0];
   const video = await videoGeneration.generateVideo(req.params.organizationId, req.user.id, req.body, musicFile);
@@ -18,4 +23,4 @@ const remove = catchAsync(async (req, res) => {
   return success(res, { message: 'Video deleted.' });
 });
 
-module.exports = { list, generate, remove };
+module.exports = { list, spendSummary, generate, remove };

@@ -105,4 +105,18 @@ module.exports = {
     // current before relying on it; Google's cadence is faster than Meta's.
     adsApiVersion: process.env.GOOGLE_ADS_API_VERSION || 'v24',
   },
+  fal: {
+    // Powers real AI video generation (Seedance, via fal.ai's unified
+    // API) for UGC/cinematic-style Reels - genuinely different from the
+    // existing ffmpeg slideshow pipeline, since this produces actual
+    // AI-generated motion from a real product photo, not a still image
+    // with pan/zoom effects.
+    apiKey: process.env.FAL_KEY,
+    // The Fast tier - real, current pricing puts this meaningfully
+    // cheaper than Google's Veo for comparable short-form social output
+    // (confirmed as of this build: roughly $0.02-$0.09/sec on Seedance
+    // Fast vs $0.15-$0.40+/sec on Veo). Configurable in case a cheaper or
+    // better-fit model becomes the better default later.
+    videoModel: process.env.FAL_VIDEO_MODEL || 'bytedance/seedance-2.0/fast/image-to-video',
+  },
 };

@@ -8,10 +8,12 @@ import {
   useRegenerateBatchItemHookMutation,
   useRegenerateBatchItemCaptionsMutation,
   useRegenerateBatchItemCreativeMutation,
+  useRegenerateBatchItemVideoMutation,
   useRegenerateBatchItemAudioMutation,
   useApproveBatchItemMutation,
 } from '../../store/api/contentBatchApi';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
+import { useGetReelSpendSummaryQuery } from '../../store/api/videoApi';
 import AppLayout from '../../components/layout/AppLayout';
 import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
@@ -88,6 +90,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
   const [regenHook, { isLoading: rHook }] = useRegenerateBatchItemHookMutation();
   const [regenCaptions, { isLoading: rCaptions }] = useRegenerateBatchItemCaptionsMutation();
   const [regenCreative, { isLoading: rCreative, error: creativeError }] = useRegenerateBatchItemCreativeMutation();
+  const [regenVideo, { isLoading: rVideo, error: videoError }] = useRegenerateBatchItemVideoMutation();
   const [regenAudio, { isLoading: rAudio }] = useRegenerateBatchItemAudioMutation();
   const [approve, { isLoading: approving, error: approveError }] = useApproveBatchItemMutation();
   const [accountsByPlatform, setAccountsByPlatform] = useState({});
@@ -144,12 +147,20 @@ function ItemCard({ item, organizationId, socialAccounts }) {
 
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <p className="text-xs font-medium text-gray-500">Creative</p>
-            <button type="button" onClick={() => regenCreative({ organizationId, itemId: item.id })} disabled={rCreative} className="text-gray-400 hover:text-primary-600">
-              <RefreshCw size={13} className={rCreative ? 'animate-spin' : ''} />
-            </button>
+            <p className="text-xs font-medium text-gray-500">{item.video ? `Video (${item.video.videoStyle})` : 'Creative'}</p>
+            {item.video ? (
+              <button type="button" onClick={() => regenVideo({ organizationId, itemId: item.id })} disabled={rVideo} className="text-gray-400 hover:text-primary-600">
+                <RefreshCw size={13} className={rVideo ? 'animate-spin' : ''} />
+              </button>
+            ) : (
+              <button type="button" onClick={() => regenCreative({ organizationId, itemId: item.id })} disabled={rCreative} className="text-gray-400 hover:text-primary-600">
+                <RefreshCw size={13} className={rCreative ? 'animate-spin' : ''} />
+              </button>
+            )}
           </div>
-          {item.creative?.imageUrl ? (
+          {item.video?.videoUrl ? (
+            <video src={item.video.videoUrl} controls loop className="aspect-square w-full rounded-lg bg-black object-cover" />
+          ) : item.creative?.imageUrl ? (
             <img src={item.creative.imageUrl} alt={entry?.topic} className="aspect-square w-full rounded-lg object-cover" />
           ) : (
             <div className="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-lg bg-gray-50 text-gray-400">
@@ -157,7 +168,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
               <p className="px-4 text-center text-xs">{item.errorMessage || 'No creative yet.'}</p>
             </div>
           )}
-          <FormError message={creativeError?.data?.message} />
+          <FormError message={creativeError?.data?.message || videoError?.data?.message} />
         </div>
       </div>
 
@@ -215,6 +226,7 @@ export default function ContentBatchesPage() {
     { skip: !activeBatchId }
   );
   const { data: accountsData } = useGetSocialAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const { data: spendData } = useGetReelSpendSummaryQuery(activeOrganizationId, { skip: !activeOrganizationId });
 
   if (authLoading || workspaceLoading || batchesLoading) {
     return (
@@ -232,6 +244,13 @@ export default function ContentBatchesPage() {
     <AppLayout>
       <h1 className="font-display text-2xl font-bold text-ink-900">AI Content Batch Generator</h1>
       <p className="mt-1 text-gray-500">Generate real, complete posts — hook, captions, hashtags, creative, and an audio suggestion — for however many days you want, in one go.</p>
+      {spendData?.reelsGeneratedThisMonth > 0 && (
+        <p className="mt-2 text-sm text-gray-500">
+          <span className="font-medium text-ink-900">{spendData.reelsGeneratedThisMonth} AI video(s)</span> generated this month —
+          roughly <span className="font-medium text-ink-900">${spendData.estimatedSpendThisMonthUsd.toFixed(2)}</span> in real generation
+          cost (an estimate at ~${spendData.perVideoEstimateUsd.toFixed(2)}/video, not a reconciled bill).
+        </p>
+      )}
       <Notice message="Audio suggestions are a real mood/genre to search for in Instagram or TikTok's own audio picker — this doesn't select or embed actual songs, since that needs a licensed music catalog." />
 
       <div className="mt-6">

@@ -21,6 +21,10 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: 'ai_generated',
       },
+      generationMethod: { type: DataTypes.ENUM('slideshow', 'ai_reel'), allowNull: false, defaultValue: 'slideshow', field: 'generation_method' },
+      videoStyle: { type: DataTypes.ENUM('ugc', 'cinematic', 'voiceover'), allowNull: true, field: 'video_style' },
+      productId: { type: DataTypes.INTEGER, allowNull: true, field: 'product_id' },
+      estimatedCostUsd: { type: DataTypes.DECIMAL(6, 3), allowNull: true, field: 'estimated_cost_usd' },
     },
     {
       tableName: 'videos',

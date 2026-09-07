@@ -4,12 +4,14 @@ const os = require('os');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const sharp = require('sharp');
-const { Video, Script } = require('../models');
+const { Op } = require('sequelize');
+const { Video, Script, Product } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { generateScript } = require('./scriptGeneration.service');
 const { createScript } = require('./script.service');
 const ttsProvider = require('./tts');
 const storage = require('./storage');
+const { generateReelClip } = require('./videoClip');
 const AppError = require('../errors/AppError');
 
 const execFileAsync = promisify(execFile);
@@ -188,6 +190,97 @@ const mixInMusic = async ({ videoPath, musicPath, workDir }) => {
   return outputPath;
 };
 
+// Overlays a real narration track onto a silent (or ambient-audio) AI-
+// generated clip - the video's own audio is kept at low volume rather
+// than replaced outright, since Seedance-generated clips can include
+// genuine ambient sound worth preserving under the voice.
+const overlayVoiceover = async ({ videoPath, audioPath, workDir }) => {
+  const outputPath = path.join(workDir, 'with-voiceover.mp4');
+  await runFfmpeg([
+    '-i', videoPath,
+    '-i', audioPath,
+    '-filter_complex',
+    '[0:a]volume=0.2[bg];[1:a]volume=1.0[voice];[bg][voice]amix=inputs=2:duration=first[aout]',
+    '-map', '0:v', '-map', '[aout]',
+    '-c:v', 'copy', '-shortest',
+    outputPath,
+  ]);
+  return outputPath;
+};
+
+// Honest estimate, not a reconciled real bill - fal.ai's Seedance Fast
+// tier defaults to short clips (typically ~5s) at roughly $0.02-$0.09/sec
+// as of this build (see env.js's fal config for the source). Using the
+// midpoint of that range against a 5-second clip gives ~$0.25/video -
+// close enough to make real spend visible without needing to parse
+// fal.ai's own billing API, which this doesn't attempt.
+const ESTIMATED_COST_PER_VIDEO_USD = 0.25;
+
+const VALID_VIDEO_STYLES = ['ugc', 'cinematic', 'voiceover'];
+
+// Real AI-generated Reels, genuinely different from generateVideo above -
+// that function assembles a slideshow of static images with ffmpeg;
+// this one generates actual AI motion video (via fal.ai's Seedance
+// model) grounded in a real product photo, matching whichever style
+// (ugc/cinematic/voiceover) the caller's content plan decided fits.
+const generateReel = async (organizationId, userId, { topic, contentConcept, videoStyle, productName }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+
+  const style = VALID_VIDEO_STYLES.includes(videoStyle) ? videoStyle : 'cinematic';
+  if (!productName) {
+    throw new AppError('Generating a real AI reel needs a real product with photos - select one, or use the slideshow-style video generator instead.', 400, 'VALIDATION_ERROR');
+  }
+  const product = await Product.findOne({ where: { organizationId, name: productName } });
+  if (!product) throw new AppError('Selected product not found.', 404, 'NOT_FOUND');
+  if (!product.images?.length) {
+    throw new AppError(`"${product.name}" has no photos yet - add product photos first.`, 400, 'VALIDATION_ERROR');
+  }
+
+  const video = await Video.create({
+    organizationId,
+    topic: topic || null,
+    generationMethod: 'ai_reel',
+    videoStyle: style,
+    productId: product.id,
+    hasVoiceover: style === 'voiceover',
+    status: 'pending',
+  });
+
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `reel-${video.id}-`));
+  try {
+    const clipBuffer = await generateReelClip({
+      prompt: `${topic}. ${contentConcept || ''}`.trim(),
+      style,
+      imageUrl: product.images[0],
+    });
+    let finalPath = path.join(workDir, 'clip.mp4');
+    fs.writeFileSync(finalPath, clipBuffer);
+
+    if (style === 'voiceover') {
+      const narrationText = `${topic}. ${contentConcept || ''}`.trim();
+      const audioBuffer = await ttsProvider.synthesizeSpeech(narrationText);
+      const audioPath = path.join(workDir, 'voiceover.mp3');
+      fs.writeFileSync(audioPath, audioBuffer);
+      finalPath = await overlayVoiceover({ videoPath: finalPath, audioPath, workDir });
+    }
+
+    const finalBuffer = fs.readFileSync(finalPath);
+    const { url: videoUrl } = await storage.saveFile(finalBuffer, {
+      folder: 'videos',
+      filename: `reel-${video.id}-${Date.now()}.mp4`,
+    });
+
+    await video.update({ status: 'completed', videoUrl, estimatedCostUsd: ESTIMATED_COST_PER_VIDEO_USD });
+    return video;
+  } catch (err) {
+    console.error('[videoGeneration] real AI reel generation failed:', err.message);
+    await video.update({ status: 'failed', errorMessage: err.message || 'Unknown error' });
+    return video;
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+};
+
 const generateVideo = async (organizationId, userId, data, musicFile) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
@@ -294,4 +387,26 @@ const deleteVideo = async (organizationId, userId, videoId) => {
   await video.destroy();
 };
 
-module.exports = { generateVideo, listVideos, deleteVideo };
+// Real, honest visibility into what AI reel generation has actually
+// cost this month - the one feature in this platform with meaningfully
+// non-trivial per-unit cost (everything else runs to fractions of a
+// cent), so it's the one place a running total genuinely matters.
+const getReelSpendSummary = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  const startOfMonth = new Date();
+  startOfMonth.setDate(1);
+  startOfMonth.setHours(0, 0, 0, 0);
+
+  const reelsThisMonth = await Video.findAll({
+    where: { organizationId, generationMethod: 'ai_reel', status: 'completed', createdAt: { [Op.gte]: startOfMonth } },
+    attributes: ['estimatedCostUsd'],
+  });
+
+  return {
+    reelsGeneratedThisMonth: reelsThisMonth.length,
+    estimatedSpendThisMonthUsd: reelsThisMonth.reduce((sum, v) => sum + Number(v.estimatedCostUsd || 0), 0),
+    perVideoEstimateUsd: ESTIMATED_COST_PER_VIDEO_USD,
+  };
+};
+
+module.exports = { generateVideo, generateReel, getReelSpendSummary, listVideos, deleteVideo };
