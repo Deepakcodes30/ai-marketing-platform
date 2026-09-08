@@ -57,7 +57,16 @@ function VideoCard({ video, organizationId }) {
       )}
 
       <p className="mt-2 text-xs text-gray-400">
-        {video.scenes?.length || 0} scenes{video.hasVoiceover ? ' · with voiceover' : ' · silent, captions only'}
+        {video.generationMethod === 'ai_reel' ? (
+          <>
+            Real AI-generated reel · {video.videoStyle} style
+            {video.estimatedCostUsd != null && ` · ~$${Number(video.estimatedCostUsd).toFixed(2)}`}
+          </>
+        ) : (
+          <>
+            {video.scenes?.length || 0} scenes{video.hasVoiceover ? ' · with voiceover' : ' · silent, captions only'}
+          </>
+        )}
       </p>
     </div>
   );

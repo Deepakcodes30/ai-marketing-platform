@@ -353,6 +353,64 @@ const regenerateVideo = async (organizationId, userId, itemId, { videoStyle, pro
   return item;
 };
 
+const VALID_TARGET_TYPES = ['video', 'image'];
+
+// Converts an item from whichever type it currently is to the other -
+// the piece that was genuinely missing before: regenerateVideo/
+// regenerateCreative each only ever produce a fresh version of the SAME
+// type, neither can turn an image-item into a video-item or back.
+// Deliberately unlinks rather than deletes the old asset - the previous
+// Creative or Video record still exists and is still usable elsewhere,
+// just no longer referenced by this item.
+const switchContentType = async (organizationId, userId, itemId, { targetType, videoStyle, productName }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  if (!VALID_TARGET_TYPES.includes(targetType)) {
+    throw new AppError('targetType must be "video" or "image".', 400, 'VALIDATION_ERROR');
+  }
+  const item = await getItemWithContext(organizationId, itemId);
+  const entry = item.calendarEntry;
+
+  if (targetType === 'video') {
+    if (!VALID_VIDEO_STYLES_FOR_PLAN.includes(videoStyle)) {
+      throw new AppError('A real videoStyle (ugc, cinematic, or voiceover) is required to switch this to a video.', 400, 'VALIDATION_ERROR');
+    }
+    try {
+      const video = await generateReel(organizationId, userId, {
+        topic: entry.topic,
+        contentConcept: entry.contentConcept,
+        videoStyle,
+        productName: productName || undefined,
+      });
+      if (video.status !== 'completed') throw new AppError(video.errorMessage || 'Video generation did not complete.', 502, 'AI_PROVIDER_ERROR');
+      await item.update({ videoId: video.id, creativeId: null, errorMessage: null });
+    } catch (err) {
+      throw new AppError(
+        err.message?.includes('has no photos') ? 'No product photos available yet - add a product with photos to generate a video.' : err.message,
+        400,
+        'VALIDATION_ERROR'
+      );
+    }
+  } else {
+    try {
+      const [creative] = await generateCreative(organizationId, userId, {
+        creativeType: 'social_post',
+        prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
+        pillarName: entry.pillarName,
+        productName: productName || undefined,
+      });
+      if (creative?.status !== 'completed') throw new AppError('Creative generation did not complete.', 502, 'AI_PROVIDER_ERROR');
+      await item.update({ creativeId: creative.id, videoId: null, errorMessage: null });
+    } catch (err) {
+      throw new AppError(
+        err.message?.includes('reference image') ? 'No product photos available yet - add a product with photos to generate an image.' : err.message,
+        400,
+        'VALIDATION_ERROR'
+      );
+    }
+  }
+  return item;
+};
+
 const regenerateAudioSuggestion = async (organizationId, userId, itemId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const item = await getItemWithContext(organizationId, itemId);
@@ -380,12 +438,18 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
     const socialAccountId = accountsByPlatform[caption.platform];
     if (!socialAccountId) continue; // person may only want to publish to some of the generated platforms, not all
     const hashtagText = caption.hashtags?.length ? `\n\n${caption.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')}` : '';
+    // An item has at most one of these at a time (switching content type
+    // clears the other), so video takes priority when present rather
+    // than falling through to no media at all - the exact gap that would
+    // have made every generated Reel unschedulable.
+    const sourceType = item.videoId ? 'video' : item.creativeId ? 'creative' : undefined;
+    const sourceId = item.videoId || item.creativeId || undefined;
     const post = await createPost(organizationId, userId, {
       socialAccountId,
       caption: `${caption.text}${hashtagText}`,
       scheduledAt,
-      sourceType: item.creativeId ? 'creative' : undefined,
-      sourceId: item.creativeId || undefined,
+      sourceType,
+      sourceId,
     });
     createdPosts.push(post);
   }
@@ -402,6 +466,7 @@ module.exports = {
   regenerateCaptions,
   regenerateCreative,
   regenerateVideo,
+  switchContentType,
   regenerateAudioSuggestion,
   approveAndSchedule,
 };

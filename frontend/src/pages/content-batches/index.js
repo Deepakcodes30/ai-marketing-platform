@@ -9,6 +9,7 @@ import {
   useRegenerateBatchItemCaptionsMutation,
   useRegenerateBatchItemCreativeMutation,
   useRegenerateBatchItemVideoMutation,
+  useSwitchBatchItemContentTypeMutation,
   useRegenerateBatchItemAudioMutation,
   useApproveBatchItemMutation,
 } from '../../store/api/contentBatchApi';
@@ -91,6 +92,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
   const [regenCaptions, { isLoading: rCaptions }] = useRegenerateBatchItemCaptionsMutation();
   const [regenCreative, { isLoading: rCreative, error: creativeError }] = useRegenerateBatchItemCreativeMutation();
   const [regenVideo, { isLoading: rVideo, error: videoError }] = useRegenerateBatchItemVideoMutation();
+  const [switchType, { isLoading: switching, error: switchError }] = useSwitchBatchItemContentTypeMutation();
   const [regenAudio, { isLoading: rAudio }] = useRegenerateBatchItemAudioMutation();
   const [approve, { isLoading: approving, error: approveError }] = useApproveBatchItemMutation();
   const [accountsByPlatform, setAccountsByPlatform] = useState({});
@@ -171,6 +173,36 @@ function ItemCard({ item, organizationId, socialAccounts }) {
           <FormError message={creativeError?.data?.message || videoError?.data?.message} />
         </div>
       </div>
+
+      {item.status !== 'scheduled' && (
+        <div className="mt-3 flex items-center gap-2 border-t border-gray-100 pt-3">
+          <span className="text-xs text-gray-400">Switch to:</span>
+          {item.video ? (
+            <button
+              type="button"
+              onClick={() => switchType({ organizationId, itemId: item.id, targetType: 'image' })}
+              disabled={switching}
+              className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200"
+            >
+              Image
+            </button>
+          ) : (
+            ['ugc', 'cinematic', 'voiceover'].map((style) => (
+              <button
+                key={style}
+                type="button"
+                onClick={() => switchType({ organizationId, itemId: item.id, targetType: 'video', videoStyle: style })}
+                disabled={switching}
+                className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium capitalize text-gray-600 hover:bg-gray-200"
+              >
+                {style} video
+              </button>
+            ))
+          )}
+          {switching && <RefreshCw size={13} className="animate-spin text-gray-400" />}
+        </div>
+      )}
+      <FormError message={switchError?.data?.message} />
 
       {item.status !== 'scheduled' && (
         <div className="mt-4 border-t border-gray-100 pt-4">

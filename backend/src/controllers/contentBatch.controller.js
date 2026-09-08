@@ -37,6 +37,11 @@ const regenerateVideo = catchAsync(async (req, res) => {
   return success(res, { item });
 });
 
+const switchContentType = catchAsync(async (req, res) => {
+  const item = await service.switchContentType(req.params.organizationId, req.user.id, req.params.itemId, req.body);
+  return success(res, { item });
+});
+
 const regenerateAudio = catchAsync(async (req, res) => {
   const item = await service.regenerateAudioSuggestion(req.params.organizationId, req.user.id, req.params.itemId);
   return success(res, { item });
@@ -47,4 +52,4 @@ const approveAndSchedule = catchAsync(async (req, res) => {
   return success(res, result);
 });
 
-module.exports = { generate, list, getOne, regenerateHook, regenerateCaptions, regenerateCreative, regenerateVideo, regenerateAudio, approveAndSchedule };
+module.exports = { generate, list, getOne, regenerateHook, regenerateCaptions, regenerateCreative, regenerateVideo, switchContentType, regenerateAudio, approveAndSchedule };

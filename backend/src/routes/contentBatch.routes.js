@@ -15,6 +15,7 @@ router.post('/:organizationId/content-batch-items/:itemId/regenerate-hook', requ
 router.post('/:organizationId/content-batch-items/:itemId/regenerate-captions', requireFeature('content_batch_generator'), aiRateLimiter, controller.regenerateCaptions);
 router.post('/:organizationId/content-batch-items/:itemId/regenerate-creative', requireFeature('content_batch_generator'), aiRateLimiter, controller.regenerateCreative);
 router.post('/:organizationId/content-batch-items/:itemId/regenerate-video', requireFeature('content_batch_generator'), aiRateLimiter, controller.regenerateVideo);
+router.post('/:organizationId/content-batch-items/:itemId/switch-type', requireFeature('content_batch_generator'), aiRateLimiter, controller.switchContentType);
 router.post('/:organizationId/content-batch-items/:itemId/regenerate-audio', requireFeature('content_batch_generator'), aiRateLimiter, controller.regenerateAudio);
 router.post('/:organizationId/content-batch-items/:itemId/approve', requireFeature('content_batch_generator'), controller.approveAndSchedule);
 
