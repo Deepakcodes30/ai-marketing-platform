@@ -108,6 +108,7 @@ export default function GoogleAdsPage() {
   const accounts = accountsData?.adAccounts || [];
   const campaigns = campaignsData?.campaigns || [];
   const connectedAccounts = accounts.filter((a) => a.status === 'connected');
+  const revokedAccounts = accounts.filter((a) => a.status === 'revoked');
 
   return (
     <AppLayout>
@@ -158,6 +159,23 @@ export default function GoogleAdsPage() {
               >
                 Disconnect
               </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {revokedAccounts.length > 0 && (
+        <div className="mt-4 flex flex-col gap-2">
+          <Notice message="Google access for the account(s) below has been revoked or expired - this usually happens outside the app (e.g. removed from your Google Account's security settings). Reconnect to resume syncing." />
+          {revokedAccounts.map((a) => (
+            <div key={a.id} className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <div>
+                <p className="text-sm font-medium text-ink-900">{a.name || a.googleCustomerId}</p>
+                <p className="text-xs text-amber-700">Needs reconnection - real syncing has stopped for this account.</p>
+              </div>
+              <Button type="button" onClick={handleConnect} isLoading={connecting} className="text-xs">
+                Reconnect
+              </Button>
             </div>
           ))}
         </div>

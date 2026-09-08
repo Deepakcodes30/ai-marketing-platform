@@ -9,6 +9,7 @@ module.exports = (sequelize, DataTypes) => {
       hookId: { type: DataTypes.INTEGER, allowNull: true, field: 'hook_id' },
       creativeId: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_id' },
       videoId: { type: DataTypes.INTEGER, allowNull: true, field: 'video_id' },
+      carouselId: { type: DataTypes.INTEGER, allowNull: true, field: 'carousel_id' },
       audioSuggestion: { type: DataTypes.TEXT, allowNull: true, field: 'audio_suggestion' },
       status: { type: DataTypes.ENUM('generating', 'ready', 'approved', 'scheduled', 'failed'), allowNull: false, defaultValue: 'generating' },
       errorMessage: { type: DataTypes.TEXT, allowNull: true, field: 'error_message' },

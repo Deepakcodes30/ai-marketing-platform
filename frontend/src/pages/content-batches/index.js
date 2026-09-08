@@ -9,6 +9,7 @@ import {
   useRegenerateBatchItemCaptionsMutation,
   useRegenerateBatchItemCreativeMutation,
   useRegenerateBatchItemVideoMutation,
+  useRegenerateBatchItemCarouselMutation,
   useSwitchBatchItemContentTypeMutation,
   useRegenerateBatchItemAudioMutation,
   useApproveBatchItemMutation,
@@ -92,6 +93,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
   const [regenCaptions, { isLoading: rCaptions }] = useRegenerateBatchItemCaptionsMutation();
   const [regenCreative, { isLoading: rCreative, error: creativeError }] = useRegenerateBatchItemCreativeMutation();
   const [regenVideo, { isLoading: rVideo, error: videoError }] = useRegenerateBatchItemVideoMutation();
+  const [regenCarousel, { isLoading: rCarousel, error: carouselError }] = useRegenerateBatchItemCarouselMutation();
   const [switchType, { isLoading: switching, error: switchError }] = useSwitchBatchItemContentTypeMutation();
   const [regenAudio, { isLoading: rAudio }] = useRegenerateBatchItemAudioMutation();
   const [approve, { isLoading: approving, error: approveError }] = useApproveBatchItemMutation();
@@ -149,10 +151,16 @@ function ItemCard({ item, organizationId, socialAccounts }) {
 
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <p className="text-xs font-medium text-gray-500">{item.video ? `Video (${item.video.videoStyle})` : 'Creative'}</p>
+            <p className="text-xs font-medium text-gray-500">
+              {item.video ? `Video (${item.video.videoStyle})` : item.carousel ? 'Carousel' : 'Creative'}
+            </p>
             {item.video ? (
               <button type="button" onClick={() => regenVideo({ organizationId, itemId: item.id })} disabled={rVideo} className="text-gray-400 hover:text-primary-600">
                 <RefreshCw size={13} className={rVideo ? 'animate-spin' : ''} />
+              </button>
+            ) : item.carousel ? (
+              <button type="button" onClick={() => regenCarousel({ organizationId, itemId: item.id })} disabled={rCarousel} className="text-gray-400 hover:text-primary-600">
+                <RefreshCw size={13} className={rCarousel ? 'animate-spin' : ''} />
               </button>
             ) : (
               <button type="button" onClick={() => regenCreative({ organizationId, itemId: item.id })} disabled={rCreative} className="text-gray-400 hover:text-primary-600">
@@ -162,6 +170,12 @@ function ItemCard({ item, organizationId, socialAccounts }) {
           </div>
           {item.video?.videoUrl ? (
             <video src={item.video.videoUrl} controls loop className="aspect-square w-full rounded-lg bg-black object-cover" />
+          ) : item.carousel?.slides?.length > 0 ? (
+            <div className="flex gap-1.5 overflow-x-auto">
+              {item.carousel.slides.map((slide, i) => (
+                <img key={i} src={slide.imageUrl} alt="" className="h-32 w-32 shrink-0 rounded-lg object-cover" />
+              ))}
+            </div>
           ) : item.creative?.imageUrl ? (
             <img src={item.creative.imageUrl} alt={entry?.topic} className="aspect-square w-full rounded-lg object-cover" />
           ) : (
@@ -170,23 +184,14 @@ function ItemCard({ item, organizationId, socialAccounts }) {
               <p className="px-4 text-center text-xs">{item.errorMessage || 'No creative yet.'}</p>
             </div>
           )}
-          <FormError message={creativeError?.data?.message || videoError?.data?.message} />
+          <FormError message={creativeError?.data?.message || videoError?.data?.message || carouselError?.data?.message} />
         </div>
       </div>
 
       {item.status !== 'scheduled' && (
-        <div className="mt-3 flex items-center gap-2 border-t border-gray-100 pt-3">
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
           <span className="text-xs text-gray-400">Switch to:</span>
-          {item.video ? (
-            <button
-              type="button"
-              onClick={() => switchType({ organizationId, itemId: item.id, targetType: 'image' })}
-              disabled={switching}
-              className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200"
-            >
-              Image
-            </button>
-          ) : (
+          {!item.video && (
             ['ugc', 'cinematic', 'voiceover'].map((style) => (
               <button
                 key={style}
@@ -198,6 +203,26 @@ function ItemCard({ item, organizationId, socialAccounts }) {
                 {style} video
               </button>
             ))
+          )}
+          {!item.carousel && (
+            <button
+              type="button"
+              onClick={() => switchType({ organizationId, itemId: item.id, targetType: 'carousel' })}
+              disabled={switching}
+              className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200"
+            >
+              Carousel
+            </button>
+          )}
+          {!item.creative && (
+            <button
+              type="button"
+              onClick={() => switchType({ organizationId, itemId: item.id, targetType: 'image' })}
+              disabled={switching}
+              className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200"
+            >
+              Image
+            </button>
           )}
           {switching && <RefreshCw size={13} className="animate-spin text-gray-400" />}
         </div>
@@ -232,7 +257,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
             </div>
             <Button
               type="button"
-              onClick={() => approve({ organizationId, itemId: item.id, scheduledAt, accountsByPlatform })}
+              onClick={() => approve({ organizationId, itemId: item.id, scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : scheduledAt, accountsByPlatform })}
               isLoading={approving}
               className="text-xs"
             >

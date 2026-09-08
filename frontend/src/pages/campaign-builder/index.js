@@ -20,6 +20,7 @@ import { useGetVideosQuery } from '../../store/api/videoApi';
 import { useGetCreativeDnaReportsQuery } from '../../store/api/creativeDnaApi';
 import { useGetGoogleAdAccountsQuery } from '../../store/api/googleAdsApi';
 import { useGetGoogleCampaignPlansQuery } from '../../store/api/googleCampaignPlannerApi';
+import { useGetGoogleAdDnaReportsQuery } from '../../store/api/googleCreativeIntelligenceApi';
 import {
   useGetGoogleCampaignDraftsQuery,
   useGenerateGoogleCampaignDraftMutation,
@@ -669,6 +670,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   const { data: draftsData, isLoading: draftsLoading } = useGetGoogleCampaignDraftsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: accountsData } = useGetGoogleAdAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: plansData } = useGetGoogleCampaignPlansQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const { data: googleDnaData } = useGetGoogleAdDnaReportsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const [generate, { isLoading: generating, error: generateError }] = useGenerateGoogleCampaignDraftMutation();
 
   if (draftsLoading) {
@@ -702,6 +704,11 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   return (
     <>
       <Notice message="Every campaign and ad is created PAUSED on Google, even after approval. A separate action in Google Ads is required to actually start spending. Only Search campaigns can be built and launched here for now." />
+      {googleDnaData?.reports?.length > 0 && (
+        <div className="mt-3">
+          <Notice message="Generated ad copy is also informed by your Google Ad Copy DNA — the proven headline and description patterns from your own past-performing ads." />
+        </div>
+      )}
 
       <form onSubmit={handleGenerate} className="mt-6 flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-sm">
         <div className="flex flex-wrap gap-4">

@@ -1,6 +1,7 @@
 const { Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const { getLatestDnaContext } = require('./creativeDna.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
@@ -34,7 +35,10 @@ const generateCaptions = async (organizationId, userId, { topic, pillarName, hoo
 
   const requestedPlatforms = platforms?.length ? platforms : PLATFORMS;
 
-  const context = await buildContext(organizationId);
+  const [context, dnaContext] = await Promise.all([
+    buildContext(organizationId),
+    getLatestDnaContext(organizationId).catch(() => null),
+  ]);
   const contextText = formatContextAsText(context);
 
   let hookText = null;
@@ -49,6 +53,7 @@ const generateCaptions = async (organizationId, userId, { topic, pillarName, hoo
     hookText ? `\nExisting hook to build around: "${hookText}"` : '',
     `\nPlatforms requested: ${requestedPlatforms.join(', ')}`,
     `\n\nBusiness context:\n${contextText}`,
+    dnaContext ? `\n\n${dnaContext}` : '',
   ];
 
   let raw;

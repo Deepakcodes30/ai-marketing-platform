@@ -130,6 +130,36 @@ export default function MarketingDashboardPage() {
         />
       </div>
 
+      {d?.byPlatform && (d.byPlatform.meta || d.byPlatform.google) && (
+        <div className="mt-6 rounded-xl border border-gray-100 bg-white p-5">
+          <p className="mb-3 text-sm font-medium text-ink-900">Meta vs Google</p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {['meta', 'google'].map((platform) => {
+              const p = d.byPlatform[platform];
+              return (
+                <div key={platform} className="rounded-lg bg-gray-50 p-3">
+                  <p className="text-xs font-medium capitalize text-gray-500">{platform}</p>
+                  {p ? (
+                    <div className="mt-1 flex gap-4">
+                      <div>
+                        <p className="text-xs text-gray-400">Spend</p>
+                        <p className="text-sm font-semibold text-ink-900">{fmt(p.spend)}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-gray-400">ROAS</p>
+                        <p className="text-sm font-semibold text-ink-900">{p.roas != null ? `${p.roas.toFixed(2)}x` : '—'}</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs text-gray-400">No connected data yet.</p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {d?.health && (
         <div className="mt-6 rounded-xl border border-gray-100 bg-white p-5">
           <p className="mb-3 text-sm font-medium text-ink-900">Right now</p>

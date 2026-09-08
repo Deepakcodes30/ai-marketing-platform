@@ -8,6 +8,7 @@ module.exports = (sequelize, DataTypes) => {
       requestedCount: { type: DataTypes.INTEGER, allowNull: false, field: 'requested_count' },
       platforms: { type: DataTypes.JSON, allowNull: false },
       startDate: { type: DataTypes.DATEONLY, allowNull: false, field: 'start_date' },
+      productName: { type: DataTypes.STRING, allowNull: true, field: 'product_name' },
       status: { type: DataTypes.ENUM('generating', 'ready', 'failed'), allowNull: false, defaultValue: 'generating' },
     },
     { tableName: 'content_batches', underscored: true, timestamps: true }

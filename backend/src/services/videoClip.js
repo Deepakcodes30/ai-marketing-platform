@@ -22,7 +22,23 @@ const generateReelClip = async ({ prompt, style, imageUrl }) => {
   const styledPrompt = `${STYLE_PROMPT_FRAMING[style] || STYLE_PROMPT_FRAMING.cinematic} ${prompt}`;
 
   const result = await fal.subscribe(env.fal.videoModel, {
-    input: { prompt: styledPrompt, image_url: imageUrl },
+    input: {
+      prompt: styledPrompt,
+      image_url: imageUrl,
+      // Explicit, not left as the model's own default. The default
+      // "auto" for image-to-video preserves the INPUT PHOTO's own aspect
+      // ratio - a real product photo is typically square or landscape,
+      // not the portrait format every target platform here (Reels,
+      // TikTok, Shorts) actually requires. Left unset, this would have
+      // silently produced the wrong orientation for every generated reel.
+      aspect_ratio: '9:16',
+      // Real generated ambient audio, not silence - the existing
+      // voiceover-muxing step already ducks this to 20% under any
+      // subsequently-added narration, so enabling it here only adds
+      // genuine ambient sound for the ugc/cinematic styles rather than
+      // conflicting with voiceover's own narration track.
+      generate_audio: true,
+    },
   });
 
   const videoUrl = result?.data?.video?.url;

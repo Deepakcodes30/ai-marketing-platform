@@ -359,6 +359,7 @@ export default function MetaAdsPage() {
 
   const accounts = accountsData?.adAccounts || [];
   const connectedAccounts = accounts.filter((a) => a.status === 'connected');
+  const revokedAccounts = accounts.filter((a) => a.status === 'revoked');
   const campaigns = campaignsData?.campaigns || [];
   const summary = dashboardData?.summary;
   const primaryCurrency = accounts[0]?.currency;
@@ -388,6 +389,24 @@ export default function MetaAdsPage() {
       </div>
 
       <Notice message="This imports your existing campaigns, ad sets, ads, creatives, and audiences read-only — nothing here can create, edit, or spend on your behalf yet." />
+      {revokedAccounts.length > 0 && (
+        <div className="mt-3 flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 p-4">
+          <div>
+            <p className="text-sm font-medium text-ink-900">
+              {revokedAccounts.length} account(s) need reconnecting: {revokedAccounts.map((a) => a.name || a.metaAdAccountId).join(', ')}
+            </p>
+            <p className="text-xs text-amber-700">Access was revoked or expired outside the app - real syncing has stopped until you reconnect.</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleConnect}
+            disabled={connecting}
+            className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+          >
+            Reconnect
+          </button>
+        </div>
+      )}
       {bannerMessage && (
         <div className="mt-4">
           {bannerIsError ? <FormError message={bannerMessage} /> : <Notice message={bannerMessage} />}

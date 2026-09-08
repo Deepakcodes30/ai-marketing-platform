@@ -12,6 +12,7 @@ const {
   CompetitorReport,
   MarketingGoal,
   MarketingGoalCheckin,
+  MarketingStrategy,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const AppError = require('../errors/AppError');
@@ -84,6 +85,11 @@ const buildContext = async (organizationId) => {
     ],
   });
 
+  const latestStrategy = await MarketingStrategy.findOne({
+    where: { organizationId },
+    order: [['createdAt', 'DESC']],
+  });
+
   return {
     organization,
     brandProfile,
@@ -95,6 +101,7 @@ const buildContext = async (organizationId) => {
     latestCustomerLanguageReport,
     competitors,
     activeGoals,
+    latestStrategy,
   };
 };
 
@@ -109,6 +116,7 @@ const formatContextAsText = ({
   latestCustomerLanguageReport,
   competitors,
   activeGoals,
+  latestStrategy,
 }) => {
   const lines = [];
 
@@ -220,6 +228,16 @@ const formatContextAsText = ({
         `- ${METRIC_LABELS[g.metric] || g.metric}: target ${g.targetValue}${g.targetDate ? ` by ${g.targetDate}` : ''}${progress}`
       );
     });
+  }
+
+  if (latestStrategy?.strategy) {
+    const s = latestStrategy.strategy;
+    lines.push(`\nReal marketing strategy already decided for this business (goal: "${latestStrategy.goal}"):`);
+    if (s.positioning) lines.push(`- Positioning: ${s.positioning}`);
+    if (s.targetAudience) lines.push(`- Target audience: ${s.targetAudience}`);
+    if (s.channels?.length) lines.push(`- Channels: ${s.channels.join(', ')}`);
+    if (s.contentStrategy) lines.push(`- Content strategy: ${s.contentStrategy}`);
+    if (s.advertisingStrategy) lines.push(`- Advertising strategy: ${s.advertisingStrategy}`);
   }
 
   return lines.join('\n');

@@ -168,6 +168,13 @@ const hasInsightSnapshotToday = async (campaignId) => {
 // same reasoning as Meta's sync (a Google Ads account doesn't return its
 // full tree in one call either). Insight snapshots throttled to once per
 // day per campaign, same reasoning as Meta's Step 31 throttle.
+// Google's standard OAuth error for a revoked or expired refresh token -
+// a real, permanent failure the person needs to act on (reconnect),
+// genuinely different from a transient network blip or a temporary API
+// error. Left undetected, an account stays marked "connected" forever
+// while every sync silently fails behind the scenes.
+const isRevokedTokenError = (err) => err.response?.data?.error === 'invalid_grant';
+
 const syncAdAccount = async (account) => {
   const accessToken = await getAccessToken(decrypt(account.refreshToken));
   const headers = authHeaders(accessToken);
@@ -277,6 +284,7 @@ const syncNow = async (organizationId, userId) => {
       totalCampaigns += await syncAdAccount(account);
     } catch (err) {
       console.error(`[googleAds] sync failed for ad account ${account.id}:`, err.response?.data || err.message);
+      if (isRevokedTokenError(err)) await account.update({ status: 'revoked' });
     }
   }
   return { accountsSynced: accounts.length, campaignsFound: totalCampaigns };
@@ -291,6 +299,7 @@ const syncAllAdAccounts = async () => {
       synced++;
     } catch (err) {
       console.error(`[googleAds] scheduled sync failed for ad account ${account.id}:`, err.response?.data || err.message);
+      if (isRevokedTokenError(err)) await account.update({ status: 'revoked' });
     }
   }
   return synced;

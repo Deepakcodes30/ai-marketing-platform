@@ -5,7 +5,7 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 const sharp = require('sharp');
 const { Op } = require('sequelize');
-const { Video, Script, Product } = require('../models');
+const { Video, Script, Product, BrandProfile } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { generateScript } = require('./scriptGeneration.service');
 const { createScript } = require('./script.service');
@@ -235,6 +235,17 @@ const generateReel = async (organizationId, userId, { topic, contentConcept, vid
   if (!product.images?.length) {
     throw new AppError(`"${product.name}" has no photos yet - add product photos first.`, 400, 'VALIDATION_ERROR');
   }
+  // Same brand-consistency grounding Creative Studio already applies to
+  // static images - a real gap this newer feature had missed, since
+  // nothing here previously referenced brand colors or visual style at
+  // all, only the topic and product photo.
+  const brandProfile = await BrandProfile.findOne({ where: { organizationId } });
+  const brandGrounding = [
+    brandProfile?.brandColors?.length ? `Use a color palette consistent with these brand colors: ${brandProfile.brandColors.join(', ')}.` : null,
+    brandProfile?.visualStyle ? `Overall visual style: ${brandProfile.visualStyle}.` : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   const video = await Video.create({
     organizationId,
@@ -249,7 +260,7 @@ const generateReel = async (organizationId, userId, { topic, contentConcept, vid
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `reel-${video.id}-`));
   try {
     const clipBuffer = await generateReelClip({
-      prompt: `${topic}. ${contentConcept || ''}`.trim(),
+      prompt: `${topic}. ${contentConcept || ''} ${brandGrounding}`.trim(),
       style,
       imageUrl: product.images[0],
     });

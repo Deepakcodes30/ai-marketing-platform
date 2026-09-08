@@ -1,4 +1,4 @@
-const { ContentBatch, ContentBatchItem, CalendarEntry, Hook, Caption, Creative, Video } = require('../models');
+const { ContentBatch, ContentBatchItem, CalendarEntry, Hook, Caption, Creative, Video, Carousel } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { generateCalendarEntries } = require('./calendarGeneration.service');
 const { generateHooks } = require('./hookGeneration.service');
@@ -7,6 +7,7 @@ const { generateCaptions } = require('./captionGeneration.service');
 const { createCaption } = require('./caption.service');
 const { generateCreative } = require('./creativeGeneration.service');
 const { generateReel } = require('./videoGeneration.service');
+const { generateCarousel } = require('./carouselGeneration.service');
 const { createPost } = require('./socialPost.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
@@ -30,6 +31,12 @@ Also suggest a real, specific music mood/genre/style that fits this content's to
 Respond with ONLY a JSON object: {"isVideoFormat": boolean, "videoStyle": "ugc" | "cinematic" | "voiceover" | null, "audioSuggestion": "string"}`;
 
 const VALID_VIDEO_STYLES_FOR_PLAN = ['ugc', 'cinematic', 'voiceover'];
+
+// Deterministic, not an AI decision - the Content Calendar already sets
+// format explicitly (its own prompt gives "Carousel" as a real example
+// value), so this just reads that real, already-made decision rather
+// than asking the model to re-decide something already decided.
+const isCarouselFormat = (format) => typeof format === 'string' && format.toLowerCase().includes('carousel');
 
 const planVideoDecision = async (topic, format, contentConcept) => {
   try {
@@ -115,6 +122,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
 
     let creativeId = null;
     let videoId = null;
+    let carouselId = null;
     let creativeNote = null;
 
     if (videoPlan.isVideoFormat) {
@@ -136,6 +144,25 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
         creativeNote = err.message?.includes('has no photos')
           ? 'No product photos available yet - add a product to generate a real video for this post.'
           : 'Video generation failed - add one manually.';
+      }
+    } else if (isCarouselFormat(entry.format)) {
+      // The Content Calendar itself already planned this as a real
+      // multi-slide Carousel, not a single image - this was previously
+      // silently downgraded to one static image regardless of the
+      // planned format, the exact same class of gap the video wiring
+      // fixed, just for a different content type.
+      try {
+        const carousel = await generateCarousel(organizationId, userId, {
+          topic: entry.topic,
+          pillarName: entry.pillar,
+          productName: productName || undefined,
+          useProductPhotoForCover: !!productName,
+        });
+        if (carousel?.status === 'completed') carouselId = carousel.id;
+        else creativeNote = carousel?.errorMessage || 'Carousel generation did not complete - add one manually.';
+      } catch (err) {
+        console.error(`[contentBatch] carousel generation skipped for item ${item.id}:`, err.message);
+        creativeNote = 'Carousel generation failed - add one manually.';
       }
     } else {
       // Creative generation always requires a real reference (an uploaded
@@ -166,6 +193,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
       hookId: hook.id,
       creativeId,
       videoId,
+      carouselId,
       audioSuggestion: videoPlan.audioSuggestion,
       status: 'ready',
       errorMessage: creativeNote,
@@ -195,6 +223,7 @@ const generateBatch = async (organizationId, userId, { count, platforms, startDa
     requestedCount,
     platforms: requestedPlatforms,
     startDate,
+    productName: productName || null,
     status: 'generating',
   });
 
@@ -227,6 +256,7 @@ const getBatch = async (organizationId, userId, batchId) => {
           { model: Hook, as: 'hook' },
           { model: Creative, as: 'creative' },
           { model: Video, as: 'video' },
+          { model: Carousel, as: 'carousel' },
           { model: Caption, as: 'captions' },
         ],
       },
@@ -243,7 +273,13 @@ const listBatches = async (organizationId, userId) => {
 };
 
 const getItemWithContext = async (organizationId, itemId) => {
-  const item = await ContentBatchItem.findOne({ where: { id: itemId, organizationId }, include: [{ model: CalendarEntry, as: 'calendarEntry' }] });
+  const item = await ContentBatchItem.findOne({
+    where: { id: itemId, organizationId },
+    include: [
+      { model: CalendarEntry, as: 'calendarEntry' },
+      { model: ContentBatch, as: 'batch' },
+    ],
+  });
   if (!item) throw new AppError('Content item not found.', 404, 'NOT_FOUND');
   return item;
 };
@@ -309,6 +345,7 @@ const regenerateCreative = async (organizationId, userId, itemId) => {
       creativeType: 'social_post',
       prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
       pillarName: entry.pillarName,
+      productName: item.batch?.productName || undefined,
     });
     if (creative?.status === 'completed') await item.update({ creativeId: creative.id, errorMessage: null });
   } catch (err) {
@@ -325,18 +362,44 @@ const regenerateCreative = async (organizationId, userId, itemId) => {
 // real AI reel rather than a static image - a genuinely different asset
 // type, so this is a distinct function rather than overloading
 // regenerateCreative above with a video/image branch.
+// Regenerates the carousel specifically, for items whose plan called for
+// a real multi-slide Carousel rather than a single image or video - the
+// third genuinely different asset type, matching the same pattern as
+// regenerateCreative/regenerateVideo rather than overloading either.
+const regenerateCarousel = async (organizationId, userId, itemId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const item = await getItemWithContext(organizationId, itemId);
+  const entry = item.calendarEntry;
+  const resolvedProductName = item.batch?.productName;
+
+  try {
+    const carousel = await generateCarousel(organizationId, userId, {
+      topic: entry.topic,
+      pillarName: entry.pillarName,
+      productName: resolvedProductName || undefined,
+      useProductPhotoForCover: !!resolvedProductName,
+    });
+    if (carousel?.status !== 'completed') throw new AppError(carousel?.errorMessage || 'Carousel generation did not complete.', 502, 'AI_PROVIDER_ERROR');
+    await item.update({ carouselId: carousel.id, errorMessage: null });
+  } catch (err) {
+    throw new AppError(err.message, 400, 'VALIDATION_ERROR');
+  }
+  return item;
+};
+
 const regenerateVideo = async (organizationId, userId, itemId, { videoStyle, productName } = {}) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const item = await getItemWithContext(organizationId, itemId);
   const entry = item.calendarEntry;
   const existingVideo = item.videoId ? await Video.findByPk(item.videoId) : null;
+  const resolvedProductName = productName || item.batch?.productName;
 
   try {
     const video = await generateReel(organizationId, userId, {
       topic: entry.topic,
       contentConcept: entry.contentConcept,
       videoStyle: videoStyle || existingVideo?.videoStyle,
-      productName: productName || undefined,
+      productName: resolvedProductName || undefined,
     });
     if (video.status === 'completed') {
       await item.update({ videoId: video.id, errorMessage: null });
@@ -353,22 +416,22 @@ const regenerateVideo = async (organizationId, userId, itemId, { videoStyle, pro
   return item;
 };
 
-const VALID_TARGET_TYPES = ['video', 'image'];
+// Converts an item from whichever type it currently is to any of the
+// other two - regenerateVideo/regenerateCreative/regenerateCarousel each
+// only ever produce a fresh version of the SAME type, none of them can
+// turn an item into a genuinely different asset type. Every branch
+// clears the other two asset references, preserving the same mutual-
+// exclusivity guarantee across all three types.
+const VALID_TARGET_TYPES = ['video', 'image', 'carousel'];
 
-// Converts an item from whichever type it currently is to the other -
-// the piece that was genuinely missing before: regenerateVideo/
-// regenerateCreative each only ever produce a fresh version of the SAME
-// type, neither can turn an image-item into a video-item or back.
-// Deliberately unlinks rather than deletes the old asset - the previous
-// Creative or Video record still exists and is still usable elsewhere,
-// just no longer referenced by this item.
 const switchContentType = async (organizationId, userId, itemId, { targetType, videoStyle, productName }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   if (!VALID_TARGET_TYPES.includes(targetType)) {
-    throw new AppError('targetType must be "video" or "image".', 400, 'VALIDATION_ERROR');
+    throw new AppError('targetType must be "video", "image", or "carousel".', 400, 'VALIDATION_ERROR');
   }
   const item = await getItemWithContext(organizationId, itemId);
   const entry = item.calendarEntry;
+  const resolvedProductName = productName || item.batch?.productName;
 
   if (targetType === 'video') {
     if (!VALID_VIDEO_STYLES_FOR_PLAN.includes(videoStyle)) {
@@ -379,10 +442,10 @@ const switchContentType = async (organizationId, userId, itemId, { targetType, v
         topic: entry.topic,
         contentConcept: entry.contentConcept,
         videoStyle,
-        productName: productName || undefined,
+        productName: resolvedProductName || undefined,
       });
       if (video.status !== 'completed') throw new AppError(video.errorMessage || 'Video generation did not complete.', 502, 'AI_PROVIDER_ERROR');
-      await item.update({ videoId: video.id, creativeId: null, errorMessage: null });
+      await item.update({ videoId: video.id, creativeId: null, carouselId: null, errorMessage: null });
     } catch (err) {
       throw new AppError(
         err.message?.includes('has no photos') ? 'No product photos available yet - add a product with photos to generate a video.' : err.message,
@@ -390,16 +453,29 @@ const switchContentType = async (organizationId, userId, itemId, { targetType, v
         'VALIDATION_ERROR'
       );
     }
+  } else if (targetType === 'carousel') {
+    try {
+      const carousel = await generateCarousel(organizationId, userId, {
+        topic: entry.topic,
+        pillarName: entry.pillarName,
+        productName: resolvedProductName || undefined,
+        useProductPhotoForCover: !!resolvedProductName,
+      });
+      if (carousel?.status !== 'completed') throw new AppError(carousel?.errorMessage || 'Carousel generation did not complete.', 502, 'AI_PROVIDER_ERROR');
+      await item.update({ carouselId: carousel.id, creativeId: null, videoId: null, errorMessage: null });
+    } catch (err) {
+      throw new AppError(err.message, 400, 'VALIDATION_ERROR');
+    }
   } else {
     try {
       const [creative] = await generateCreative(organizationId, userId, {
         creativeType: 'social_post',
         prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
         pillarName: entry.pillarName,
-        productName: productName || undefined,
+        productName: resolvedProductName || undefined,
       });
       if (creative?.status !== 'completed') throw new AppError('Creative generation did not complete.', 502, 'AI_PROVIDER_ERROR');
-      await item.update({ creativeId: creative.id, videoId: null, errorMessage: null });
+      await item.update({ creativeId: creative.id, videoId: null, carouselId: null, errorMessage: null });
     } catch (err) {
       throw new AppError(
         err.message?.includes('reference image') ? 'No product photos available yet - add a product with photos to generate an image.' : err.message,
@@ -439,11 +515,11 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
     if (!socialAccountId) continue; // person may only want to publish to some of the generated platforms, not all
     const hashtagText = caption.hashtags?.length ? `\n\n${caption.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')}` : '';
     // An item has at most one of these at a time (switching content type
-    // clears the other), so video takes priority when present rather
-    // than falling through to no media at all - the exact gap that would
-    // have made every generated Reel unschedulable.
-    const sourceType = item.videoId ? 'video' : item.creativeId ? 'creative' : undefined;
-    const sourceId = item.videoId || item.creativeId || undefined;
+    // clears the others), so video and carousel take priority over the
+    // plain creative fallback - the exact gap that would have made every
+    // generated Reel or Carousel unschedulable.
+    const sourceType = item.videoId ? 'video' : item.carouselId ? 'carousel' : item.creativeId ? 'creative' : undefined;
+    const sourceId = item.videoId || item.carouselId || item.creativeId || undefined;
     const post = await createPost(organizationId, userId, {
       socialAccountId,
       caption: `${caption.text}${hashtagText}`,
@@ -466,6 +542,7 @@ module.exports = {
   regenerateCaptions,
   regenerateCreative,
   regenerateVideo,
+  regenerateCarousel,
   switchContentType,
   regenerateAudioSuggestion,
   approveAndSchedule,
