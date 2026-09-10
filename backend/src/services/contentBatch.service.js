@@ -162,7 +162,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
         else creativeNote = carousel?.errorMessage || 'Carousel generation did not complete - add one manually.';
       } catch (err) {
         console.error(`[contentBatch] carousel generation skipped for item ${item.id}:`, err.message);
-        creativeNote = 'Carousel generation failed - add one manually.';
+        creativeNote = err.message || 'Carousel generation failed - add one manually.';
       }
     } else {
       // Creative generation always requires a real reference (an uploaded
@@ -180,12 +180,12 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
           productName: productName || undefined,
         });
         if (creative?.status === 'completed') creativeId = creative.id;
-        else creativeNote = 'Creative generation did not complete - add one manually.';
+        else creativeNote = creative?.errorMessage || 'Creative generation did not complete - add one manually.';
       } catch (err) {
         console.error(`[contentBatch] creative generation skipped for item ${item.id}:`, err.message);
         creativeNote = err.message?.includes('reference image')
           ? 'No product photos available yet - add a product or upload a creative manually for this post.'
-          : 'Creative generation failed - add one manually.';
+          : err.message || 'Creative generation failed - add one manually.';
       }
     }
 
@@ -474,7 +474,7 @@ const switchContentType = async (organizationId, userId, itemId, { targetType, v
         pillarName: entry.pillarName,
         productName: resolvedProductName || undefined,
       });
-      if (creative?.status !== 'completed') throw new AppError('Creative generation did not complete.', 502, 'AI_PROVIDER_ERROR');
+      if (creative?.status !== 'completed') throw new AppError(creative?.errorMessage || 'Creative generation did not complete.', 502, 'AI_PROVIDER_ERROR');
       await item.update({ creativeId: creative.id, videoId: null, carouselId: null, errorMessage: null });
     } catch (err) {
       throw new AppError(
