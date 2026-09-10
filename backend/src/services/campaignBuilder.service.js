@@ -109,8 +109,9 @@ const resolveBestProductForCampaign = async (organizationId, goalDescription) =>
       maxTokens: 100,
     });
     const parsed = parseAiJson(raw) || {};
-    const validNames = products.map((p) => p.name);
-    return validNames.includes(parsed.bestProductName) ? parsed.bestProductName : null;
+    const normalize = (s) => (typeof s === 'string' ? s.trim().toLowerCase() : '');
+    const matchedProduct = products.find((p) => normalize(p.name) === normalize(parsed.bestProductName));
+    return matchedProduct?.name || null;
   } catch (err) {
     console.error('[campaignBuilder] product auto-select failed:', err.message);
     return null;

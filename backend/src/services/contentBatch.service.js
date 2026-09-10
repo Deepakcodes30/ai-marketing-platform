@@ -53,12 +53,13 @@ const planVideoDecision = async (topic, format, contentConcept, availableProduct
       maxTokens: 200,
     });
     const parsed = parseAiJson(raw) || {};
-    const validProductNames = availableProducts.map((p) => p.name);
+    const normalize = (s) => (typeof s === 'string' ? s.trim().toLowerCase() : '');
+    const matchedProduct = availableProducts.find((p) => normalize(p.name) === normalize(parsed.bestProductName));
     return {
       isVideoFormat: parsed.isVideoFormat === true && VALID_VIDEO_STYLES_FOR_PLAN.includes(parsed.videoStyle),
       videoStyle: VALID_VIDEO_STYLES_FOR_PLAN.includes(parsed.videoStyle) ? parsed.videoStyle : null,
       audioSuggestion: parsed.audioSuggestion || null,
-      bestProductName: validProductNames.includes(parsed.bestProductName) ? parsed.bestProductName : null,
+      bestProductName: matchedProduct?.name || null,
     };
   } catch (err) {
     console.error('[contentBatch] video plan decision failed:', err.message);
