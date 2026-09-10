@@ -154,10 +154,15 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
 
   try {
     let coverProductPhotoUrl = null;
+    let sourceProductId = null;
     if (productName && useProductPhotoForCover) {
       const product = await Product.findOne({ where: { organizationId, name: productName } });
-      if (product?.images?.length) coverProductPhotoUrl = product.images[0];
+      if (product?.images?.length) {
+        coverProductPhotoUrl = product.images[0];
+        sourceProductId = product.id;
+      }
     }
+    if (sourceProductId) await carousel.update({ sourceProductId });
 
     const coverBuffer = await renderSlide({
       heading: parsed.coverHeadline,

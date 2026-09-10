@@ -1,6 +1,7 @@
 const { Op } = require('sequelize');
 const axios = require('axios');
 const { SocialPost, SocialAccount, CalendarEntry, Creative, Carousel, Video, Caption } = require('../models');
+const { isMetaRevokedTokenError } = require('../utils/metaErrors.util');
 const { assertMembership } = require('./organizationAccess.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { isVideoMimeType } = require('../middlewares/upload.middleware');
@@ -357,6 +358,19 @@ const syncCalendarEntryOnPublish = async (post) => {
   }
 };
 
+// Same real, stable Meta error code already used for Meta Ads - a
+// revoked/expired access token, code 190 (OAuthException). Left
+// undetected here specifically, every future scheduled post for this
+// account would keep silently failing one by one, with nothing pointing
+// the person back to the actual cause: the connection itself, not
+// anything wrong with each individual post.
+
+const markAccountRevokedIfNeeded = async (post, err) => {
+  if (!isMetaRevokedTokenError(err)) return;
+  const account = await SocialAccount.findByPk(post.socialAccountId);
+  if (account && account.status !== 'revoked') await account.update({ status: 'revoked' });
+};
+
 const publishNow = async (organizationId, userId, postId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const post = await SocialPost.findOne({ where: { id: postId, organizationId } });
@@ -374,6 +388,7 @@ const publishNow = async (organizationId, userId, postId) => {
     const message = err.response?.data?.error?.message || err.message || 'Unknown error';
     console.error('[socialPost] publish failed:', err.response?.data || err.message);
     await post.update({ status: 'failed', errorMessage: message });
+    await markAccountRevokedIfNeeded(post, err);
     throw new AppError(`Publishing failed: ${message}`, 502, 'PUBLISH_ERROR');
   }
 };
@@ -401,6 +416,7 @@ const autoPublishDuePost = async (post) => {
     const message = err.response?.data?.error?.message || err.message || 'Unknown error';
     console.error(`[socialPost] auto-publish failed for post ${post.id}:`, err.response?.data || err.message);
     await post.update({ status: 'failed', errorMessage: message });
+    await markAccountRevokedIfNeeded(post, err);
   }
 };
 

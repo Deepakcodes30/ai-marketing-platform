@@ -1,4 +1,4 @@
-const { ContentBatch, ContentBatchItem, CalendarEntry, Hook, Caption, Creative, Video, Carousel } = require('../models');
+const { ContentBatch, ContentBatchItem, CalendarEntry, Hook, Caption, Creative, Video, Carousel, Product } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { generateCalendarEntries } = require('./calendarGeneration.service');
 const { generateHooks } = require('./hookGeneration.service');
@@ -28,7 +28,9 @@ If it IS video-appropriate, also pick which style genuinely fits this specific p
 
 Also suggest a real, specific music mood/genre/style that fits this content's tone - concrete enough to search for in Instagram or TikTok's own audio library (e.g. "upbeat pop, high-energy, 120+ BPM"). NEVER name a specific song, artist, or track.
 
-Respond with ONLY a JSON object: {"isVideoFormat": boolean, "videoStyle": "ugc" | "cinematic" | "voiceover" | null, "audioSuggestion": "string"}`;
+If a list of real available products is given below, also decide which ONE product (if any) is the genuine best fit for this specific piece of content, based on its topic and concept - not just the first or most popular product. A post about a morning routine fits a different product than a post about evening wind-down, even from the same catalogue. If truly none of the products relate to this content, say so honestly rather than forcing a mismatch.
+
+Respond with ONLY a JSON object: {"isVideoFormat": boolean, "videoStyle": "ugc" | "cinematic" | "voiceover" | null, "audioSuggestion": "string", "bestProductName": "string" | null}`;
 
 const VALID_VIDEO_STYLES_FOR_PLAN = ['ugc', 'cinematic', 'voiceover'];
 
@@ -38,22 +40,29 @@ const VALID_VIDEO_STYLES_FOR_PLAN = ['ugc', 'cinematic', 'voiceover'];
 // than asking the model to re-decide something already decided.
 const isCarouselFormat = (format) => typeof format === 'string' && format.toLowerCase().includes('carousel');
 
-const planVideoDecision = async (topic, format, contentConcept) => {
+const planVideoDecision = async (topic, format, contentConcept, availableProducts = []) => {
   try {
+    const productContext = availableProducts.length
+      ? `\n\nReal available products (pick the best match, or null if none genuinely fit):\n${availableProducts
+          .map((p) => `- ${p.name}${p.category ? ` (${p.category})` : ''}${p.usp ? `: ${p.usp}` : ''}${p.targetAudience ? ` - for ${p.targetAudience}` : ''}`)
+          .join('\n')}`
+      : '';
     const raw = await aiProvider.generateText({
       system: VIDEO_PLAN_SYSTEM_PROMPT,
-      prompt: `Topic: ${topic}\nFormat: ${format}\nContent: ${contentConcept || ''}`,
-      maxTokens: 150,
+      prompt: `Topic: ${topic}\nFormat: ${format}\nContent: ${contentConcept || ''}${productContext}`,
+      maxTokens: 200,
     });
     const parsed = parseAiJson(raw) || {};
+    const validProductNames = availableProducts.map((p) => p.name);
     return {
       isVideoFormat: parsed.isVideoFormat === true && VALID_VIDEO_STYLES_FOR_PLAN.includes(parsed.videoStyle),
       videoStyle: VALID_VIDEO_STYLES_FOR_PLAN.includes(parsed.videoStyle) ? parsed.videoStyle : null,
       audioSuggestion: parsed.audioSuggestion || null,
+      bestProductName: validProductNames.includes(parsed.bestProductName) ? parsed.bestProductName : null,
     };
   } catch (err) {
     console.error('[contentBatch] video plan decision failed:', err.message);
-    return { isVideoFormat: false, videoStyle: null, audioSuggestion: null }; // non-critical - falls back to a static image, matching the existing safe default
+    return { isVideoFormat: false, videoStyle: null, audioSuggestion: null, bestProductName: null }; // non-critical - falls back to a static image, matching the existing safe default
   }
 };
 
@@ -62,7 +71,23 @@ const planVideoDecision = async (topic, format, contentConcept) => {
 // creative, and an audio mood suggestion - orchestrating four already-
 // real, already-tested generation services rather than re-implementing
 // any of their prompts.
-const generateBatchItem = async (organizationId, userId, batchId, entry, platforms, productName) => {
+// Shared by both the initial per-entry generation and every later
+// regenerate/switch action - an explicit product (forced at the batch
+// level, or passed directly to a regenerate call) always wins, otherwise
+// this asks the same real "which product genuinely fits" question a
+// regeneration deserves just as much as the original generation did.
+const resolveBestProductForEntry = async (organizationId, entry, explicitProductName) => {
+  if (explicitProductName) return explicitProductName;
+  const products = await Product.findAll({
+    where: { organizationId },
+    attributes: ['name', 'category', 'usp', 'targetAudience', 'images'],
+  }).then((rows) => rows.filter((p) => p.images?.length > 0));
+  if (!products.length) return null;
+  const decision = await planVideoDecision(entry.topic, entry.format, entry.contentConcept, products);
+  return decision.bestProductName;
+};
+
+const generateBatchItem = async (organizationId, userId, batchId, entry, platforms, productName, availableProducts = []) => {
   const calendarEntry = await CalendarEntry.create({
     organizationId,
     scheduledDate: entry.date,
@@ -115,10 +140,13 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
     }
 
     // One combined decision: does this entry's format call for a real
-    // video, and if so, which style - made once per item rather than a
-    // separate round-trip, since the audio suggestion is only meaningful
-    // in the first place when the content is a video.
-    const videoPlan = await planVideoDecision(entry.topic, entry.format, entry.contentConcept);
+    // video, which style, and - when no single product was forced for
+    // the whole batch - which real product (if any) is the genuine best
+    // fit for this specific day's content, rather than guessing or
+    // leaving every entry without a product just because the batch
+    // itself didn't pin one down.
+    const videoPlan = await planVideoDecision(entry.topic, entry.format, entry.contentConcept, productName ? [] : availableProducts);
+    const resolvedEntryProductName = productName || videoPlan.bestProductName;
 
     let creativeId = null;
     let videoId = null;
@@ -135,7 +163,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
           topic: entry.topic,
           contentConcept: entry.contentConcept,
           videoStyle: videoPlan.videoStyle,
-          productName: productName || undefined,
+          productName: resolvedEntryProductName || undefined,
         });
         if (video.status === 'completed') videoId = video.id;
         else creativeNote = video.errorMessage || 'Video generation did not complete - add one manually.';
@@ -155,8 +183,8 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
         const carousel = await generateCarousel(organizationId, userId, {
           topic: entry.topic,
           pillarName: entry.pillar,
-          productName: productName || undefined,
-          useProductPhotoForCover: !!productName,
+          productName: resolvedEntryProductName || undefined,
+          useProductPhotoForCover: !!resolvedEntryProductName,
         });
         if (carousel?.status === 'completed') carouselId = carousel.id;
         else creativeNote = carousel?.errorMessage || 'Carousel generation did not complete - add one manually.';
@@ -177,7 +205,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
           creativeType: 'social_post',
           prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
           pillarName: entry.pillar,
-          productName: productName || undefined,
+          productName: resolvedEntryProductName || undefined,
         });
         if (creative?.status === 'completed') creativeId = creative.id;
         else creativeNote = creative?.errorMessage || 'Creative generation did not complete - add one manually.';
@@ -235,8 +263,16 @@ const generateBatch = async (organizationId, userId, { count, platforms, startDa
     throw err;
   }
 
+  // Fetched once, not per-entry - only actually consulted by
+  // generateBatchItem when no single product was forced for the whole
+  // batch, but cheap enough to just always resolve upfront.
+  const availableProducts = await Product.findAll({
+    where: { organizationId },
+    attributes: ['name', 'category', 'usp', 'targetAudience', 'images'],
+  }).then((products) => products.filter((p) => p.images?.length > 0));
+
   for (const entry of entries) {
-    await generateBatchItem(organizationId, userId, batch.id, entry, requestedPlatforms, productName);
+    await generateBatchItem(organizationId, userId, batch.id, entry, requestedPlatforms, productName, availableProducts);
   }
 
   await batch.update({ status: 'ready' });
@@ -339,13 +375,14 @@ const regenerateCreative = async (organizationId, userId, itemId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const item = await getItemWithContext(organizationId, itemId);
   const entry = item.calendarEntry;
+  const resolvedProductName = await resolveBestProductForEntry(organizationId, entry, item.batch?.productName);
 
   try {
     const [creative] = await generateCreative(organizationId, userId, {
       creativeType: 'social_post',
       prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
       pillarName: entry.pillarName,
-      productName: item.batch?.productName || undefined,
+      productName: resolvedProductName || undefined,
     });
     if (creative?.status === 'completed') await item.update({ creativeId: creative.id, errorMessage: null });
   } catch (err) {
@@ -370,7 +407,7 @@ const regenerateCarousel = async (organizationId, userId, itemId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const item = await getItemWithContext(organizationId, itemId);
   const entry = item.calendarEntry;
-  const resolvedProductName = item.batch?.productName;
+  const resolvedProductName = await resolveBestProductForEntry(organizationId, entry, item.batch?.productName);
 
   try {
     const carousel = await generateCarousel(organizationId, userId, {
@@ -392,7 +429,7 @@ const regenerateVideo = async (organizationId, userId, itemId, { videoStyle, pro
   const item = await getItemWithContext(organizationId, itemId);
   const entry = item.calendarEntry;
   const existingVideo = item.videoId ? await Video.findByPk(item.videoId) : null;
-  const resolvedProductName = productName || item.batch?.productName;
+  const resolvedProductName = await resolveBestProductForEntry(organizationId, entry, productName || item.batch?.productName);
 
   try {
     const video = await generateReel(organizationId, userId, {
@@ -431,7 +468,7 @@ const switchContentType = async (organizationId, userId, itemId, { targetType, v
   }
   const item = await getItemWithContext(organizationId, itemId);
   const entry = item.calendarEntry;
-  const resolvedProductName = productName || item.batch?.productName;
+  const resolvedProductName = await resolveBestProductForEntry(organizationId, entry, productName || item.batch?.productName);
 
   if (targetType === 'video') {
     if (!VALID_VIDEO_STYLES_FOR_PLAN.includes(videoStyle)) {

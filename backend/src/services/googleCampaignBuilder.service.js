@@ -8,6 +8,7 @@ const {
   BrandProfile,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
+const { isGoogleRevokedTokenError } = require('../utils/googleErrors.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { getLatestDnaContext } = require('./googleCreativeIntelligence.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
@@ -209,10 +210,11 @@ const approveDraft = async (organizationId, userId, draftId) => {
   if (draft.status !== 'draft') throw new AppError('This draft has already been processed.', 400, 'VALIDATION_ERROR');
 
   const customerId = draft.adAccount.googleCustomerId;
-  const accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken));
-  const headers = googleHeaders(accessToken);
 
   try {
+    const accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken));
+    const headers = googleHeaders(accessToken);
+
     // 1. Budget, referenced by the campaign next.
     const budgetResponse = await axios.post(
       `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignBudgets:mutate`,
@@ -305,6 +307,7 @@ const approveDraft = async (organizationId, userId, draftId) => {
     const message = err.response?.data?.error?.message || err.message;
     console.error(`[googleCampaignBuilder] approval failed for draft ${draft.id}:`, message);
     await draft.update({ status: 'failed', errorMessage: message });
+    if (isGoogleRevokedTokenError(err)) await draft.adAccount.update({ status: 'revoked' });
     throw new AppError(`Campaign creation failed partway through: ${message}. Any real objects already created were kept - review before retrying.`, 502, 'GOOGLE_API_ERROR');
   }
 };

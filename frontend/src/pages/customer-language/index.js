@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useSelector } from 'react-redux';
+import NextLink from 'next/link';
 import {
   useGetCustomerLanguageEntriesQuery,
   useCreateCustomerLanguageEntryMutation,
@@ -126,6 +127,19 @@ export default function CustomerLanguagePage() {
         Paste in reviews, comments, support conversations, survey responses, or testimonials — one per
         line — and let AI find the patterns worth using in content and ads.
       </p>
+      <div className="mt-3">
+        <Notice
+          message={
+            <>
+              Already have real customer comments and messages? Import them directly from your{' '}
+              <NextLink href="/inbox" className="font-medium underline">
+                Inbox
+              </NextLink>{' '}
+              instead of retyping them.
+            </>
+          }
+        />
+      </div>
 
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section className="rounded-2xl bg-white p-6 shadow-sm">

@@ -465,7 +465,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const drafts = draftsData?.drafts || [];
   const accounts = (accountsData?.adAccounts || []).filter((a) => a.status === 'connected');
   const plans = plansData?.plans || [];
-  const products = productsData?.products || [];
+  const products = (productsData?.products || []).filter((p) => p.images?.length > 0);
 
   const handleGenerate = async (e) => {
     e.preventDefault();
@@ -552,20 +552,21 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
             Also generate fresh creatives for this campaign
           </label>
           <p className="mt-1 text-xs text-gray-500">
-            Without this, the draft reuses your existing Creative Studio assets. With it on, real new ad images are generated for you —
-            needs a real product with photos on file.
+            Without this, the draft reuses your existing Creative Studio assets. With it on, real new ad images are generated for
+            you — needs a real product with photos in your catalogue.
           </p>
           {generateFreshCreatives && (
             <div className="mt-2 w-64">
               <SelectField
                 id="productName"
                 label="Product"
-                options={products.map((p) => p.name)}
-                value={productName}
-                onChange={(e) => setProductName(e.target.value)}
-                required
+                options={['Auto-select the best product', ...products.map((p) => p.name)]}
+                value={productName || 'Auto-select the best product'}
+                onChange={(e) => setProductName(e.target.value === 'Auto-select the best product' ? '' : e.target.value)}
               />
-              {products.length === 0 && <p className="mt-1 text-xs text-danger-500">No products with photos yet — add one first.</p>}
+              {products.length === 0 && (
+                <p className="mt-1 text-xs text-danger-500">No products with photos yet — add one first, or this will fail.</p>
+              )}
             </div>
           )}
         </div>

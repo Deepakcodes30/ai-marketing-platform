@@ -2,6 +2,7 @@ const axios = require('axios');
 const { Op } = require('sequelize');
 const { InboxItem, SocialAccount } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
+const { isMetaRevokedTokenError } = require('../utils/metaErrors.util');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const aiProvider = require('./ai');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -234,6 +235,7 @@ const syncAllAccounts = async () => {
       totalNew += newItems.length;
     } catch (err) {
       console.error(`[inbox] sync failed for account ${account.id} (${account.platform}):`, err.response?.data || err.message);
+      if (isMetaRevokedTokenError(err) && account.status !== 'revoked') await account.update({ status: 'revoked' });
     }
   }
 

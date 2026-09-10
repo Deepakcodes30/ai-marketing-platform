@@ -16,6 +16,7 @@ import {
 } from '../../store/api/contentBatchApi';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
 import { useGetReelSpendSummaryQuery } from '../../store/api/videoApi';
+import { useGetProductsQuery } from '../../store/api/productApi';
 import AppLayout from '../../components/layout/AppLayout';
 import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
@@ -30,17 +31,27 @@ function GenerateForm({ organizationId, onGenerated }) {
   const [count, setCount] = useState(7);
   const [platforms, setPlatforms] = useState(['instagram', 'facebook']);
   const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [productName, setProductName] = useState('');
   const [generate, { isLoading, error }] = useGenerateContentBatchMutation();
+  const { data: productsData } = useGetProductsQuery(organizationId, { skip: !organizationId });
+
+  const products = productsData?.products || [];
+  const productsWithPhotos = products.filter((p) => p.images?.length > 0);
 
   const togglePlatform = (p) => setPlatforms((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
 
   const handleSubmit = async () => {
-    const result = await generate({ organizationId, count, platforms, startDate });
+    const result = await generate({ organizationId, count, platforms, startDate, productName: productName || undefined });
     if (result.data?.batch) onGenerated(result.data.batch.id);
   };
 
   return (
     <div className="rounded-2xl bg-white p-6 shadow-sm">
+      {products.length > 0 && productsWithPhotos.length === 0 && (
+        <div className="mb-4">
+          <Notice message="None of your products have photos yet - image and video generation needs a real photo to work from. Add photos to a product, or generated posts will need manual creatives." />
+        </div>
+      )}
       <div className="flex flex-wrap items-end gap-4">
         <div>
           <label className="text-xs font-medium text-gray-500">Number of days</label>
@@ -61,6 +72,21 @@ function GenerateForm({ organizationId, onGenerated }) {
             onChange={(e) => setStartDate(e.target.value)}
             className="mt-1 block rounded-lg border border-gray-200 px-3 py-2 text-sm"
           />
+        </div>
+        <div>
+          <label className="text-xs font-medium text-gray-500">Product</label>
+          <select
+            value={productName}
+            onChange={(e) => setProductName(e.target.value)}
+            className="mt-1 block w-64 rounded-lg border border-gray-200 px-3 py-2 text-sm"
+          >
+            <option value="">Auto-select the best product for each day</option>
+            {productsWithPhotos.map((p) => (
+              <option key={p.id} value={p.name}>
+                Always use: {p.name}
+              </option>
+            ))}
+          </select>
         </div>
         <div>
           <label className="mb-1 block text-xs font-medium text-gray-500">Platforms</label>

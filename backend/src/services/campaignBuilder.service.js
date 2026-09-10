@@ -10,6 +10,7 @@ const {
   Video,
   SocialAccount,
   Organization,
+  Product,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
@@ -87,11 +88,41 @@ Respond with ONLY a JSON object matching exactly this shape:
 // multiply real AI image generation calls unnecessarily (confirmed
 // directly: a naive 3-call loop against a 3-candidates-per-call service
 // produced 9 images, not the intended 3).
+// Same real pattern already proven in Content Batch Generator, adapted
+// for a campaign's shape (one goal description, not a day-by-day topic).
+// An explicit product still wins outright; this only runs when the
+// caller genuinely didn't pick one.
+const resolveBestProductForCampaign = async (organizationId, goalDescription) => {
+  const products = await Product.findAll({
+    where: { organizationId },
+    attributes: ['name', 'category', 'usp', 'targetAudience', 'images'],
+  }).then((rows) => rows.filter((p) => p.images?.length > 0));
+  if (!products.length) return null;
+
+  try {
+    const raw = await aiProvider.generateText({
+      system:
+        'You are deciding which ONE real product from a catalogue is the genuine best fit for an ad campaign\'s goal. Base this on the actual goal description, not just the first or most popular product. If truly none relate, say so honestly. Respond with ONLY a JSON object: {"bestProductName": "string" | null}',
+      prompt: `Campaign goal: ${goalDescription}\n\nReal available products:\n${products
+        .map((p) => `- ${p.name}${p.category ? ` (${p.category})` : ''}${p.usp ? `: ${p.usp}` : ''}${p.targetAudience ? ` - for ${p.targetAudience}` : ''}`)
+        .join('\n')}`,
+      maxTokens: 100,
+    });
+    const parsed = parseAiJson(raw) || {};
+    const validNames = products.map((p) => p.name);
+    return validNames.includes(parsed.bestProductName) ? parsed.bestProductName : null;
+  } catch (err) {
+    console.error('[campaignBuilder] product auto-select failed:', err.message);
+    return null;
+  }
+};
+
 const generateCreativesForCampaign = async (organizationId, userId, { goalDescription, productName }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
-  if (!productName) {
+  const resolvedProductName = productName || (await resolveBestProductForCampaign(organizationId, goalDescription));
+  if (!resolvedProductName) {
     throw new AppError(
-      'Generating fresh creatives needs a real product with photos - select one, or use an existing creative from Creative Studio instead.',
+      'Generating fresh creatives needs a real product with photos - select one, add photos to a product, or use an existing creative from Creative Studio instead.',
       400,
       'VALIDATION_ERROR'
     );
@@ -100,7 +131,7 @@ const generateCreativesForCampaign = async (organizationId, userId, { goalDescri
   const candidates = await generateCreative(organizationId, userId, {
     creativeType: 'ad_creative',
     prompt: `An ad creative for the campaign goal: ${goalDescription}.`,
-    productName,
+    productName: resolvedProductName,
   });
   const completed = candidates.filter((c) => c.status === 'completed');
   if (completed.length === 0) {

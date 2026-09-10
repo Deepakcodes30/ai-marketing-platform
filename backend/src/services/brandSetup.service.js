@@ -46,7 +46,7 @@ const getSetupStatus = async (organizationId, userId) => {
       { key: 'products', label: 'Products', description: 'Your real product catalogue - grounds every generated image and video.', complete: productCount > 0, count: productCount, href: '/products' },
       { key: 'contentPillars', label: 'Content Pillars', description: 'The recurring themes your content plans rotate through.', complete: pillarCount > 0, count: pillarCount, href: '/content-pillars' },
       { key: 'personas', label: 'Personas', description: "Who you're actually writing to - demographics, pain points, motivations.", complete: personaCount > 0, count: personaCount, href: '/personas' },
-      { key: 'customerLanguage', label: 'Customer Language', description: 'Real phrases and objections from real customer feedback.', complete: !!customerLanguageReport, href: '/customer-language' },
+      { key: 'customerLanguage', label: 'Customer Language', description: 'Real phrases and objections from real customer feedback - import straight from your Inbox, or add manually.', complete: !!customerLanguageReport, href: '/customer-language' },
       { key: 'competitors', label: 'Competitors', description: "Who you're up against, and how you compare.", complete: competitorCount > 0, count: competitorCount, href: '/competitors' },
       { key: 'contentStrategy', label: 'Content Strategy', description: 'Your overall content approach and direction.', complete: !!contentStrategy, href: '/content-strategy' },
       { key: 'marketingStrategy', label: 'Marketing Strategy', description: 'Positioning, channels, and messaging - grounds every AI-generated plan.', complete: !!marketingStrategy, href: '/marketing-strategy' },

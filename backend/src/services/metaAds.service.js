@@ -11,6 +11,7 @@ const {
   MetaAdInsight,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
+const { isMetaRevokedTokenError } = require('../utils/metaErrors.util');
 const { encrypt, decrypt } = require('../utils/tokenEncryption.util');
 const { signState, verifyState } = require('../utils/oauthState.util');
 const env = require('../config/env');
@@ -344,15 +345,6 @@ const syncAdAccount = async (account) => {
   return campaignCount;
 };
 
-// Meta's standard, stable error code for an invalid or expired access
-// token (OAuthException, code 190) - a real, permanent failure the
-// person needs to act on (reconnect), genuinely different from a
-// transient network blip or a temporary API error. The same class of
-// gap already found and fixed for Google Ads: left undetected, an
-// account stays marked "connected" forever while every sync silently
-// fails behind the scenes.
-const isRevokedTokenError = (err) => err.response?.data?.error?.code === 190;
-
 const syncNow = async (organizationId, userId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const accounts = await MetaAdAccount.findAll({ where: { organizationId, status: 'connected' } });
@@ -362,7 +354,7 @@ const syncNow = async (organizationId, userId) => {
       totalCampaigns += await syncAdAccount(account);
     } catch (err) {
       console.error(`[metaAds] sync failed for ad account ${account.id}:`, err.response?.data || err.message);
-      if (isRevokedTokenError(err)) await account.update({ status: 'revoked' });
+      if (isMetaRevokedTokenError(err)) await account.update({ status: 'revoked' });
     }
   }
   return { accountsSynced: accounts.length, campaignsFound: totalCampaigns };
@@ -378,7 +370,7 @@ const syncAllAdAccounts = async () => {
       synced++;
     } catch (err) {
       console.error(`[metaAds] scheduled sync failed for ad account ${account.id}:`, err.response?.data || err.message);
-      if (isRevokedTokenError(err)) await account.update({ status: 'revoked' });
+      if (isMetaRevokedTokenError(err)) await account.update({ status: 'revoked' });
     }
   }
   return synced;

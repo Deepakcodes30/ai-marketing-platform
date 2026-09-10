@@ -9,6 +9,7 @@ module.exports = (sequelize, DataTypes) => {
       coverHeadline: { type: DataTypes.STRING, allowNull: true, field: 'cover_headline' },
       coverSubtext: { type: DataTypes.STRING, allowNull: true, field: 'cover_subtext' },
       coverImageUrl: { type: DataTypes.STRING, allowNull: true, field: 'cover_image_url' },
+      sourceProductId: { type: DataTypes.INTEGER, allowNull: true, field: 'source_product_id' },
       cta: { type: DataTypes.STRING, allowNull: true },
       slides: { type: DataTypes.JSON, allowNull: true },
       status: {
