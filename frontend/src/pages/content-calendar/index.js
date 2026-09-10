@@ -1,12 +1,11 @@
 import { useState, useMemo } from 'react';
 import { useSelector } from 'react-redux';
+import Link from 'next/link';
 import {
   useGetCalendarEntriesQuery,
   useCreateCalendarEntryMutation,
   useUpdateCalendarEntryMutation,
   useDeleteCalendarEntryMutation,
-  useGenerateCalendarEntriesMutation,
-  useBulkCreateCalendarEntriesMutation,
   useDuplicateCalendarEntryMutation,
   useRegenerateCalendarEntryMutation,
 } from '../../store/api/calendarEntryApi';
@@ -226,96 +225,6 @@ function EntryDetailModal({ entry, onClose, organizationId }) {
   );
 }
 
-function GenerateModal({ isOpen, onClose, organizationId }) {
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [days, setDays] = useState(14);
-  const [selectedIndexes, setSelectedIndexes] = useState([]);
-
-  const [generate, { data: generateData, isLoading: generating, error: generateError }] =
-    useGenerateCalendarEntriesMutation();
-  const [bulkCreate, { isLoading: creating, isSuccess: created, error: createError }] =
-    useBulkCreateCalendarEntriesMutation();
-
-  const entries = generateData?.entries || [];
-
-  const handleGenerate = async (e) => {
-    e.preventDefault();
-    setSelectedIndexes([]);
-    await generate({ organizationId, startDate, days: Number(days) });
-  };
-
-  const toggle = (index) => {
-    setSelectedIndexes((prev) => (prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]));
-  };
-
-  const handleAdd = async () => {
-    const selected = selectedIndexes.map((i) => {
-      const e = entries[i];
-      return {
-        scheduledDate: e.date,
-        pillarName: e.pillar,
-        platform: e.platform,
-        format: e.format,
-        topic: e.topic,
-        objective: e.objective,
-        hook: e.hook,
-        cta: e.cta,
-        contentConcept: e.contentConcept,
-        hashtags: e.hashtags || [],
-        bestTime: e.bestTime,
-      };
-    });
-    if (selected.length === 0) return;
-    await bulkCreate({ organizationId, entries: selected });
-  };
-
-  return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Generate calendar with AI">
-      <p className="mb-4 text-sm text-gray-400">
-        Follows your latest content strategy and pillars, where they exist. Up to 20 entries per run.
-      </p>
-      <form onSubmit={handleGenerate} className="flex flex-wrap items-end gap-4">
-        <div className="w-40">
-          <TextField id="startDate" type="date" label="Start date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-        </div>
-        <div className="w-24">
-          <TextField id="days" type="number" label="Days" value={days} onChange={(e) => setDays(e.target.value)} />
-        </div>
-        <Button type="submit" isLoading={generating} className="mb-0.5">
-          Generate
-        </Button>
-      </form>
-      <FormError message={generateError?.data?.message} />
-
-      {entries.length > 0 && (
-        <div className="mt-5 border-t border-gray-100 pt-4">
-          <div className="flex max-h-72 flex-col gap-2 overflow-y-auto">
-            {entries.map((e, index) => (
-              <label key={index} className="flex items-start gap-3 rounded-xl bg-gray-50 p-3 shadow-sm">
-                <input type="checkbox" className="mt-0.5" checked={selectedIndexes.includes(index)} onChange={() => toggle(index)} />
-                <span className="text-sm">
-                  <span className="font-medium text-ink-900">{e.date}</span> — {e.platform} · {e.format} · {e.pillar}
-                  {e.hook && <span className="block text-xs text-gray-500">Hook: {e.hook}</span>}
-                  {e.topic && <span className="block text-xs text-gray-500">Topic: {e.topic}</span>}
-                </span>
-              </label>
-            ))}
-          </div>
-          {created && (
-            <div className="mt-4">
-              <Notice message="Entries added to calendar — pending your review (Approve/Reject)." />
-            </div>
-          )}
-          <FormError message={createError?.data?.message} />
-          <Button type="button" onClick={handleAdd} isLoading={creating} disabled={selectedIndexes.length === 0} className="mt-4 w-fit">
-            Add selected ({selectedIndexes.length})
-          </Button>
-        </div>
-      )}
-    </Modal>
-  );
-}
-
 export default function ContentCalendarPage() {
   const { isLoading: authLoading } = useAuthGuard();
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
@@ -326,7 +235,6 @@ export default function ContentCalendarPage() {
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const [quickAddDate, setQuickAddDate] = useState(null);
   const [selectedEntry, setSelectedEntry] = useState(null);
-  const [showGenerateModal, setShowGenerateModal] = useState(false);
 
   const { data, isLoading: entriesLoading } = useGetCalendarEntriesQuery(activeOrganizationId, {
     skip: !activeOrganizationId,
@@ -403,12 +311,16 @@ export default function ContentCalendarPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-ink-900">Content calendar</h1>
-          <p className="mt-1 text-base text-gray-500">Drag any entry to a different day to reschedule it.</p>
+          <p className="mt-1 text-base text-gray-500">A view of what's planned and generated across dates. Drag any entry to reschedule it.</p>
         </div>
-        <Button type="button" onClick={() => setShowGenerateModal(true)}>
-          Generate with AI
-        </Button>
+        <Link
+          href="/content-batches"
+          className="rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600"
+        >
+          Generate with AI Content Generator
+        </Link>
       </div>
+      <Notice message="Generating new content now happens in the AI Content Generator — it plans the days and produces the real hook, caption, and creative together. This calendar shows everything that's been planned, whichever tool it came from." />
 
       <div className="mt-6 flex items-center justify-between rounded-2xl bg-white p-4 shadow-sm">
         <div className="flex items-center gap-2">
@@ -474,18 +386,22 @@ export default function ContentCalendarPage() {
                 )}
               </div>
               <div className="mt-1 flex flex-1 flex-col gap-1 overflow-y-auto">
-                {dayEntries.map((entry) => (
-                  <div
-                    key={entry.id}
-                    draggable
-                    onDragStart={(e) => handleDragStart(e, entry.id)}
-                    onClick={() => setSelectedEntry(entry)}
-                    className={`cursor-grab truncate rounded-lg px-2 py-1 text-xs font-medium shadow-sm transition active:cursor-grabbing ${getChipStyle(entry)}`}
-                    title={`${entry.platform} · ${entry.format}`}
-                  >
-                    {entry.platform} · {entry.format}
-                  </div>
-                ))}
+                {dayEntries.map((entry) => {
+                  const hasRealContent = !!(entry.batchItem?.hook || entry.batchItem?.creative || entry.batchItem?.video || entry.batchItem?.carousel);
+                  return (
+                    <div
+                      key={entry.id}
+                      draggable
+                      onDragStart={(e) => handleDragStart(e, entry.id)}
+                      onClick={() => setSelectedEntry(entry)}
+                      className={`cursor-grab truncate rounded-lg px-2 py-1 text-xs font-medium shadow-sm transition active:cursor-grabbing ${getChipStyle(entry)}`}
+                      title={`${entry.platform} · ${entry.format}${hasRealContent ? ' - content generated' : ' - planned only'}`}
+                    >
+                      {hasRealContent && <span className="mr-1" title="Real content generated">●</span>}
+                      {entry.platform} · {entry.format}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           );
@@ -518,7 +434,6 @@ export default function ContentCalendarPage() {
         onClose={() => setSelectedEntry(null)}
         organizationId={activeOrganizationId}
       />
-      <GenerateModal isOpen={showGenerateModal} onClose={() => setShowGenerateModal(false)} organizationId={activeOrganizationId} />
     </AppLayout>
   );
 }

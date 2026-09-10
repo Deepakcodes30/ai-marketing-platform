@@ -210,6 +210,7 @@ db.ContentBatch.hasMany(db.ContentBatchItem, { foreignKey: 'batchId', as: 'items
 db.ContentBatchItem.belongsTo(db.ContentBatch, { foreignKey: 'batchId', as: 'batch' });
 
 db.ContentBatchItem.belongsTo(db.CalendarEntry, { foreignKey: 'calendarEntryId', as: 'calendarEntry' });
+db.CalendarEntry.hasOne(db.ContentBatchItem, { foreignKey: 'calendarEntryId', as: 'batchItem' });
 db.ContentBatchItem.belongsTo(db.Hook, { foreignKey: 'hookId', as: 'hook' });
 db.ContentBatchItem.belongsTo(db.Creative, { foreignKey: 'creativeId', as: 'creative' });
 db.ContentBatchItem.belongsTo(db.Video, { foreignKey: 'videoId', as: 'video' });

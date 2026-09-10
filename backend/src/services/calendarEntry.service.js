@@ -1,4 +1,4 @@
-const { CalendarEntry } = require('../models');
+const { CalendarEntry, ContentBatchItem, Hook, Caption, Creative, Video, Carousel } = require('../models');
 const { Op } = require('sequelize');
 const { assertMembership } = require('./organizationAccess.service');
 const AppError = require('../errors/AppError');
@@ -20,7 +20,23 @@ const listEntries = async (organizationId, userId, { from, to } = {}) => {
     if (from) where.scheduledDate[Op.gte] = from;
     if (to) where.scheduledDate[Op.lte] = to;
   }
-  return CalendarEntry.findAll({ where, order: [['scheduledDate', 'ASC']] });
+  return CalendarEntry.findAll({
+    where,
+    order: [['scheduledDate', 'ASC']],
+    include: [
+      {
+        model: ContentBatchItem,
+        as: 'batchItem',
+        include: [
+          { model: Hook, as: 'hook' },
+          { model: Caption, as: 'captions' },
+          { model: Creative, as: 'creative' },
+          { model: Video, as: 'video' },
+          { model: Carousel, as: 'carousel' },
+        ],
+      },
+    ],
+  });
 };
 
 const getEntry = async (organizationId, userId, entryId) => {

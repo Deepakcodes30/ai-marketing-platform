@@ -9,6 +9,7 @@ import {
   BarChart3,
   Sparkles,
   Compass,
+  ClipboardCheck,
   User,
   ChevronDown,
 } from 'lucide-react';
@@ -31,6 +32,12 @@ const PRIMARY_GROUPS = [
     label: null,
     icon: LayoutDashboard,
     items: [{ href: '/dashboard', label: 'Dashboard' }],
+  },
+  {
+    key: 'brand-setup',
+    label: null,
+    icon: ClipboardCheck,
+    items: [{ href: '/brand-setup', label: 'Brand Setup' }],
   },
   {
     key: 'social',
@@ -75,13 +82,11 @@ const PRIMARY_GROUPS = [
 const COLLAPSIBLE_GROUPS = [
   {
     key: 'content',
-    label: 'Content & Creative',
+    label: 'Creative Tools',
     icon: Sparkles,
     items: [
-      { href: '/content-pillars', label: 'Content Pillars' },
-      { href: '/content-strategy', label: 'Content Strategy' },
       { href: '/content-calendar', label: 'Content Calendar' },
-      { href: '/brand-voice', label: 'Brand Voice' },
+      { type: 'divider', label: 'Manual, one-at-a-time tools' },
       { href: '/hooks', label: 'Hooks' },
       { href: '/captions', label: 'Captions' },
       { href: '/scripts', label: 'Scripts' },
@@ -96,15 +101,9 @@ const COLLAPSIBLE_GROUPS = [
     label: 'Strategy & Brand',
     icon: Compass,
     items: [
-      { href: '/brand', label: 'Brand' },
       { href: '/products', label: 'Products' },
       { href: '/business-brain', label: 'Business Brain' },
-      { href: '/competitors', label: 'Competitors' },
-      { href: '/personas', label: 'Personas' },
-      { href: '/customer-language', label: 'Customer Language' },
       { href: '/marketing-audit', label: 'Marketing Audit' },
-      { href: '/marketing-strategy', label: 'Marketing Strategy' },
-      { href: '/marketing-goals', label: 'Marketing Goals' },
     ],
   },
 ];
@@ -182,9 +181,15 @@ function CollapsibleGroup({ group, pathname, expanded, onToggle }) {
       </button>
       {expanded && (
         <div className="ml-[1.85rem] mt-0.5 flex flex-col gap-0.5 border-l border-gray-100 pl-3">
-          {group.items.map((item) => (
-            <NavLink key={item.href} item={item} isActive={pathname === item.href} />
-          ))}
+          {group.items.map((item) =>
+            item.type === 'divider' ? (
+              <p key={item.label} className="mt-2 px-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+                {item.label}
+              </p>
+            ) : (
+              <NavLink key={item.href} item={item} isActive={pathname === item.href} />
+            )
+          )}
         </div>
       )}
     </div>
