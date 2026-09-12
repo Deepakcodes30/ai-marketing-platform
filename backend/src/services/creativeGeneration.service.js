@@ -84,8 +84,21 @@ const mimeFromUrl = (url) => {
 };
 
 const fetchAsBuffer = async (url) => {
-  const response = await axios.get(url, { responseType: 'arraybuffer', timeout: 10000 });
-  return { buffer: Buffer.from(response.data), mimeType: mimeFromUrl(url) };
+  try {
+    const response = await axios.get(url, { responseType: 'arraybuffer', timeout: 10000 });
+    return { buffer: Buffer.from(response.data), mimeType: mimeFromUrl(url) };
+  } catch (err) {
+    // Deliberately distinct from "no photo at all" - this is a genuinely
+    // different, more actionable problem: a photo URL is on record, but
+    // it's not actually reachable (wrong storage config, expired/removed
+    // upload, local-storage URL that only resolves on the server itself,
+    // etc). Conflating the two wastes real time chasing the wrong fix.
+    throw new AppError(
+      `This product's photo URL isn't reachable (${url}). It may be broken, removed, or a local file URL that only works on the server itself - try re-uploading the photo.`,
+      502,
+      'IMAGE_FETCH_ERROR'
+    );
+  }
 };
 
 // Resolves the actual reference images for a NEW generation, from whichever

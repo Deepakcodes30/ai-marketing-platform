@@ -98,11 +98,18 @@ const resolveBestProductForCampaign = async (organizationId, goalDescription) =>
     attributes: ['name', 'category', 'usp', 'targetAudience', 'images'],
   }).then((rows) => rows.filter((p) => p.images?.length > 0));
   if (!products.length) return null;
+  // Same reasoning as Content Batch Generator's identical fix - with
+  // exactly one real candidate there's no genuine decision to make, and
+  // asking anyway only risks the AI declining with "none genuinely
+  // relate" even when a single-product business would reasonably want
+  // that product featured regardless of how directly the campaign goal
+  // happens to mention it.
+  if (products.length === 1) return products[0].name;
 
   try {
     const raw = await aiProvider.generateText({
       system:
-        'You are deciding which ONE real product from a catalogue is the genuine best fit for an ad campaign\'s goal. Base this on the actual goal description, not just the first or most popular product. If truly none relate, say so honestly. Respond with ONLY a JSON object: {"bestProductName": "string" | null}',
+        'You are deciding which ONE real product from a catalogue is the genuine best fit for an ad campaign\'s goal. Base this on the actual goal description, not just the first or most popular product. Prefer picking the most reasonably-relevant product over declining - a real product photo makes a campaign more effective than a generic one even when the connection isn\'t hyper-literal. Only decline with null when the goal is genuinely unrelated to everything in the catalogue. Respond with ONLY a JSON object: {"bestProductName": "string" | null}',
       prompt: `Campaign goal: ${goalDescription}\n\nReal available products:\n${products
         .map((p) => `- ${p.name}${p.category ? ` (${p.category})` : ''}${p.usp ? `: ${p.usp}` : ''}${p.targetAudience ? ` - for ${p.targetAudience}` : ''}`)
         .join('\n')}`,

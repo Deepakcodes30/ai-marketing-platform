@@ -17,6 +17,20 @@ const generateText = async ({ system, prompt, maxTokens = 4096 }) => {
     },
   });
 
+  const candidate = response.candidates?.[0];
+  const finishReason = candidate?.finishReason;
+
+  // STOP is the only genuinely successful outcome. Anything else means
+  // the response is not what it appears to be - MAX_TOKENS means it was
+  // cut short and is likely invalid JSON; SAFETY/RECITATION/etc mean the
+  // model refused or was blocked, sometimes still returning partial
+  // text that looks superficially plausible. Silently accepting any of
+  // these as if generation succeeded is exactly what let a truncated,
+  // unparseable response pass through undetected.
+  if (finishReason && finishReason !== 'STOP') {
+    throw new Error(`Gemini generation did not complete normally (finishReason: ${finishReason}) - the response is likely incomplete or was blocked, not a genuine result.`);
+  }
+
   return response.text || '';
 };
 

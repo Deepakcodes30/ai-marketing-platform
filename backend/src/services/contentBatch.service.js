@@ -28,7 +28,7 @@ If it IS video-appropriate, also pick which style genuinely fits this specific p
 
 Also suggest a real, specific music mood/genre/style that fits this content's tone - concrete enough to search for in Instagram or TikTok's own audio library (e.g. "upbeat pop, high-energy, 120+ BPM"). NEVER name a specific song, artist, or track.
 
-If a list of real available products is given below, also decide which ONE product (if any) is the genuine best fit for this specific piece of content, based on its topic and concept - not just the first or most popular product. A post about a morning routine fits a different product than a post about evening wind-down, even from the same catalogue. If truly none of the products relate to this content, say so honestly rather than forcing a mismatch.
+If a list of real available products is given below, also decide which ONE product (if any) is the genuine best fit for this specific piece of content, based on its topic and concept - not just the first or most popular product. A post about a morning routine fits a different product than a post about evening wind-down, even from the same catalogue. For general or lifestyle content aimed at the same audience the products serve, prefer picking the most reasonably-relevant product over declining - a real product photo makes a post more effective than a generic one even when the connection isn't hyper-literal. Only decline with null when the content is genuinely unrelated to everything in the catalogue (e.g. a general company announcement, or a topic in a completely different category).
 
 Respond with ONLY a JSON object: {"isVideoFormat": boolean, "videoStyle": "ugc" | "cinematic" | "voiceover" | null, "audioSuggestion": "string", "bestProductName": "string" | null}`;
 
@@ -47,14 +47,25 @@ const planVideoDecision = async (topic, format, contentConcept, availableProduct
           .map((p) => `- ${p.name}${p.category ? ` (${p.category})` : ''}${p.usp ? `: ${p.usp}` : ''}${p.targetAudience ? ` - for ${p.targetAudience}` : ''}`)
           .join('\n')}`
       : '';
+    console.log('[DIAGNOSTIC] ===== planVideoDecision called =====');
+    console.log('[DIAGNOSTIC] availableProducts.length:', availableProducts.length);
+    console.log('[DIAGNOSTIC] availableProducts names:', availableProducts.map((p) => p.name));
+    console.log('[DIAGNOSTIC] Full prompt sent to AI:', `Topic: ${topic}\nFormat: ${format}\nContent: ${contentConcept || ''}${productContext}`);
     const raw = await aiProvider.generateText({
       system: VIDEO_PLAN_SYSTEM_PROMPT,
       prompt: `Topic: ${topic}\nFormat: ${format}\nContent: ${contentConcept || ''}${productContext}`,
-      maxTokens: 200,
+      maxTokens: 400,
     });
+    console.log('[DIAGNOSTIC] RAW AI response (exact, unmodified):', JSON.stringify(raw));
     const parsed = parseAiJson(raw) || {};
+    console.log('[DIAGNOSTIC] Parsed result:', JSON.stringify(parsed));
+    if (!Object.keys(parsed).length && raw) {
+      console.error(`[contentBatch] video plan response could not be parsed as JSON (this is different from the AI genuinely declining a product match) - raw response: ${raw}`);
+    }
     const normalize = (s) => (typeof s === 'string' ? s.trim().toLowerCase() : '');
     const matchedProduct = availableProducts.find((p) => normalize(p.name) === normalize(parsed.bestProductName));
+    console.log('[DIAGNOSTIC] parsed.bestProductName:', JSON.stringify(parsed.bestProductName), '| matchedProduct:', matchedProduct?.name || 'NONE');
+    console.log('[DIAGNOSTIC] ===== end planVideoDecision =====');
     return {
       isVideoFormat: parsed.isVideoFormat === true && VALID_VIDEO_STYLES_FOR_PLAN.includes(parsed.videoStyle),
       videoStyle: VALID_VIDEO_STYLES_FOR_PLAN.includes(parsed.videoStyle) ? parsed.videoStyle : null,
@@ -62,7 +73,8 @@ const planVideoDecision = async (topic, format, contentConcept, availableProduct
       bestProductName: matchedProduct?.name || null,
     };
   } catch (err) {
-    console.error('[contentBatch] video plan decision failed:', err.message);
+    console.error('[DIAGNOSTIC] planVideoDecision THREW AN EXCEPTION (not a parse issue - a real error occurred):', err.message);
+    console.error('[DIAGNOSTIC] Full error:', err);
     return { isVideoFormat: false, videoStyle: null, audioSuggestion: null, bestProductName: null }; // non-critical - falls back to a static image, matching the existing safe default
   }
 };
@@ -84,6 +96,12 @@ const resolveBestProductForEntry = async (organizationId, entry, explicitProduct
     attributes: ['name', 'category', 'usp', 'targetAudience', 'images'],
   }).then((rows) => rows.filter((p) => p.images?.length > 0));
   if (!products.length) return null;
+  // With exactly one real candidate, there's no actual decision to make -
+  // asking the AI anyway only introduces a chance it declines with "none
+  // genuinely relate" even when a single-product business would
+  // reasonably want that product featured regardless of how directly the
+  // day's topic relates to it.
+  if (products.length === 1) return products[0].name;
   const decision = await planVideoDecision(entry.topic, entry.format, entry.contentConcept, products);
   return decision.bestProductName;
 };
@@ -145,9 +163,19 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
     // the whole batch - which real product (if any) is the genuine best
     // fit for this specific day's content, rather than guessing or
     // leaving every entry without a product just because the batch
-    // itself didn't pin one down.
-    const videoPlan = await planVideoDecision(entry.topic, entry.format, entry.contentConcept, productName ? [] : availableProducts);
+    // itself didn't pin one down. With exactly one real candidate
+    // available, skip the AI decision entirely - there's no genuine
+    // choice to make, and asking anyway only risks an overly cautious
+    // "none genuinely relate" even when a single-product business would
+    // reasonably want that product featured regardless.
+    const candidateProducts = productName ? [] : availableProducts;
+    console.log(`[DIAGNOSTIC] generateBatchItem - explicit productName: ${JSON.stringify(productName)} | availableProducts passed in: ${availableProducts.length} (${availableProducts.map((p) => p.name).join(', ')}) | candidateProducts.length: ${candidateProducts.length}`);
+    const videoPlan =
+      candidateProducts.length === 1
+        ? await planVideoDecision(entry.topic, entry.format, entry.contentConcept, []).then((p) => ({ ...p, bestProductName: candidateProducts[0].name }))
+        : await planVideoDecision(entry.topic, entry.format, entry.contentConcept, candidateProducts);
     const resolvedEntryProductName = productName || videoPlan.bestProductName;
+    console.log(`[DIAGNOSTIC] generateBatchItem - final resolvedEntryProductName: ${JSON.stringify(resolvedEntryProductName)}`);
 
     let creativeId = null;
     let videoId = null;

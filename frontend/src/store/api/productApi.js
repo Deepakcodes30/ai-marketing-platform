@@ -4,7 +4,10 @@ export const productApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getProducts: builder.query({
       query: (organizationId) => `/organizations/${organizationId}/products`,
-      providesTags: ['Product'],
+      providesTags: (result) =>
+        result?.products
+          ? [...result.products.map((p) => ({ type: 'Product', id: p.id })), 'Product']
+          : ['Product'],
     }),
     getProduct: builder.query({
       query: ({ organizationId, productId }) => `/organizations/${organizationId}/products/${productId}`,
