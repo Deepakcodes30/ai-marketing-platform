@@ -29,6 +29,13 @@ export const calendarEntryApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['CalendarEntry'],
     }),
+    clearCalendarMonth: builder.mutation({
+      query: ({ organizationId, from, to }) => ({
+        url: `/organizations/${organizationId}/calendar-entries?from=${from}&to=${to}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['CalendarEntry'],
+    }),
     generateCalendarEntries: builder.mutation({
       query: ({ organizationId, startDate, days }) => ({
         url: `/organizations/${organizationId}/calendar-entries/generate`,
@@ -67,6 +74,7 @@ export const {
   useCreateCalendarEntryMutation,
   useUpdateCalendarEntryMutation,
   useDeleteCalendarEntryMutation,
+  useClearCalendarMonthMutation,
   useGenerateCalendarEntriesMutation,
   useBulkCreateCalendarEntriesMutation,
   useDuplicateCalendarEntryMutation,

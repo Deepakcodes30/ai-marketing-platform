@@ -55,6 +55,7 @@ router.post('/:organizationId/calendar-entries/bulk-create', requireFeature('con
 router.get('/:organizationId/calendar-entries/:entryId', requireFeature('content_calendar'), controller.getOne);
 router.patch('/:organizationId/calendar-entries/:entryId', requireFeature('content_calendar'), validate(updateEntrySchema), controller.update);
 router.delete('/:organizationId/calendar-entries/:entryId', requireFeature('content_calendar'), controller.remove);
+router.delete('/:organizationId/calendar-entries', requireFeature('content_calendar'), controller.removeRange);
 router.post('/:organizationId/calendar-entries/:entryId/duplicate', requireFeature('content_calendar'),
   validate(duplicateEntrySchema),
   controller.duplicate

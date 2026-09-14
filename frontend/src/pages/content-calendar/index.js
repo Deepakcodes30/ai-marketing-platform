@@ -6,6 +6,7 @@ import {
   useCreateCalendarEntryMutation,
   useUpdateCalendarEntryMutation,
   useDeleteCalendarEntryMutation,
+  useClearCalendarMonthMutation,
   useDuplicateCalendarEntryMutation,
   useRegenerateCalendarEntryMutation,
 } from '../../store/api/calendarEntryApi';
@@ -651,6 +652,7 @@ export default function ContentCalendarPage() {
     skip: !activeOrganizationId,
   });
   const [updateEntry] = useUpdateCalendarEntryMutation();
+  const [clearMonth, { isLoading: clearingMonth }] = useClearCalendarMonthMutation();
 
   const entries = useMemo(() => data?.entries || [], [data]);
   const entriesByDate = useMemo(() => {
@@ -661,6 +663,23 @@ export default function ContentCalendarPage() {
     });
     return map;
   }, [entries]);
+
+  const currentMonthEntryCount = useMemo(
+    () => entries.filter((e) => e.scheduledDate.startsWith(`${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`)).length,
+    [entries, viewYear, viewMonth]
+  );
+
+  const handleClearMonth = () => {
+    if (currentMonthEntryCount === 0) return;
+    const confirmed = window.confirm(
+      `Delete all ${currentMonthEntryCount} entr${currentMonthEntryCount === 1 ? 'y' : 'ies'} in ${monthLabel}? This cannot be undone.`
+    );
+    if (!confirmed) return;
+    const lastDay = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const from = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-01`;
+    const to = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    clearMonth({ organizationId: activeOrganizationId, from, to });
+  };
 
   // Keep the open detail modal's entry fresh after mutations (approve,
   // reject, regenerate) invalidate and refetch the list.
@@ -759,13 +778,23 @@ export default function ContentCalendarPage() {
             ›
           </button>
         </div>
-        <button
-          type="button"
-          onClick={goToToday}
-          className="rounded-lg px-3 py-1.5 text-sm font-medium text-primary-600 transition hover:bg-primary-50"
-        >
-          Today
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleClearMonth}
+            disabled={currentMonthEntryCount === 0 || clearingMonth}
+            className="rounded-lg px-3 py-1.5 text-sm font-medium text-danger-500 transition hover:bg-danger-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {clearingMonth ? 'Clearing…' : `Clear month${currentMonthEntryCount ? ` (${currentMonthEntryCount})` : ''}`}
+          </button>
+          <button
+            type="button"
+            onClick={goToToday}
+            className="rounded-lg px-3 py-1.5 text-sm font-medium text-primary-600 transition hover:bg-primary-50"
+          >
+            Today
+          </button>
+        </div>
       </div>
 
       <div className="mt-4 grid grid-cols-7 gap-2">

@@ -130,4 +130,12 @@ const duplicateEntry = async (organizationId, userId, entryId, overrides = {}) =
   });
 };
 
-module.exports = { createEntry, listEntries, getEntry, updateEntry, deleteEntry, duplicateEntry };
+const deleteEntriesInRange = async (organizationId, userId, { from, to }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  if (!from || !to) throw new AppError('Both a start and end date are required.', 400, 'VALIDATION_ERROR');
+  return CalendarEntry.destroy({
+    where: { organizationId, scheduledDate: { [Op.gte]: from, [Op.lte]: to } },
+  });
+};
+
+module.exports = { createEntry, listEntries, getEntry, updateEntry, deleteEntry, duplicateEntry, deleteEntriesInRange };

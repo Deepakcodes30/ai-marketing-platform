@@ -36,6 +36,14 @@ const remove = catchAsync(async (req, res) => {
   return success(res, { message: 'Calendar entry deleted.' });
 });
 
+const removeRange = catchAsync(async (req, res) => {
+  const count = await calendarEntryService.deleteEntriesInRange(req.params.organizationId, req.user.id, {
+    from: req.query.from,
+    to: req.query.to,
+  });
+  return success(res, { count });
+});
+
 const generate = catchAsync(async (req, res) => {
   const entries = await generateCalendarEntries(
     req.params.organizationId,
@@ -73,4 +81,4 @@ const regenerate = catchAsync(async (req, res) => {
   return success(res, { entry });
 });
 
-module.exports = { create, list, getOne, update, remove, generate, bulkCreate, duplicate, regenerate };
+module.exports = { create, list, getOne, update, remove, removeRange, generate, bulkCreate, duplicate, regenerate };
