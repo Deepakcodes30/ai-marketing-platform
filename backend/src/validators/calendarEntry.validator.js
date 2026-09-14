@@ -7,6 +7,7 @@ const entryFields = {
   scheduledDate: Joi.date().iso(),
   pillarName: Joi.string().max(100).allow('', null),
   platform: Joi.string().max(50),
+  platforms: Joi.array().items(Joi.string().max(50)).min(1).max(10),
   format: Joi.string().max(50),
   topic: Joi.string().max(200).allow('', null),
   objective: Joi.string().max(200).allow('', null),
@@ -22,9 +23,10 @@ const entryFields = {
 const createEntrySchema = Joi.object({
   ...entryFields,
   scheduledDate: Joi.date().iso().required(),
-  platform: Joi.string().max(50).required(),
   format: Joi.string().max(50).required(),
-});
+})
+  .xor('platform', 'platforms') // exactly one of these must be provided, not both, not neither
+  .messages({ 'object.xor': 'Provide either a single platform or a list of platforms, not both.' });
 
 const updateEntrySchema = Joi.object(entryFields).min(1);
 

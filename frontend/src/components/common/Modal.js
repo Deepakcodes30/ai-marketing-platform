@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 
-export default function Modal({ isOpen, onClose, title, children }) {
+const SIZE_CLASSES = { lg: 'max-w-lg', xl: 'max-w-3xl' };
+
+export default function Modal({ isOpen, onClose, title, children, size = 'lg' }) {
   useEffect(() => {
     if (!isOpen) return undefined;
     const handleKey = (e) => {
@@ -15,7 +17,7 @@ export default function Modal({ isOpen, onClose, title, children }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-ink-900/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+      <div className={`relative w-full ${SIZE_CLASSES[size] || SIZE_CLASSES.lg} rounded-2xl bg-white p-6 shadow-xl`}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="font-display text-lg font-semibold text-ink-900">{title}</h2>
           <button

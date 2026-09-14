@@ -19,5 +19,6 @@ router.post('/:organizationId/content-batch-items/:itemId/regenerate-carousel', 
 router.post('/:organizationId/content-batch-items/:itemId/switch-type', requireFeature('content_batch_generator'), videoRateLimiter, controller.switchContentType);
 router.post('/:organizationId/content-batch-items/:itemId/regenerate-audio', requireFeature('content_batch_generator'), aiRateLimiter, controller.regenerateAudio);
 router.post('/:organizationId/content-batch-items/:itemId/approve', requireFeature('content_batch_generator'), controller.approveAndSchedule);
+router.post('/:organizationId/content-batches/:batchId/auto-schedule', requireFeature('content_batch_generator'), controller.autoSchedule);
 
 module.exports = router;

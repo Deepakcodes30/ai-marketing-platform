@@ -4,7 +4,7 @@ const calendarEntryService = require('../services/calendarEntry.service');
 const { generateCalendarEntries, regenerateEntry } = require('../services/calendarGeneration.service');
 
 const create = catchAsync(async (req, res) => {
-  const entry = await calendarEntryService.createEntry(req.params.organizationId, req.user.id, req.body);
+  const entry = await calendarEntryService.createEntry(req.params.organizationId, req.user.id, req.body, req.files?.[0]);
   return success(res, { entry }, null, 201);
 });
 

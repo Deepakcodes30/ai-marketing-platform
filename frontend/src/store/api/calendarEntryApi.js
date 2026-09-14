@@ -7,10 +7,10 @@ export const calendarEntryApi = baseApi.injectEndpoints({
       providesTags: ['CalendarEntry'],
     }),
     createCalendarEntry: builder.mutation({
-      query: ({ organizationId, ...body }) => ({
+      query: ({ organizationId, formData }) => ({
         url: `/organizations/${organizationId}/calendar-entries`,
         method: 'POST',
-        body,
+        body: formData,
       }),
       invalidatesTags: ['CalendarEntry'],
     }),

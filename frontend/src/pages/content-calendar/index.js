@@ -9,6 +9,9 @@ import {
   useDuplicateCalendarEntryMutation,
   useRegenerateCalendarEntryMutation,
 } from '../../store/api/calendarEntryApi';
+import { useGenerateContentBatchMutation, useAutoScheduleContentBatchMutation, useGetContentBatchQuery } from '../../store/api/contentBatchApi';
+import { useGetProductsQuery } from '../../store/api/productApi';
+import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
 import AppLayout from '../../components/layout/AppLayout';
 import Modal from '../../components/common/Modal';
 import TextField from '../../components/common/TextField';
@@ -23,6 +26,11 @@ import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const STATUS_OPTIONS = ['planned', 'published', 'skipped'];
+const PLATFORM_OPTIONS = ['instagram', 'facebook'];
+const FORMATS_BY_PLATFORM = {
+  instagram: ['Single image post', 'Carousel', 'Reel', 'Story'],
+  facebook: ['Single image post', 'Carousel', 'Video', 'Story'],
+};
 
 const pad = (n) => String(n).padStart(2, '0');
 const toDateStr = (year, month, day) => `${year}-${pad(month + 1)}-${pad(day)}`;
@@ -63,15 +71,53 @@ function getMonthGrid(year, month) {
 }
 
 function QuickAddModal({ date, onClose, organizationId }) {
-  const [form, setForm] = useState({ platform: '', format: '', pillarName: '', topic: '', objective: '', hook: '', cta: '', contentConcept: '' });
+  const [platforms, setPlatforms] = useState([]);
+  const [format, setFormat] = useState('');
+  const [pillarName, setPillarName] = useState('');
+  const [topic, setTopic] = useState('');
+  const [objective, setObjective] = useState('');
+  const [hook, setHook] = useState('');
+  const [cta, setCta] = useState('');
+  const [contentConcept, setContentConcept] = useState('');
+  const [mediaFile, setMediaFile] = useState(null);
   const [createEntry, { isLoading, error }] = useCreateCalendarEntryMutation();
 
-  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
+  // Only offer formats that make sense for whichever platform(s) are
+  // actually selected - the union across all of them, so a format valid
+  // on any selected platform stays available, rather than only showing
+  // formats every single selected platform happens to share.
+  const availableFormats = [...new Set(platforms.flatMap((p) => FORMATS_BY_PLATFORM[p] || []))];
+
+  const togglePlatform = (p) => {
+    setPlatforms((prev) => {
+      const next = prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p];
+      // Clear a format that's no longer valid for the newly-selected set,
+      // rather than silently submitting a format the platform doesn't support.
+      const stillValid = [...new Set(next.flatMap((pl) => FORMATS_BY_PLATFORM[pl] || []))];
+      if (format && !stillValid.includes(format)) setFormat('');
+      return next;
+    });
+  };
+
+  const handleFileChange = (e) => setMediaFile(e.target.files?.[0] || null);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const formData = new FormData();
+    formData.append('scheduledDate', date);
+    if (platforms.length === 1) formData.append('platform', platforms[0]);
+    else formData.append('platforms', JSON.stringify(platforms));
+    formData.append('format', format);
+    if (pillarName) formData.append('pillarName', pillarName);
+    if (topic) formData.append('topic', topic);
+    if (objective) formData.append('objective', objective);
+    if (hook) formData.append('hook', hook);
+    if (cta) formData.append('cta', cta);
+    if (contentConcept) formData.append('contentConcept', contentConcept);
+    if (mediaFile) formData.append('media', mediaFile);
+
     try {
-      await createEntry({ organizationId, scheduledDate: date, ...form }).unwrap();
+      await createEntry({ organizationId, formData }).unwrap();
       onClose();
     } catch {
       // surfaced via error
@@ -82,16 +128,56 @@ function QuickAddModal({ date, onClose, organizationId }) {
     <Modal isOpen={!!date} onClose={onClose} title={`Add to ${date || ''}`}>
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
         <FormError message={error?.data?.message} />
-        <TextField id="platform" label="Platform" placeholder="e.g. Instagram" value={form.platform} onChange={handleChange} required />
-        <TextField id="format" label="Format" placeholder="e.g. Reel" value={form.format} onChange={handleChange} required />
-        <TextField id="pillarName" label="Pillar (optional)" value={form.pillarName} onChange={handleChange} />
-        <TextField id="topic" label="Topic" value={form.topic} onChange={handleChange} />
-        <TextField id="objective" label="Objective" placeholder="e.g. Build trust" value={form.objective} onChange={handleChange} />
-        <TextField id="hook" label="Hook" value={form.hook} onChange={handleChange} />
-        <TextField id="cta" label="CTA" placeholder="e.g. Shop now" value={form.cta} onChange={handleChange} />
-        <TextArea id="contentConcept" label="Content concept" rows={2} value={form.contentConcept} onChange={handleChange} />
-        <Button type="submit" isLoading={isLoading} className="w-fit">
-          Add entry
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-gray-500">Platform(s)</label>
+          <div className="flex gap-2">
+            {PLATFORM_OPTIONS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => togglePlatform(p)}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium capitalize transition ${
+                  platforms.includes(p) ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500'
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+          {platforms.length === 0 && <p className="mt-1 text-xs text-danger-500">Select at least one platform.</p>}
+        </div>
+
+        <SelectField
+          id="format"
+          label="Format"
+          options={availableFormats}
+          value={format}
+          onChange={(e) => setFormat(e.target.value)}
+          disabled={platforms.length === 0}
+          required
+        />
+
+        <TextField id="pillarName" label="Pillar (optional)" value={pillarName} onChange={(e) => setPillarName(e.target.value)} />
+        <TextField id="topic" label="Topic" value={topic} onChange={(e) => setTopic(e.target.value)} />
+        <TextField id="objective" label="Objective" placeholder="e.g. Build trust" value={objective} onChange={(e) => setObjective(e.target.value)} />
+        <TextField id="hook" label="Hook" value={hook} onChange={(e) => setHook(e.target.value)} />
+        <TextField id="cta" label="CTA" placeholder="e.g. Shop now" value={cta} onChange={(e) => setCta(e.target.value)} />
+        <TextArea id="contentConcept" label="Content concept" rows={2} value={contentConcept} onChange={(e) => setContentConcept(e.target.value)} />
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-gray-500">Image or video (optional)</label>
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm"
+            onChange={handleFileChange}
+            className="block w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-primary-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary-700"
+          />
+          {mediaFile && <p className="mt-1 text-xs text-gray-400">{mediaFile.name}</p>}
+        </div>
+
+        <Button type="submit" isLoading={isLoading} disabled={platforms.length === 0 || !format} className="w-fit">
+          Add entry{platforms.length > 1 ? ` (${platforms.length} platforms)` : ''}
         </Button>
       </form>
     </Modal>
@@ -128,6 +214,13 @@ function EntryDetailModal({ entry, onClose, organizationId }) {
   return (
     <Modal isOpen={!!entry} onClose={onClose} title={`${entry.platform} · ${entry.format}`}>
       <div className="flex flex-col gap-3">
+        {(() => {
+          const imageUrl = entry.creative?.imageUrl || entry.batchItem?.creative?.imageUrl;
+          const videoUrl = entry.video?.videoUrl || entry.batchItem?.video?.videoUrl;
+          if (imageUrl) return <img src={imageUrl} alt="" className="max-h-64 w-full rounded-xl object-cover" />;
+          if (videoUrl) return <video src={videoUrl} controls className="max-h-64 w-full rounded-xl" />;
+          return null;
+        })()}
         <div className="flex items-center justify-between">
           <p className="text-sm text-gray-400">
             {entry.scheduledDate}
@@ -225,6 +318,323 @@ function EntryDetailModal({ entry, onClose, organizationId }) {
   );
 }
 
+function AutoGenerateModal({ organizationId, onClose }) {
+  const [step, setStep] = useState('form'); // 'form' | 'summary' | 'result'
+  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [endDate, setEndDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 6);
+    return d.toISOString().slice(0, 10);
+  });
+  const [platforms, setPlatforms] = useState(['instagram', 'facebook']);
+  const [productName, setProductName] = useState('');
+  const [accountsByPlatform, setAccountsByPlatform] = useState({});
+  const [batchId, setBatchId] = useState(null);
+  const [result, setResult] = useState(null);
+  const [detailItem, setDetailItem] = useState(null);
+
+  const { data: productsData } = useGetProductsQuery(organizationId, { skip: !organizationId });
+  const { data: accountsData } = useGetSocialAccountsQuery(organizationId, { skip: !organizationId });
+  const [generate, { isLoading: generating, error: generateError }] = useGenerateContentBatchMutation();
+  const [autoSchedule, { isLoading: scheduling, error: scheduleError }] = useAutoScheduleContentBatchMutation();
+  const { data: batchData, isFetching: loadingBatch } = useGetContentBatchQuery({ organizationId, batchId }, { skip: !batchId || step !== 'summary' });
+
+  const productsWithPhotos = (productsData?.products || []).filter((p) => p.images?.length > 0);
+  const socialAccounts = accountsData?.accounts || [];
+  const batch = batchData?.batch;
+
+  const togglePlatform = (p) => setPlatforms((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
+
+  const dayCount = Math.max(1, Math.round((new Date(endDate) - new Date(startDate)) / 86400000) + 1);
+
+  const handleGenerate = async () => {
+    const res = await generate({ organizationId, count: dayCount, platforms, startDate, productName: productName || undefined });
+    if (res.data?.batch) {
+      setBatchId(res.data.batch.id);
+      setStep('summary');
+    }
+  };
+
+  const handleConfirmSchedule = async () => {
+    const res = await autoSchedule({ organizationId, batchId, accountsByPlatform });
+    if (res.data) {
+      setResult(res.data);
+      setStep('result');
+    }
+  };
+
+  return (
+    <Modal isOpen onClose={onClose} title="Generate content automatically" size="xl">
+      {step === 'form' && (
+        <div className="space-y-4">
+          <p className="text-sm text-gray-500">
+            Pick a date range - AI plans, writes, and creates real images for every day, then schedules them all for you.
+            You'll see exactly what was generated before anything goes live.
+          </p>
+          {productsData && productsWithPhotos.length === 0 && (
+            <Notice message="None of your products have photos yet - image generation needs a real photo to work from." />
+          )}
+          <div className="flex flex-wrap gap-3">
+            <div>
+              <label className="text-xs font-medium text-gray-500">From</label>
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="mt-1 block rounded-lg border border-gray-200 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-gray-500">To</label>
+              <input
+                type="date"
+                value={endDate}
+                min={startDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="mt-1 block rounded-lg border border-gray-200 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <p className="text-xs text-gray-400">{dayCount} day{dayCount === 1 ? '' : 's'} of content will be generated.</p>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-gray-500">Platforms</label>
+            <div className="flex gap-2">
+              {PLATFORM_OPTIONS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => togglePlatform(p)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-medium capitalize transition ${
+                    platforms.includes(p) ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="text-xs font-medium text-gray-500">Product</label>
+            <select
+              value={productName}
+              onChange={(e) => setProductName(e.target.value)}
+              className="mt-1 block w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+            >
+              <option value="">Auto-select the best product for each day</option>
+              {productsWithPhotos.map((p) => (
+                <option key={p.id} value={p.name}>Always use: {p.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-gray-500">Post from which account?</label>
+            <div className="flex flex-wrap gap-3">
+              {platforms.map((p) => (
+                <div key={p}>
+                  <label className="text-xs capitalize text-gray-400">{p}</label>
+                  <select
+                    value={accountsByPlatform[p] || ''}
+                    onChange={(e) => setAccountsByPlatform((prev) => ({ ...prev, [p]: e.target.value || undefined }))}
+                    className="mt-1 block rounded-lg border border-gray-200 px-2 py-1.5 text-xs"
+                  >
+                    <option value="">Skip this platform</option>
+                    {socialAccounts.filter((a) => a.platform === p && a.status === 'connected').map((a) => (
+                      <option key={a.id} value={a.id}>{a.accountName}</option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </div>
+          </div>
+          <FormError message={generateError?.data?.message} />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+            <Button type="button" onClick={handleGenerate} isLoading={generating}>Generate {dayCount} day{dayCount === 1 ? '' : 's'}</Button>
+          </div>
+        </div>
+      )}
+
+      {step === 'summary' && !detailItem && (
+        <div className="space-y-4">
+          <p className="text-sm text-gray-500">Here's what was generated. Click any card for the full details. Nothing has gone live yet.</p>
+          {loadingBatch && <Spinner />}
+          {batch && (
+            <div className="grid max-h-[28rem] grid-cols-1 gap-4 overflow-y-auto pr-1 sm:grid-cols-2">
+              {batch.items?.map((item) => {
+                const isReady = item.status === 'ready' && (item.creativeId || item.videoId || item.carouselId);
+                const imageUrl = item.creative?.imageUrl || item.carousel?.coverImageUrl;
+                const videoUrl = item.video?.videoUrl;
+                const caption = item.captions?.[0]?.text;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setDetailItem(item)}
+                    className="overflow-hidden rounded-xl border border-gray-100 bg-white text-left shadow-sm transition hover:border-primary-200 hover:shadow-md"
+                  >
+                    <div className="relative aspect-square bg-gray-50">
+                      {videoUrl ? (
+                        <video src={videoUrl} className="h-full w-full object-cover" muted />
+                      ) : imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={imageUrl} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center px-4 text-center text-xs text-amber-600">
+                          {item.errorMessage || 'No usable content was generated for this day'}
+                        </div>
+                      )}
+                      <span
+                        className={`absolute right-2 top-2 rounded-full px-2 py-0.5 text-xs font-medium shadow-sm ${
+                          isReady ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
+                        }`}
+                      >
+                        {isReady ? 'Ready' : 'Needs attention'}
+                      </span>
+                      {videoUrl && (
+                        <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white">▶ Video</span>
+                      )}
+                      {item.carousel && (
+                        <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white">Carousel</span>
+                      )}
+                    </div>
+                    <div className="p-3">
+                      <p className="text-xs font-medium text-gray-400">{item.calendarEntry?.scheduledDate}</p>
+                      <p className="mt-0.5 truncate text-sm font-semibold text-ink-900">{item.calendarEntry?.topic || 'Untitled'}</p>
+                      {caption && <p className="mt-1 line-clamp-2 text-xs text-gray-500">{caption}</p>}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <FormError message={scheduleError?.data?.message} />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={onClose}>Close without scheduling</Button>
+            <Button type="button" onClick={handleConfirmSchedule} isLoading={scheduling}>Confirm &amp; schedule ready days</Button>
+          </div>
+        </div>
+      )}
+
+      {step === 'summary' && detailItem && (
+        <div className="space-y-4">
+          <button
+            type="button"
+            onClick={() => setDetailItem(null)}
+            className="flex items-center gap-1 text-sm font-medium text-primary-600 hover:underline"
+          >
+            ← Back to all days
+          </button>
+          <div className="max-h-[32rem] overflow-y-auto pr-1">
+            {(() => {
+              const item = detailItem;
+              const isReady = item.status === 'ready' && (item.creativeId || item.videoId || item.carouselId);
+              const imageUrl = item.creative?.imageUrl || item.carousel?.coverImageUrl;
+              const videoUrl = item.video?.videoUrl;
+              return (
+                <div className="space-y-4">
+                  <div className="relative overflow-hidden rounded-xl bg-gray-50">
+                    {videoUrl ? (
+                      <video src={videoUrl} controls className="max-h-72 w-full object-contain" />
+                    ) : imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={imageUrl} alt="" className="max-h-72 w-full object-contain" />
+                    ) : (
+                      <div className="flex h-40 items-center justify-center px-4 text-center text-sm text-amber-600">
+                        {item.errorMessage || 'No usable content was generated for this day'}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-medium text-gray-400">{item.calendarEntry?.scheduledDate} · {item.calendarEntry?.format}</p>
+                      <p className="text-lg font-semibold text-ink-900">{item.calendarEntry?.topic || 'Untitled'}</p>
+                    </div>
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                        isReady ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
+                      }`}
+                    >
+                      {isReady ? 'Ready to schedule' : 'Needs attention'}
+                    </span>
+                  </div>
+
+                  {!isReady && item.errorMessage && (
+                    <Notice message={item.errorMessage} />
+                  )}
+
+                  {item.calendarEntry?.objective && (
+                    <div>
+                      <p className="text-xs font-medium text-gray-400">Objective</p>
+                      <p className="text-sm text-gray-700">{item.calendarEntry.objective}</p>
+                    </div>
+                  )}
+                  {item.hook?.text && (
+                    <div>
+                      <p className="text-xs font-medium text-gray-400">Hook</p>
+                      <p className="text-sm text-gray-700">{item.hook.text}</p>
+                    </div>
+                  )}
+                  {item.calendarEntry?.contentConcept && (
+                    <div>
+                      <p className="text-xs font-medium text-gray-400">Content concept</p>
+                      <p className="text-sm text-gray-700">{item.calendarEntry.contentConcept}</p>
+                    </div>
+                  )}
+
+                  {item.captions?.length > 0 && (
+                    <div>
+                      <p className="mb-1.5 text-xs font-medium text-gray-400">Caption(s)</p>
+                      <div className="space-y-2">
+                        {item.captions.map((c) => (
+                          <div key={c.id} className="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                            <p className="mb-1 text-xs font-medium capitalize text-gray-500">{c.platform}</p>
+                            <p className="whitespace-pre-wrap text-sm text-gray-700">{c.text}</p>
+                            {c.hashtags?.length > 0 && (
+                              <p className="mt-1.5 text-xs text-primary-600">{c.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`)).join(' ')}</p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {item.calendarEntry?.bestTime && (
+                    <p className="text-xs text-gray-400">Suggested time: {item.calendarEntry.bestTime}</p>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+          <div className="flex justify-end pt-2">
+            <Button type="button" variant="secondary" onClick={() => setDetailItem(null)}>Back to all days</Button>
+          </div>
+        </div>
+      )}
+
+      {step === 'result' && result && (
+        <div className="space-y-4">
+          <Notice message={`${result.scheduled.length} day(s) scheduled successfully.${result.skipped.length ? ` ${result.skipped.length} day(s) need attention.` : ''}`} />
+          {result.skipped.length > 0 && (
+            <div className="max-h-56 space-y-2 overflow-y-auto">
+              {result.skipped.map((s) => (
+                <div key={s.itemId} className="rounded-lg border border-amber-100 bg-amber-50 p-3 text-sm">
+                  <p className="font-medium text-ink-900">{s.date} - {s.topic || 'Untitled'}</p>
+                  <p className="mt-1 text-xs text-amber-700">{s.reason}</p>
+                </div>
+              ))}
+              <p className="text-xs text-gray-400">These days are saved as drafts - use "Generate manually" above to fix and schedule them individually.</p>
+            </div>
+          )}
+          <div className="flex justify-end pt-2">
+            <Button type="button" onClick={onClose}>Done</Button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export default function ContentCalendarPage() {
   const { isLoading: authLoading } = useAuthGuard();
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
@@ -235,6 +645,7 @@ export default function ContentCalendarPage() {
   const [viewMonth, setViewMonth] = useState(today.getMonth());
   const [quickAddDate, setQuickAddDate] = useState(null);
   const [selectedEntry, setSelectedEntry] = useState(null);
+  const [showAutoGenerate, setShowAutoGenerate] = useState(false);
 
   const { data, isLoading: entriesLoading } = useGetCalendarEntriesQuery(activeOrganizationId, {
     skip: !activeOrganizationId,
@@ -310,17 +721,23 @@ export default function ContentCalendarPage() {
     <AppLayout>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Content calendar</h1>
-          <p className="mt-1 text-base text-gray-500">A view of what's planned and generated across dates. Drag any entry to reschedule it.</p>
+          <h1 className="font-display text-2xl font-bold text-ink-900">AI Content Generator</h1>
+          <p className="mt-1 text-base text-gray-500">Plan, generate, and schedule your content here. Drag any entry on the calendar below to reschedule it.</p>
         </div>
-        <Link
-          href="/content-batches"
-          className="rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600"
-        >
-          Generate with AI Content Generator
-        </Link>
+        <div className="flex gap-2">
+          <Link
+            href="/content-batches"
+            className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-ink-900 hover:bg-gray-50"
+          >
+            Generate manually
+          </Link>
+          <Button type="button" onClick={() => setShowAutoGenerate(true)} className="flex items-center gap-1.5">
+            Generate automatically
+          </Button>
+        </div>
       </div>
-      <Notice message="Generating new content now happens in the AI Content Generator — it plans the days and produces the real hook, caption, and creative together. This calendar shows everything that's been planned, whichever tool it came from." />
+      <Notice message="Automatic picks a date range and schedules everything for you. Manual takes you to the same generator, one day at a time, so you can review and schedule each post yourself." />
+      {showAutoGenerate && <AutoGenerateModal organizationId={activeOrganizationId} onClose={() => setShowAutoGenerate(false)} />}
 
       <div className="mt-6 flex items-center justify-between rounded-2xl bg-white p-4 shadow-sm">
         <div className="flex items-center gap-2">

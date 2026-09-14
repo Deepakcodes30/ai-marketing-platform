@@ -15,6 +15,8 @@ module.exports = (sequelize, DataTypes) => {
       contentConcept: { type: DataTypes.TEXT, allowNull: true, field: 'content_concept' },
       hashtags: { type: DataTypes.JSON, allowNull: true },
       bestTime: { type: DataTypes.STRING, allowNull: true, field: 'best_time' },
+      creativeId: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_id' },
+      videoId: { type: DataTypes.INTEGER, allowNull: true, field: 'video_id' },
       status: {
         type: DataTypes.ENUM('planned', 'published', 'skipped'),
         allowNull: false,

@@ -1,15 +1,64 @@
 const { CalendarEntry, ContentBatchItem, Hook, Caption, Creative, Video, Carousel } = require('../models');
 const { Op } = require('sequelize');
 const { assertMembership } = require('./organizationAccess.service');
+const { isVideoMimeType } = require('../middlewares/upload.middleware');
+const storage = require('./storage');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
-const createEntry = async (organizationId, userId, data) => {
+// A manually uploaded file becomes a real, completed Creative or Video
+// record - the same records AI generation produces - so a manual entry
+// can flow through exactly the same later steps (preview, scheduling)
+// as an AI-generated one, rather than being a second, incompatible kind
+// of media reference.
+const uploadEntryMedia = async (organizationId, file) => {
+  const isVideo = isVideoMimeType(file.mimetype);
+  const ext = file.mimetype.split('/')[1] || 'bin';
+  const { url } = await storage.saveFile(file.buffer, {
+    folder: 'calendar-entries',
+    filename: `manual-${Date.now()}.${ext}`,
+  });
+  if (isVideo) {
+    const video = await Video.create({ organizationId, videoUrl: url, source: 'manual', status: 'completed' });
+    return { creativeId: null, videoId: video.id };
+  }
+  const creative = await Creative.create({
+    organizationId,
+    creativeType: 'social_post',
+    prompt: 'Manually uploaded',
+    aspectRatio: 'original',
+    imageUrl: url,
+    reviewed: true,
+    status: 'completed',
+  });
+  return { creativeId: creative.id, videoId: null };
+};
+
+const createEntry = async (organizationId, userId, data, file) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const source = data.source || 'manual';
   const approvalStatus = data.approvalStatus || (source === 'ai_generated' ? 'pending' : 'approved');
-  return CalendarEntry.create({ ...data, organizationId, source, approvalStatus });
+
+  const media = file ? await uploadEntryMedia(organizationId, file) : {};
+
+  // Multiple platforms in one submission create one real entry per
+  // platform, sharing the same uploaded media - each platform gets its
+  // own real, independently schedulable record, matching how every
+  // other multi-platform flow in this app already works (one Caption
+  // per platform under a single generated item).
+  const { platforms, platform, ...rest } = data;
+  const targetPlatforms = platforms?.length ? platforms : [platform];
+  if (!targetPlatforms.length || !targetPlatforms[0]) {
+    throw new AppError('At least one platform is required.', 400, 'VALIDATION_ERROR');
+  }
+
+  const created = await Promise.all(
+    targetPlatforms.map((p) =>
+      CalendarEntry.create({ ...rest, platform: p, ...media, organizationId, source, approvalStatus })
+    )
+  );
+  return targetPlatforms.length === 1 ? created[0] : created;
 };
 
 const listEntries = async (organizationId, userId, { from, to } = {}) => {
@@ -35,6 +84,8 @@ const listEntries = async (organizationId, userId, { from, to } = {}) => {
           { model: Carousel, as: 'carousel' },
         ],
       },
+      { model: Creative, as: 'creative' },
+      { model: Video, as: 'video' },
     ],
   });
 };

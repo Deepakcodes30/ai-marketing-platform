@@ -76,6 +76,14 @@ export const contentBatchApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['ContentBatch'],
     }),
+    autoScheduleContentBatch: builder.mutation({
+      query: ({ organizationId, batchId, ...body }) => ({
+        url: `/organizations/${organizationId}/content-batches/${batchId}/auto-schedule`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['ContentBatch'],
+    }),
   }),
 });
 
@@ -91,4 +99,5 @@ export const {
   useSwitchBatchItemContentTypeMutation,
   useRegenerateBatchItemAudioMutation,
   useApproveBatchItemMutation,
+  useAutoScheduleContentBatchMutation,
 } = contentBatchApi;

@@ -4,6 +4,7 @@ const authenticate = require('../middlewares/authenticate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
+const { uploadSocialMedia } = require('../middlewares/upload.middleware');
 const {
   createEntrySchema,
   updateEntrySchema,
@@ -16,8 +17,30 @@ const router = express.Router();
 
 router.use(authenticate); // every route below this line is a protected route
 
+// multipart/form-data can't carry a real array, so a multi-platform
+// selection arrives as a JSON string in the same field - parsed here,
+// before validation runs, so Joi sees a real array rather than rejecting
+// a raw string.
+const parsePlatformsField = (req, res, next) => {
+  if (typeof req.body.platforms === 'string') {
+    try {
+      req.body.platforms = JSON.parse(req.body.platforms);
+    } catch {
+      req.body.platforms = [req.body.platforms];
+    }
+  }
+  next();
+};
+
 router.get('/:organizationId/calendar-entries', requireFeature('content_calendar'), controller.list);
-router.post('/:organizationId/calendar-entries', requireFeature('content_calendar'), validate(createEntrySchema), controller.create);
+router.post(
+  '/:organizationId/calendar-entries',
+  requireFeature('content_calendar'),
+  uploadSocialMedia('media'),
+  parsePlatformsField,
+  validate(createEntrySchema),
+  controller.create
+);
 
 router.post('/:organizationId/calendar-entries/generate', requireFeature('content_calendar'),
   aiRateLimiter,

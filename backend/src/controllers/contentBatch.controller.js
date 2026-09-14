@@ -57,4 +57,9 @@ const approveAndSchedule = catchAsync(async (req, res) => {
   return success(res, result);
 });
 
-module.exports = { generate, list, getOne, regenerateHook, regenerateCaptions, regenerateCreative, regenerateVideo, regenerateCarousel, switchContentType, regenerateAudio, approveAndSchedule };
+const autoSchedule = catchAsync(async (req, res) => {
+  const result = await service.autoScheduleBatch(req.params.organizationId, req.user.id, req.params.batchId, req.body);
+  return success(res, result);
+});
+
+module.exports = { generate, list, getOne, regenerateHook, regenerateCaptions, regenerateCreative, regenerateVideo, regenerateCarousel, switchContentType, regenerateAudio, approveAndSchedule, autoSchedule };

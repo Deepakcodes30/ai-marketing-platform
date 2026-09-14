@@ -44,7 +44,7 @@ const PRIMARY_GROUPS = [
     label: 'Social Media',
     icon: Share2,
     items: [
-      { href: '/content-batches', label: 'AI Content Generator' },
+      { href: '/content-calendar', label: 'AI Content Generator' },
       { href: '/social-accounts', label: 'Connected Accounts' },
       { href: '/scheduler', label: 'Scheduler' },
       { href: '/inbox', label: 'Inbox' },
@@ -85,7 +85,6 @@ const COLLAPSIBLE_GROUPS = [
     label: 'Creative Tools',
     icon: Sparkles,
     items: [
-      { href: '/content-calendar', label: 'Content Calendar' },
       { type: 'divider', label: 'Manual, one-at-a-time tools' },
       { href: '/hooks', label: 'Hooks' },
       { href: '/captions', label: 'Captions' },

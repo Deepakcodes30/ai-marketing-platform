@@ -638,6 +638,89 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
   return { item, createdPosts };
 };
 
+// Parses the AI's free-text "best time to post" suggestion (e.g. "7pm",
+// "7:30 AM", "Best time: 9am", "Evening") into real hours/minutes. This
+// field was never given a structured format - it's genuine natural
+// language - so this deliberately stays permissive about the input and
+// always returns something usable rather than throwing, since a single
+// unparseable suggestion should never be able to derail scheduling a
+// whole day's content.
+const DEFAULT_AUTO_SCHEDULE_HOUR = 10; // a safe, universally reasonable mid-morning fallback
+const parseBestTime = (bestTime) => {
+  if (typeof bestTime !== 'string') return { hours: DEFAULT_AUTO_SCHEDULE_HOUR, minutes: 0 };
+  const match = bestTime.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
+  if (!match) return { hours: DEFAULT_AUTO_SCHEDULE_HOUR, minutes: 0 };
+  let hours = parseInt(match[1], 10);
+  const minutes = match[2] ? parseInt(match[2], 10) : 0;
+  const meridiem = match[3]?.toLowerCase();
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return { hours: DEFAULT_AUTO_SCHEDULE_HOUR, minutes: 0 };
+  if (meridiem === 'pm' && hours < 12) hours += 12;
+  if (meridiem === 'am' && hours === 12) hours = 0;
+  return { hours, minutes };
+};
+
+// The core of the "fully automatic" flow: takes every item in a batch
+// that's genuinely ready - not just "status: ready" (which the item
+// reaches even when its actual image/video/carousel failed to
+// generate), but actually carrying a real, postable asset - and
+// schedules it for real, using the calendar entry's own date and the
+// AI's suggested best time. Anything that isn't genuinely ready is
+// skipped with a clear, specific reason rather than silently dropped
+// or allowed to block the rest of the batch - a handful of bad days
+// should never cost the person every other day that worked correctly.
+const autoScheduleBatch = async (organizationId, userId, batchId, { accountsByPlatform }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const batch = await ContentBatch.findOne({
+    where: { id: batchId, organizationId },
+    include: [
+      {
+        model: ContentBatchItem,
+        as: 'items',
+        include: [{ model: CalendarEntry, as: 'calendarEntry' }, { model: Caption, as: 'captions' }],
+      },
+    ],
+  });
+  if (!batch) throw new AppError('Batch not found.', 404, 'NOT_FOUND');
+
+  const scheduled = [];
+  const skipped = [];
+
+  for (const item of batch.items) {
+    const hasRealAsset = !!(item.creativeId || item.videoId || item.carouselId);
+    if (item.status !== 'ready' || !hasRealAsset) {
+      skipped.push({
+        itemId: item.id,
+        date: item.calendarEntry?.scheduledDate || null,
+        topic: item.calendarEntry?.topic || null,
+        reason: item.errorMessage || 'This day did not finish generating usable content.',
+      });
+      continue;
+    }
+    try {
+      const { hours, minutes } = parseBestTime(item.calendarEntry?.bestTime);
+      const scheduledAt = new Date(item.calendarEntry.scheduledDate);
+      scheduledAt.setHours(hours, minutes, 0, 0);
+      const { createdPosts } = await approveAndSchedule(organizationId, userId, item.id, {
+        scheduledAt: scheduledAt.toISOString(),
+        accountsByPlatform,
+      });
+      scheduled.push({ itemId: item.id, date: item.calendarEntry?.scheduledDate, postCount: createdPosts.length });
+    } catch (err) {
+      // A real, specific scheduling failure (e.g. no connected account
+      // for that platform) - still shouldn't block the rest of the
+      // batch, but the person needs to know exactly which day and why.
+      skipped.push({
+        itemId: item.id,
+        date: item.calendarEntry?.scheduledDate || null,
+        topic: item.calendarEntry?.topic || null,
+        reason: err.message || 'Scheduling failed for this day.',
+      });
+    }
+  }
+
+  return { scheduled, skipped };
+};
+
 module.exports = {
   generateBatch,
   getBatch,
@@ -650,4 +733,5 @@ module.exports = {
   switchContentType,
   regenerateAudioSuggestion,
   approveAndSchedule,
+  autoScheduleBatch,
 };
