@@ -51,10 +51,15 @@ const planVideoDecision = async (topic, format, contentConcept, availableProduct
     console.log('[DIAGNOSTIC] availableProducts.length:', availableProducts.length);
     console.log('[DIAGNOSTIC] availableProducts names:', availableProducts.map((p) => p.name));
     console.log('[DIAGNOSTIC] Full prompt sent to AI:', `Topic: ${topic}\nFormat: ${format}\nContent: ${contentConcept || ''}${productContext}`);
+    // Scales with catalogue size rather than a single fixed number - a
+    // large product list needs real room to reason through every option
+    // plus produce the full JSON response, and a fixed budget generous
+    // enough for 5 products could still be too tight for 20.
+    const dynamicMaxTokens = 600 + availableProducts.length * 150;
     const raw = await aiProvider.generateText({
       system: VIDEO_PLAN_SYSTEM_PROMPT,
       prompt: `Topic: ${topic}\nFormat: ${format}\nContent: ${contentConcept || ''}${productContext}`,
-      maxTokens: 400,
+      maxTokens: dynamicMaxTokens,
     });
     console.log('[DIAGNOSTIC] RAW AI response (exact, unmodified):', JSON.stringify(raw));
     const parsed = parseAiJson(raw) || {};
