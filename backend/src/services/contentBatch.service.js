@@ -40,47 +40,82 @@ const VALID_VIDEO_STYLES_FOR_PLAN = ['ugc', 'cinematic', 'voiceover'];
 // than asking the model to re-decide something already decided.
 const isCarouselFormat = (format) => typeof format === 'string' && format.toLowerCase().includes('carousel');
 
+// Simple, deterministic, non-AI fallback used only if the real AI
+// decision genuinely fails twice in a row (network issue, repeated
+// safety block, anything). Picks whichever candidate shares the most
+// keyword overlap with the topic/content, falling back to the first
+// candidate if nothing overlaps at all. This is a deliberately modest
+// heuristic - the point isn't to match the AI's judgment, it's to
+// guarantee the item still gets grounded in a REAL product rather than
+// silently ending up with none purely because of an AI-side hiccup.
+const keywordFallbackProductMatch = (topic, format, contentConcept, availableProducts) => {
+  if (!availableProducts.length) return null;
+  const haystack = `${topic} ${format} ${contentConcept || ''}`.toLowerCase();
+  const scored = availableProducts.map((p) => {
+    const words = `${p.name} ${p.category || ''} ${p.usp || ''} ${p.targetAudience || ''}`
+      .toLowerCase()
+      .split(/\W+/)
+      .filter((w) => w.length > 3);
+    const score = words.filter((w) => haystack.includes(w)).length;
+    return { product: p, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0].product.name;
+};
+
+const requestVideoPlan = async (topic, format, contentConcept, availableProducts, maxTokens) => {
+  const productContext = availableProducts.length
+    ? `\n\nReal available products (pick the best match, or null if none genuinely fit):\n${availableProducts
+        .map((p) => `- ${p.name}${p.category ? ` (${p.category})` : ''}${p.usp ? `: ${p.usp}` : ''}${p.targetAudience ? ` - for ${p.targetAudience}` : ''}`)
+        .join('\n')}`
+    : '';
+  const raw = await aiProvider.generateText({
+    system: VIDEO_PLAN_SYSTEM_PROMPT,
+    prompt: `Topic: ${topic}\nFormat: ${format}\nContent: ${contentConcept || ''}${productContext}`,
+    maxTokens,
+  });
+  const parsed = parseAiJson(raw) || {};
+  if (!Object.keys(parsed).length) {
+    throw new Error(`Response could not be parsed as JSON (raw: ${raw.slice(0, 200)})`);
+  }
+  const normalize = (s) => (typeof s === 'string' ? s.trim().toLowerCase() : '');
+  const matchedProduct = availableProducts.find((p) => normalize(p.name) === normalize(parsed.bestProductName));
+  // A non-null name that matches nothing real is very likely a typo or
+  // hallucination, not a deliberate "none fit" decision (that would be
+  // an explicit null) - worth retrying/falling back rather than
+  // silently discarding what was clearly an attempt to pick something.
+  if (parsed.bestProductName != null && !matchedProduct) {
+    throw new Error(`AI named a product that doesn't match any real product in the catalogue: "${parsed.bestProductName}"`);
+  }
+  return {
+    isVideoFormat: parsed.isVideoFormat === true && VALID_VIDEO_STYLES_FOR_PLAN.includes(parsed.videoStyle),
+    videoStyle: VALID_VIDEO_STYLES_FOR_PLAN.includes(parsed.videoStyle) ? parsed.videoStyle : null,
+    audioSuggestion: parsed.audioSuggestion || null,
+    bestProductName: matchedProduct?.name || null,
+  };
+};
+
 const planVideoDecision = async (topic, format, contentConcept, availableProducts = []) => {
+  // Scales with catalogue size - a large product list needs real room
+  // to reason through every option plus produce the full JSON response.
+  const baseMaxTokens = 600 + availableProducts.length * 150;
   try {
-    const productContext = availableProducts.length
-      ? `\n\nReal available products (pick the best match, or null if none genuinely fit):\n${availableProducts
-          .map((p) => `- ${p.name}${p.category ? ` (${p.category})` : ''}${p.usp ? `: ${p.usp}` : ''}${p.targetAudience ? ` - for ${p.targetAudience}` : ''}`)
-          .join('\n')}`
-      : '';
-    console.log('[DIAGNOSTIC] ===== planVideoDecision called =====');
-    console.log('[DIAGNOSTIC] availableProducts.length:', availableProducts.length);
-    console.log('[DIAGNOSTIC] availableProducts names:', availableProducts.map((p) => p.name));
-    console.log('[DIAGNOSTIC] Full prompt sent to AI:', `Topic: ${topic}\nFormat: ${format}\nContent: ${contentConcept || ''}${productContext}`);
-    // Scales with catalogue size rather than a single fixed number - a
-    // large product list needs real room to reason through every option
-    // plus produce the full JSON response, and a fixed budget generous
-    // enough for 5 products could still be too tight for 20.
-    const dynamicMaxTokens = 600 + availableProducts.length * 150;
-    const raw = await aiProvider.generateText({
-      system: VIDEO_PLAN_SYSTEM_PROMPT,
-      prompt: `Topic: ${topic}\nFormat: ${format}\nContent: ${contentConcept || ''}${productContext}`,
-      maxTokens: dynamicMaxTokens,
-    });
-    console.log('[DIAGNOSTIC] RAW AI response (exact, unmodified):', JSON.stringify(raw));
-    const parsed = parseAiJson(raw) || {};
-    console.log('[DIAGNOSTIC] Parsed result:', JSON.stringify(parsed));
-    if (!Object.keys(parsed).length && raw) {
-      console.error(`[contentBatch] video plan response could not be parsed as JSON (this is different from the AI genuinely declining a product match) - raw response: ${raw}`);
+    return await requestVideoPlan(topic, format, contentConcept, availableProducts, baseMaxTokens);
+  } catch (firstErr) {
+    console.error('[contentBatch] video plan decision failed on first attempt, retrying with a larger token budget:', firstErr.message);
+    try {
+      // Double the budget on retry - covers both a transient issue and
+      // a genuine MAX_TOKENS cutoff that the base estimate undershot.
+      return await requestVideoPlan(topic, format, contentConcept, availableProducts, baseMaxTokens * 2);
+    } catch (secondErr) {
+      console.error('[contentBatch] video plan decision failed again on retry - falling back to keyword matching so the item still gets a real product:', secondErr.message);
+      return {
+        isVideoFormat: false,
+        videoStyle: null,
+        audioSuggestion: null,
+        bestProductName: keywordFallbackProductMatch(topic, format, contentConcept, availableProducts),
+      };
     }
-    const normalize = (s) => (typeof s === 'string' ? s.trim().toLowerCase() : '');
-    const matchedProduct = availableProducts.find((p) => normalize(p.name) === normalize(parsed.bestProductName));
-    console.log('[DIAGNOSTIC] parsed.bestProductName:', JSON.stringify(parsed.bestProductName), '| matchedProduct:', matchedProduct?.name || 'NONE');
-    console.log('[DIAGNOSTIC] ===== end planVideoDecision =====');
-    return {
-      isVideoFormat: parsed.isVideoFormat === true && VALID_VIDEO_STYLES_FOR_PLAN.includes(parsed.videoStyle),
-      videoStyle: VALID_VIDEO_STYLES_FOR_PLAN.includes(parsed.videoStyle) ? parsed.videoStyle : null,
-      audioSuggestion: parsed.audioSuggestion || null,
-      bestProductName: matchedProduct?.name || null,
-    };
-  } catch (err) {
-    console.error('[DIAGNOSTIC] planVideoDecision THREW AN EXCEPTION (not a parse issue - a real error occurred):', err.message);
-    console.error('[DIAGNOSTIC] Full error:', err);
-    return { isVideoFormat: false, videoStyle: null, audioSuggestion: null, bestProductName: null }; // non-critical - falls back to a static image, matching the existing safe default
   }
 };
 
@@ -174,13 +209,11 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
     // "none genuinely relate" even when a single-product business would
     // reasonably want that product featured regardless.
     const candidateProducts = productName ? [] : availableProducts;
-    console.log(`[DIAGNOSTIC] generateBatchItem - explicit productName: ${JSON.stringify(productName)} | availableProducts passed in: ${availableProducts.length} (${availableProducts.map((p) => p.name).join(', ')}) | candidateProducts.length: ${candidateProducts.length}`);
     const videoPlan =
       candidateProducts.length === 1
         ? await planVideoDecision(entry.topic, entry.format, entry.contentConcept, []).then((p) => ({ ...p, bestProductName: candidateProducts[0].name }))
         : await planVideoDecision(entry.topic, entry.format, entry.contentConcept, candidateProducts);
     const resolvedEntryProductName = productName || videoPlan.bestProductName;
-    console.log(`[DIAGNOSTIC] generateBatchItem - final resolvedEntryProductName: ${JSON.stringify(resolvedEntryProductName)}`);
 
     let creativeId = null;
     let videoId = null;

@@ -92,6 +92,46 @@ Respond with ONLY a JSON object matching exactly this shape:
 // for a campaign's shape (one goal description, not a day-by-day topic).
 // An explicit product still wins outright; this only runs when the
 // caller genuinely didn't pick one.
+// Same modest, deterministic fallback as Content Batch Generator's
+// identical mechanism - only used if the real AI decision genuinely
+// fails twice in a row, so a campaign creative generation never ends up
+// with no product purely because of a transient AI issue.
+const keywordFallbackProductMatchForCampaign = (goalDescription, products) => {
+  if (!products.length) return null;
+  const haystack = goalDescription.toLowerCase();
+  const scored = products.map((p) => {
+    const words = `${p.name} ${p.category || ''} ${p.usp || ''} ${p.targetAudience || ''}`
+      .toLowerCase()
+      .split(/\W+/)
+      .filter((w) => w.length > 3);
+    const score = words.filter((w) => haystack.includes(w)).length;
+    return { product: p, score };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  return scored[0].product.name;
+};
+
+const requestCampaignProductMatch = async (goalDescription, products, maxTokens) => {
+  const raw = await aiProvider.generateText({
+    system:
+      'You are deciding which ONE real product from a catalogue is the genuine best fit for an ad campaign\'s goal. Base this on the actual goal description, not just the first or most popular product. Prefer picking the most reasonably-relevant product over declining - a real product photo makes a campaign more effective than a generic one even when the connection isn\'t hyper-literal. Only decline with null when the goal is genuinely unrelated to everything in the catalogue. Respond with ONLY a JSON object: {"bestProductName": "string" | null}',
+    prompt: `Campaign goal: ${goalDescription}\n\nReal available products:\n${products
+      .map((p) => `- ${p.name}${p.category ? ` (${p.category})` : ''}${p.usp ? `: ${p.usp}` : ''}${p.targetAudience ? ` - for ${p.targetAudience}` : ''}`)
+      .join('\n')}`,
+    maxTokens,
+  });
+  const parsed = parseAiJson(raw) || {};
+  if (!Object.keys(parsed).length) {
+    throw new Error(`Response could not be parsed as JSON (raw: ${raw.slice(0, 200)})`);
+  }
+  const normalize = (s) => (typeof s === 'string' ? s.trim().toLowerCase() : '');
+  const matchedProduct = products.find((p) => normalize(p.name) === normalize(parsed.bestProductName));
+  if (parsed.bestProductName != null && !matchedProduct) {
+    throw new Error(`AI named a product that doesn't match any real product in the catalogue: "${parsed.bestProductName}"`);
+  }
+  return matchedProduct?.name || null;
+};
+
 const resolveBestProductForCampaign = async (organizationId, goalDescription) => {
   const products = await Product.findAll({
     where: { organizationId },
@@ -106,22 +146,17 @@ const resolveBestProductForCampaign = async (organizationId, goalDescription) =>
   // happens to mention it.
   if (products.length === 1) return products[0].name;
 
+  const baseMaxTokens = 300 + products.length * 100;
   try {
-    const raw = await aiProvider.generateText({
-      system:
-        'You are deciding which ONE real product from a catalogue is the genuine best fit for an ad campaign\'s goal. Base this on the actual goal description, not just the first or most popular product. Prefer picking the most reasonably-relevant product over declining - a real product photo makes a campaign more effective than a generic one even when the connection isn\'t hyper-literal. Only decline with null when the goal is genuinely unrelated to everything in the catalogue. Respond with ONLY a JSON object: {"bestProductName": "string" | null}',
-      prompt: `Campaign goal: ${goalDescription}\n\nReal available products:\n${products
-        .map((p) => `- ${p.name}${p.category ? ` (${p.category})` : ''}${p.usp ? `: ${p.usp}` : ''}${p.targetAudience ? ` - for ${p.targetAudience}` : ''}`)
-        .join('\n')}`,
-      maxTokens: 100,
-    });
-    const parsed = parseAiJson(raw) || {};
-    const normalize = (s) => (typeof s === 'string' ? s.trim().toLowerCase() : '');
-    const matchedProduct = products.find((p) => normalize(p.name) === normalize(parsed.bestProductName));
-    return matchedProduct?.name || null;
-  } catch (err) {
-    console.error('[campaignBuilder] product auto-select failed:', err.message);
-    return null;
+    return await requestCampaignProductMatch(goalDescription, products, baseMaxTokens);
+  } catch (firstErr) {
+    console.error('[campaignBuilder] product auto-select failed on first attempt, retrying with a larger token budget:', firstErr.message);
+    try {
+      return await requestCampaignProductMatch(goalDescription, products, baseMaxTokens * 2);
+    } catch (secondErr) {
+      console.error('[campaignBuilder] product auto-select failed again on retry - falling back to keyword matching:', secondErr.message);
+      return keywordFallbackProductMatchForCampaign(goalDescription, products);
+    }
   }
 };
 
