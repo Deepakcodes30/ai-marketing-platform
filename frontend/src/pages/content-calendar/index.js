@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useSelector } from 'react-redux';
 import Link from 'next/link';
 import {
@@ -81,7 +81,18 @@ function QuickAddModal({ date, onClose, organizationId }) {
   const [cta, setCta] = useState('');
   const [contentConcept, setContentConcept] = useState('');
   const [mediaFile, setMediaFile] = useState(null);
+  const [mediaPreviewUrl, setMediaPreviewUrl] = useState(null);
   const [createEntry, { isLoading, error }] = useCreateCalendarEntryMutation();
+
+  useEffect(() => {
+    if (!mediaFile) {
+      setMediaPreviewUrl(null);
+      return undefined;
+    }
+    const url = URL.createObjectURL(mediaFile);
+    setMediaPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [mediaFile]);
 
   // Only offer formats that make sense for whichever platform(s) are
   // actually selected - the union across all of them, so a format valid
@@ -174,7 +185,26 @@ function QuickAddModal({ date, onClose, organizationId }) {
             onChange={handleFileChange}
             className="block w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-primary-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary-700"
           />
-          {mediaFile && <p className="mt-1 text-xs text-gray-400">{mediaFile.name}</p>}
+          {mediaFile && (
+            <div className="mt-2 flex items-center gap-3">
+              {mediaFile.type.startsWith('video/') ? (
+                <video src={mediaPreviewUrl} className="h-16 w-16 rounded-lg object-cover" muted />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={mediaPreviewUrl} alt="" className="h-16 w-16 rounded-lg object-cover" />
+              )}
+              <div>
+                <p className="text-xs text-gray-500">{mediaFile.name}</p>
+                <button
+                  type="button"
+                  onClick={() => setMediaFile(null)}
+                  className="text-xs font-medium text-danger-500 hover:underline"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <Button type="submit" isLoading={isLoading} disabled={platforms.length === 0 || !format} className="w-fit">
@@ -213,7 +243,7 @@ function EntryDetailModal({ entry, onClose, organizationId }) {
   const handleRegenerate = () => regenerateEntry({ organizationId, entryId: entry.id });
 
   return (
-    <Modal isOpen={!!entry} onClose={onClose} title={`${entry.platform} · ${entry.format}`}>
+    <Modal isOpen={!!entry} onClose={onClose} title={`${entry.platform} · ${entry.format}`} size="xl">
       <div className="flex flex-col gap-3">
         {(() => {
           const imageUrl = entry.creative?.imageUrl || entry.batchItem?.creative?.imageUrl;
@@ -343,6 +373,11 @@ function AutoGenerateModal({ organizationId, onClose }) {
   const productsWithPhotos = (productsData?.products || []).filter((p) => p.images?.length > 0);
   const socialAccounts = accountsData?.accounts || [];
   const batch = batchData?.batch;
+  const readyCount = batch?.items?.filter((item) => item.status === 'ready' && (item.creativeId || item.videoId || item.carouselId)).length || 0;
+
+  useEffect(() => {
+    if (new Date(endDate) < new Date(startDate)) setEndDate(startDate);
+  }, [startDate, endDate]);
 
   const togglePlatform = (p) => setPlatforms((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
 
@@ -381,6 +416,7 @@ function AutoGenerateModal({ organizationId, onClose }) {
               <input
                 type="date"
                 value={startDate}
+                min={new Date().toISOString().slice(0, 10)}
                 onChange={(e) => setStartDate(e.target.value)}
                 className="mt-1 block rounded-lg border border-gray-200 px-3 py-2 text-sm"
               />
@@ -511,7 +547,9 @@ function AutoGenerateModal({ organizationId, onClose }) {
           <FormError message={scheduleError?.data?.message} />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={onClose}>Close without scheduling</Button>
-            <Button type="button" onClick={handleConfirmSchedule} isLoading={scheduling}>Confirm &amp; schedule ready days</Button>
+            <Button type="button" onClick={handleConfirmSchedule} isLoading={scheduling} disabled={readyCount === 0}>
+              {readyCount === 0 ? 'Nothing ready to schedule' : `Confirm & schedule ${readyCount} ready day${readyCount === 1 ? '' : 's'}`}
+            </Button>
           </div>
         </div>
       )}
