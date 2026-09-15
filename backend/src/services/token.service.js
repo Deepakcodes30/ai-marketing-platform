@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { RefreshToken } = require('../models');
+const { RefreshToken, sequelize } = require('../models');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../utils/jwt.util');
 const env = require('../config/env');
 
@@ -36,18 +36,25 @@ const rotateRefreshToken = async (rawRefreshToken) => {
   const payload = verifyRefreshToken(rawRefreshToken); // throws if invalid/expired
   const tokenHash = hashRefreshToken(rawRefreshToken);
 
-  const existing = await RefreshToken.findOne({
-    where: { userId: payload.sub, tokenHash, revokedAt: null },
+  return sequelize.transaction(async (transaction) => {
+    // Row-level lock: a second concurrent call for the same token
+    // genuinely blocks here until this transaction commits, rather than
+    // both reading "not yet revoked" and both succeeding.
+    const existing = await RefreshToken.findOne({
+      where: { userId: payload.sub, tokenHash, revokedAt: null },
+      lock: transaction.LOCK.UPDATE,
+      transaction,
+    });
+
+    if (!existing || existing.expiresAt < new Date()) {
+      throw new Error('INVALID_REFRESH_TOKEN');
+    }
+
+    existing.revokedAt = new Date();
+    await existing.save({ transaction });
+
+    return payload.sub;
   });
-
-  if (!existing || existing.expiresAt < new Date()) {
-    throw new Error('INVALID_REFRESH_TOKEN');
-  }
-
-  existing.revokedAt = new Date();
-  await existing.save();
-
-  return payload.sub;
 };
 
 const revokeRefreshToken = async (rawRefreshToken) => {

@@ -83,6 +83,13 @@ const createPost = async (organizationId, userId, data, files) => {
   const account = await SocialAccount.findOne({ where: { id: data.socialAccountId, organizationId } });
   if (!account) throw new AppError('Connected account not found.', 404, 'NOT_FOUND');
 
+  let calendarEntryId = null;
+  if (data.calendarEntryId) {
+    const entry = await CalendarEntry.findOne({ where: { id: data.calendarEntryId, organizationId } });
+    if (!entry) throw new AppError('Calendar entry not found.', 404, 'NOT_FOUND');
+    calendarEntryId = entry.id;
+  }
+
   let mediaUrls;
   let mediaType;
   if (data.sourceType && data.sourceId) {
@@ -100,7 +107,7 @@ const createPost = async (organizationId, userId, data, files) => {
   const post = await SocialPost.create({
     organizationId,
     socialAccountId: account.id,
-    calendarEntryId: data.calendarEntryId || null,
+    calendarEntryId,
     platform: account.platform,
     caption: data.caption || null,
     mediaUrls,
@@ -108,7 +115,7 @@ const createPost = async (organizationId, userId, data, files) => {
     scheduledAt: data.scheduledAt || null,
     status: data.scheduledAt ? 'scheduled' : 'draft',
     createdByUserId: userId,
-    source: data.calendarEntryId ? 'from_calendar' : 'manual',
+    source: calendarEntryId ? 'from_calendar' : 'manual',
   });
   return post;
 };
@@ -214,7 +221,7 @@ const approvePost = async (organizationId, userId, postId) => {
   if (!post) throw new AppError('Post not found.', 404, 'NOT_FOUND');
   await post.update({ approvalStatus: 'approved' });
   if (post.calendarEntryId) {
-    await CalendarEntry.update({ approvalStatus: 'approved' }, { where: { id: post.calendarEntryId } });
+    await CalendarEntry.update({ approvalStatus: 'approved' }, { where: { id: post.calendarEntryId, organizationId } });
   }
   return post;
 };
@@ -225,7 +232,7 @@ const rejectPost = async (organizationId, userId, postId) => {
   if (!post) throw new AppError('Post not found.', 404, 'NOT_FOUND');
   await post.update({ approvalStatus: 'rejected' });
   if (post.calendarEntryId) {
-    await CalendarEntry.update({ approvalStatus: 'rejected' }, { where: { id: post.calendarEntryId } });
+    await CalendarEntry.update({ approvalStatus: 'rejected' }, { where: { id: post.calendarEntryId, organizationId } });
   }
   return post;
 };
@@ -352,7 +359,7 @@ const publishToMeta = async (post) => {
 const syncCalendarEntryOnPublish = async (post) => {
   if (!post.calendarEntryId) return;
   try {
-    await CalendarEntry.update({ status: 'published' }, { where: { id: post.calendarEntryId } });
+    await CalendarEntry.update({ status: 'published' }, { where: { id: post.calendarEntryId, organizationId: post.organizationId } });
   } catch (err) {
     console.error(`[socialPost] failed to sync calendar entry ${post.calendarEntryId} after publish:`, err.message);
   }

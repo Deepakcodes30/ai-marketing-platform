@@ -39,13 +39,13 @@ const MICROS_PER_UNIT = 1_000_000;
 
 const getMetaAccessTokenForCampaign = async (campaignId) => {
   const campaign = await MetaCampaign.findByPk(campaignId);
-  const account = await MetaAdAccount.findByPk(campaign.adAccountId);
+  const account = await MetaAdAccount.unscoped().findByPk(campaign.adAccountId);
   return { campaign, accessToken: decrypt(account.accessToken) };
 };
 
 const getGoogleAccessTokenForCampaign = async (campaignId) => {
   const campaign = await GoogleCampaign.findByPk(campaignId);
-  const account = await GoogleAdAccount.findByPk(campaign.adAccountId);
+  const account = await GoogleAdAccount.unscoped().findByPk(campaign.adAccountId);
   const tokenResponse = await axios.post('https://oauth2.googleapis.com/token', null, {
     params: {
       client_id: env.google.adsClientId,

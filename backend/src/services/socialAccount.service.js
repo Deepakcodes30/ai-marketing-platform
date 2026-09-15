@@ -26,7 +26,7 @@ const buildAuthUrl = async (organizationId, userId) => {
     );
   }
 
-  const state = signState({ organizationId, userId });
+  const state = await signState({ organizationId, userId });
   const scopes = [
     'pages_show_list',
     'pages_read_engagement',
@@ -63,7 +63,7 @@ const buildAuthUrl = async (organizationId, userId) => {
 // none of it has been exercised against a real App/token from this
 // environment.
 const handleCallback = async (code, state) => {
-  const { organizationId, userId } = verifyState(state);
+  const { organizationId, userId } = await verifyState(state);
 
   // 1. Exchange the authorization code for a short-lived user access token.
   const tokenResponse = await axios.get(`${GRAPH_BASE}/oauth/access_token`, {

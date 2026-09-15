@@ -25,8 +25,8 @@ const TOKEN_BASE = 'https://oauth2.googleapis.com/token';
 const MICROS_PER_UNIT = 1_000_000;
 const microsToUnits = (micros) => (micros != null ? Number(micros) / MICROS_PER_UNIT : null);
 
-const buildAuthUrl = (organizationId, userId) => {
-  const state = signState({ organizationId, userId });
+const buildAuthUrl = async (organizationId, userId) => {
+  const state = await signState({ organizationId, userId });
   const params = new URLSearchParams({
     client_id: env.google.adsClientId,
     redirect_uri: env.google.adsRedirectUri,
@@ -77,7 +77,7 @@ const authHeaders = (accessToken) => ({
 });
 
 const handleCallback = async (code, state) => {
-  const { organizationId, userId } = verifyState(state);
+  const { organizationId, userId } = await verifyState(state);
 
   const tokens = await exchangeCodeForTokens(code);
   if (!tokens.refresh_token) {
@@ -272,7 +272,7 @@ const syncAdAccount = async (account) => {
 
 const syncNow = async (organizationId, userId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
-  const accounts = await GoogleAdAccount.findAll({ where: { organizationId, status: 'connected' } });
+  const accounts = await GoogleAdAccount.unscoped().findAll({ where: { organizationId, status: 'connected' } });
   let totalCampaigns = 0;
   for (const account of accounts) {
     try {
@@ -286,7 +286,7 @@ const syncNow = async (organizationId, userId) => {
 };
 
 const syncAllAdAccounts = async () => {
-  const accounts = await GoogleAdAccount.findAll({ where: { status: 'connected' } });
+  const accounts = await GoogleAdAccount.unscoped().findAll({ where: { status: 'connected' } });
   let synced = 0;
   for (const account of accounts) {
     try {

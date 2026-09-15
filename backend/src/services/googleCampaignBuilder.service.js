@@ -202,7 +202,7 @@ const approveDraft = async (organizationId, userId, draftId) => {
   const draft = await GoogleCampaignDraft.findOne({
     where: { id: draftId, organizationId },
     include: [
-      { model: GoogleAdAccount, as: 'adAccount' },
+      { model: GoogleAdAccount.unscoped(), as: 'adAccount' },
       { model: GoogleCampaignDraftAdGroup, as: 'adGroups', include: [{ model: GoogleCampaignDraftAd, as: 'ads' }] },
     ],
   });

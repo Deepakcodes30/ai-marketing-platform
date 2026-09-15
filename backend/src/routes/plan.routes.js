@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/plan.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const requirePlatformAdmin = require('../middlewares/requirePlatformAdmin.middleware');
 const validate = require('../middlewares/validate.middleware');
 const {
   createPlanSchema,
@@ -21,10 +22,10 @@ const router = express.Router();
 router.get('/features', authenticate, controller.listFeatures);
 router.get('/plans', authenticate, controller.listPlans);
 router.get('/plans/:planId', authenticate, controller.getPlan);
-router.post('/plans', authenticate, validate(createPlanSchema), controller.createPlan);
-router.patch('/plans/:planId', authenticate, validate(updatePlanSchema), controller.updatePlan);
-router.delete('/plans/:planId', authenticate, controller.deletePlan);
-router.post('/plans/:planId/features', authenticate, validate(addFeatureSchema), controller.addFeature);
-router.delete('/plans/:planId/features/:featureKey', authenticate, controller.removeFeature);
+router.post('/plans', authenticate, requirePlatformAdmin, validate(createPlanSchema), controller.createPlan);
+router.patch('/plans/:planId', authenticate, requirePlatformAdmin, validate(updatePlanSchema), controller.updatePlan);
+router.delete('/plans/:planId', authenticate, requirePlatformAdmin, controller.deletePlan);
+router.post('/plans/:planId/features', authenticate, requirePlatformAdmin, validate(addFeatureSchema), controller.addFeature);
+router.delete('/plans/:planId/features/:featureKey', authenticate, requirePlatformAdmin, controller.removeFeature);
 
 module.exports = router;

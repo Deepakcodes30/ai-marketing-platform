@@ -13,7 +13,14 @@ module.exports = (sequelize, DataTypes) => {
       status: { type: DataTypes.ENUM('connected', 'revoked'), allowNull: false, defaultValue: 'connected' },
       lastSyncedAt: { type: DataTypes.DATE, allowNull: true, field: 'last_synced_at' },
     },
-    { tableName: 'google_ad_accounts', underscored: true, timestamps: true }
+    {
+      tableName: 'google_ad_accounts',
+      underscored: true,
+      timestamps: true,
+      defaultScope: {
+        attributes: { exclude: ['refreshToken'] },
+      },
+    }
   );
   return GoogleAdAccount;
 };

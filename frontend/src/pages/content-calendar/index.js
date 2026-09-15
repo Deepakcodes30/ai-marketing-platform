@@ -381,7 +381,13 @@ function AutoGenerateModal({ organizationId, onClose }) {
 
   const togglePlatform = (p) => setPlatforms((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
 
-  const dayCount = Math.max(1, Math.round((new Date(endDate) - new Date(startDate)) / 86400000) + 1);
+  // Matches the backend's own MAX_COUNT cap exactly - shown here so a
+  // too-large range is caught before submitting, rather than silently
+  // generating fewer days than the button claimed with no explanation.
+  const MAX_AUTO_GENERATE_DAYS = 20;
+  const requestedDayCount = Math.max(1, Math.round((new Date(endDate) - new Date(startDate)) / 86400000) + 1);
+  const dayCount = Math.min(requestedDayCount, MAX_AUTO_GENERATE_DAYS);
+  const exceedsMax = requestedDayCount > MAX_AUTO_GENERATE_DAYS;
 
   const handleGenerate = async () => {
     const res = await generate({ organizationId, count: dayCount, platforms, startDate, productName: productName || undefined });
@@ -433,6 +439,11 @@ function AutoGenerateModal({ organizationId, onClose }) {
             </div>
           </div>
           <p className="text-xs text-gray-400">{dayCount} day{dayCount === 1 ? '' : 's'} of content will be generated.</p>
+          {exceedsMax && (
+            <p className="text-xs text-amber-600">
+              Your selected range is {requestedDayCount} days, but {MAX_AUTO_GENERATE_DAYS} is the maximum per batch - only the first {MAX_AUTO_GENERATE_DAYS} days will be generated. Run this again for the rest.
+            </p>
+          )}
           <div>
             <label className="mb-1 block text-xs font-medium text-gray-500">Platforms</label>
             <div className="flex gap-2">

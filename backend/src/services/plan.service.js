@@ -81,15 +81,19 @@ const setOrganizationPlan = async (organizationId, userId, planId) => {
 };
 
 // The actual access-control check, used by the requireFeature middleware.
-// Deliberately fails open in two cases: no plan assigned (every org today)
-// and an unrecognized feature key (so a typo or a not-yet-registered
-// feature never accidentally locks everyone out).
+// Fails CLOSED by design: no plan, or an unrecognized feature key
+// (including a typo), both deny access. A real billing system must
+// treat "we don't know" as "no access" - the opposite default silently
+// grants unlimited access to anything not yet wired up correctly. This
+// requires every real organization to have an actual plan with the
+// right features assigned - see the paired migration that backfills
+// this for existing organizations before this logic takes effect.
 const organizationHasFeature = async (organizationId, featureKey) => {
   const org = await Organization.findByPk(organizationId);
-  if (!org || !org.planId) return true;
+  if (!org || !org.planId) return false;
 
   const feature = await Feature.findOne({ where: { key: featureKey } });
-  if (!feature) return true;
+  if (!feature) return false;
 
   const link = await PlanFeature.findOne({ where: { planId: org.planId, featureId: feature.id } });
   return !!link;

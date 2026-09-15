@@ -14,7 +14,17 @@ module.exports = (sequelize, DataTypes) => {
       status: { type: DataTypes.ENUM('connected', 'revoked'), allowNull: false, defaultValue: 'connected' },
       lastSyncedAt: { type: DataTypes.DATE, allowNull: true, field: 'last_synced_at' },
     },
-    { tableName: 'meta_ad_accounts', underscored: true, timestamps: true }
+    {
+      tableName: 'meta_ad_accounts',
+      underscored: true,
+      timestamps: true,
+      defaultScope: {
+        // Never accidentally leak the encrypted token blob to a generic
+        // findAll()/findOne() caller - callers needing it must ask for it
+        // explicitly via unscoped().
+        attributes: { exclude: ['accessToken'] },
+      },
+    }
   );
   return MetaAdAccount;
 };

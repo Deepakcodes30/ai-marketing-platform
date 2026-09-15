@@ -29,8 +29,8 @@ const TOKEN_BASE = `https://graph.facebook.com/${env.meta.marketingApiVersion}/o
 // create/pause/modify campaigns) is deliberately not requested here. Step
 // 30 is import only; that heavier-scrutiny permission gets requested when
 // Step 33 (campaign creation) is actually built, not upfront.
-const buildAuthUrl = (organizationId, userId) => {
-  const state = signState({ organizationId, userId });
+const buildAuthUrl = async (organizationId, userId) => {
+  const state = await signState({ organizationId, userId });
   const params = new URLSearchParams({
     client_id: env.meta.appId,
     redirect_uri: env.meta.adsRedirectUri,
@@ -43,7 +43,7 @@ const buildAuthUrl = (organizationId, userId) => {
 };
 
 const handleCallback = async (code, state) => {
-  const { organizationId, userId } = verifyState(state);
+  const { organizationId, userId } = await verifyState(state);
 
   const tokenResponse = await axios.get(TOKEN_BASE, {
     params: {
@@ -347,7 +347,7 @@ const syncAdAccount = async (account) => {
 
 const syncNow = async (organizationId, userId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
-  const accounts = await MetaAdAccount.findAll({ where: { organizationId, status: 'connected' } });
+  const accounts = await MetaAdAccount.unscoped().findAll({ where: { organizationId, status: 'connected' } });
   let totalCampaigns = 0;
   for (const account of accounts) {
     try {
@@ -362,7 +362,7 @@ const syncNow = async (organizationId, userId) => {
 
 // Called by the background poller.
 const syncAllAdAccounts = async () => {
-  const accounts = await MetaAdAccount.findAll({ where: { status: 'connected' } });
+  const accounts = await MetaAdAccount.unscoped().findAll({ where: { status: 'connected' } });
   let synced = 0;
   for (const account of accounts) {
     try {

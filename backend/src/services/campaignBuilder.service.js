@@ -435,7 +435,7 @@ const approveDraft = async (organizationId, userId, draftId) => {
     throw new AppError('This campaign has already been processed.', 400, 'VALIDATION_ERROR');
   }
 
-  const account = await MetaAdAccount.findByPk(draft.adAccountId);
+  const account = await MetaAdAccount.unscoped().findByPk(draft.adAccountId);
   const accessToken = decrypt(account.accessToken);
 
   const page = await SocialAccount.unscoped().findOne({

@@ -28,6 +28,12 @@ module.exports = (sequelize, DataTypes) => {
         defaultValue: 'local',
         field: 'auth_provider',
       },
+      isPlatformAdmin: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+        field: 'is_platform_admin',
+      },
       isEmailVerified: {
         type: DataTypes.BOOLEAN,
         allowNull: false,

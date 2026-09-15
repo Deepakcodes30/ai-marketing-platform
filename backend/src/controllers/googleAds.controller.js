@@ -4,7 +4,7 @@ const googleAdsService = require('../services/googleAds.service');
 const env = require('../config/env');
 
 const getConnectUrl = catchAsync(async (req, res) => {
-  const url = googleAdsService.buildAuthUrl(req.params.organizationId, req.user.id);
+  const url = await googleAdsService.buildAuthUrl(req.params.organizationId, req.user.id);
   return success(res, { url });
 });
 

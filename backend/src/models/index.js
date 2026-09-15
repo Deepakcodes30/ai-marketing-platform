@@ -10,6 +10,7 @@ db.sequelize = sequelize;
 
 db.User = require('./user.model')(sequelize, DataTypes);
 db.RefreshToken = require('./refreshToken.model')(sequelize, DataTypes);
+db.OAuthState = require('./oAuthState.model')(sequelize, DataTypes);
 db.Organization = require('./organization.model')(sequelize, DataTypes);
 db.OrganizationMember = require('./organizationMember.model')(sequelize, DataTypes);
 db.BrandProfile = require('./brandProfile.model')(sequelize, DataTypes);

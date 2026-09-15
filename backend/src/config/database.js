@@ -25,7 +25,15 @@ module.exports = {
     port: process.env.DB_PORT,
     dialect: 'mysql',
     dialectOptions: {
-      ssl: { require: true, rejectUnauthorized: false },
+      ssl: {
+        require: true,
+        rejectUnauthorized: true,
+        // Most managed database providers (RDS, Cloud SQL, etc.) use
+        // certificates already trusted by Node's built-in CA store, so
+        // this is usually unnecessary - only set DB_SSL_CA if your
+        // provider requires a custom CA bundle.
+        ca: process.env.DB_SSL_CA || undefined,
+      },
     },
   },
 };

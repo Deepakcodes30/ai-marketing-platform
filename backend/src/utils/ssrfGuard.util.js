@@ -16,6 +16,15 @@ const PRIVATE_IP_PATTERNS = [
   /^fe80:/i,
 ];
 
+const isPrivateAddress = (address) => {
+  // IPv6-mapped IPv4 addresses (::ffff:127.0.0.1) would otherwise bypass
+  // every IPv4 pattern below, since none of them account for that
+  // prefix - normalizing first means the same IPv4 patterns correctly
+  // catch the mapped form too, rather than needing every pattern twice.
+  const normalized = address.replace(/^::ffff:/i, '');
+  return PRIVATE_IP_PATTERNS.some((pattern) => pattern.test(normalized));
+};
+
 const assertPublicHttpUrl = async (rawUrl) => {
   let parsed;
   try {
@@ -40,9 +49,7 @@ const assertPublicHttpUrl = async (rawUrl) => {
     throw new Error('Could not resolve this website — check the address and try again.');
   }
 
-  const isPrivate = addresses.some(({ address }) =>
-    PRIVATE_IP_PATTERNS.some((pattern) => pattern.test(address))
-  );
+  const isPrivate = addresses.some(({ address }) => isPrivateAddress(address));
   if (isPrivate) {
     throw new Error('This website address is not allowed.');
   }

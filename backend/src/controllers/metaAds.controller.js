@@ -4,7 +4,7 @@ const metaAdsService = require('../services/metaAds.service');
 const env = require('../config/env');
 
 const getConnectUrl = catchAsync(async (req, res) => {
-  const url = metaAdsService.buildAuthUrl(req.params.organizationId, req.user.id);
+  const url = await metaAdsService.buildAuthUrl(req.params.organizationId, req.user.id);
   return success(res, { url });
 });
 
