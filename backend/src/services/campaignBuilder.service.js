@@ -486,6 +486,11 @@ const approveDraft = async (organizationId, userId, draftId) => {
           targeting: JSON.stringify(adSet.targeting),
           optimization_goal: adSet.optimizationGoal,
           billing_event: adSet.billingEvent,
+          // Required whenever no bid amount or bid constraints are
+          // supplied - LOWEST_COST_WITHOUT_CAP ("Highest Volume" in Ads
+          // Manager) lets Meta auto-optimize bidding within the budget
+          // above, with no manual bid cap or ROAS floor needed.
+          bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
           status: 'PAUSED',
           access_token: accessToken,
         },
