@@ -1,13 +1,29 @@
 const multer = require('multer');
+const sharp = require('sharp');
 const AppError = require('../errors/AppError');
 
-const ALLOWED_MIME_TYPES = ['image/png', 'image/jpeg', 'image/svg+xml', 'image/webp'];
+const ALLOWED_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 const fileFilter = (req, file, cb) => {
   if (ALLOWED_MIME_TYPES.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error('Only PNG, JPEG, SVG, or WEBP images are allowed.'));
+    cb(new Error('Only PNG, JPEG, or WEBP images are allowed.'));
+  }
+};
+
+// The mimetype multer reports is client-controlled metadata, not a
+// genuine guarantee about the file's actual content - a malicious file
+// with a forged Content-Type would otherwise pass the filter above
+// untouched. This actually attempts to parse the real bytes as an
+// image; a non-image (or corrupted) file genuinely fails here
+// regardless of what it claimed to be.
+const assertRealImage = async (file) => {
+  try {
+    const metadata = await sharp(file.buffer).metadata();
+    if (!metadata.width || !metadata.height) throw new Error('not a real image');
+  } catch {
+    throw new AppError('This file is not a valid image - it may be corrupted or a different file type than it claims.', 400, 'VALIDATION_ERROR');
   }
 };
 
@@ -24,14 +40,21 @@ const upload = multer({
 // error handler as an unhelpful 500. This wraps it into the same
 // AppError/VALIDATION_ERROR shape every other endpoint uses.
 const uploadSingle = (fieldName) => (req, res, next) => {
-  upload.single(fieldName)(req, res, (err) => {
-    if (!err) return next();
-
-    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-      return next(new AppError('File is too large. Maximum size is 5MB.', 400, 'VALIDATION_ERROR'));
+  upload.single(fieldName)(req, res, async (err) => {
+    if (err) {
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+        return next(new AppError('File is too large. Maximum size is 5MB.', 400, 'VALIDATION_ERROR'));
+      }
+      return next(new AppError(err.message, 400, 'VALIDATION_ERROR'));
     }
-
-    return next(new AppError(err.message, 400, 'VALIDATION_ERROR'));
+    if (req.file) {
+      try {
+        await assertRealImage(req.file);
+      } catch (validationErr) {
+        return next(validationErr);
+      }
+    }
+    next();
   });
 };
 
@@ -40,17 +63,22 @@ const uploadSingle = (fieldName) => (req, res, next) => {
 // than parameterizing it, since the multer .single()/.array() call shape
 // genuinely differs, not just the count.
 const uploadMultiple = (fieldName, maxCount = 5) => (req, res, next) => {
-  upload.array(fieldName, maxCount)(req, res, (err) => {
-    if (!err) return next();
-
-    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-      return next(new AppError('One or more files are too large. Maximum size is 5MB each.', 400, 'VALIDATION_ERROR'));
+  upload.array(fieldName, maxCount)(req, res, async (err) => {
+    if (err) {
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+        return next(new AppError('One or more files are too large. Maximum size is 5MB each.', 400, 'VALIDATION_ERROR'));
+      }
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_UNEXPECTED_FILE') {
+        return next(new AppError(`Too many files. Maximum is ${maxCount}.`, 400, 'VALIDATION_ERROR'));
+      }
+      return next(new AppError(err.message, 400, 'VALIDATION_ERROR'));
     }
-    if (err instanceof multer.MulterError && err.code === 'LIMIT_UNEXPECTED_FILE') {
-      return next(new AppError(`Too many files. Maximum is ${maxCount}.`, 400, 'VALIDATION_ERROR'));
+    try {
+      await Promise.all((req.files || []).map(assertRealImage));
+    } catch (validationErr) {
+      return next(validationErr);
     }
-
-    return next(new AppError(err.message, 400, 'VALIDATION_ERROR'));
+    next();
   });
 };
 
@@ -79,17 +107,23 @@ const socialMediaUpload = multer({
 });
 
 const uploadSocialMedia = (fieldName = 'media') => (req, res, next) => {
-  socialMediaUpload.array(fieldName, MAX_CAROUSEL_ITEMS)(req, res, (err) => {
-    if (!err) return next();
-
-    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-      return next(new AppError('One or more files are too large. Maximum size is 100MB each.', 400, 'VALIDATION_ERROR'));
+  socialMediaUpload.array(fieldName, MAX_CAROUSEL_ITEMS)(req, res, async (err) => {
+    if (err) {
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+        return next(new AppError('One or more files are too large. Maximum size is 100MB each.', 400, 'VALIDATION_ERROR'));
+      }
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_UNEXPECTED_FILE') {
+        return next(new AppError(`Too many files. Instagram allows up to ${MAX_CAROUSEL_ITEMS} items in a carousel.`, 400, 'VALIDATION_ERROR'));
+      }
+      return next(new AppError(err.message, 400, 'VALIDATION_ERROR'));
     }
-    if (err instanceof multer.MulterError && err.code === 'LIMIT_UNEXPECTED_FILE') {
-      return next(new AppError(`Too many files. Instagram allows up to ${MAX_CAROUSEL_ITEMS} items in a carousel.`, 400, 'VALIDATION_ERROR'));
+    try {
+      const imageFiles = (req.files || []).filter((f) => !f.mimetype.startsWith('video/'));
+      await Promise.all(imageFiles.map(assertRealImage));
+    } catch (validationErr) {
+      return next(validationErr);
     }
-
-    return next(new AppError(err.message, 400, 'VALIDATION_ERROR'));
+    next();
   });
 };
 

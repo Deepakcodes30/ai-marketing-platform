@@ -25,10 +25,13 @@ const MARKETING_BASE = `https://graph.facebook.com/${env.meta.marketingApiVersio
 const OAUTH_BASE = `https://www.facebook.com/${env.meta.marketingApiVersion}/dialog/oauth`;
 const TOKEN_BASE = `https://graph.facebook.com/${env.meta.marketingApiVersion}/oauth/access_token`;
 
-// Read-only for now - ads_management (the permission needed to actually
-// create/pause/modify campaigns) is deliberately not requested here. Step
-// 30 is import only; that heavier-scrutiny permission gets requested when
-// Step 33 (campaign creation) is actually built, not upfront.
+// ads_management is required for real campaign/ad set/ad creation
+// (approveDraft) - added once that was built. This is a Meta restricted
+// permission: it requires either App Review approval or, during
+// development, adding the connecting user as a test/developer user with
+// the permission explicitly granted in the Meta App dashboard. Existing
+// connections made before this change only have ads_read - they need to
+// disconnect and reconnect to pick up the new scope.
 const buildAuthUrl = async (organizationId, userId) => {
   const state = await signState({ organizationId, userId });
   const params = new URLSearchParams({
@@ -37,7 +40,7 @@ const buildAuthUrl = async (organizationId, userId) => {
     state,
     response_type: 'code',
     auth_type: 'rerequest',
-    scope: 'ads_read,business_management',
+    scope: 'ads_read,ads_management,business_management',
   });
   return `${OAUTH_BASE}?${params.toString()}`;
 };

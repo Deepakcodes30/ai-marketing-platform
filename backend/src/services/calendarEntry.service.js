@@ -3,6 +3,7 @@ const { Op } = require('sequelize');
 const { assertMembership } = require('./organizationAccess.service');
 const { isVideoMimeType } = require('../middlewares/upload.middleware');
 const storage = require('./storage');
+const { randomFilenameToken } = require('../utils/randomFilename.util');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -17,7 +18,7 @@ const uploadEntryMedia = async (organizationId, file) => {
   const ext = file.mimetype.split('/')[1] || 'bin';
   const { url } = await storage.saveFile(file.buffer, {
     folder: 'calendar-entries',
-    filename: `manual-${Date.now()}.${ext}`,
+    filename: `manual-${randomFilenameToken()}.${ext}`,
   });
   if (isVideo) {
     const video = await Video.create({ organizationId, videoUrl: url, source: 'manual', status: 'completed' });

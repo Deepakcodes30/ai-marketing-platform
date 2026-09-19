@@ -7,10 +7,14 @@ cloudinary.config({
   api_secret: env.storage.cloudinary.apiSecret,
 });
 
-// saveFile(buffer, { folder, filename }) -> { url, key }
+// saveFile(buffer, { folder, filename, private }) -> { url, key, private }
 // Cloudinary handles resizing/format conversion later via URL params on
-// the returned `url` — no extra code needed here for that.
-const saveFile = async (buffer, { folder = 'misc', filename } = {}) => {
+// the returned `url` — no extra code needed here for that. Private
+// files use Cloudinary's own "authenticated" delivery type - genuinely
+// unfetchable without a valid signature, which getSignedUrl generates
+// fresh (Cloudinary signed URLs are time-limited) rather than this
+// function returning one long-lived signed URL up front.
+const saveFile = async (buffer, { folder = 'misc', filename, private: isPrivate = false } = {}) => {
   const publicId = filename ? filename.replace(/\.[^/.]+$/, '') : undefined;
 
   return new Promise((resolve, reject) => {
@@ -20,14 +24,30 @@ const saveFile = async (buffer, { folder = 'misc', filename } = {}) => {
         public_id: publicId,
         resource_type: 'auto', // was hardcoded to 'image' - broke video uploads
         overwrite: true,
+        type: isPrivate ? 'authenticated' : 'upload',
       },
       (error, result) => {
         if (error) return reject(error);
-        resolve({ url: result.secure_url, key: result.public_id });
+        resolve({
+          url: isPrivate ? null : result.secure_url,
+          key: result.public_id,
+          resourceType: result.resource_type,
+          private: isPrivate,
+        });
       }
     );
     uploadStream.end(buffer);
   });
 };
 
-module.exports = { saveFile };
+// Generates a fresh, short-lived signed URL for a private asset - called
+// on demand by the asset-serving route, not once at upload time, since
+// Cloudinary's own signed URLs expire.
+const getSignedUrl = (key, resourceType = 'image') =>
+  cloudinary.url(key, {
+    type: 'authenticated',
+    resource_type: resourceType,
+    sign_url: true,
+  });
+
+module.exports = { saveFile, getSignedUrl };

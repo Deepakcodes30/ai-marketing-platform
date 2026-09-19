@@ -1,4 +1,6 @@
 const sharp = require('sharp');
+const { randomFilenameToken } = require('../utils/randomFilename.util');
+const { buildDisplayUrl } = require('./privateAsset.service');
 const { Carousel, Product } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
@@ -174,11 +176,11 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
 
     let finalCoverBuffer = coverBuffer;
     if (brandProfile?.logoUrl) {
-      finalCoverBuffer = await compositeLogo(coverBuffer, brandProfile.logoUrl);
+      finalCoverBuffer = await compositeLogo(coverBuffer, buildDisplayUrl(organizationId, brandProfile.logoUrl));
     }
     const { url: coverImageUrl } = await storage.saveFile(finalCoverBuffer, {
       folder: 'carousels',
-      filename: `carousel-cover-${carousel.id}-${Date.now()}.png`,
+      filename: `carousel-cover-${carousel.id}-${randomFilenameToken()}.png`,
     });
 
     const renderedSlides = [];
@@ -186,7 +188,7 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
       const buffer = await renderSlide({ heading: slide.heading, body: slide.body, backgroundColor, textColor });
       const { url } = await storage.saveFile(buffer, {
         folder: 'carousels',
-        filename: `carousel-slide-${carousel.id}-${i}-${Date.now()}.png`,
+        filename: `carousel-slide-${carousel.id}-${i}-${randomFilenameToken()}.png`,
       });
       renderedSlides.push({ heading: slide.heading, body: slide.body, imageUrl: url });
     }
@@ -194,7 +196,7 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
     const ctaBuffer = await renderSlide({ heading: parsed.cta, body: '', backgroundColor, textColor });
     const { url: ctaImageUrl } = await storage.saveFile(ctaBuffer, {
       folder: 'carousels',
-      filename: `carousel-cta-${carousel.id}-${Date.now()}.png`,
+      filename: `carousel-cta-${carousel.id}-${randomFilenameToken()}.png`,
     });
     renderedSlides.push({ heading: parsed.cta, body: '', imageUrl: ctaImageUrl, isCta: true });
 

@@ -1,5 +1,7 @@
 const sharp = require('sharp');
 const axios = require('axios');
+const { randomFilenameToken } = require('../utils/randomFilename.util');
+const { buildDisplayUrl } = require('./privateAsset.service');
 const { Creative, BrandProfile, Product } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext } = require('./businessBrain.service');
@@ -145,18 +147,18 @@ const resolveReferenceImages = async (organizationId, { productName, uploadedFil
 const runOneGeneration = async (organizationId, { fullPrompt, aspectRatio, referenceImages, includeLogo, idHint }) => {
   const baseBuffer = await imageProvider.generateImage({ prompt: fullPrompt, aspectRatio, referenceImages });
 
-  const baseFilename = `creative-base-${idHint}-${Date.now()}.png`;
+  const baseFilename = `creative-base-${idHint}-${randomFilenameToken()}.png`;
   const { url: baseImageUrl } = await storage.saveFile(baseBuffer, { folder: 'creatives', filename: baseFilename });
 
   let finalBuffer = baseBuffer;
   if (includeLogo) {
     const brandProfile = await BrandProfile.findOne({ where: { organizationId } });
     if (brandProfile?.logoUrl) {
-      finalBuffer = await compositeLogo(baseBuffer, brandProfile.logoUrl);
+      finalBuffer = await compositeLogo(baseBuffer, buildDisplayUrl(organizationId, brandProfile.logoUrl));
     }
   }
 
-  const finalFilename = `creative-${idHint}-${Date.now()}.png`;
+  const finalFilename = `creative-${idHint}-${randomFilenameToken()}.png`;
   const { url: imageUrl } = await storage.saveFile(finalBuffer, { folder: 'creatives', filename: finalFilename });
 
   return { baseImageUrl, imageUrl };
@@ -184,7 +186,7 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles) => 
   if (uploadedBuffers) {
     referenceImageUrls = await Promise.all(
       uploadedBuffers.map(async (f, i) => {
-        const filename = `reference-${organizationId}-${Date.now()}-${i}.${f.mimetype.split('/')[1] || 'jpg'}`;
+        const filename = `reference-${organizationId}-${randomFilenameToken()}-${i}.${f.mimetype.split('/')[1] || 'jpg'}`;
         const { url } = await storage.saveFile(f.buffer, { folder: 'creative-references', filename });
         return url;
       })

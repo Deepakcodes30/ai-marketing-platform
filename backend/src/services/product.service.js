@@ -1,4 +1,5 @@
 const path = require('path');
+const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { Product, ProductVariant } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const AppError = require('../errors/AppError');
@@ -97,7 +98,7 @@ const addProductImage = async (organizationId, userId, productId, file) => {
   }
 
   const ext = path.extname(file.originalname) || '';
-  const filename = `${productId}-${Date.now()}${ext}`;
+  const filename = `${productId}-${randomFilenameToken()}${ext}`;
   const { url } = await saveFile(file.buffer, { folder: 'products', filename });
 
   product.images = [...existingImages, url];

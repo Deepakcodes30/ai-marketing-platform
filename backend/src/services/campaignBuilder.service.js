@@ -430,7 +430,14 @@ const getSourceImageUrl = async (organizationId, sourceType, sourceId) => {
 // distinct action is still required to actually start spending money.
 const approveDraft = async (organizationId, userId, draftId) => {
   await assertMembership(organizationId, userId, ['owner']);
-  const draft = await getDraft(organizationId, userId, draftId);
+  // Deliberately NOT using getDraft() here - it exists to shape data for
+  // display (resolving each ad's creative into a plain, toJSON'd object
+  // with a computed image URL), which strips away everything that makes
+  // this a live, writable Sequelize instance. Every .update() call below
+  // - on the draft itself, each ad set, and each ad - needs a real
+  // instance to write through.
+  const draft = await CampaignDraft.findOne({ where: { id: draftId, organizationId }, ...withFullDraft });
+  if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
   if (draft.status !== 'draft') {
     throw new AppError('This campaign has already been processed.', 400, 'VALIDATION_ERROR');
   }

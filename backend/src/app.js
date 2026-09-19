@@ -1,4 +1,5 @@
 const express = require('express');
+const helmet = require('helmet');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const path = require('path');
@@ -8,10 +9,22 @@ const errorHandler = require('./middlewares/errorHandler.middleware');
 
 const app = express();
 
+app.use(helmet());
 app.use(cors({ origin: env.clientUrl, credentials: true }));
 app.use(express.json());
 app.use(cookieParser());
-app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
+app.use(
+  '/uploads',
+  // Helmet's default cross-origin-resource-policy is same-origin, which
+  // would block the frontend (a different origin) and Meta's own
+  // servers (fetching content to actually publish) from loading these
+  // static assets directly - genuinely needs to be cross-origin here.
+  (req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  },
+  express.static(path.join(__dirname, '..', 'uploads'))
+);
 
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 

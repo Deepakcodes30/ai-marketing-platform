@@ -5,6 +5,7 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 const sharp = require('sharp');
 const { Op } = require('sequelize');
+const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { Video, Script, Product, BrandProfile } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { generateScript } = require('./scriptGeneration.service');
@@ -278,7 +279,7 @@ const generateReel = async (organizationId, userId, { topic, contentConcept, vid
     const finalBuffer = fs.readFileSync(finalPath);
     const { url: videoUrl } = await storage.saveFile(finalBuffer, {
       folder: 'videos',
-      filename: `reel-${video.id}-${Date.now()}.mp4`,
+      filename: `reel-${video.id}-${randomFilenameToken()}.mp4`,
     });
 
     await video.update({ status: 'completed', videoUrl, estimatedCostUsd: ESTIMATED_COST_PER_VIDEO_USD });
@@ -364,7 +365,7 @@ const generateVideo = async (organizationId, userId, data, musicFile) => {
       finalPath = await mixInMusic({ videoPath: finalPath, musicPath, workDir });
       const { url } = await storage.saveFile(musicFile.buffer, {
         folder: 'video-music',
-        filename: `music-${video.id}-${Date.now()}${path.extname(musicFile.originalname) || '.mp3'}`,
+        filename: `music-${video.id}-${randomFilenameToken()}${path.extname(musicFile.originalname) || '.mp3'}`,
       });
       musicUrl = url;
     }
@@ -372,7 +373,7 @@ const generateVideo = async (organizationId, userId, data, musicFile) => {
     const finalBuffer = fs.readFileSync(finalPath);
     const { url: videoUrl } = await storage.saveFile(finalBuffer, {
       folder: 'videos',
-      filename: `video-${video.id}-${Date.now()}.mp4`,
+      filename: `video-${video.id}-${randomFilenameToken()}.mp4`,
     });
 
     await video.update({ status: 'completed', videoUrl, musicUrl });
