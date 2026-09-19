@@ -465,6 +465,11 @@ const approveDraft = async (organizationId, userId, draftId) => {
         objective: draft.objective,
         status: 'PAUSED',
         special_ad_categories: JSON.stringify([]),
+        // Required whenever the campaign has no campaign-level budget of
+        // its own - this draft structure gives each ad set its own
+        // independent daily_budget (set below), not a shared pool, so
+        // budget sharing between ad sets is correctly off.
+        is_adset_budget_sharing_enabled: false,
         access_token: accessToken,
       },
     });
