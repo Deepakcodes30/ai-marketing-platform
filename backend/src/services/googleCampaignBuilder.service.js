@@ -24,6 +24,27 @@ const OWNER_ROLE = ['owner']; // approving real spend requires the highest role,
 const GOOGLE_ADS_BASE = `https://googleads.googleapis.com/${env.google.adsApiVersion}`;
 const MICROS_PER_UNIT = 1_000_000;
 
+// Google Ads API errors are never nested under an "error" key - that's
+// Meta's shape, not Google's. Google's real structure wraps the specific,
+// actionable GoogleAdsError objects inside response.data.details[0].errors,
+// with response.data.message itself only ever a generic summary like
+// "Request contains an invalid argument." Reading only that generic
+// summary (or worse, falling through to Axios's own "Request failed with
+// status code 400") would leave every real failure reason invisible.
+const extractGoogleAdsErrorMessage = (err) => {
+  const failureDetail = err.response?.data?.details?.find((d) => d['@type']?.includes('GoogleAdsFailure'));
+  const specificErrors = failureDetail?.errors;
+  if (specificErrors?.length) {
+    return specificErrors
+      .map((e) => {
+        const field = e.location?.fieldPathElements?.map((p) => p.fieldName).join('.');
+        return field ? `${e.message} (field: ${field})` : e.message;
+      })
+      .join('; ');
+  }
+  return err.response?.data?.message || err.message;
+};
+
 const SYSTEM_PROMPT = `You are writing a real, launch-ready Google Search Ads campaign structure. Given a business's real context, a budget, ad groups with real keywords, and a goal, write the actual ad group names, and for EACH ad group, real Responsive Search Ad content.
 
 Every ad group needs 3-15 headlines (each 30 characters or fewer - Google's real limit) and 2-4 descriptions (each 90 characters or fewer - Google's real limit). Ground every headline/description in the real business context and keyword themes given - reference actual products/value propositions, don't write generic ad copy. If real proven ad copy patterns are given, follow them.
@@ -304,7 +325,7 @@ const approveDraft = async (organizationId, userId, draftId) => {
     // groups) are kept on the draft rows exactly as they were set above -
     // never discarded, so what actually exists on Google stays visible
     // and accounted for even when a later step in the sequence fails.
-    const message = err.response?.data?.error?.message || err.message;
+    const message = extractGoogleAdsErrorMessage(err);
     console.error(`[googleCampaignBuilder] approval failed for draft ${draft.id}:`, message);
     await draft.update({ status: 'failed', errorMessage: message });
     if (isGoogleRevokedTokenError(err)) await draft.adAccount.update({ status: 'revoked' });

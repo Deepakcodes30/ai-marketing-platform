@@ -478,6 +478,31 @@ const approveDraft = async (organizationId, userId, draftId) => {
 
     for (const adSet of draft.adSets) {
       // 2. Ad set - PAUSED
+      // Required whenever the optimization goal needs to know what's
+      // being promoted. LINK_CLICKS and REACH (what this app's planner
+      // most commonly generates) resolve this against the connected
+      // Page. OFFSITE_CONVERSIONS genuinely needs a Meta Pixel as its promoted
+      // object, not a Page - fetches the ad account's real, connected
+      // pixels and uses the first one found. If none exist, this fails
+      // with a clear, actionable error rather than Meta's generic
+      // "select a promoted object" message, or silently sending the
+      // wrong kind of object (a Page) for a pixel-based goal.
+      let promotedObject = { page_id: page.platformAccountId };
+      if (adSet.optimizationGoal === 'OFFSITE_CONVERSIONS') {
+        const pixelsResponse = await axios.get(`${MARKETING_BASE}/${account.metaAdAccountId}/adspixels`, {
+          params: { fields: 'id,name', access_token: accessToken },
+        });
+        const pixel = pixelsResponse.data.data?.[0];
+        if (!pixel) {
+          throw new AppError(
+            'This campaign is set to optimize for website conversions, but no Meta Pixel is connected to this ad account. Set up a Pixel in Meta Events Manager first, or regenerate this draft with a different goal (e.g. link clicks).',
+            400,
+            'VALIDATION_ERROR'
+          );
+        }
+        promotedObject = { pixel_id: pixel.id, custom_event_type: 'PURCHASE' };
+      }
+
       const adSetResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adsets`, null, {
         params: {
           name: adSet.name,
@@ -491,6 +516,7 @@ const approveDraft = async (organizationId, userId, draftId) => {
           // Manager) lets Meta auto-optimize bidding within the budget
           // above, with no manual bid cap or ROAS floor needed.
           bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
+          promoted_object: JSON.stringify(promotedObject),
           status: 'PAUSED',
           access_token: accessToken,
         },
