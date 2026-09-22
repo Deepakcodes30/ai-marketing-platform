@@ -708,7 +708,9 @@ const buildLinkData = async (organizationId, sourceType, sourceId, { website, he
     return {
       message: primaryText,
       link: website,
-      caption: headline,
+      // caption must be a real URL, not marketing copy - omitted here so
+      // Meta applies its own documented default (falls back to the link
+      // URL above) rather than risk sending non-URL text like a headline.
       child_attachments: slides.map((slide) => ({
         link: website, // per-slide destination URLs aren't tracked separately yet - every card points at the same real site
         picture: slide.imageUrl,
@@ -725,7 +727,9 @@ const buildLinkData = async (organizationId, sourceType, sourceId, { website, he
   return {
     message: primaryText,
     link: website,
-    caption: headline,
+    // caption must be a real URL, not marketing copy - omitted here so
+    // Meta applies its own documented default (falls back to the link
+    // URL above) rather than risk sending non-URL text like a headline.
     picture: imageUrl,
     call_to_action: { type: ctaType },
   };
@@ -767,9 +771,22 @@ const approveDraft = async (organizationId, userId, draftId) => {
   // correctly attribute to the business's own Instagram identity
   // instead of a generic representation of the Page. Only the ID is
   // needed here, not the access token.
-  const instagramAccount = await SocialAccount.findOne({
-    where: { organizationId, platform: 'instagram', status: 'connected' },
-  });
+  // Queried live against this specific page, not a separately-stored
+  // SocialAccount record - an organization can have multiple connected
+  // Pages, and an independent lookup had no guarantee of returning the
+  // Instagram account actually linked to THIS page. Meta validates that
+  // instagram_actor_id must be linked to the page_id in the same
+  // request, so this must reflect the real, current linkage for this
+  // exact page, not just any connected Instagram account for the org.
+  let instagramActorId;
+  try {
+    const pageDetailResponse = await axios.get(`${MARKETING_BASE}/${page.platformAccountId}`, {
+      params: { fields: 'instagram_business_account', access_token: decrypt(page.accessToken) },
+    });
+    instagramActorId = pageDetailResponse.data.instagram_business_account?.id;
+  } catch (err) {
+    console.error('[campaignBuilder] live Instagram linkage check failed, continuing without Instagram identity:', err.message);
+  }
   const organization = await Organization.findByPk(organizationId);
   if (!organization.website) {
     throw new AppError(
@@ -946,27 +963,46 @@ const approveDraft = async (organizationId, userId, draftId) => {
         }
 
         // 3. Ad creative - references the existing, already-hosted image(s)
-        const creativeResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adcreatives`, null, {
-          params: {
-            name: `${ad.name} - creative`,
-            object_story_spec: JSON.stringify({
-              page_id: page.platformAccountId,
-              ...(instagramAccount ? { instagram_actor_id: instagramAccount.platformAccountId } : {}),
-              link_data: linkData,
-            }),
-            // Real UTM tracking so this campaign's traffic and conversions
-            // can actually be attributed in Google Analytics or any other
-            // tool - kept as a separate field rather than hand-building
-            // query params into the link itself, per Meta's own guidance.
-            // Meta resolves these dynamic macros itself at the moment
-            // someone actually clicks, using the real campaign/ad set/ad,
-            // rather than a name or ID this app would have to guess or
-            // keep in sync by hand.
-            url_tags:
-              'utm_source={{site_source_name}}&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{adset.name}}&utm_term={{ad.name}}&utm_id={{campaign.id}}',
-            access_token: accessToken,
-          },
+        const buildCreativeParams = (includeInstagramActor) => ({
+          name: `${ad.name} - creative`,
+          object_story_spec: JSON.stringify({
+            page_id: page.platformAccountId,
+            ...(includeInstagramActor && instagramActorId ? { instagram_actor_id: instagramActorId } : {}),
+            link_data: linkData,
+          }),
+          // Real UTM tracking so this campaign's traffic and conversions
+          // can actually be attributed in Google Analytics or any other
+          // tool - kept as a separate field rather than hand-building
+          // query params into the link itself, per Meta's own guidance.
+          // Meta resolves these dynamic macros itself at the moment
+          // someone actually clicks, using the real campaign/ad set/ad,
+          // rather than a name or ID this app would have to guess or
+          // keep in sync by hand.
+          url_tags:
+            'utm_source={{site_source_name}}&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{adset.name}}&utm_term={{ad.name}}&utm_id={{campaign.id}}',
+          access_token: accessToken,
         });
+
+        let creativeResponse;
+        try {
+          creativeResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adcreatives`, null, {
+            params: buildCreativeParams(true),
+          });
+        } catch (err) {
+          // Instagram identity is an enhancement, not a requirement - an
+          // ad works perfectly well attributed to the Page alone. Whatever
+          // the underlying reason Meta rejected this specific
+          // instagram_actor_id (permissions, business-manager linkage, or
+          // something else), that should never block the whole campaign
+          // approval when a plain, Page-only creative would succeed.
+          const rejectedInstagramActor = instagramActorId && err.response?.data?.error?.message?.includes('instagram_actor_id');
+          if (!rejectedInstagramActor) throw err;
+          console.error('[campaignBuilder] Meta rejected this Instagram identity, retrying with the Page alone:', err.response.data.error.message);
+          creativeResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adcreatives`, null, {
+            params: buildCreativeParams(false),
+          });
+        }
+
         const metaCreativeId = creativeResponse.data.id;
 
         // 4. Ad - PAUSED
