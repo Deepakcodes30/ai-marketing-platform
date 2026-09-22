@@ -360,6 +360,12 @@ function DraftCard({ draft, organizationId }) {
   const isEditable = draft.status === 'draft';
   const totalBudget = draft.adSets.reduce((sum, as) => sum + Number(as.dailyBudget), 0);
   const totalObjects = 1 + draft.adSets.length * 2; // campaign + (adset + ad) per ad set
+  const SPECIAL_AD_CATEGORY_LABELS = {
+    HOUSING: 'Housing',
+    EMPLOYMENT: 'Employment',
+    FINANCIAL_PRODUCTS_SERVICES: 'Financial products/services',
+    SOCIAL_ISSUES_ELECTIONS_POLITICS: 'Social issues/elections/politics',
+  };
 
   return (
     <div className="rounded-2xl bg-white p-6 shadow-sm">
@@ -367,7 +373,12 @@ function DraftCard({ draft, organizationId }) {
         <div>
           <p className="text-sm font-medium text-ink-900">{draft.name}</p>
           <p className="text-xs text-gray-400">
-            {draft.objective} · {draft.adAccount?.name} · {totalBudget} {draft.currency}/day total
+            {draft.objective} · {draft.adAccount?.name} · {totalBudget} {draft.currency}{' '}
+            {draft.budgetType === 'LIFETIME' ? 'total (lifetime)' : '/day total'} · {draft.budgetStrategy === 'CBO' ? 'CBO' : 'ABO'} ·
+            runs until {draft.endDate}
+            {draft.specialAdCategory && draft.specialAdCategory !== 'NONE' && (
+              <> · Special category: {SPECIAL_AD_CATEGORY_LABELS[draft.specialAdCategory] || draft.specialAdCategory}</>
+            )}
           </p>
         </div>
         <span className={`rounded-full px-3 py-1 text-xs font-medium ${STATUS_STYLES[draft.status]}`}>
@@ -444,6 +455,10 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const [budgetAmount, setBudgetAmount] = useState('');
   const [generateFreshCreatives, setGenerateFreshCreatives] = useState(false);
   const [productName, setProductName] = useState('');
+  const defaultEndDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const minEndDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const [endDate, setEndDate] = useState(defaultEndDate);
+  const [specialAdCategory, setSpecialAdCategory] = useState('NONE');
 
   const { data: draftsData, isLoading: draftsLoading } = useGetCampaignDraftsQuery(activeOrganizationId, {
     skip: !activeOrganizationId,
@@ -467,6 +482,17 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const plans = plansData?.plans || [];
   const products = (productsData?.products || []).filter((p) => p.images?.length > 0);
 
+  const SPECIAL_AD_CATEGORY_OPTIONS = {
+    'None of these apply': 'NONE',
+    Housing: 'HOUSING',
+    Employment: 'EMPLOYMENT',
+    'Financial products or services': 'FINANCIAL_PRODUCTS_SERVICES',
+    'Social issues, elections, or politics': 'SOCIAL_ISSUES_ELECTIONS_POLITICS',
+  };
+  const specialAdCategoryLabel = Object.keys(SPECIAL_AD_CATEGORY_OPTIONS).find(
+    (label) => SPECIAL_AD_CATEGORY_OPTIONS[label] === specialAdCategory
+  );
+
   const handleGenerate = async (e) => {
     e.preventDefault();
     const result = await generate({
@@ -475,12 +501,16 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
       campaignPlanId: campaignPlanId || undefined,
       goalDescription,
       budgetAmount: Number(budgetAmount),
+      endDate: new Date(endDate).toISOString(),
+      specialAdCategory,
       generateFreshCreatives,
       productName: generateFreshCreatives ? productName : undefined,
     });
     if (result.data) {
       setGoalDescription('');
       setBudgetAmount('');
+      setEndDate(defaultEndDate);
+      setSpecialAdCategory('NONE');
     }
   };
 
@@ -533,6 +563,27 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
               type="number"
               value={budgetAmount}
               onChange={(e) => setBudgetAmount(e.target.value)}
+              required
+            />
+          </div>
+          <div className="w-48">
+            <TextField
+              id="endDate"
+              label="Run until"
+              type="date"
+              min={minEndDate}
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              required
+            />
+          </div>
+          <div className="w-64">
+            <SelectField
+              id="specialAdCategory"
+              label="Special ad category"
+              options={Object.keys(SPECIAL_AD_CATEGORY_OPTIONS)}
+              value={specialAdCategoryLabel}
+              onChange={(e) => setSpecialAdCategory(SPECIAL_AD_CATEGORY_OPTIONS[e.target.value])}
               required
             />
           </div>

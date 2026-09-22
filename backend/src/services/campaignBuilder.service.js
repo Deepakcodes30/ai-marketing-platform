@@ -39,17 +39,21 @@ const SYSTEM_PROMPT = `You are building a concrete, launch-ready Meta Ads campai
 
 Rules:
 - "objective" MUST be exactly one of: ${VALID_OBJECTIVES.join(', ')}
+- "budgetStrategy" MUST be exactly one of: ABO, CBO. ABO (Ad Set Budget Optimization - a fixed daily_budget per ad set, guaranteed spend on each) fits best when the ad sets test genuinely distinct, hard-to-compare audiences and each deserves a fair, guaranteed shot. CBO (Campaign Budget Optimization / Advantage Campaign Budget - one pooled budget Meta shifts toward whichever ad set is winning) fits best when the ad sets are more like variations Meta can fairly compare against each other and you want the algorithm to find and scale the best one automatically. Default to ABO when genuinely unsure.
+- "budgetType" MUST be exactly one of: DAILY, LIFETIME. DAILY paces an ongoing average spend per day with no inherent concept of a total cap - fits a campaign that just runs until its end date arrives. LIFETIME paces one fixed total spend across the campaign's whole, genuinely time-boxed run (a flash sale, a launch countdown, a promotion with a hard stop the business actually cares about as a total) - Meta will vary daily spend to hit that total by the end date rather than a steady daily pace. Default to DAILY when genuinely unsure - LIFETIME should reflect a real, deliberate "spend exactly this much, total, by this date" intent, not just the fact that an end date exists (every campaign has one now).
 - Create 2-3 ad sets, each testing a genuinely different audience angle (not near-duplicates)
-- Each ad set's targeting must be a real, valid Meta targeting object shape, e.g. {"geo_locations":{"countries":["IN"]},"age_min":25,"age_max":45,"interests":[{"id":"...", "name":"..."}]} - if you don't have real interest IDs, omit "interests" and rely on geo/age/gender only, don't invent fake interest IDs
+- Each ad set's targeting must be a real, valid Meta targeting object shape, e.g. {"geo_locations":{"countries":["IN"]},"age_min":25,"age_max":45,"interests":[{"id":"...", "name":"..."}],"custom_audiences":[{"id":"...", "name":"..."}]} - if a list of real interest options is provided below, use the exact id/name pairs from that list where relevant to broaden and sharpen targeting; if a real retargeting audience is provided below, use its exact id/name pair in custom_audiences for at most one ad set where it genuinely fits the goal; a lookalike option, when available, is set with targeting.use_lookalike: true instead (an internal marker, not a real Meta field) since its real audience id depends on that ad set's own geo_locations and is resolved later; if none are provided or none genuinely fit, omit that field and rely on geo/age/gender only - never invent an interest id or custom audience id that wasn't given to you
 - Each ad set gets exactly 1 ad for this version
 - Each ad MUST reference one of the provided existing creative asset IDs by sourceType and sourceId - never invent a creative
 - "ctaType" MUST be exactly one of: ${VALID_CTA_TYPES.join(', ')}
-- Budget across ad sets must sum to no more than the total given budget
+- Budget across ad sets must sum to no more than the total given budget - true regardless of budgetStrategy, since even under CBO each ad set's dailyBudget here still represents its intended share of that same total, used as an informational reference and, for ABO, as its real enforced spend
 
 Respond with ONLY a JSON object matching exactly this shape:
 {
   "name": "string - campaign name",
   "objective": "<one of the objectives above>",
+  "budgetStrategy": "ABO or CBO",
+  "budgetType": "DAILY or LIFETIME",
   "adSets": [
     {
       "name": "string",
@@ -160,6 +164,168 @@ const resolveBestProductForCampaign = async (organizationId, goalDescription) =>
   }
 };
 
+// Two real steps, not one AI call inventing IDs: first a short, cheap AI
+// call suggests plain-language search terms (not campaign copy - things
+// like "yoga" or "home cooking"), then each term is looked up against
+// Meta's own Targeting Search API to get genuine, currently-valid
+// interest IDs with real audience sizes. The campaign-generation AI
+// later chooses only from this real, verified list - it never invents
+// an interest ID itself.
+const generateInterestKeywords = async (goalDescription, businessContext) => {
+  const raw = await aiProvider.generateText({
+    system:
+      'Suggest 5-8 short, broad keyword phrases (2-4 words each) describing interests, hobbies, or categories that a Facebook/Instagram advertiser would search for to find this campaign\'s ideal audience. These are plain search terms for a targeting lookup tool, not ad copy or slogans. Respond with ONLY a JSON object: {"keywords": ["string", ...]}',
+    prompt: `Campaign goal: ${goalDescription}\n\nBusiness context:\n${formatContextAsText(businessContext)}`,
+    maxTokens: 300,
+  });
+  const parsed = parseAiJson(raw) || {};
+  return Array.isArray(parsed.keywords) ? parsed.keywords.filter((k) => typeof k === 'string' && k.trim()).slice(0, 8) : [];
+};
+
+// A single failed keyword lookup (rate limit, transient network issue)
+// must never block the whole campaign draft - detailed interest
+// targeting is a real enhancement over geo/age/gender alone, not a hard
+// requirement, so this degrades gracefully to whatever keywords did
+// resolve rather than throwing.
+const searchMetaInterests = async (metaAdAccountId, accessToken, keywords) => {
+  const seen = new Map();
+  for (const keyword of keywords) {
+    try {
+      const response = await axios.get(`${MARKETING_BASE}/search`, {
+        params: { type: 'adinterest', q: keyword, limit: 10, access_token: accessToken },
+      });
+      for (const item of response.data.data || []) {
+        if (!seen.has(item.id)) {
+          seen.set(item.id, { id: item.id, name: item.name, audienceSize: item.audience_size_upper_bound || 0 });
+        }
+      }
+    } catch (err) {
+      console.error(`[campaignBuilder] interest search failed for "${keyword}":`, err.response?.data?.error?.message || err.message);
+    }
+  }
+  return Array.from(seen.values())
+    .sort((a, b) => b.audienceSize - a.audienceSize)
+    .slice(0, 25);
+};
+
+
+// Real pixel-based retargeting - closes the gap where every campaign
+// only ever targeted cold audiences with no way to re-engage people who
+// already visited the site. Cached on the ad account and reused across
+// every future campaign rather than recreated each time: Meta caps how
+// many custom audiences an account can create, and a fresh "all
+// visitors" audience per campaign would just be a wasteful duplicate of
+// one that already exists and keeps updating its own membership.
+const getOrCreateWebsiteVisitorsAudience = async (account, accessToken) => {
+  if (account.websiteVisitorsAudienceId) {
+    return { id: account.websiteVisitorsAudienceId, name: 'Website visitors (last 180 days)' };
+  }
+
+  const pixelsResponse = await axios.get(`${MARKETING_BASE}/${account.metaAdAccountId}/adspixels`, {
+    params: { fields: 'id,name', access_token: accessToken },
+  });
+  const pixel = pixelsResponse.data.data?.[0];
+  if (!pixel) return null; // no pixel connected - retargeting genuinely isn't available yet, not an error
+
+  const audienceResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/customaudiences`, null, {
+    params: {
+      name: 'Website visitors (last 180 days) - auto-managed',
+      subtype: 'WEBSITE',
+      rule: JSON.stringify({
+        inclusions: {
+          operator: 'or',
+          rules: [
+            {
+              event_sources: [{ id: pixel.id, type: 'pixel' }],
+              retention_seconds: 180 * 24 * 60 * 60, // Meta's own maximum for pixel-based audiences
+              filter: { operator: 'and', filters: [{ field: 'event', operator: 'eq', value: 'PageView' }] },
+            },
+          ],
+        },
+      }),
+      prefill: '1', // backfill from existing pixel history immediately, not just visits going forward
+      access_token: accessToken,
+    },
+  });
+
+  await account.update({ websiteVisitorsAudienceId: audienceResponse.data.id });
+  return { id: audienceResponse.data.id, name: 'Website visitors (last 180 days)' };
+};
+
+// Lookalike audiences are country-specific and Meta requires a source
+// audience of at least 100 people to build one from - a brand-new or
+// low-traffic site's pixel audience can easily be smaller than that, so
+// this checks the real, current size first and returns null rather than
+// erroring when there simply isn't enough signal yet (expected for a
+// new business, not a bug). Cached per country on the ad account, since
+// recreating an identical lookalike on every campaign approval would be
+// wasteful the same way recreating the source audience would be.
+const getOrCreateLookalikeAudience = async (account, accessToken, country) => {
+  const cached = account.lookalikeAudienceIds || {};
+  if (cached[country]) {
+    return { id: cached[country], name: `Lookalike (1%) - ${country}` };
+  }
+
+  const sourceAudience = await getOrCreateWebsiteVisitorsAudience(account, accessToken);
+  if (!sourceAudience) return null; // no pixel connected at all
+
+  const sizeResponse = await axios.get(`${MARKETING_BASE}/${sourceAudience.id}`, {
+    params: { fields: 'approximate_count_lower_bound', access_token: accessToken },
+  });
+  if ((sizeResponse.data.approximate_count_lower_bound || 0) < 100) {
+    // Meta's own hard floor for building a lookalike at all - not enough
+    // real visitor history yet, expected for a new or low-traffic site.
+    return null;
+  }
+
+  const lookalikeResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/customaudiences`, null, {
+    params: {
+      name: `Lookalike (1%) - ${country} - auto-managed`,
+      subtype: 'LOOKALIKE',
+      origin_audience_id: sourceAudience.id,
+      lookalike_spec: JSON.stringify({ type: 'similarity', country, ratio: 0.01 }),
+      access_token: accessToken,
+    },
+  });
+
+  await account.update({ lookalikeAudienceIds: { ...cached, [country]: lookalikeResponse.data.id } });
+  return { id: lookalikeResponse.data.id, name: `Lookalike (1%) - ${country}` };
+};
+
+// Real, currency-specific minimum daily budgets for this exact ad
+// account, queried from Meta directly rather than hardcoding a table
+// that could be incomplete or wrong for some currencies. Falls back to
+// the highest of the four minimums for any billing event this app
+// doesn't have an explicit mapping for, to stay conservative/safe rather
+// than risk under-validating an event type we don't recognize.
+const fetchMinimumDailyBudgets = async (account, accessToken) => {
+  const response = await axios.get(`${MARKETING_BASE}/${account.metaAdAccountId}/minimum_budgets`, {
+    params: { access_token: accessToken },
+  });
+  return response.data.data?.[0] || null;
+};
+
+const minimumForBillingEvent = (minimums, billingEvent) => {
+  if (!minimums) return null;
+  const byEvent = {
+    IMPRESSIONS: minimums.min_daily_budget_imp,
+    LINK_CLICKS: minimums.min_daily_budget_high_freq,
+    POST_ENGAGEMENT: minimums.min_daily_budget_high_freq,
+    APP_INSTALLS: minimums.min_daily_budget_low_freq,
+    OFFER_CLAIMS: minimums.min_daily_budget_low_freq,
+    THRUPLAY: minimums.min_daily_budget_video_views,
+    VIDEO_VIEWS: minimums.min_daily_budget_video_views,
+  };
+  const mapped = byEvent[billingEvent];
+  if (mapped !== undefined) return mapped;
+  return Math.max(
+    minimums.min_daily_budget_imp || 0,
+    minimums.min_daily_budget_high_freq || 0,
+    minimums.min_daily_budget_low_freq || 0,
+    minimums.min_daily_budget_video_views || 0
+  );
+};
+
 const generateCreativesForCampaign = async (organizationId, userId, { goalDescription, productName }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const resolvedProductName = productName || (await resolveBestProductForCampaign(organizationId, goalDescription));
@@ -185,7 +351,7 @@ const generateCreativesForCampaign = async (organizationId, userId, { goalDescri
 const generateDraft = async (organizationId, userId, data) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
-  const adAccount = await MetaAdAccount.findOne({ where: { id: data.adAccountId, organizationId, status: 'connected' } });
+  const adAccount = await MetaAdAccount.unscoped().findOne({ where: { id: data.adAccountId, organizationId, status: 'connected' } });
   if (!adAccount) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
 
   let plan = null;
@@ -213,6 +379,24 @@ const generateDraft = async (organizationId, userId, data) => {
     getLatestDnaContext(organizationId).catch(() => null),
   ]);
 
+  // Real, valid Meta interest options for this specific campaign goal -
+  // genuinely non-critical, so any failure here (a transient AI or
+  // network issue) degrades to an empty list rather than blocking the
+  // whole draft. A campaign without detailed interests still works
+  // (geo/age/gender), just less precisely targeted.
+  let realInterests = [];
+  let retargetingAudience = null;
+  try {
+    const accessToken = decrypt(adAccount.accessToken);
+    const keywords = await generateInterestKeywords(data.goalDescription, businessContext);
+    if (keywords.length) {
+      realInterests = await searchMetaInterests(adAccount.metaAdAccountId, accessToken, keywords);
+    }
+    retargetingAudience = await getOrCreateWebsiteVisitorsAudience(adAccount, accessToken);
+  } catch (err) {
+    console.error('[campaignBuilder] interest/audience lookup failed, continuing without detailed targeting:', err.message);
+  }
+
   const assetList = [
     ...creatives.map((c) => `- creative #${c.id}: ${c.prompt?.slice(0, 80) || c.creativeType}`),
     ...carousels.map((c) => `- carousel #${c.id}: ${c.topic || c.coverHeadline}`),
@@ -232,6 +416,23 @@ const generateDraft = async (organizationId, userId, data) => {
     `Goal: "${data.goalDescription}"`,
     `\nExisting, real, already-generated creative assets you MUST choose from:\n${assetList.join('\n')}`,
   ];
+  if (data.specialAdCategory !== 'NONE') {
+    promptParts.push(
+      `\nThis campaign is declared under Meta's "${data.specialAdCategory}" Special Ad Category. Meta enforces real targeting restrictions for this - every ad set's targeting must: omit age_min/age_max entirely (fixed broad range applied automatically), omit gender entirely, and omit interests, custom_audiences, and use_lookalike completely (none of these are usable under this category). Only geo_locations (country/region level, not postal/zip code) is allowed.`
+    );
+  }
+  if (realInterests.length) {
+    promptParts.push(
+      `\nReal, currently-valid Meta interest targeting options for this goal (id, name, approx. audience size) - use these exact id/name pairs in an ad set's targeting.interests when relevant, never invent your own:\n${realInterests
+        .map((i) => `- id: ${i.id}, name: "${i.name}", audience: ~${i.audienceSize.toLocaleString()}`)
+        .join('\n')}`
+    );
+  }
+  if (retargetingAudience) {
+    promptParts.push(
+      `\nA real, auto-managed retargeting audience is available: id: ${retargetingAudience.id}, name: "${retargetingAudience.name}" (everyone who visited the website in the last 180 days). If the campaign goal would genuinely benefit from re-engaging warm visitors alongside reaching new people (e.g. conversions, sales, sign-ups - not pure brand awareness), consider giving ONE ad set this exact id/name pair in targeting.custom_audiences, framed as a distinct warm-audience angle from the other ad sets. Never invent a custom audience id yourself.\n\nA lookalike-audience option is also available, built from that same real visitor data, for prospecting cold customers who resemble them. It's country-specific and resolved automatically at approval time from whichever country you set in that ad set's own geo_locations - so for at most one ad set (a genuinely cold-prospecting angle, distinct from any retargeting ad set), you may set targeting.use_lookalike: true alongside its normal geo_locations/age/gender. This may end up unavailable if that country's visitor history is too new or small - the campaign will still work fine without it, so don't treat it as required.`
+    );
+  }
   if (plan) {
     promptParts.push(
       `\nA prior strategic plan for this budget/goal recommended:\nObjective: ${plan.recommendedObjective}\nStructure: ${plan.campaignStructure}\nAudiences: ${JSON.stringify(plan.audienceRecommendations)}\nCreative strategy: ${plan.creativeStrategy}`
@@ -262,6 +463,25 @@ const generateDraft = async (organizationId, userId, data) => {
     carousel: new Set(carousels.map((c) => c.id)),
     video: new Set(videos.map((v) => v.id)),
   };
+  const validInterestIds = new Set(realInterests.map((i) => i.id));
+  const budgetStrategy = ['ABO', 'CBO'].includes(parsed.budgetStrategy) ? parsed.budgetStrategy : 'ABO';
+  const budgetType = ['DAILY', 'LIFETIME'].includes(parsed.budgetType) ? parsed.budgetType : 'DAILY';
+
+  // Real, currency-specific minimums, queried once for this whole draft.
+  // Non-critical by design: if this lookup fails, validation is simply
+  // skipped here rather than blocking the draft - Meta's own approval-time
+  // validation remains the ultimate safety net either way.
+  let minimumBudgets = null;
+  try {
+    minimumBudgets = await fetchMinimumDailyBudgets(adAccount, decrypt(adAccount.accessToken));
+  } catch (err) {
+    console.error('[campaignBuilder] minimum budget lookup failed, skipping early validation:', err.message);
+  }
+  // For a lifetime budget, Meta's own real requirement is (daily minimum
+  // x number of scheduled days) - computed once here since every ad set
+  // in the draft shares the same campaign-level endDate.
+  const scheduledDays = Math.max(1, Math.ceil((new Date(data.endDate) - Date.now()) / (24 * 60 * 60 * 1000)));
+
   for (const adSet of parsed.adSets) {
     const source = adSet.ad?.creativeSourceType;
     const sourceId = adSet.ad?.creativeSourceId;
@@ -275,6 +495,52 @@ const generateDraft = async (organizationId, userId, data) => {
     if (!VALID_CTA_TYPES.includes(adSet.ad?.ctaType)) {
       throw new AppError('The AI returned an invalid call-to-action type. Please try again.', 502, 'AI_PARSE_ERROR');
     }
+    const usedInterests = adSet.targeting?.interests;
+    if (Array.isArray(usedInterests) && usedInterests.some((i) => !validInterestIds.has(String(i.id)))) {
+      throw new AppError('The AI referenced an interest targeting option that does not exist. Please try again.', 502, 'AI_PARSE_ERROR');
+    }
+    const usedAudiences = adSet.targeting?.custom_audiences;
+    if (Array.isArray(usedAudiences) && usedAudiences.some((a) => !retargetingAudience || String(a.id) !== String(retargetingAudience.id))) {
+      throw new AppError('The AI referenced a retargeting audience that does not exist. Please try again.', 502, 'AI_PARSE_ERROR');
+    }
+    // Only checked per ad set under ABO - under CBO, an ad set's
+    // dailyBudget here is just its intended share of one pooled
+    // campaign-level budget, not a real, separately-enforced Meta field,
+    // so checking each share against the per-ad-set minimum would
+    // incorrectly reject a perfectly valid CBO campaign split across
+    // several ad sets. The pooled total is checked once, after this loop.
+    if (budgetStrategy === 'ABO') {
+      const minDaily = minimumForBillingEvent(minimumBudgets, adSet.billingEvent);
+      if (minDaily) {
+        const requiredMinimum = budgetType === 'LIFETIME' ? minDaily * scheduledDays : minDaily;
+        const actual = Math.round(Number(adSet.dailyBudget) * 100);
+        if (actual < requiredMinimum) {
+          throw new AppError(
+            `Ad set "${adSet.name}" has a budget of ${adSet.dailyBudget} ${adAccount.currency}, below Meta's real minimum of ${(requiredMinimum / 100).toFixed(2)} ${adAccount.currency} for this billing event${budgetType === 'LIFETIME' ? ` over ${scheduledDays} days` : ''}. Increase this ad set's budget or the total campaign budget.`,
+            400,
+            'VALIDATION_ERROR'
+          );
+        }
+      }
+    }
+  }
+  if (budgetStrategy === 'CBO' && minimumBudgets) {
+    // The pooled total (what actually becomes the campaign's real
+    // daily_budget/lifetime_budget under CBO) checked once against the
+    // highest individual minimum among this draft's ad sets, as a
+    // reasonable, conservative floor for the whole pool.
+    const minDaily = Math.max(...parsed.adSets.map((adSet) => minimumForBillingEvent(minimumBudgets, adSet.billingEvent) || 0));
+    if (minDaily) {
+      const requiredMinimum = budgetType === 'LIFETIME' ? minDaily * scheduledDays : minDaily;
+      const totalBudget = Math.round(parsed.adSets.reduce((sum, adSet) => sum + Number(adSet.dailyBudget), 0) * 100);
+      if (totalBudget < requiredMinimum) {
+        throw new AppError(
+          `This campaign's total budget of ${(totalBudget / 100).toFixed(2)} ${adAccount.currency} is below Meta's real minimum of ${(requiredMinimum / 100).toFixed(2)} ${adAccount.currency} for a pooled CBO budget${budgetType === 'LIFETIME' ? ` over ${scheduledDays} days` : ''}. Increase the total campaign budget.`,
+          400,
+          'VALIDATION_ERROR'
+        );
+      }
+    }
   }
 
   const draft = await CampaignDraft.create({
@@ -285,6 +551,10 @@ const generateDraft = async (organizationId, userId, data) => {
     name: parsed.name,
     objective: parsed.objective,
     currency: adAccount.currency,
+    endDate: data.endDate,
+    specialAdCategory: data.specialAdCategory,
+    budgetStrategy,
+    budgetType,
     status: 'draft',
   });
 
@@ -424,6 +694,43 @@ const getSourceImageUrl = async (organizationId, sourceType, sourceId) => {
   return null;
 };
 
+// Builds the real object_story_spec.link_data for an ad, branching on
+// what kind of asset it's actually built from - the real fix for
+// carousels being silently flattened to their cover image alone.
+// A carousel becomes a genuine Meta carousel ad (child_attachments, one
+// real card per slide the app already generated), not a single-image ad
+// with the cover as its only picture.
+const buildLinkData = async (organizationId, sourceType, sourceId, { website, headline, primaryText, ctaType }) => {
+  if (sourceType === 'carousel') {
+    const carousel = await Carousel.findOne({ where: { id: sourceId, organizationId } });
+    const slides = carousel?.slides || [];
+    if (slides.length < 2) return null; // Meta requires at least 2 cards for a real carousel ad
+    return {
+      message: primaryText,
+      link: website,
+      caption: headline,
+      child_attachments: slides.map((slide) => ({
+        link: website, // per-slide destination URLs aren't tracked separately yet - every card points at the same real site
+        picture: slide.imageUrl,
+        name: slide.heading || headline,
+        description: slide.body || '',
+      })),
+      call_to_action: { type: ctaType },
+    };
+  }
+
+  // creative (single image) - the original, still-correct path
+  const imageUrl = await getSourceImageUrl(organizationId, sourceType, sourceId);
+  if (!imageUrl) return null;
+  return {
+    message: primaryText,
+    link: website,
+    caption: headline,
+    picture: imageUrl,
+    call_to_action: { type: ctaType },
+  };
+};
+
 // THE critical safety gate. Requires owner-level access given the real
 // financial stakes. Every object created here is explicitly forced to
 // PAUSED status - approval creates real objects on Meta, but a separate,
@@ -455,21 +762,66 @@ const approveDraft = async (organizationId, userId, draftId) => {
       'VALIDATION_ERROR'
     );
   }
+  // Genuinely optional - a business may not have linked Instagram to
+  // their Page at all. When present, ads on Instagram placements
+  // correctly attribute to the business's own Instagram identity
+  // instead of a generic representation of the Page. Only the ID is
+  // needed here, not the access token.
+  const instagramAccount = await SocialAccount.findOne({
+    where: { organizationId, platform: 'instagram', status: 'connected' },
+  });
   const organization = await Organization.findByPk(organizationId);
+  if (!organization.website) {
+    throw new AppError(
+      'This organization has no website set - approving would create real ads with no real destination to send traffic to. Add a website under Brand Setup first.',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+
+  // Re-validated here, not just at draft generation time - a draft can
+  // sit unapproved for days or weeks, so the endDate that was genuinely
+  // 2+ days out when generated could now be in the past, or too close
+  // to satisfy Meta's own 24-hour-minimum ad set duration requirement.
+  const startTime = new Date(Date.now() + 5 * 60 * 1000); // 5-minute buffer so Meta never sees a start_time that's already passed by the time the request lands
+  const endTime = new Date(draft.endDate);
+  endTime.setUTCHours(23, 59, 59, 0); // run through the end of the chosen day, not from its midnight start
+  if (endTime - startTime < 24 * 60 * 60 * 1000) {
+    throw new AppError(
+      'This draft\'s end date is no longer far enough in the future to approve (Meta requires a campaign to run for at least 24 hours). Reject this draft and generate a new one with a later end date.',
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
 
   try {
     // 1. Campaign - PAUSED
+    const isCbo = draft.budgetStrategy === 'CBO';
+    const isLifetime = draft.budgetType === 'LIFETIME';
     const campaignResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/campaigns`, null, {
       params: {
         name: draft.name,
         objective: draft.objective,
         status: 'PAUSED',
-        special_ad_categories: JSON.stringify([]),
-        // Required whenever the campaign has no campaign-level budget of
-        // its own - this draft structure gives each ad set its own
-        // independent daily_budget (set below), not a shared pool, so
-        // budget sharing between ad sets is correctly off.
-        is_adset_budget_sharing_enabled: false,
+        special_ad_categories: JSON.stringify(draft.specialAdCategory === 'NONE' ? [] : [draft.specialAdCategory]),
+        ...(isCbo
+          ? {
+              // CBO: one pooled budget at the campaign level, which Meta
+              // shifts across ad sets toward whichever is winning - the
+              // sum of every ad set's intended share (set below purely
+              // as an informational reference, not an enforced spend).
+              // daily_budget and lifetime_budget are mutually exclusive
+              // on Meta's side - only ever one is sent, never both.
+              [isLifetime ? 'lifetime_budget' : 'daily_budget']: Math.round(
+                draft.adSets.reduce((sum, adSet) => sum + Number(adSet.dailyBudget), 0) * 100
+              ),
+            }
+          : {
+              // ABO: no campaign-level budget - each ad set enforces its
+              // own independent daily_budget (set below), not a shared
+              // pool, so budget sharing between ad sets is correctly off.
+              is_adset_budget_sharing_enabled: false,
+            }),
         access_token: accessToken,
       },
     });
@@ -477,6 +829,22 @@ const approveDraft = async (organizationId, userId, draftId) => {
     await draft.update({ metaCampaignId });
 
     for (const adSet of draft.adSets) {
+      if (adSet.targeting?.use_lookalike) {
+        const country = adSet.targeting.geo_locations?.countries?.[0];
+        let lookalike = null;
+        if (country) {
+          try {
+            lookalike = await getOrCreateLookalikeAudience(account, accessToken, country);
+          } catch (err) {
+            console.error('[campaignBuilder] lookalike audience resolution failed, continuing without it:', err.message);
+          }
+        }
+        const { use_lookalike, ...restTargeting } = adSet.targeting;
+        adSet.targeting = lookalike
+          ? { ...restTargeting, custom_audiences: [...(restTargeting.custom_audiences || []), { id: lookalike.id, name: lookalike.name }] }
+          : restTargeting;
+      }
+
       // 2. Ad set - PAUSED
       // Required whenever the optimization goal needs to know what's
       // being promoted. LINK_CLICKS and REACH (what this app's planner
@@ -507,7 +875,11 @@ const approveDraft = async (organizationId, userId, draftId) => {
         params: {
           name: adSet.name,
           campaign_id: metaCampaignId,
-          daily_budget: Math.round(Number(adSet.dailyBudget) * 100), // real currency -> smallest unit
+          // Only set under ABO - under CBO the campaign already holds
+          // the pooled budget (set above), and an ad set here doesn't
+          // need or want its own independent budget. daily_budget and
+          // lifetime_budget are mutually exclusive on Meta's side.
+          ...(isCbo ? {} : { [isLifetime ? 'lifetime_budget' : 'daily_budget']: Math.round(Number(adSet.dailyBudget) * 100) }), // real currency -> smallest unit
           targeting: JSON.stringify(adSet.targeting),
           optimization_goal: adSet.optimizationGoal,
           billing_event: adSet.billingEvent,
@@ -517,37 +889,62 @@ const approveDraft = async (organizationId, userId, draftId) => {
           // above, with no manual bid cap or ROAS floor needed.
           bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
           promoted_object: JSON.stringify(promotedObject),
+          // Meaningful specifically for REACH: without a real frequency
+          // cap, Meta's delivery system chases the cheapest repeat
+          // impressions on the same responsive people rather than
+          // actually spreading reach across more unique people - which
+          // defeats the entire point of optimizing for REACH. 2
+          // impressions per 7 days matches general best practice for
+          // top-of-funnel reach campaigns specifically.
+          ...(adSet.optimizationGoal === 'REACH'
+            ? { frequency_control_specs: JSON.stringify([{ event: 'IMPRESSIONS', interval_days: 7, max_frequency: 2 }]) }
+            : {}),
+          // A real, enforced stop date - without this, Meta defaults an
+          // ad set with a daily_budget to run indefinitely until someone
+          // manually pauses it (the actual gap this closes).
+          start_time: Math.floor(startTime.getTime() / 1000),
+          end_time: Math.floor(endTime.getTime() / 1000),
           status: 'PAUSED',
           access_token: accessToken,
         },
       });
       const metaAdSetId = adSetResponse.data.id;
-      await adSet.update({ metaAdSetId });
+      await adSet.update({ metaAdSetId, targeting: adSet.targeting });
 
       for (const ad of adSet.ads) {
-        const imageUrl = await getSourceImageUrl(organizationId, ad.creativeSourceType, ad.creativeSourceId);
-        if (!imageUrl) {
+        const linkData = await buildLinkData(organizationId, ad.creativeSourceType, ad.creativeSourceId, {
+          website: organization.website,
+          headline: ad.headline,
+          primaryText: ad.primaryText,
+          ctaType: ad.ctaType,
+        });
+        if (!linkData) {
           throw new AppError(
-            `Ad "${ad.name}" references a video creative, which isn't supported for real ad creation yet - pick an image or carousel-based draft instead.`,
+            `Ad "${ad.name}" references an asset that isn't supported for real ad creation yet - a video, or a carousel with fewer than 2 usable slides. Pick an image or carousel-based draft instead.`,
             400,
             'VALIDATION_ERROR'
           );
         }
 
-        // 3. Ad creative - references the existing, already-hosted image
+        // 3. Ad creative - references the existing, already-hosted image(s)
         const creativeResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adcreatives`, null, {
           params: {
             name: `${ad.name} - creative`,
             object_story_spec: JSON.stringify({
               page_id: page.platformAccountId,
-              link_data: {
-                message: ad.primaryText,
-                link: organization.website || 'https://example.com',
-                caption: ad.headline,
-                picture: imageUrl,
-                call_to_action: { type: ad.ctaType },
-              },
+              ...(instagramAccount ? { instagram_actor_id: instagramAccount.platformAccountId } : {}),
+              link_data: linkData,
             }),
+            // Real UTM tracking so this campaign's traffic and conversions
+            // can actually be attributed in Google Analytics or any other
+            // tool - kept as a separate field rather than hand-building
+            // query params into the link itself, per Meta's own guidance.
+            // Meta resolves these dynamic macros itself at the moment
+            // someone actually clicks, using the real campaign/ad set/ad,
+            // rather than a name or ID this app would have to guess or
+            // keep in sync by hand.
+            url_tags:
+              'utm_source={{site_source_name}}&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{adset.name}}&utm_term={{ad.name}}&utm_id={{campaign.id}}',
             access_token: accessToken,
           },
         });

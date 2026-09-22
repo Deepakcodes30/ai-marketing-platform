@@ -10,6 +10,8 @@ module.exports = (sequelize, DataTypes) => {
       timezoneName: { type: DataTypes.STRING, allowNull: true, field: 'timezone_name' },
       accountStatus: { type: DataTypes.STRING, allowNull: true, field: 'account_status' },
       accessToken: { type: DataTypes.TEXT, allowNull: false, field: 'access_token' },
+      websiteVisitorsAudienceId: { type: DataTypes.STRING, allowNull: true, field: 'website_visitors_audience_id' },
+      lookalikeAudienceIds: { type: DataTypes.JSON, allowNull: true, field: 'lookalike_audience_ids' },
       connectedByUserId: { type: DataTypes.INTEGER, allowNull: false, field: 'connected_by_user_id' },
       status: { type: DataTypes.ENUM('connected', 'revoked'), allowNull: false, defaultValue: 'connected' },
       lastSyncedAt: { type: DataTypes.DATE, allowNull: true, field: 'last_synced_at' },
