@@ -844,6 +844,25 @@ const approveDraft = async (organizationId, userId, draftId) => {
           ? { ...restTargeting, custom_audiences: [...(restTargeting.custom_audiences || []), { id: lookalike.id, name: lookalike.name }] }
           : restTargeting;
       }
+      // Required as of Meta Marketing API v23.0 whenever targeting uses
+      // non-default, constrained settings (real interests, custom
+      // audiences, or a specific age range - all common here) - without
+      // an explicit value, ad set creation is rejected outright with
+      // "Advantage Audience Flag Required". But opting in unconditionally
+      // is wrong too: Advantage+ Audience fixes age_max at 65 and only
+      // allows age_min between 18-25, so a genuine, intentional age range
+      // (e.g. 25-45 for an age-relevant product) would either be silently
+      // overridden or rejected outright, as it was here. Only opt in when
+      // the ad set's age targeting is already compatible with that
+      // constraint - otherwise opt out, correctly respecting the
+      // business's real, deliberate age choice over maximizing reach.
+      const isAdvantageAudienceCompatible =
+        (adSet.targeting.age_max === undefined || adSet.targeting.age_max >= 65) &&
+        (adSet.targeting.age_min === undefined || (adSet.targeting.age_min >= 18 && adSet.targeting.age_min <= 25));
+      adSet.targeting = {
+        ...adSet.targeting,
+        targeting_automation: { advantage_audience: isAdvantageAudienceCompatible ? 1 : 0 },
+      };
 
       // 2. Ad set - PAUSED
       // Required whenever the optimization goal needs to know what's
