@@ -77,6 +77,7 @@ db.GoogleCampaignDraftAdGroup = require('./googleCampaignDraftAdGroup.model')(se
 db.GoogleCampaignDraftAd = require('./googleCampaignDraftAd.model')(sequelize, DataTypes);
 db.Video = require('./video.model')(sequelize, DataTypes);
 db.MarketingStrategy = require('./marketingStrategy.model')(sequelize, DataTypes);
+db.IdempotencyKey = require('./idempotencyKey.model')(sequelize, DataTypes);
 
 // Associations
 db.User.hasMany(db.RefreshToken, { foreignKey: 'userId', as: 'refreshTokens', onDelete: 'CASCADE' });

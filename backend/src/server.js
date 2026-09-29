@@ -7,6 +7,7 @@ const { startSocialGrowthScheduler } = require('./services/socialGrowth.schedule
 const { startMetaAdsScheduler } = require('./services/metaAds.scheduler');
 const { startWeeklyReportScheduler } = require('./services/weeklyReport.scheduler');
 const { startGoogleAdsScheduler } = require('./services/googleAds.scheduler');
+const { describeSandbox } = require('./services/mediaSandbox.service');
 
 const start = async () => {
   try {
@@ -15,6 +16,7 @@ const start = async () => {
 
     app.listen(env.port, () => {
       console.log(`Server running on port ${env.port} [${env.nodeEnv}]`);
+      console.log(describeSandbox());
     });
 
     startAutoPublishScheduler();

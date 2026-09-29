@@ -1,6 +1,47 @@
 require('dotenv').config();
 
+// How many reverse proxies sit between the internet and this app. This
+// decides what req.ip means, and therefore who rate limiting thinks a
+// client is: with 0 (default, app directly exposed) it's the socket
+// address; with N it's the address the Nth trusted proxy saw, and
+// anything a client puts in X-Forwarded-For beyond that is ignored.
+// Deliberately rejects "true": that trusts EVERY hop, so any client could
+// send a forged X-Forwarded-For and pick their own rate-limit identity.
+// Also accepts a subnet list (e.g. "loopback, 10.0.0.0/8") for setups
+// where the proxy's address is known instead.
+const parseTrustProxy = (raw) => {
+  if (raw === undefined || raw === '' || raw === 'false' || raw === '0') return false;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  if (raw === 'true') {
+    throw new Error(
+      'TRUST_PROXY=true trusts every hop, letting any client forge its own IP via X-Forwarded-For and dodge rate limits. Set it to the number of proxies in front of the app (e.g. 1), or a subnet list.'
+    );
+  }
+  return raw;
+};
+
 module.exports = {
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+  // "mysql" (default) shares rate-limit counters across every instance of
+  // the app and survives restarts, using the database already in place;
+  // "memory" is per-process and only sensible for local development.
+  rateLimitStore: process.env.RATE_LIMIT_STORE === 'memory' ? 'memory' : 'mysql',
+
+  // Limits for the ffmpeg/ffprobe subprocesses (see mediaSandbox.service).
+  // Everything is optional; the defaults are deliberately conservative.
+  media: {
+    // "auto" enables every protection the host supports and reports what
+    // it found at startup; "off" disables the OS-level ones (resource
+    // limits, network isolation) - for debugging only.
+    sandbox: process.env.MEDIA_SANDBOX === 'off' ? 'off' : 'auto',
+    timeoutMs: Number(process.env.FFMPEG_TIMEOUT_MS) || 5 * 60 * 1000,
+    maxConcurrent: Number(process.env.FFMPEG_MAX_CONCURRENT) || undefined, // default: min(2, CPU cores)
+    maxQueue: Number(process.env.FFMPEG_MAX_QUEUE) || 20,
+    maxMemoryMb: Number(process.env.FFMPEG_MAX_MEMORY_MB) || 8192,
+    maxOutputMb: Number(process.env.FFMPEG_MAX_OUTPUT_MB) || 2048,
+    maxAudioUploadMb: Number(process.env.MAX_AUDIO_UPLOAD_MB) || 15,
+    maxAudioSeconds: Number(process.env.MAX_AUDIO_SECONDS) || 10 * 60,
+  },
   nodeEnv: process.env.NODE_ENV || 'development',
   port: process.env.PORT || 5000,
   appUrl: process.env.APP_URL || 'http://localhost:5000',

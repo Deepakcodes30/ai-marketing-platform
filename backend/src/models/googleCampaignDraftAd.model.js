@@ -7,6 +7,7 @@ module.exports = (sequelize, DataTypes) => {
       headlines: { type: DataTypes.JSON, allowNull: false },
       descriptions: { type: DataTypes.JSON, allowNull: false },
       finalUrl: { type: DataTypes.TEXT, allowNull: false, field: 'final_url' },
+      path1: { type: DataTypes.STRING, allowNull: true },
       googleAdId: { type: DataTypes.STRING, allowNull: true, field: 'google_ad_id' },
     },
     { tableName: 'google_campaign_draft_ads', underscored: true, timestamps: true }

@@ -1,8 +1,6 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { execFile } = require('child_process');
-const { promisify } = require('util');
 const sharp = require('sharp');
 const { Op } = require('sequelize');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
@@ -14,8 +12,8 @@ const ttsProvider = require('./tts');
 const storage = require('./storage');
 const { generateReelClip } = require('./videoClip');
 const AppError = require('../errors/AppError');
+const { runFfmpeg: sandboxedFfmpeg, runFfprobe } = require('./mediaSandbox.service');
 
-const execFileAsync = promisify(execFile);
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const SIZE = 1080;
 const FPS = 25;
@@ -23,22 +21,23 @@ const TRANSITION_DURATION = 0.5;
 const MIN_SHOT_DURATION = 3;
 const WORDS_PER_SECOND = 2.3; // natural narration pace, for estimating duration without real audio
 
-const runFfmpeg = async (args) => {
-  try {
-    await execFileAsync('ffmpeg', ['-y', ...args]);
-  } catch (err) {
-    // err.stderr carries ffmpeg's actual diagnostic output - surface it
-    // directly rather than a generic "ffmpeg failed", since this is new
-    // enough technical surface area that the real message matters.
-    throw new Error(`ffmpeg failed: ${(err.stderr || err.message || '').slice(-500)}`);
-  }
-};
+// Every ffmpeg/ffprobe call goes through the sandboxed runner (scrubbed
+// environment, timeout, concurrency cap, file-only protocols, kernel
+// resource limits and network isolation where the host supports them) -
+// see mediaSandbox.service. Names and signatures are unchanged so the
+// call sites below didn't need to.
+const runFfmpeg = (args) => sandboxedFfmpeg(args);
 
 const getDuration = async (filePath) => {
-  const { stdout } = await execFileAsync('ffprobe', [
+  const { stdout } = await runFfprobe([
     '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath,
   ]);
   return parseFloat(stdout.trim());
+};
+
+const hasAudioStream = async (filePath) => {
+  const { stdout } = await runFfprobe(['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', filePath]);
+  return stdout.trim().length > 0;
 };
 
 const escapeXml = (str = '') =>
@@ -177,15 +176,23 @@ const concatenateWithCrossfade = async ({ clips, workDir }) => {
   return outputPath;
 };
 
-const mixInMusic = async ({ videoPath, musicPath, workDir }) => {
+// musicFormat is the demuxer sniffed from the file's real bytes at upload
+// time; forcing it with -f means ffmpeg never guesses a format from the
+// extension or content. A slideshow rendered without voiceover has no audio
+// stream of its own, so the music becomes the audio track outright; with a
+// voiceover, the music is mixed underneath it.
+const mixInMusic = async ({ videoPath, musicPath, musicFormat, workDir }) => {
   const outputPath = path.join(workDir, 'with-music.mp4');
+  const videoHasAudio = await hasAudioStream(videoPath);
+  const filter = videoHasAudio
+    ? '[1:a]volume=0.15,aloop=loop=-1:size=2e9[music];[0:a][music]amix=inputs=2:duration=first[aout]'
+    : '[1:a]volume=0.15,aloop=loop=-1:size=2e9[aout]';
   await runFfmpeg([
     '-i', videoPath,
-    '-i', musicPath,
-    '-filter_complex',
-    '[1:a]volume=0.15,aloop=loop=-1:size=2e9[music];[0:a][music]amix=inputs=2:duration=first[aout]',
+    '-f', musicFormat, '-i', musicPath,
+    '-filter_complex', filter,
     '-map', '0:v', '-map', '[aout]',
-    '-c:v', 'copy', '-shortest',
+    '-c:v', 'copy', '-c:a', 'aac', '-shortest',
     outputPath,
   ]);
   return outputPath;
@@ -197,13 +204,21 @@ const mixInMusic = async ({ videoPath, musicPath, workDir }) => {
 // genuine ambient sound worth preserving under the voice.
 const overlayVoiceover = async ({ videoPath, audioPath, workDir }) => {
   const outputPath = path.join(workDir, 'with-voiceover.mp4');
+  // The generated clip's own ambient audio may not exist - generate_audio
+  // is requested from the third-party model, not guaranteed, and can fail
+  // silently or be unsupported by a future model version. When there's
+  // nothing to duck under the narration, the voiceover becomes the sole
+  // audio track outright, matching mixInMusic's same real fix.
+  const clipHasAudio = await hasAudioStream(videoPath);
+  const filter = clipHasAudio
+    ? '[0:a]volume=0.2[bg];[1:a]volume=1.0[voice];[bg][voice]amix=inputs=2:duration=first[aout]'
+    : '[1:a]volume=1.0[aout]';
   await runFfmpeg([
     '-i', videoPath,
     '-i', audioPath,
-    '-filter_complex',
-    '[0:a]volume=0.2[bg];[1:a]volume=1.0[voice];[bg][voice]amix=inputs=2:duration=first[aout]',
+    '-filter_complex', filter,
     '-map', '0:v', '-map', '[aout]',
-    '-c:v', 'copy', '-shortest',
+    '-c:v', 'copy', '-c:a', 'aac', '-shortest',
     outputPath,
   ]);
   return outputPath;
@@ -296,6 +311,13 @@ const generateReel = async (organizationId, userId, { topic, contentConcept, vid
 const generateVideo = async (organizationId, userId, data, musicFile) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
+  // A music file that didn't come through audioUpload.middleware has no
+  // server-verified format, and its client-supplied name/type can't be
+  // trusted - refuse up front, before a record is created or anything is spent.
+  if (musicFile && !musicFile.audio) {
+    throw new AppError('Background music must be uploaded as an audio file.', 400, 'VALIDATION_ERROR');
+  }
+
   const { scriptId, topic, scriptType, includeVoiceover, includeCaptions } = data;
 
   let script;
@@ -360,12 +382,17 @@ const generateVideo = async (organizationId, userId, data, musicFile) => {
 
     let musicUrl = null;
     if (musicFile) {
-      const musicPath = path.join(workDir, `music-input${path.extname(musicFile.originalname) || '.mp3'}`);
+      // Extension and demuxer were decided server-side from the file's real
+      // bytes (see audioUpload.middleware); the client's filename is never
+      // used - the stored copy lands in a publicly served folder, where a
+      // client-chosen extension like .html would be a stored-XSS vector.
+      const { ext: musicExt, ffmpegFormat: musicFormat } = musicFile.audio;
+      const musicPath = path.join(workDir, `music-input${musicExt}`);
       fs.writeFileSync(musicPath, musicFile.buffer);
-      finalPath = await mixInMusic({ videoPath: finalPath, musicPath, workDir });
+      finalPath = await mixInMusic({ videoPath: finalPath, musicPath, musicFormat, workDir });
       const { url } = await storage.saveFile(musicFile.buffer, {
         folder: 'video-music',
-        filename: `music-${video.id}-${randomFilenameToken()}${path.extname(musicFile.originalname) || '.mp3'}`,
+        filename: `music-${video.id}-${randomFilenameToken()}${musicExt}`,
       });
       musicUrl = url;
     }

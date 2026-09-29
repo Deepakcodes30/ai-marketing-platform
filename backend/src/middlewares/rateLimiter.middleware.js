@@ -1,6 +1,32 @@
 const rateLimit = require('express-rate-limit');
+const env = require('../config/env');
+const MySqlRateLimitStore = require('./mysqlRateLimitStore');
+const { keyByIp, keyByUserOrIp } = require('../utils/clientKey.util');
+
+// Closes security audit #19. Every limiter used to keep its counters in
+// this one process's memory, so they reset on every restart and - the
+// real problem - multiplied by the number of app instances: ten
+// instances behind a load balancer meant ten times the intended ceiling.
+// Counters now live in the shared database instead. (express-rate-limit
+// stores are pluggable, so moving to Redis later, if it's ever added, is
+// a one-line change to this factory.)
+//
+// One store instance per limiter, with its own prefix: the library
+// refuses to share a store between limiters, and separate prefixes keep
+// limiters with different windows and ceilings from sharing a counter.
+const makeStore = (prefix) => (env.rateLimitStore === 'mysql' ? new MySqlRateLimitStore({ prefix }) : undefined);
+
+// Identity: login/signup have no user yet, so they're limited per network.
+// The AI/video limiters sit behind authenticate and guard real spend, so
+// they're limited per USER - not per IP (a person on several devices or a
+// VPN would get several allowances, and a whole office behind one NAT
+// would share one), and deliberately not per organization from the URL:
+// that value is attacker-supplied and only checked AFTER rate limiting,
+// so keying on it would let anyone burn another organization's allowance.
 
 const authRateLimiter = rateLimit({
+  store: makeStore('auth'),
+  keyGenerator: keyByIp,
   windowMs: 15 * 60 * 1000,
   max: 20,
   standardHeaders: true,
@@ -16,6 +42,8 @@ const authRateLimiter = rateLimit({
 // Stricter than auth — each of these calls costs real money (AI + scraping),
 // unlike a login attempt, so the ceiling is intentionally low.
 const aiRateLimiter = rateLimit({
+  store: makeStore('ai'),
+  keyGenerator: keyByUserOrIp,
   windowMs: 15 * 60 * 1000,
   max: 10,
   standardHeaders: true,
@@ -37,6 +65,8 @@ const aiRateLimiter = rateLimit({
 // blocked - the real risk is repeated separate calls to regenerate or
 // switch a single item to video, each a genuinely new charge).
 const videoRateLimiter = rateLimit({
+  store: makeStore('video'),
+  keyGenerator: keyByUserOrIp,
   windowMs: 15 * 60 * 1000,
   max: 5,
   standardHeaders: true,
@@ -56,6 +86,8 @@ const videoRateLimiter = rateLimit({
 // still allow a costly scenario here - several full batches, each
 // producing several real videos, well within one rate-limit window.
 const batchGenerationRateLimiter = rateLimit({
+  store: makeStore('batch'),
+  keyGenerator: keyByUserOrIp,
   windowMs: 60 * 60 * 1000,
   max: 5,
   standardHeaders: true,

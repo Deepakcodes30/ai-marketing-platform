@@ -642,13 +642,16 @@ function GoogleDraftCard({ draft, organizationId }) {
   const [reject, { isLoading: rejecting }] = useRejectGoogleCampaignDraftMutation();
   const [approve, { isLoading: approving, error: approveError }] = useApproveGoogleCampaignDraftMutation();
 
+  const LANGUAGE_NAMES = { en: 'English', hi: 'Hindi', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian' };
+
   return (
     <div className="rounded-2xl bg-white p-6 shadow-sm">
       <div className="mb-3 flex items-start justify-between">
         <div>
           <p className="font-medium text-ink-900">{draft.name}</p>
           <p className="text-xs text-gray-400">
-            {draft.advertisingChannelType} · {draft.dailyBudget} {draft.currency}/day · {draft.adAccount?.name}
+            {draft.advertisingChannelType} · {draft.dailyBudget} {draft.currency}/day · {draft.adAccount?.name} · runs until {draft.endDate}
+            {draft.language && draft.language !== 'en' && <> · {LANGUAGE_NAMES[draft.language] || draft.language}</>}
           </p>
         </div>
         <span
@@ -660,6 +663,18 @@ function GoogleDraftCard({ draft, organizationId }) {
         </span>
       </div>
 
+      {(draft.negativeKeywords?.length > 0 || draft.assets?.callouts?.length > 0 || draft.assets?.structuredSnippet) && (
+        <div className="mb-3 flex flex-col gap-1 rounded-lg bg-gray-50 p-3 text-xs text-gray-500">
+          {draft.negativeKeywords?.length > 0 && <p>Negative keywords: {draft.negativeKeywords.join(', ')}</p>}
+          {draft.assets?.callouts?.length > 0 && <p>Callouts: {draft.assets.callouts.join(', ')}</p>}
+          {draft.assets?.structuredSnippet && (
+            <p>
+              {draft.assets.structuredSnippet.header}: {draft.assets.structuredSnippet.values.join(', ')}
+            </p>
+          )}
+        </div>
+      )}
+
       {draft.adGroups?.map((adGroup) => (
         <div key={adGroup.id} className="mt-3 rounded-lg bg-gray-50 p-3">
           <p className="text-sm font-medium text-ink-900">{adGroup.name}</p>
@@ -668,12 +683,16 @@ function GoogleDraftCard({ draft, organizationId }) {
               Keywords: {adGroup.keywords.map((k) => `${k.text} (${k.matchType.toLowerCase()})`).join(', ')}
             </p>
           )}
+          {adGroup.audienceKeywords?.length > 0 && (
+            <p className="mt-1 text-xs text-gray-500">Audience signals: {adGroup.audienceKeywords.join(', ')}</p>
+          )}
           {adGroup.ads?.map((ad) => (
             <div key={ad.id} className="mt-2 rounded-lg bg-white p-2">
               <p className="text-xs font-medium text-gray-500">Headlines</p>
               <p className="text-sm text-ink-900">{ad.headlines.join(' / ')}</p>
               <p className="mt-1 text-xs font-medium text-gray-500">Descriptions</p>
               <p className="text-sm text-gray-700">{ad.descriptions.join(' / ')}</p>
+              {ad.path1 && <p className="mt-1 text-xs text-gray-400">Display URL path: /{ad.path1}</p>}
               {ad.googleAdId && <p className="mt-1 text-xs text-emerald-600">Real Google ad ID: {ad.googleAdId}</p>}
             </div>
           ))}
@@ -718,6 +737,10 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   const [goalDescription, setGoalDescription] = useState('');
   const [budgetAmount, setBudgetAmount] = useState('');
   const [finalUrl, setFinalUrl] = useState('');
+  const defaultEndDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const minEndDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const [endDate, setEndDate] = useState(defaultEndDate);
+  const [language, setLanguage] = useState('en');
 
   const { data: draftsData, isLoading: draftsLoading } = useGetGoogleCampaignDraftsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: accountsData } = useGetGoogleAdAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
@@ -737,6 +760,9 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   const accounts = (accountsData?.adAccounts || []).filter((a) => a.status === 'connected');
   const plans = (plansData?.plans || []).filter((p) => p.recommendedChannelType === 'SEARCH');
 
+  const LANGUAGE_OPTIONS = { English: 'en', Hindi: 'hi', Spanish: 'es', French: 'fr', German: 'de', Italian: 'it' };
+  const languageLabel = Object.keys(LANGUAGE_OPTIONS).find((label) => LANGUAGE_OPTIONS[label] === language);
+
   const handleGenerate = async (e) => {
     e.preventDefault();
     const result = await generate({
@@ -746,10 +772,14 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
       goalDescription,
       budgetAmount: Number(budgetAmount),
       finalUrl: finalUrl || undefined,
+      endDate: new Date(endDate).toISOString(),
+      language,
     });
     if (result.data) {
       setGoalDescription('');
       setBudgetAmount('');
+      setEndDate(defaultEndDate);
+      setLanguage('en');
     }
   };
 
@@ -797,6 +827,26 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
           )}
           <div className="w-40">
             <TextField id="googleBudgetAmount" label="Daily budget" type="number" value={budgetAmount} onChange={(e) => setBudgetAmount(e.target.value)} required />
+          </div>
+          <div className="w-48">
+            <TextField
+              id="googleEndDate"
+              label="Run until"
+              type="date"
+              min={minEndDate}
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              required
+            />
+          </div>
+          <div className="w-40">
+            <SelectField
+              id="googleLanguage"
+              label="Language"
+              options={Object.keys(LANGUAGE_OPTIONS)}
+              value={languageLabel}
+              onChange={(e) => setLanguage(LANGUAGE_OPTIONS[e.target.value])}
+            />
           </div>
           <div className="w-64">
             <TextField

@@ -13,6 +13,7 @@ const {
   Product,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
+const { runIdempotent } = require('./idempotency.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { getLatestDnaContext } = require('./creativeDna.service');
@@ -739,7 +740,7 @@ const buildLinkData = async (organizationId, sourceType, sourceId, { website, he
 // financial stakes. Every object created here is explicitly forced to
 // PAUSED status - approval creates real objects on Meta, but a separate,
 // distinct action is still required to actually start spending money.
-const approveDraft = async (organizationId, userId, draftId) => {
+const approveDraftInternal = async (organizationId, userId, draftId) => {
   await assertMembership(organizationId, userId, ['owner']);
   // Deliberately NOT using getDraft() here - it exists to shape data for
   // display (resolving each ad's creative into a plain, toJSON'd object
@@ -1047,6 +1048,17 @@ const listAvailableCreatives = async (organizationId, userId) => {
     carousels: carousels.map((c) => ({ id: c.id, sourceType: 'carousel', imageUrl: c.coverImageUrl, label: c.topic || c.coverHeadline })),
     videos: videos.map((v) => ({ id: v.id, sourceType: 'video', videoUrl: v.videoUrl, label: v.topic || 'Untitled video' })),
   };
+};
+
+// Authorization runs BEFORE the idempotency claim, with the same bar the
+// inner function enforces: a replayed result is served straight from the
+// cache without the inner function ever running, so if the check lived
+// only inside it, any user could be handed another organization's cached
+// approval result. The key is also scoped to the organization, so a
+// replay can never cross tenants.
+const approveDraft = async (organizationId, userId, draftId) => {
+  await assertMembership(organizationId, userId, ['owner']);
+  return runIdempotent(`meta-campaign-approve-${organizationId}-${draftId}`, () => approveDraftInternal(organizationId, userId, draftId));
 };
 
 module.exports = {

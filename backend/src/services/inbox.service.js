@@ -1,7 +1,9 @@
+const crypto = require('crypto');
 const axios = require('axios');
 const { Op } = require('sequelize');
 const { InboxItem, SocialAccount } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
+const { runIdempotent } = require('./idempotency.service');
 const { isMetaRevokedTokenError } = require('../utils/metaErrors.util');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const aiProvider = require('./ai');
@@ -318,7 +320,7 @@ const generateSuggestedReply = async (organizationId, userId, itemId) => {
 // replies are subject to Meta's 24-hour messaging window - a reply to a
 // message older than 24 hours will be rejected by Meta regardless of
 // this code being correct.
-const sendReply = async (organizationId, userId, itemId, replyText) => {
+const sendReplyInternal = async (organizationId, userId, itemId, replyText) => {
   await assertMembership(organizationId, userId);
   const item = await InboxItem.findOne({ where: { id: itemId, organizationId } });
   if (!item) throw new AppError('Inbox item not found.', 404, 'NOT_FOUND');
@@ -385,6 +387,23 @@ const importToLanguageIntelligence = async (organizationId, userId) => {
   );
 
   return { importedCount: items.length };
+};
+
+// Closes security audit #8/#9 for inbox replies - a reply goes to a real
+// customer and can't be unsent, so a double-click or retry must not send
+// it twice. The key includes a hash of the reply text on purpose: the
+// SAME text to the SAME item is an accidental duplicate and is caught,
+// while a genuinely different follow-up to the same item is a distinct,
+// legitimate reply and still goes through. Authorization runs before the
+// claim, and the key is organization-scoped, so a replay can never be
+// served to someone who isn't allowed to see it.
+const sendReply = async (organizationId, userId, itemId, replyText) => {
+  await assertMembership(organizationId, userId);
+  const textHash = crypto.createHash('sha256').update(String(replyText)).digest('hex').slice(0, 16);
+  return runIdempotent(`inbox-reply-${organizationId}-${itemId}-${textHash}`, async () => {
+    const item = await sendReplyInternal(organizationId, userId, itemId, replyText);
+    return item.toJSON();
+  });
 };
 
 module.exports = {

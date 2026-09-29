@@ -9,6 +9,9 @@ const errorHandler = require('./middlewares/errorHandler.middleware');
 
 const app = express();
 
+// Must be set before any middleware that reads req.ip (rate limiting).
+app.set('trust proxy', env.trustProxy);
+
 app.use(helmet());
 app.use(cors({ origin: env.clientUrl, credentials: true }));
 app.use(express.json());

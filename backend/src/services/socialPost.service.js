@@ -4,6 +4,7 @@ const { SocialPost, SocialAccount, CalendarEntry, Creative, Carousel, Video, Cap
 const { isMetaRevokedTokenError } = require('../utils/metaErrors.util');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { assertMembership } = require('./organizationAccess.service');
+const { runIdempotent } = require('./idempotency.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { isVideoMimeType } = require('../middlewares/upload.middleware');
 const storage = require('./storage');
@@ -342,7 +343,7 @@ const publishInstagram = async (post, account, accessToken) => {
 // Reel) on both platforms, but untested from this environment - no
 // network route to Meta's servers, same situation as every OAuth/Graph
 // call in Step 26/27.
-const publishToMeta = async (post) => {
+const publishToMetaInternal = async (post) => {
   const account = await SocialAccount.unscoped().findByPk(post.socialAccountId);
   if (!account) throw new Error('Connected account no longer exists.');
 
@@ -352,6 +353,16 @@ const publishToMeta = async (post) => {
   if (post.platform === 'instagram') return publishInstagram(post, account, accessToken);
   throw new Error(`Unsupported platform: ${post.platform}`);
 };
+
+// Closes security audit #8/#9 for social publishing. A real post going out
+// twice is publicly visible and can't be undone from here, so this is
+// keyed per post: the manual "publish now" button and the background
+// scheduler both funnel through this one function, so a double-click, a
+// retry, or the scheduler racing a manual publish can only ever publish a
+// given post once - a repeat gets the original real platform post id back
+// instead of posting again. (Meta's Graph API has no idempotency-key
+// support for feed posts, so this is our own guard, not Meta's.)
+const publishToMeta = async (post) => runIdempotent(`social-post-publish-${post.id}`, () => publishToMetaInternal(post));
 
 // If this post was spawned from a Calendar Entry, reflect the real
 // outcome back on the plan - otherwise the calendar silently stays on
@@ -393,6 +404,10 @@ const publishNow = async (organizationId, userId, postId) => {
     await syncCalendarEntryOnPublish(post);
     return post;
   } catch (err) {
+    // Another publish of this exact post is already running - that is not
+    // a failure of THIS post, and must not flip it to failed while the
+    // other attempt may be about to succeed.
+    if (err.code === 'OPERATION_IN_PROGRESS') throw err;
     const message = err.response?.data?.error?.message || err.message || 'Unknown error';
     console.error('[socialPost] publish failed:', err.response?.data || err.message);
     await post.update({ status: 'failed', errorMessage: message });
@@ -421,6 +436,10 @@ const autoPublishDuePost = async (post) => {
     await syncCalendarEntryOnPublish(post);
     console.log(`[socialPost] auto-published post ${post.id} (${post.platform})`);
   } catch (err) {
+    // Someone else (a manual publish, or another scheduler instance) is
+    // already publishing this exact post - nothing for this run to do,
+    // and definitely not a failure to record against the post.
+    if (err.code === 'OPERATION_IN_PROGRESS') return;
     const message = err.response?.data?.error?.message || err.message || 'Unknown error';
     console.error(`[socialPost] auto-publish failed for post ${post.id}:`, err.response?.data || err.message);
     await post.update({ status: 'failed', errorMessage: message });

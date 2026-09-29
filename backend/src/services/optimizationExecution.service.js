@@ -14,6 +14,7 @@ const {
   GoogleAdInsight,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
+const { runIdempotent } = require('./idempotency.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const {
   NEVER_AUTO_EXECUTABLE,
@@ -312,7 +313,7 @@ const executeAction = async (action) => {
 // exactly the point of unifying the decision layer), and only
 // auto-executes when it's genuinely set to ai_executes (never for
 // launch_replacement, hard-blocked regardless of any setting).
-const processRecommendationForAutomation = async (anomaly) => {
+const processRecommendationForAutomationInternal = async (anomaly) => {
   const actionType = RECOMMENDATION_TO_ACTION[anomaly.recommendedAction];
   if (!actionType) return null;
 
@@ -361,7 +362,7 @@ const listActions = async (organizationId, userId) => {
   });
 };
 
-const approveAndExecute = async (organizationId, userId, actionId) => {
+const approveAndExecuteInternal = async (organizationId, userId, actionId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const action = await OptimizationAction.findOne({ where: { id: actionId, organizationId } });
   if (!action) throw new AppError('Action not found.', 404, 'NOT_FOUND');
@@ -407,6 +408,52 @@ const processAllForAutomation = async () => {
     }
   }
   return { processed };
+};
+
+// Closes security audit #8/#9 for the optimization engine. Every one of
+// these actions changes real ad spend or pauses a real ad, so a double
+// click on Approve, or two overlapping scheduler ticks, must never apply
+// the same change twice.
+//
+// Manual approval is keyed per action: the existing "status must still be
+// proposed" check is a read-then-write race, so two simultaneous clicks
+// could both pass it and both execute.
+// Authorization runs BEFORE the idempotency claim (see the note on the
+// campaign approvals): a replay is served from the cache without the
+// inner function running, so the check can't live only inside it. The
+// key is organization-scoped so a replay can never cross tenants.
+const approveAndExecute = async (organizationId, userId, actionId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  return runIdempotent(`optimization-action-approve-${organizationId}-${actionId}`, async () => {
+    const action = await approveAndExecuteInternal(organizationId, userId, actionId);
+    return action.toJSON();
+  });
+};
+
+// Autonomous processing is keyed per ANOMALY, not per action: the
+// "no action exists yet" check followed by a create is the same kind of
+// race, and two overlapping runs would each create their own action (with
+// distinct ids) and each execute it - keying on the action would never
+// have caught that.
+const processRecommendationForAutomation = async (anomaly) => {
+  // Cheap "is there anything to do at all" checks stay OUTSIDE the
+  // idempotent section: a no-op must never be recorded under this key,
+  // or an anomaly whose recommendation changes later would be blocked
+  // forever. Only a genuine create-and-maybe-execute is guarded.
+  if (!RECOMMENDATION_TO_ACTION[anomaly.recommendedAction]) return null;
+  if (await OptimizationAction.findOne({ where: { anomalyId: anomaly.id } })) return null;
+
+  try {
+    return await runIdempotent(`optimization-anomaly-${anomaly.id}`, async () => {
+      const action = await processRecommendationForAutomationInternal(anomaly);
+      return action ? action.toJSON() : null;
+    });
+  } catch (err) {
+    // Another run is already handling this exact anomaly - not an error
+    // worth surfacing, just nothing for this run to do.
+    if (err.code === 'OPERATION_IN_PROGRESS') return null;
+    throw err;
+  }
 };
 
 module.exports = { listActions, approveAndExecute, rejectAction, processRecommendationForAutomation, processAllForAutomation };

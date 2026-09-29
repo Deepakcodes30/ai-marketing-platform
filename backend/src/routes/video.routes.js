@@ -3,7 +3,7 @@ const controller = require('../controllers/video.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
-const { uploadMultiple } = require('../middlewares/upload.middleware');
+const { uploadAudio } = require('../middlewares/audioUpload.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
 const { generateVideoSchema } = require('../validators/video.validator');
 
@@ -15,7 +15,7 @@ router.get('/:organizationId/videos', requireFeature('video_generator'), control
 router.get('/:organizationId/videos/spend-summary', requireFeature('video_generator'), controller.spendSummary);
 router.post('/:organizationId/videos/generate', requireFeature('video_generator'),
   aiRateLimiter,
-  uploadMultiple('music', 1),
+  uploadAudio('music'),
   validate(generateVideoSchema),
   controller.generate
 );

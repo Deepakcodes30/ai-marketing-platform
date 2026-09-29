@@ -203,10 +203,11 @@ export default function VideosPage() {
             <label className="mb-1 block text-sm font-medium text-gray-700">Background music (optional, your own licensed track)</label>
             <input
               type="file"
-              accept="audio/mpeg,audio/mp3,audio/wav"
+              accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,.mp3,.wav,.m4a,.aac,.ogg,.flac"
               onChange={(e) => setMusicFile(e.target.files?.[0] || null)}
               className="text-sm text-gray-500"
             />
+            <p className="mt-1 text-xs text-gray-400">MP3, WAV, M4A, AAC, OGG or FLAC — up to 15MB, 10 minutes.</p>
           </div>
 
           <FormError message={generateError?.data?.message} />
