@@ -25,12 +25,15 @@ import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
 
+// App Promotion removed - the planner backend no longer recommends it
+// (this platform collects no app ID, app store URL, or SDK event data),
+// so this label would never be looked up. Kept in sync with the backend's
+// own narrowed objective list rather than left as misleading dead code.
 const OBJECTIVE_LABELS = {
   OUTCOME_AWARENESS: 'Awareness',
   OUTCOME_TRAFFIC: 'Traffic',
   OUTCOME_ENGAGEMENT: 'Engagement',
   OUTCOME_LEADS: 'Leads',
-  OUTCOME_APP_PROMOTION: 'App Promotion',
   OUTCOME_SALES: 'Sales',
 };
 

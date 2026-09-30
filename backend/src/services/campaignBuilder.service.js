@@ -26,15 +26,59 @@ const AppError = require('../errors/AppError');
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const MARKETING_BASE = `https://graph.facebook.com/${env.meta.marketingApiVersion}`;
 
-const VALID_OBJECTIVES = [
-  'OUTCOME_AWARENESS',
-  'OUTCOME_TRAFFIC',
-  'OUTCOME_ENGAGEMENT',
-  'OUTCOME_LEADS',
-  'OUTCOME_APP_PROMOTION',
-  'OUTCOME_SALES',
-];
+// OUTCOME_APP_PROMOTION deliberately excluded: it needs an app ID, an app
+// store URL, and SDK-reported install/in-app events, none of which this
+// platform collects anywhere. Rather than let the AI pick it and send
+// Meta a promoted_object built from data that doesn't exist, it's simply
+// not offered - a real scope boundary, not an oversight.
+const VALID_OBJECTIVES = ['OUTCOME_AWARENESS', 'OUTCOME_TRAFFIC', 'OUTCOME_ENGAGEMENT', 'OUTCOME_LEADS', 'OUTCOME_SALES'];
 const VALID_CTA_TYPES = ['SHOP_NOW', 'LEARN_MORE', 'SIGN_UP', 'DOWNLOAD', 'BOOK_NOW', 'CONTACT_US', 'SUBSCRIBE', 'GET_OFFER'];
+
+// The deterministic mapping engine. Every technical field Meta actually
+// requires - optimization_goal, billing_event, and the shape of
+// promoted_object - is fully determined by the objective alone, verified
+// against Meta's own current documentation (the ODAX destination-type and
+// dynamic-creative reference pages) rather than left for the AI to invent
+// per ad set. The AI decides WHICH of these five business goals fits the
+// business; this function decides the Meta-specific syntax that goal
+// requires. There is exactly one entry per objective, and every ad set in
+// a campaign shares it - real advertisers don't mix optimization
+// strategies within one campaign, and this app doesn't either.
+//
+//   OUTCOME_AWARENESS  -> REACH: put the ad in front of as many people as
+//     possible. No pixel needed - it uses the connected Page.
+//   OUTCOME_TRAFFIC    -> LINK_CLICKS: drive clicks to the website. No
+//     pixel needed.
+//   OUTCOME_ENGAGEMENT -> POST_ENGAGEMENT: likes, comments, shares and
+//     saves on the ad itself. No pixel needed.
+//   OUTCOME_LEADS      -> OFFSITE_CONVERSIONS against a LEAD pixel event:
+//     a real website form submission Meta can actually optimize toward,
+//     not a vague "get inquiries" goal with nothing to measure it by.
+//   OUTCOME_SALES      -> OFFSITE_CONVERSIONS against a PURCHASE pixel
+//     event - the one combination the previous code already got right,
+//     now made explicit and applied consistently rather than being one
+//     AI-guessable case among many.
+//
+// billing_event is IMPRESSIONS for all five - the modern, Meta-recommended
+// oCPM approach (bid toward an action, pay per impression) rather than the
+// legacy pattern of billing on the action itself.
+const META_CONFIG_BY_OBJECTIVE = {
+  OUTCOME_AWARENESS: { optimizationGoal: 'REACH', billingEvent: 'IMPRESSIONS', needsPixel: false, pixelEventType: null },
+  OUTCOME_TRAFFIC: { optimizationGoal: 'LINK_CLICKS', billingEvent: 'IMPRESSIONS', needsPixel: false, pixelEventType: null },
+  OUTCOME_ENGAGEMENT: { optimizationGoal: 'POST_ENGAGEMENT', billingEvent: 'IMPRESSIONS', needsPixel: false, pixelEventType: null },
+  OUTCOME_LEADS: { optimizationGoal: 'OFFSITE_CONVERSIONS', billingEvent: 'IMPRESSIONS', needsPixel: true, pixelEventType: 'LEAD' },
+  OUTCOME_SALES: { optimizationGoal: 'OFFSITE_CONVERSIONS', billingEvent: 'IMPRESSIONS', needsPixel: true, pixelEventType: 'PURCHASE' },
+};
+
+const getMetaConfigForObjective = (objective) => {
+  const config = META_CONFIG_BY_OBJECTIVE[objective];
+  if (!config) {
+    // Defensive only - VALID_OBJECTIVES is checked before this is ever
+    // called, so reaching here means the two lists have drifted apart.
+    throw new AppError(`No deterministic Meta configuration exists for objective "${objective}".`, 500, 'INTERNAL_ERROR');
+  }
+  return config;
+};
 
 const SYSTEM_PROMPT = `You are building a concrete, launch-ready Meta Ads campaign structure. You will be given the business's real context, a budget, a goal, and a list of REAL, ALREADY-EXISTING creative assets (images/carousels/videos this business has already generated) with their IDs.
 
@@ -48,6 +92,7 @@ Rules:
 - Each ad MUST reference one of the provided existing creative asset IDs by sourceType and sourceId - never invent a creative
 - "ctaType" MUST be exactly one of: ${VALID_CTA_TYPES.join(', ')}
 - Budget across ad sets must sum to no more than the total given budget - true regardless of budgetStrategy, since even under CBO each ad set's dailyBudget here still represents its intended share of that same total, used as an informational reference and, for ABO, as its real enforced spend
+- Do NOT decide optimization_goal, billing_event, or promoted_object - those are Meta-specific technical syntax fully determined by the objective you choose, and are filled in deterministically after this response, not by you
 
 Respond with ONLY a JSON object matching exactly this shape:
 {
@@ -60,8 +105,6 @@ Respond with ONLY a JSON object matching exactly this shape:
       "name": "string",
       "dailyBudget": number,
       "targeting": { ...real targeting object... },
-      "optimizationGoal": "string, e.g. OFFSITE_CONVERSIONS or LINK_CLICKS or REACH",
-      "billingEvent": "string, e.g. IMPRESSIONS",
       "ad": {
         "name": "string",
         "headline": "string",
@@ -467,6 +510,12 @@ const generateDraft = async (organizationId, userId, data) => {
   const validInterestIds = new Set(realInterests.map((i) => i.id));
   const budgetStrategy = ['ABO', 'CBO'].includes(parsed.budgetStrategy) ? parsed.budgetStrategy : 'ABO';
   const budgetType = ['DAILY', 'LIFETIME'].includes(parsed.budgetType) ? parsed.budgetType : 'DAILY';
+  // The one and only source of optimization_goal/billing_event for this
+  // entire campaign - computed from the AI's chosen objective, not from
+  // anything else the AI returned. Every ad set below uses this same
+  // config; real Meta advertisers don't mix optimization strategies
+  // within one campaign, and this app doesn't ask the AI to either.
+  const metaConfig = getMetaConfigForObjective(parsed.objective);
 
   // Real, currency-specific minimums, queried once for this whole draft.
   // Non-critical by design: if this lookup fails, validation is simply
@@ -511,7 +560,7 @@ const generateDraft = async (organizationId, userId, data) => {
     // incorrectly reject a perfectly valid CBO campaign split across
     // several ad sets. The pooled total is checked once, after this loop.
     if (budgetStrategy === 'ABO') {
-      const minDaily = minimumForBillingEvent(minimumBudgets, adSet.billingEvent);
+      const minDaily = minimumForBillingEvent(minimumBudgets, metaConfig.billingEvent);
       if (minDaily) {
         const requiredMinimum = budgetType === 'LIFETIME' ? minDaily * scheduledDays : minDaily;
         const actual = Math.round(Number(adSet.dailyBudget) * 100);
@@ -528,9 +577,10 @@ const generateDraft = async (organizationId, userId, data) => {
   if (budgetStrategy === 'CBO' && minimumBudgets) {
     // The pooled total (what actually becomes the campaign's real
     // daily_budget/lifetime_budget under CBO) checked once against the
-    // highest individual minimum among this draft's ad sets, as a
-    // reasonable, conservative floor for the whole pool.
-    const minDaily = Math.max(...parsed.adSets.map((adSet) => minimumForBillingEvent(minimumBudgets, adSet.billingEvent) || 0));
+    // real minimum for this campaign's one, deterministic billing event -
+    // every ad set shares it, so there's no longer a "highest among them"
+    // to compute.
+    const minDaily = minimumForBillingEvent(minimumBudgets, metaConfig.billingEvent);
     if (minDaily) {
       const requiredMinimum = budgetType === 'LIFETIME' ? minDaily * scheduledDays : minDaily;
       const totalBudget = Math.round(parsed.adSets.reduce((sum, adSet) => sum + Number(adSet.dailyBudget), 0) * 100);
@@ -565,8 +615,8 @@ const generateDraft = async (organizationId, userId, data) => {
       name: adSetData.name,
       dailyBudget: adSetData.dailyBudget,
       targeting: adSetData.targeting,
-      optimizationGoal: adSetData.optimizationGoal,
-      billingEvent: adSetData.billingEvent,
+      optimizationGoal: metaConfig.optimizationGoal,
+      billingEvent: metaConfig.billingEvent,
     });
     await CampaignDraftAd.create({
       campaignDraftAdSetId: adSet.id,
@@ -846,6 +896,11 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     const metaCampaignId = campaignResponse.data.id;
     await draft.update({ metaCampaignId });
 
+    // Computed once for the whole campaign, not per ad set - one
+    // objective, one deterministic Meta configuration, shared by every
+    // ad set below exactly as Meta itself expects.
+    const metaConfig = getMetaConfigForObjective(draft.objective);
+
     for (const adSet of draft.adSets) {
       if (adSet.targeting?.use_lookalike) {
         const country = adSet.targeting.geo_locations?.countries?.[0];
@@ -883,17 +938,19 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       };
 
       // 2. Ad set - PAUSED
-      // Required whenever the optimization goal needs to know what's
-      // being promoted. LINK_CLICKS and REACH (what this app's planner
-      // most commonly generates) resolve this against the connected
-      // Page. OFFSITE_CONVERSIONS genuinely needs a Meta Pixel as its promoted
-      // object, not a Page - fetches the ad account's real, connected
-      // pixels and uses the first one found. If none exist, this fails
-      // with a clear, actionable error rather than Meta's generic
-      // "select a promoted object" message, or silently sending the
-      // wrong kind of object (a Page) for a pixel-based goal.
+      // promoted_object is decided by the SAME deterministic mapping used
+      // at generation time (getMetaConfigForObjective), not by reading
+      // back whatever optimization_goal ended up stored - one campaign,
+      // one objective, one real source of truth for what Meta needs here.
+      // OUTCOME_AWARENESS/TRAFFIC/ENGAGEMENT resolve against the connected
+      // Page; OUTCOME_LEADS/SALES genuinely need a Meta Pixel, fetching
+      // the ad account's real, connected pixels and using the first one
+      // found. If none exist, this fails with a clear, actionable error
+      // rather than Meta's generic "select a promoted object" message, or
+      // silently sending the wrong kind of object (a Page) for a
+      // pixel-based goal.
       let promotedObject = { page_id: page.platformAccountId };
-      if (adSet.optimizationGoal === 'OFFSITE_CONVERSIONS') {
+      if (metaConfig.needsPixel) {
         const pixelsResponse = await axios.get(`${MARKETING_BASE}/${account.metaAdAccountId}/adspixels`, {
           params: { fields: 'id,name', access_token: accessToken },
         });
@@ -905,7 +962,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
             'VALIDATION_ERROR'
           );
         }
-        promotedObject = { pixel_id: pixel.id, custom_event_type: 'PURCHASE' };
+        promotedObject = { pixel_id: pixel.id, custom_event_type: metaConfig.pixelEventType };
       }
 
       const adSetResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adsets`, null, {

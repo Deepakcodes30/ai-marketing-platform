@@ -13,25 +13,24 @@ const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
-const VALID_OBJECTIVES = [
-  'OUTCOME_AWARENESS',
-  'OUTCOME_TRAFFIC',
-  'OUTCOME_ENGAGEMENT',
-  'OUTCOME_LEADS',
-  'OUTCOME_APP_PROMOTION',
-  'OUTCOME_SALES',
-];
+// OUTCOME_APP_PROMOTION deliberately excluded, matching the campaign
+// builder's own VALID_OBJECTIVES (campaignBuilder.service.js) exactly - a
+// plan recommending it would be a dead end the builder can never fulfill,
+// since this platform collects no app ID, app store URL, or SDK event
+// data anywhere. Keeping these two lists in sync is intentional: whatever
+// the planner can suggest, the builder must be able to actually build.
+const VALID_OBJECTIVES = ['OUTCOME_AWARENESS', 'OUTCOME_TRAFFIC', 'OUTCOME_ENGAGEMENT', 'OUTCOME_LEADS', 'OUTCOME_SALES'];
 
 const SYSTEM_PROMPT = `You are a Meta Ads campaign planner. Given a business's real context, a budget, and a goal, recommend a campaign plan.
 
-You MUST pick "recommendedObjective" from EXACTLY these 6 values (Meta's current objective set - other names like CONVERSIONS or BRAND_AWARENESS are deprecated and invalid):
+You MUST pick "recommendedObjective" from EXACTLY these 5 values (Meta's current objective set for what this platform can actually build - other names like CONVERSIONS or BRAND_AWARENESS are deprecated and invalid, and App Promotion isn't offered since it needs app data this platform doesn't collect):
 ${VALID_OBJECTIVES.join(', ')}
 
 Ground every recommendation in the real business context given - reference actual products, actual personas, actual existing audiences, and actual existing content/hooks where relevant, rather than generic advice. If real custom audiences are listed, recommend using or excluding them specifically by name with reasoning, don't just say "use lookalike audiences" in the abstract.
 
 Respond with ONLY a JSON object, no other text, matching exactly this shape:
 {
-  "recommendedObjective": "<one of the 6 values above>",
+  "recommendedObjective": "<one of the 5 values above>",
   "campaignStructure": "string - how many campaigns/ad sets and why",
   "budgetAllocation": "string - how the given budget should be split, with real numbers in the given currency",
   "audienceRecommendations": [
