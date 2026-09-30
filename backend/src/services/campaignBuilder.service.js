@@ -80,6 +80,121 @@ const getMetaConfigForObjective = (objective) => {
   return config;
 };
 
+// A second, independent layer of defense on top of the deterministic
+// picker above: the full allowlist of every optimization_goal Meta itself
+// documents as compatible with each objective, taken row-by-row from
+// Meta's own ODAX objective-mapping reference
+// (developers.facebook.com/documentation/ads-commerce/marketing-api/reference/ad-campaign-group#odax-mapping),
+// not just the single default getMetaConfigForObjective picks. Rows tied
+// to destinations this app never builds - Messenger, WhatsApp, phone
+// call, native app installs - are deliberately left out; every ad this
+// platform creates points at a website or the ad itself, never those
+// destinations, so an optimization_goal that only makes sense for one of
+// them isn't a real possibility here to begin with, not an oversight.
+//
+// getMetaConfigForObjective decides the ONE combination this app actually
+// sends; this matrix is what validateMetaCampaignConfig below checks that
+// choice against, right before the real Meta API call, so a bug in the
+// picker - not just a bad AI response - is also caught before it reaches
+// Meta. requiredPromotedObjectFields is keyed by optimization_goal, not
+// objective, because the real requirement follows the goal: OFFSITE_
+// CONVERSIONS always needs a pixel, wherever it's used, and PAGE-based
+// goals always need page_id, wherever they're used.
+const META_CAMPAIGN_RULES = {
+  OUTCOME_AWARENESS: {
+    allowedOptimizationGoals: ['REACH', 'IMPRESSIONS', 'AD_RECALL_LIFT', 'THRUPLAY', 'TWO_SECOND_CONTINUOUS_VIDEO_VIEWS'],
+    allowedBillingEvents: ['IMPRESSIONS'],
+  },
+  OUTCOME_TRAFFIC: {
+    allowedOptimizationGoals: ['LINK_CLICKS', 'LANDING_PAGE_VIEWS', 'REACH', 'IMPRESSIONS'],
+    allowedBillingEvents: ['IMPRESSIONS'],
+  },
+  OUTCOME_ENGAGEMENT: {
+    // Two real, Meta-documented tracks under this one objective: plain
+    // on-post/on-video engagement (no pixel), or pixel-tracked engagement
+    // toward an actual conversion event. Both are genuinely valid: this
+    // app's deterministic default uses the first.
+    allowedOptimizationGoals: [
+      'POST_ENGAGEMENT', 'REACH', 'IMPRESSIONS', 'THRUPLAY', 'TWO_SECOND_CONTINUOUS_VIDEO_VIEWS',
+      'OFFSITE_CONVERSIONS', 'LINK_CLICKS', 'LANDING_PAGE_VIEWS',
+    ],
+    allowedBillingEvents: ['IMPRESSIONS'],
+  },
+  OUTCOME_LEADS: {
+    // Two real, Meta-documented tracks: native on-Meta Lead Ads forms
+    // (LEAD_GENERATION/QUALITY_LEAD, page-based, no pixel), or a real
+    // website lead form tracked by a pixel LEAD event. This app builds
+    // the second - it has no Lead Ads form-creation flow - but the first
+    // is a genuine Meta-valid combination the matrix still recognizes.
+    allowedOptimizationGoals: ['OFFSITE_CONVERSIONS', 'LINK_CLICKS', 'REACH', 'LANDING_PAGE_VIEWS', 'IMPRESSIONS', 'LEAD_GENERATION', 'QUALITY_LEAD'],
+    allowedBillingEvents: ['IMPRESSIONS'],
+  },
+  OUTCOME_SALES: {
+    // Meta's documented OUTCOME_SALES rows outside this one are all tied
+    // to Messenger or phone-call destinations this app doesn't build;
+    // OFFSITE_CONVERSIONS against a website pixel is the only genuine
+    // website-sales combination, not an artificially narrowed list.
+    allowedOptimizationGoals: ['OFFSITE_CONVERSIONS'],
+    allowedBillingEvents: ['IMPRESSIONS'],
+  },
+};
+
+// requiredPromotedObjectFields, keyed by optimization_goal: the real
+// Meta requirement follows the goal itself, not which objective it's
+// nested under.
+const PROMOTED_OBJECT_FIELDS_BY_OPTIMIZATION_GOAL = {
+  OFFSITE_CONVERSIONS: ['pixel_id', 'custom_event_type'],
+  LEAD_GENERATION: ['page_id'],
+  QUALITY_LEAD: ['page_id'],
+  PAGE_LIKES: ['page_id'],
+};
+// Every optimization_goal not listed above (REACH, IMPRESSIONS,
+// LINK_CLICKS, LANDING_PAGE_VIEWS, POST_ENGAGEMENT, AD_RECALL_LIFT,
+// THRUPLAY, TWO_SECOND_CONTINUOUS_VIDEO_VIEWS) is Meta-documented with no
+// strictly required promoted_object field; this app still sends page_id
+// for these as a matter of its own consistency, not because Meta demands
+// it, so the validator below doesn't fail a real, correct request over
+// that field being merely present but not required.
+
+// The hard backstop: given the exact objective, optimization_goal,
+// billing_event and promoted_object this app is about to send Meta,
+// reject the whole thing outright if any piece falls outside what
+// META_CAMPAIGN_RULES documents as genuinely valid - regardless of
+// whether that combination came from getMetaConfigForObjective, a future
+// code path, or anywhere else. This is deliberately called right before
+// the real campaign/ad set API calls in approveDraftInternal, as close to
+// the actual network request as the code gets, so nothing sent to Meta
+// can bypass it.
+const validateMetaCampaignConfig = (objective, optimizationGoal, billingEvent, promotedObject) => {
+  const rules = META_CAMPAIGN_RULES[objective];
+  if (!rules) {
+    throw new AppError(`"${objective}" has no entry in META_CAMPAIGN_RULES - refusing to send an unvalidated configuration to Meta.`, 500, 'INTERNAL_ERROR');
+  }
+  if (!rules.allowedOptimizationGoals.includes(optimizationGoal)) {
+    throw new AppError(
+      `optimization_goal "${optimizationGoal}" is not valid for objective "${objective}". Allowed: ${rules.allowedOptimizationGoals.join(', ')}.`,
+      500,
+      'INTERNAL_ERROR'
+    );
+  }
+  if (!rules.allowedBillingEvents.includes(billingEvent)) {
+    throw new AppError(
+      `billing_event "${billingEvent}" is not valid for objective "${objective}". Allowed: ${rules.allowedBillingEvents.join(', ')}.`,
+      500,
+      'INTERNAL_ERROR'
+    );
+  }
+  const requiredFields = PROMOTED_OBJECT_FIELDS_BY_OPTIMIZATION_GOAL[optimizationGoal] || [];
+  const missingFields = requiredFields.filter((field) => !promotedObject || promotedObject[field] === undefined || promotedObject[field] === null);
+  if (missingFields.length > 0) {
+    throw new AppError(
+      `optimization_goal "${optimizationGoal}" requires promoted_object field(s) ${missingFields.join(', ')}, which ${missingFields.length > 1 ? 'are' : 'is'} missing.`,
+      500,
+      'INTERNAL_ERROR'
+    );
+  }
+};
+
 const SYSTEM_PROMPT = `You are building a concrete, launch-ready Meta Ads campaign structure. You will be given the business's real context, a budget, a goal, and a list of REAL, ALREADY-EXISTING creative assets (images/carousels/videos this business has already generated) with their IDs.
 
 Rules:
@@ -965,6 +1080,14 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
         promotedObject = { pixel_id: pixel.id, custom_event_type: metaConfig.pixelEventType };
       }
 
+      // The hard backstop, immediately before the real network call: even
+      // though metaConfig came from the deterministic picker above, not
+      // from anything the AI controls, this confirms the exact values
+      // about to be sent are genuinely within Meta's documented rules -
+      // catching a bug in that picker here, not as a Meta API error after
+      // the fact.
+      validateMetaCampaignConfig(draft.objective, metaConfig.optimizationGoal, metaConfig.billingEvent, promotedObject);
+
       const adSetResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adsets`, null, {
         params: {
           name: adSet.name,
@@ -1130,4 +1253,7 @@ module.exports = {
   approveDraft,
   VALID_OBJECTIVES,
   VALID_CTA_TYPES,
+  META_CAMPAIGN_RULES,
+  validateMetaCampaignConfig,
+  getMetaConfigForObjective,
 };
