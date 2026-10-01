@@ -21,6 +21,12 @@ const SPECIAL_AD_CATEGORIES = [
 
 const generateDraftSchema = Joi.object({
   adAccountId: Joi.number().integer().required(),
+  // Required, not inferred - closes the "first connected Page" bug: a
+  // business with several Pages and several Ad Accounts had no guarantee
+  // the right pairing was used. The service layer validates this Page is
+  // genuinely usable for the specific ad account, against Meta's own
+  // record of that pairing, not just that it's connected to this app.
+  pageId: Joi.number().integer().required(),
   campaignPlanId: Joi.number().integer().allow(null, ''),
   goalDescription: Joi.string().min(5).max(1000).required(),
   budgetAmount: Joi.number().positive().required(),

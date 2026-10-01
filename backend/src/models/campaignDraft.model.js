@@ -5,6 +5,11 @@ module.exports = (sequelize, DataTypes) => {
       id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
       organizationId: { type: DataTypes.INTEGER, allowNull: false, field: 'organization_id' },
       adAccountId: { type: DataTypes.INTEGER, allowNull: false, field: 'ad_account_id' },
+      // The Page explicitly selected and validated for THIS ad account at
+      // generation time - nullable at the DB level only for drafts that
+      // predate this column (see the migration); every new draft is
+      // required to set it at the application level.
+      pageId: { type: DataTypes.INTEGER, allowNull: true, field: 'page_id' },
       campaignPlanId: { type: DataTypes.INTEGER, allowNull: true, field: 'campaign_plan_id' },
       createdByUserId: { type: DataTypes.INTEGER, allowNull: false, field: 'created_by_user_id' },
       name: { type: DataTypes.STRING, allowNull: false },

@@ -294,6 +294,7 @@ db.CampaignPlan.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'ad
 db.Organization.hasMany(db.CampaignDraft, { foreignKey: 'organizationId', as: 'campaignDrafts' });
 db.CampaignDraft.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 db.CampaignDraft.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });
+db.CampaignDraft.belongsTo(db.SocialAccount, { foreignKey: 'pageId', as: 'page' });
 db.CampaignDraft.belongsTo(db.CampaignPlan, { foreignKey: 'campaignPlanId', as: 'campaignPlan' });
 db.CampaignDraft.hasMany(db.CampaignDraftAdSet, { foreignKey: 'campaignDraftId', as: 'adSets' });
 db.CampaignDraftAdSet.belongsTo(db.CampaignDraft, { foreignKey: 'campaignDraftId', as: 'campaignDraft' });

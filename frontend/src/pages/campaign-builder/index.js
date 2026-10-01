@@ -9,6 +9,7 @@ import {
   useApproveCampaignDraftMutation,
   useGetAvailableCreativesQuery,
   useUpdateDraftAdCreativeMutation,
+  useGetEligiblePagesQuery,
 } from '../../store/api/campaignBuilderApi';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetMetaAdAccountsQuery } from '../../store/api/metaAdsApi';
@@ -381,7 +382,9 @@ function DraftCard({ draft, organizationId }) {
         <div>
           <p className="text-sm font-medium text-ink-900">{draft.name}</p>
           <p className="text-xs text-gray-400">
-            {draft.objective} · {draft.adAccount?.name} · {totalBudget} {draft.currency}{' '}
+            {draft.objective} · {draft.adAccount?.name}
+            {draft.page?.accountName && <> · Page: {draft.page.accountName}</>}
+            {' '}· {totalBudget} {draft.currency}{' '}
             {draft.budgetType === 'LIFETIME' ? 'total (lifetime)' : '/day total'} · {draft.budgetStrategy === 'CBO' ? 'CBO' : 'ABO'} ·
             runs until {draft.endDate}
             {draft.specialAdCategory && draft.specialAdCategory !== 'NONE' && (
@@ -458,6 +461,7 @@ function DraftCard({ draft, organizationId }) {
 
 function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const [adAccountId, setAdAccountId] = useState('');
+  const [pageId, setPageId] = useState('');
   const [campaignPlanId, setCampaignPlanId] = useState('');
   const [goalDescription, setGoalDescription] = useState('');
   const [budgetAmount, setBudgetAmount] = useState('');
@@ -475,6 +479,15 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const { data: plansData } = useGetCampaignPlansQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: dnaData } = useGetCreativeDnaReportsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: productsData } = useGetProductsQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  // Re-queried every time adAccountId changes - these are only the Pages
+  // Meta itself confirms THIS specific ad account can actually use, never
+  // a flat list of every Page the organization happens to have connected
+  // (the exact gap that let the wrong Page get paired with the wrong ad
+  // account before).
+  const { data: eligiblePagesData, isFetching: pagesLoading } = useGetEligiblePagesQuery(
+    { organizationId: activeOrganizationId, adAccountId },
+    { skip: !activeOrganizationId || !adAccountId }
+  );
   const [generate, { isLoading: generating, error: generateError }] = useGenerateCampaignDraftMutation();
 
   if (draftsLoading) {
@@ -489,6 +502,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const accounts = (accountsData?.adAccounts || []).filter((a) => a.status === 'connected');
   const plans = plansData?.plans || [];
   const products = (productsData?.products || []).filter((p) => p.images?.length > 0);
+  const eligiblePages = eligiblePagesData?.pages || [];
 
   const SPECIAL_AD_CATEGORY_OPTIONS = {
     'None of these apply': 'NONE',
@@ -508,6 +522,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
     const result = await generate({
       organizationId: activeOrganizationId,
       adAccountId: Number(adAccountId),
+      pageId: Number(pageId),
       campaignPlanId: campaignPlanId || undefined,
       goalDescription,
       budgetAmount: Number(budgetAmount),
@@ -544,9 +559,33 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
               onChange={(e) => {
                 const match = accounts.find((a) => (a.name || a.metaAdAccountId) === e.target.value);
                 setAdAccountId(match ? String(match.id) : '');
+                // A Page valid for the previous ad account may not be
+                // valid for this one - never carry a stale selection
+                // across accounts.
+                setPageId('');
               }}
               required
             />
+          </div>
+          <div className="w-64">
+            {adAccountId && !pagesLoading && eligiblePages.length === 0 ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                No connected Facebook Page is available for this ad account. Connect a Page that shares this ad account's Business Manager under Social Accounts first.
+              </div>
+            ) : (
+              <SelectField
+                id="pageId"
+                label="Facebook Page"
+                options={eligiblePages.map((p) => p.accountName || p.platformAccountId)}
+                value={eligiblePages.find((p) => String(p.id) === pageId)?.accountName || ''}
+                onChange={(e) => {
+                  const match = eligiblePages.find((p) => (p.accountName || p.platformAccountId) === e.target.value);
+                  setPageId(match ? String(match.id) : '');
+                }}
+                disabled={!adAccountId || pagesLoading}
+                required
+              />
+            )}
           </div>
           {plans.length > 0 && (
             <div className="w-64">
@@ -641,7 +680,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
           )}
         </div>
         <FormError message={generateError?.data?.message} />
-        <Button type="submit" isLoading={generating} disabled={!adAccountId} className="w-fit">
+        <Button type="submit" isLoading={generating} disabled={!adAccountId || !pageId} className="w-fit">
           Generate draft
         </Button>
       </form>

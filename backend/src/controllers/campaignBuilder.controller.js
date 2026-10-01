@@ -32,6 +32,11 @@ const listAvailableCreatives = catchAsync(async (req, res) => {
   return success(res, assets);
 });
 
+const listEligiblePages = catchAsync(async (req, res) => {
+  const pages = await campaignBuilderService.listEligiblePages(req.params.organizationId, req.user.id, req.query.adAccountId);
+  return success(res, { pages });
+});
+
 const reject = catchAsync(async (req, res) => {
   const draft = await campaignBuilderService.rejectDraft(req.params.organizationId, req.user.id, req.params.draftId);
   return success(res, { draft });
@@ -42,4 +47,4 @@ const approve = catchAsync(async (req, res) => {
   return success(res, { draft });
 });
 
-module.exports = { generate, list, getOne, updateAdSet, updateAdCreative, listAvailableCreatives, reject, approve };
+module.exports = { generate, list, getOne, updateAdSet, updateAdCreative, listAvailableCreatives, listEligiblePages, reject, approve };

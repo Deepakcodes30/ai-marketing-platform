@@ -44,6 +44,14 @@ export const campaignBuilderApi = baseApi.injectEndpoints({
       query: (organizationId) => `/organizations/${organizationId}/campaign-drafts/available-creatives`,
       providesTags: ['CampaignDraft'],
     }),
+    // Only the Pages Meta itself confirms this specific ad account can
+    // actually use - re-queried whenever the selected ad account
+    // changes, never a flat list of every Page the organization happens
+    // to have connected.
+    getEligiblePages: builder.query({
+      query: ({ organizationId, adAccountId }) => `/organizations/${organizationId}/campaign-drafts/eligible-pages?adAccountId=${adAccountId}`,
+      providesTags: ['CampaignDraft'],
+    }),
     updateDraftAdCreative: builder.mutation({
       query: ({ organizationId, adId, ...body }) => ({
         url: `/organizations/${organizationId}/campaign-drafts/ads/${adId}/creative`,
@@ -64,4 +72,5 @@ export const {
   useApproveCampaignDraftMutation,
   useGetAvailableCreativesQuery,
   useUpdateDraftAdCreativeMutation,
+  useGetEligiblePagesQuery,
 } = campaignBuilderApi;

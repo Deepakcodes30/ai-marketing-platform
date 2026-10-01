@@ -270,6 +270,56 @@ const SPECIAL_AD_CATEGORY_RULES = {
 // category's real rules, regardless of what was passed in. Never trusts
 // the caller to have already gotten it right; this is the one place that
 // makes it true.
+// Real validation against Meta's own documented reference
+// (developers.facebook.com/documentation/ads-commerce/marketing-api/reference/ad-account/promote_pages),
+// not an invented check: GET /act_<AD_ACCOUNT_ID>/promote_pages returns
+// the actual, current set of Pages this SPECIFIC ad account is genuinely
+// permitted to advertise as. A Page being connected to this app at all is
+// not enough - an organization can have several Pages and several Ad
+// Accounts, and nothing about "this org has a connected Page" guarantees
+// any given Page/Ad-Account pair is actually compatible on Meta's side
+// (different Business Manager, no cross-business permission granted,
+// etc). This is the real, Meta-side source of truth for that pairing.
+const getEligiblePageIdsForAdAccount = async (metaAdAccountId, accessToken) => {
+  const response = await axios.get(`${MARKETING_BASE}/${metaAdAccountId}/promote_pages`, {
+    params: { fields: 'id', access_token: accessToken },
+  });
+  return new Set((response.data.data || []).map((p) => p.id));
+};
+
+// The hard gate used both when a page is first selected and, as
+// defense-in-depth, again immediately before it's actually used to
+// create real ads - the same pairing could become invalid between
+// generation and approval (the Page's access revoked from the Business
+// Manager, the ad account's permissions changed, etc), so this is
+// re-checked at the point it matters, not trusted from earlier.
+const assertPageEligibleForAdAccount = async (metaAdAccountId, accessToken, platformAccountId) => {
+  const eligiblePageIds = await getEligiblePageIdsForAdAccount(metaAdAccountId, accessToken);
+  if (!eligiblePageIds.has(platformAccountId)) {
+    throw new AppError(
+      "This Page is not available for this ad account - Meta only allows a Page to be used for ads from an ad account it's actually connected to (usually via a shared Business Manager). Select a different Page that's genuinely connected to this ad account, or choose a different ad account.",
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+};
+
+// The real list a person should be choosing from when generating a
+// draft: Pages this app has connected AND that Meta itself confirms are
+// genuinely usable for the specific ad account selected - never "every
+// Page this organization happens to have connected," which is exactly
+// the gap that let the wrong Page get used for the wrong ad account.
+const listEligiblePages = async (organizationId, userId, adAccountId) => {
+  await assertMembership(organizationId, userId);
+  const account = await MetaAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
+  if (!account) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
+  const accessToken = decrypt(account.accessToken);
+
+  const eligiblePageIds = await getEligiblePageIdsForAdAccount(account.metaAdAccountId, accessToken);
+  const connectedPages = await SocialAccount.findAll({ where: { organizationId, platform: 'facebook', status: 'connected' } });
+  return connectedPages.filter((page) => eligiblePageIds.has(page.platformAccountId));
+};
+
 const sanitizeTargetingForSpecialAdCategory = (targeting, specialAdCategory) => {
   const rules = SPECIAL_AD_CATEGORY_RULES[specialAdCategory];
   if (!rules) {
@@ -649,6 +699,22 @@ const generateDraft = async (organizationId, userId, data) => {
   const adAccount = await MetaAdAccount.unscoped().findOne({ where: { id: data.adAccountId, organizationId, status: 'connected' } });
   if (!adAccount) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
 
+  // Closes the real bug this used to have: the Page used to create ads
+  // was always whichever connected Facebook Page happened to be found
+  // first for the organization, with no relationship at all to the
+  // specific ad account actually selected. A business with Pages A, B, C
+  // and Ad Accounts X, Y had no guarantee Ad Account X's campaign would
+  // use Page A rather than B or C. The Page is now required, explicitly
+  // selected, and checked against Meta's own real record of which Pages
+  // this specific ad account can actually use.
+  const selectedPage = await SocialAccount.unscoped().findOne({
+    where: { id: data.pageId, organizationId, platform: 'facebook', status: 'connected' },
+  });
+  if (!selectedPage) {
+    throw new AppError('Selected Facebook Page not found or not connected.', 404, 'NOT_FOUND');
+  }
+  await assertPageEligibleForAdAccount(adAccount.metaAdAccountId, decrypt(adAccount.accessToken), selectedPage.platformAccountId);
+
   let plan = null;
   if (data.campaignPlanId) {
     plan = await CampaignPlan.findOne({ where: { id: data.campaignPlanId, organizationId } });
@@ -862,6 +928,7 @@ const generateDraft = async (organizationId, userId, data) => {
   const draft = await CampaignDraft.create({
     organizationId,
     adAccountId: adAccount.id,
+    pageId: selectedPage.id,
     campaignPlanId: plan?.id || null,
     createdByUserId: userId,
     name: parsed.name,
@@ -905,6 +972,12 @@ const generateDraft = async (organizationId, userId, data) => {
 const withFullDraft = {
   include: [
     { model: MetaAdAccount, as: 'adAccount' },
+    // No .unscoped() here, deliberately - SocialAccount's own defaultScope
+    // already excludes its accessToken, the same protection MetaAdAccount
+    // above relies on. This response goes straight to the client for
+    // display; unscoping it would leak the encrypted token blob for no
+    // reason.
+    { model: SocialAccount, as: 'page' },
     { model: CampaignDraftAdSet, as: 'adSets', include: [{ model: CampaignDraftAd, as: 'ads' }] },
   ],
 };
@@ -1081,16 +1154,34 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   const account = await MetaAdAccount.unscoped().findByPk(draft.adAccountId);
   const accessToken = decrypt(account.accessToken);
 
-  const page = await SocialAccount.unscoped().findOne({
-    where: { organizationId, platform: 'facebook', status: 'connected' },
-  });
-  if (!page) {
+  // The explicitly selected, already-validated Page from generation time -
+  // never "whichever connected Page happens to be found first," which was
+  // the real bug: a business with multiple Pages and multiple Ad Accounts
+  // had no guarantee this draft's Page actually matched its Ad Account.
+  if (!draft.pageId) {
+    // Only reachable for a draft generated before this field existed.
     throw new AppError(
-      'No connected Facebook Page found - a Page is required to create ad creatives. Connect one under Social Accounts first.',
+      'This draft was created before Page selection existed and has no Page on record. Reject it and generate a new draft, which will ask you to select a Page.',
       400,
       'VALIDATION_ERROR'
     );
   }
+  const page = await SocialAccount.unscoped().findOne({
+    where: { id: draft.pageId, organizationId, platform: 'facebook', status: 'connected' },
+  });
+  if (!page) {
+    throw new AppError(
+      "The Page selected for this campaign is no longer connected. Reconnect it under Social Accounts, or reject this draft and generate a new one with a different Page.",
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+  // Re-validated here, not just trusted from generation time - the same
+  // real pairing (this exact Page, this exact ad account) could have
+  // become invalid since then (the Page's access revoked from the
+  // Business Manager, permissions changed, etc), and this is the last
+  // point before it's actually used to create real ads.
+  await assertPageEligibleForAdAccount(account.metaAdAccountId, accessToken, page.platformAccountId);
   // Genuinely optional - a business may not have linked Instagram to
   // their Page at all. When present, ads on Instagram placements
   // correctly attribute to the business's own Instagram identity
@@ -1453,6 +1544,7 @@ module.exports = {
   updateAdSet,
   updateDraftAdCreative,
   listAvailableCreatives,
+  listEligiblePages,
   rejectDraft,
   approveDraft,
   VALID_OBJECTIVES,
