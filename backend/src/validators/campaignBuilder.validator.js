@@ -1,6 +1,23 @@
 const Joi = require('joi');
 
-const SPECIAL_AD_CATEGORIES = ['NONE', 'HOUSING', 'EMPLOYMENT', 'FINANCIAL_PRODUCTS_SERVICES', 'SOCIAL_ISSUES_ELECTIONS_POLITICS'];
+// Meta's real, current special_ad_categories enum - verified against
+// Meta's own campaign reference, and kept in sync with the identical,
+// independently-defined VALID_SPECIAL_AD_CATEGORIES in
+// campaignBuilder.service.js (the actual enforcement lives there; this is
+// the first, route-level check). Two real, pre-existing bugs fixed here:
+// "SOCIAL_ISSUES_ELECTIONS_POLITICS" was never a real Meta value (no
+// "SOCIAL_" prefix on the real one - Meta would have rejected it
+// outright as an invalid enum), and CREDIT and ONLINE_GAMBLING_AND_GAMING
+// were missing entirely.
+const SPECIAL_AD_CATEGORIES = [
+  'NONE',
+  'HOUSING',
+  'EMPLOYMENT',
+  'CREDIT',
+  'FINANCIAL_PRODUCTS_SERVICES',
+  'ISSUES_ELECTIONS_POLITICS',
+  'ONLINE_GAMBLING_AND_GAMING',
+];
 
 const generateDraftSchema = Joi.object({
   adAccountId: Joi.number().integer().required(),

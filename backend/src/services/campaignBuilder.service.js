@@ -14,6 +14,7 @@ const {
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { runIdempotent } = require('./idempotency.service');
+const { countryNameToIsoCode } = require('../utils/countryIsoCode.util');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { getLatestDnaContext } = require('./creativeDna.service');
@@ -193,6 +194,133 @@ const validateMetaCampaignConfig = (objective, optimizationGoal, billingEvent, p
       'INTERNAL_ERROR'
     );
   }
+};
+
+// Meta's real, current special_ad_categories enum - verified against
+// Meta's own campaign reference. Two real, pre-existing bugs fixed here:
+// "SOCIAL_ISSUES_ELECTIONS_POLITICS" was never a real Meta value (the
+// real one has no "SOCIAL_" prefix, and sending it would be rejected
+// outright by Meta as an invalid enum), and CREDIT and
+// ONLINE_GAMBLING_AND_GAMING were missing entirely, leaving a lending or
+// gambling business with no way to correctly declare their category at all.
+const VALID_SPECIAL_AD_CATEGORIES = [
+  'NONE',
+  'HOUSING',
+  'EMPLOYMENT',
+  'CREDIT',
+  'FINANCIAL_PRODUCTS_SERVICES',
+  'ISSUES_ELECTIONS_POLITICS',
+  'ONLINE_GAMBLING_AND_GAMING',
+];
+
+// This is the deterministic enforcement layer the AI's prompt alone can
+// never be trusted to guarantee. These restrictions exist because of real
+// anti-discrimination law (the Fair Housing Act, the Equal Credit
+// Opportunity Act, and the 2019 Meta settlement that created this whole
+// mechanism) and a real minimum-age law for gambling advertising - not
+// house style, so they're enforced in code, applied unconditionally to
+// whatever targeting object reaches them, regardless of whether it came
+// from the AI, a manual edit, or anywhere else.
+//
+// Verified against Meta's own current documentation, and NOT a single
+// uniform rule despite how similar these look at a glance - Meta's own
+// docs are explicit that they are not:
+//
+//   HOUSING, EMPLOYMENT, CREDIT, FINANCIAL_PRODUCTS_SERVICES: the real
+//   demographic-targeting ban from the settlement - age is fixed to a
+//   broad, Meta-applied 18-65+ range (never a custom range), gender must
+//   include everyone, and neither detailed-interest targeting nor any
+//   custom or lookalike audience is usable. Genuinely the same profile
+//   across all four - confirmed directly ("You'll find that the
+//   requirements are mostly the same for Credit, Employment, and
+//   Housing"), not assumed.
+//
+//   ISSUES_ELECTIONS_POLITICS: Meta's own reference states this
+//   explicitly and repeatedly - "Targeting for ads about social issues,
+//   elections or politics are not affected by the special_ad_categories
+//   label." Its real compliance mechanism is ad disclosure and advertiser
+//   identity verification, not a targeting restriction, so applying the
+//   housing/employment restriction here - which the prompt-only version
+//   of this feature used to do - was itself incorrect, not just
+//   unenforced. Advertiser verification is a manual process on Meta's
+//   side this platform has no way to complete, so campaigns under this
+//   category still require that to be done directly in Meta Business
+//   Suite before they can run.
+//
+//   ONLINE_GAMBLING_AND_GAMING: a completely different mechanism again -
+//   a real minimum age of 18 (a floor, not a fixed range - a campaign can
+//   still target narrower within 18+), with no restriction at all on
+//   gender, interests, or audiences. Also requires Meta's own prior
+//   written authorization for the ad account, which - like advertiser
+//   verification above - is a manual approval this platform cannot check
+//   or complete on the advertiser's behalf.
+const SPECIAL_AD_CATEGORY_RULES = {
+  NONE: { restrictsDemographics: false, minAge: null, requiresManualMetaApproval: false },
+  HOUSING: { restrictsDemographics: true, minAge: null, requiresManualMetaApproval: false },
+  EMPLOYMENT: { restrictsDemographics: true, minAge: null, requiresManualMetaApproval: false },
+  CREDIT: { restrictsDemographics: true, minAge: null, requiresManualMetaApproval: false },
+  FINANCIAL_PRODUCTS_SERVICES: { restrictsDemographics: true, minAge: null, requiresManualMetaApproval: false },
+  ISSUES_ELECTIONS_POLITICS: { restrictsDemographics: false, minAge: null, requiresManualMetaApproval: true },
+  ONLINE_GAMBLING_AND_GAMING: { restrictsDemographics: false, minAge: 18, requiresManualMetaApproval: true },
+};
+
+// The actual enforcement: given a category and a targeting object from
+// ANY source - the AI, a manual edit via updateAdSet, or anywhere else -
+// returns a new, corrected targeting object that can never violate that
+// category's real rules, regardless of what was passed in. Never trusts
+// the caller to have already gotten it right; this is the one place that
+// makes it true.
+const sanitizeTargetingForSpecialAdCategory = (targeting, specialAdCategory) => {
+  const rules = SPECIAL_AD_CATEGORY_RULES[specialAdCategory];
+  if (!rules) {
+    // Defensive only - every real caller validates specialAdCategory
+    // against VALID_SPECIAL_AD_CATEGORIES first, so reaching here means
+    // that check was skipped somewhere. Fail safe, not open: treat an
+    // unrecognized category as maximally restrictive rather than passing
+    // whatever targeting was given straight through.
+    return { geo_locations: targeting?.geo_locations };
+  }
+
+  const sanitized = { ...targeting };
+
+  if (rules.restrictsDemographics) {
+    delete sanitized.age_min;
+    delete sanitized.age_max;
+    delete sanitized.age_range;
+    delete sanitized.genders;
+    delete sanitized.interests;
+    delete sanitized.behaviors;
+    delete sanitized.custom_audiences;
+    delete sanitized.excluded_custom_audiences;
+    delete sanitized.use_lookalike; // this app's own internal marker, resolved to a real lookalike audience later - never valid under these categories
+    delete sanitized.flexible_spec;
+    delete sanitized.exclusions;
+    // Meta requires at least a 15-mile radius and forbids postal/zip-code
+    // targeting under these categories; this app's own targeting shape
+    // never included postal-code-level fields to begin with, so there is
+    // nothing further to strip here, but a radius smaller than the real
+    // minimum on a custom location is corrected outright rather than left
+    // for Meta to reject.
+    if (Array.isArray(sanitized.geo_locations?.custom_locations)) {
+      sanitized.geo_locations = {
+        ...sanitized.geo_locations,
+        custom_locations: sanitized.geo_locations.custom_locations.map((loc) => ({
+          ...loc,
+          distance_unit: loc.distance_unit || 'mile',
+          radius: loc.distance_unit === 'kilometer' ? Math.max(Number(loc.radius) || 0, 24) : Math.max(Number(loc.radius) || 0, 15),
+        })),
+      };
+    }
+  }
+
+  if (rules.minAge != null) {
+    // A floor, not a fixed value - raises a too-low or missing minimum up
+    // to the real legal floor, but never overrides a business's own
+    // choice to target an older audience than the minimum requires.
+    sanitized.age_min = Math.max(Number(sanitized.age_min) || 0, rules.minAge);
+  }
+
+  return sanitized;
 };
 
 const SYSTEM_PROMPT = `You are building a concrete, launch-ready Meta Ads campaign structure. You will be given the business's real context, a budget, a goal, and a list of REAL, ALREADY-EXISTING creative assets (images/carousels/videos this business has already generated) with their IDs.
@@ -510,6 +638,14 @@ const generateCreativesForCampaign = async (organizationId, userId, { goalDescri
 const generateDraft = async (organizationId, userId, data) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
+  // Defense-in-depth beyond the route's own Joi validation - the same
+  // principle as the Meta objective/optimization matrix: a value this
+  // consequential is checked again at the point it's actually used, not
+  // trusted to have been correctly checked somewhere upstream.
+  if (!VALID_SPECIAL_AD_CATEGORIES.includes(data.specialAdCategory)) {
+    throw new AppError(`specialAdCategory must be one of: ${VALID_SPECIAL_AD_CATEGORIES.join(', ')}.`, 400, 'VALIDATION_ERROR');
+  }
+
   const adAccount = await MetaAdAccount.unscoped().findOne({ where: { id: data.adAccountId, organizationId, status: 'connected' } });
   if (!adAccount) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
 
@@ -575,9 +711,23 @@ const generateDraft = async (organizationId, userId, data) => {
     `Goal: "${data.goalDescription}"`,
     `\nExisting, real, already-generated creative assets you MUST choose from:\n${assetList.join('\n')}`,
   ];
-  if (data.specialAdCategory !== 'NONE') {
+  // Informational only, so the AI doesn't waste effort designing ad sets
+  // around targeting that will be stripped - the backend enforces the
+  // real rule regardless of what's returned here (sanitizeTargetingForSpecialAdCategory),
+  // for every one of these categories, so this text is never the only
+  // thing standing between a non-compliant response and a real campaign.
+  const categoryRules = SPECIAL_AD_CATEGORY_RULES[data.specialAdCategory];
+  if (categoryRules?.restrictsDemographics) {
     promptParts.push(
-      `\nThis campaign is declared under Meta's "${data.specialAdCategory}" Special Ad Category. Meta enforces real targeting restrictions for this - every ad set's targeting must: omit age_min/age_max entirely (fixed broad range applied automatically), omit gender entirely, and omit interests, custom_audiences, and use_lookalike completely (none of these are usable under this category). Only geo_locations (country/region level, not postal/zip code) is allowed.`
+      `\nThis campaign is declared under Meta's "${data.specialAdCategory}" Special Ad Category. Meta enforces real targeting restrictions for this - every ad set's targeting should: omit age_min/age_max entirely (a fixed, broad range applies automatically), omit gender entirely, and omit interests, custom_audiences, and use_lookalike completely (none of these are usable under this category). Only geo_locations (country/region level, not postal/zip code) is meaningful here.`
+    );
+  } else if (categoryRules?.minAge) {
+    promptParts.push(
+      `\nThis campaign is declared under Meta's "${data.specialAdCategory}" Special Ad Category. Meta requires a real minimum age of ${categoryRules.minAge} for this category specifically - every ad set's age_min should be at least ${categoryRules.minAge} (gender and interest targeting are unaffected and can be used normally).`
+    );
+  } else if (data.specialAdCategory === 'ISSUES_ELECTIONS_POLITICS') {
+    promptParts.push(
+      `\nThis campaign is declared under Meta's "ISSUES_ELECTIONS_POLITICS" Special Ad Category. Unlike Housing, Employment, Credit, or Financial Products/Services, this category does NOT restrict targeting at all - normal age, gender, interest, and audience targeting can be used. (Meta separately requires the advertiser to complete identity verification for this category directly in Meta Business Suite before the campaign can run - this platform cannot complete that step.)`
     );
   }
   if (realInterests.length) {
@@ -725,11 +875,15 @@ const generateDraft = async (organizationId, userId, data) => {
   });
 
   for (const adSetData of parsed.adSets) {
+    // Enforced here, not just requested of the AI above: the stored draft
+    // itself can never contain non-compliant targeting for this category,
+    // regardless of what the AI actually returned.
+    const sanitizedTargeting = sanitizeTargetingForSpecialAdCategory(adSetData.targeting, data.specialAdCategory);
     const adSet = await CampaignDraftAdSet.create({
       campaignDraftId: draft.id,
       name: adSetData.name,
       dailyBudget: adSetData.dailyBudget,
-      targeting: adSetData.targeting,
+      targeting: sanitizedTargeting,
       optimizationGoal: metaConfig.optimizationGoal,
       billingEvent: metaConfig.billingEvent,
     });
@@ -796,7 +950,12 @@ const updateAdSet = async (organizationId, userId, adSetId, data) => {
   }
   const updates = {};
   if (data.dailyBudget != null) updates.dailyBudget = data.dailyBudget;
-  if (data.targeting != null) updates.targeting = data.targeting;
+  // A real, separate write path this app has for editing an ad set's
+  // targeting after generation - closing the same real gap a manual edit
+  // could otherwise use to reintroduce demographic targeting a Special Ad
+  // Category forbids, or an under-18 minimum a gambling campaign forbids,
+  // regardless of what generation-time sanitization already did.
+  if (data.targeting != null) updates.targeting = sanitizeTargetingForSpecialAdCategory(data.targeting, adSet.campaignDraft.specialAdCategory);
   await adSet.update(updates);
   return adSet;
 };
@@ -977,6 +1136,25 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     );
   }
 
+  // Meta requires special_ad_category_country whenever any real category
+  // is set - a real, previously-missing required field that would have
+  // made every non-NONE special-category campaign fail outright at
+  // Meta's API, unrelated to targeting compliance at all. Resolved from
+  // this organization's own real country, the same one already used for
+  // Google Ads geo-targeting, so it isn't guessed or defaulted separately.
+  let specialAdCategoryCountryCode = null;
+  if (draft.specialAdCategory !== 'NONE') {
+    const organization = await Organization.findByPk(organizationId);
+    specialAdCategoryCountryCode = countryNameToIsoCode(organization?.country);
+    if (!specialAdCategoryCountryCode) {
+      throw new AppError(
+        `This campaign is declared under Meta's "${draft.specialAdCategory}" Special Ad Category, which requires a real country - but this organization's country ("${organization?.country || 'not set'}") could not be resolved to one. Set a specific country under Brand Setup first.`,
+        400,
+        'VALIDATION_ERROR'
+      );
+    }
+  }
+
   try {
     // 1. Campaign - PAUSED
     const isCbo = draft.budgetStrategy === 'CBO';
@@ -987,6 +1165,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
         objective: draft.objective,
         status: 'PAUSED',
         special_ad_categories: JSON.stringify(draft.specialAdCategory === 'NONE' ? [] : [draft.specialAdCategory]),
+        ...(specialAdCategoryCountryCode ? { special_ad_category_country: JSON.stringify([specialAdCategoryCountryCode]) } : {}),
         ...(isCbo
           ? {
               // CBO: one pooled budget at the campaign level, which Meta
@@ -1044,7 +1223,23 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       // the ad set's age targeting is already compatible with that
       // constraint - otherwise opt out, correctly respecting the
       // business's real, deliberate age choice over maximizing reach.
+      //
+      // Demographic-restricted Special Ad Categories are a deliberate
+      // exception to that compatibility check, forced to stay off instead
+      // of computed: current, recent guidance on whether Advantage+
+      // Audience is genuinely safe alongside these categories is directly
+      // conflicting even across sources from the same few months, with at
+      // least one specific, recent source stating manual targeting with
+      // Advantage+ Audience off is still the required setup here. Given
+      // real legal exposure and no genuine benefit - this app already
+      // applies Meta's maximally broad, compliant age/gender defaults for
+      // these categories regardless of this flag - staying off is the
+      // only defensible choice while the real rule is this unsettled, not
+      // a value to compute from age data sanitizeTargetingForSpecialAdCategory
+      // is about to strip anyway.
+      const categoryRestrictsDemographics = SPECIAL_AD_CATEGORY_RULES[draft.specialAdCategory]?.restrictsDemographics;
       const isAdvantageAudienceCompatible =
+        !categoryRestrictsDemographics &&
         (adSet.targeting.age_max === undefined || adSet.targeting.age_max >= 65) &&
         (adSet.targeting.age_min === undefined || (adSet.targeting.age_min >= 18 && adSet.targeting.age_min <= 25));
       adSet.targeting = {
@@ -1088,6 +1283,15 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       // the fact.
       validateMetaCampaignConfig(draft.objective, metaConfig.optimizationGoal, metaConfig.billingEvent, promotedObject);
 
+      // The same backstop for Special Ad Category targeting: generateDraft
+      // and updateAdSet both already sanitize, but re-sanitizing here,
+      // immediately before the one real network call that actually sends
+      // targeting to Meta, means no path to this line - present, future,
+      // or one this review missed - can ever put a non-compliant field on
+      // the wire. Applying it twice to already-clean targeting is a no-op;
+      // the only cost of being wrong here is the one that matters.
+      const finalTargeting = sanitizeTargetingForSpecialAdCategory(adSet.targeting, draft.specialAdCategory);
+
       const adSetResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adsets`, null, {
         params: {
           name: adSet.name,
@@ -1097,7 +1301,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
           // need or want its own independent budget. daily_budget and
           // lifetime_budget are mutually exclusive on Meta's side.
           ...(isCbo ? {} : { [isLifetime ? 'lifetime_budget' : 'daily_budget']: Math.round(Number(adSet.dailyBudget) * 100) }), // real currency -> smallest unit
-          targeting: JSON.stringify(adSet.targeting),
+          targeting: JSON.stringify(finalTargeting),
           optimization_goal: adSet.optimizationGoal,
           billing_event: adSet.billingEvent,
           // Required whenever no bid amount or bid constraints are
@@ -1256,4 +1460,7 @@ module.exports = {
   META_CAMPAIGN_RULES,
   validateMetaCampaignConfig,
   getMetaConfigForObjective,
+  VALID_SPECIAL_AD_CATEGORIES,
+  SPECIAL_AD_CATEGORY_RULES,
+  sanitizeTargetingForSpecialAdCategory,
 };

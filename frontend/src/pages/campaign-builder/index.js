@@ -360,11 +360,19 @@ function DraftCard({ draft, organizationId }) {
   const isEditable = draft.status === 'draft';
   const totalBudget = draft.adSets.reduce((sum, as) => sum + Number(as.dailyBudget), 0);
   const totalObjects = 1 + draft.adSets.length * 2; // campaign + (adset + ad) per ad set
+  // Matches Meta's real, current special_ad_categories enum exactly
+  // (campaignBuilder.service.js's VALID_SPECIAL_AD_CATEGORIES) - this used
+  // to include "SOCIAL_ISSUES_ELECTIONS_POLITICS", which was never a real
+  // Meta value, and was missing Credit and Online Gambling/Gaming
+  // entirely, leaving a lending or gambling business no way to correctly
+  // declare their category.
   const SPECIAL_AD_CATEGORY_LABELS = {
     HOUSING: 'Housing',
     EMPLOYMENT: 'Employment',
+    CREDIT: 'Credit',
     FINANCIAL_PRODUCTS_SERVICES: 'Financial products/services',
-    SOCIAL_ISSUES_ELECTIONS_POLITICS: 'Social issues/elections/politics',
+    ISSUES_ELECTIONS_POLITICS: 'Social issues, elections, or politics',
+    ONLINE_GAMBLING_AND_GAMING: 'Online gambling or gaming',
   };
 
   return (
@@ -486,8 +494,10 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
     'None of these apply': 'NONE',
     Housing: 'HOUSING',
     Employment: 'EMPLOYMENT',
+    Credit: 'CREDIT',
     'Financial products or services': 'FINANCIAL_PRODUCTS_SERVICES',
-    'Social issues, elections, or politics': 'SOCIAL_ISSUES_ELECTIONS_POLITICS',
+    'Social issues, elections, or politics': 'ISSUES_ELECTIONS_POLITICS',
+    'Online gambling or gaming': 'ONLINE_GAMBLING_AND_GAMING',
   };
   const specialAdCategoryLabel = Object.keys(SPECIAL_AD_CATEGORY_OPTIONS).find(
     (label) => SPECIAL_AD_CATEGORY_OPTIONS[label] === specialAdCategory
@@ -588,6 +598,15 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
             />
           </div>
         </div>
+        {(specialAdCategory === 'ISSUES_ELECTIONS_POLITICS' || specialAdCategory === 'ONLINE_GAMBLING_AND_GAMING') && (
+          <Notice
+            message={
+              specialAdCategory === 'ISSUES_ELECTIONS_POLITICS'
+                ? 'Meta separately requires advertiser identity verification for this category, completed directly in Meta Business Suite - this platform cannot complete that step. The campaign will not be able to run until it is done.'
+                : "Meta requires prior written authorization for this ad account before gambling or gaming ads can run, completed directly with Meta - this platform cannot verify or complete that step. If this account isn't yet authorized, approval will fail at Meta's end."
+            }
+          />
+        )}
         <TextArea
           id="goalDescription"
           label="Goal"
