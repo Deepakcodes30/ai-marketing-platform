@@ -16,6 +16,22 @@ export const metaAdsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['MetaAdAccount'],
     }),
+    // Real Pixels Meta reports for this specific ad account - never a
+    // flat, app-wide list. A serious advertiser can have several (an old
+    // website's pixel, the current one, even another brand's pixel
+    // sharing the same ad account).
+    getMetaPixels: builder.query({
+      query: ({ organizationId, adAccountId }) => `/organizations/${organizationId}/meta-ads/ad-accounts/${adAccountId}/pixels`,
+      providesTags: ['MetaAdAccount'],
+    }),
+    setPrimaryMetaPixel: builder.mutation({
+      query: ({ organizationId, adAccountId, pixelId }) => ({
+        url: `/organizations/${organizationId}/meta-ads/ad-accounts/${adAccountId}/primary-pixel`,
+        method: 'PATCH',
+        body: { pixelId },
+      }),
+      invalidatesTags: ['MetaAdAccount'],
+    }),
     syncMetaAdsNow: builder.mutation({
       query: (organizationId) => ({
         url: `/organizations/${organizationId}/meta-ads/sync-now`,
@@ -53,6 +69,8 @@ export const {
   useGetMetaAdsConnectUrlMutation,
   useGetMetaAdAccountsQuery,
   useDisconnectMetaAdAccountMutation,
+  useGetMetaPixelsQuery,
+  useSetPrimaryMetaPixelMutation,
   useSyncMetaAdsNowMutation,
   useGetMetaCampaignsQuery,
   useGetMetaCampaignQuery,

@@ -384,6 +384,7 @@ function DraftCard({ draft, organizationId }) {
           <p className="text-xs text-gray-400">
             {draft.objective} · {draft.adAccount?.name}
             {draft.page?.accountName && <> · Page: {draft.page.accountName}</>}
+            {draft.leadEventType && <> · Optimizing for: {draft.leadEventType}</>}
             {' '}· {totalBudget} {draft.currency}{' '}
             {draft.budgetType === 'LIFETIME' ? 'total (lifetime)' : '/day total'} · {draft.budgetStrategy === 'CBO' ? 'CBO' : 'ABO'} ·
             runs until {draft.endDate}

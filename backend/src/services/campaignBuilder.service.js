@@ -15,6 +15,7 @@ const {
 const { assertMembership } = require('./organizationAccess.service');
 const { runIdempotent } = require('./idempotency.service');
 const { countryNameToIsoCode } = require('../utils/countryIsoCode.util');
+const { hasEventFiredOnPixel } = require('./metaAds.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { getLatestDnaContext } = require('./creativeDna.service');
@@ -63,6 +64,24 @@ const VALID_CTA_TYPES = ['SHOP_NOW', 'LEARN_MORE', 'SIGN_UP', 'DOWNLOAD', 'BOOK_
 // billing_event is IMPRESSIONS for all five - the modern, Meta-recommended
 // oCPM approach (bid toward an action, pay per impression) rather than the
 // legacy pattern of billing on the action itself.
+// For OUTCOME_LEADS only - a small, pre-approved menu of real Meta
+// standard events (verified against Meta's own Pixel API reference,
+// every value here a genuine, accepted custom_event_type), not an open
+// choice. OUTCOME_SALES stays unambiguous at PURCHASE; for Leads,
+// different businesses genuinely mean different things by "a lead" - a
+// booking, a contact form, a signup - and the AI (given the real
+// business context already in this prompt) recommends which ONE of
+// these fits, with the backend then validating that recommendation
+// against this specific ad account's real pixel history before trusting
+// it (see assertLeadEventType below).
+const LEAD_EVENT_OPTIONS = {
+  LEAD: 'A generic lead form or inquiry submission - the safe default when nothing more specific fits',
+  CONTACT: 'The visitor contacts the business directly - phone, SMS, email, or chat',
+  SCHEDULE: 'The visitor books an appointment or reservation to visit a location',
+  SUBMIT_APPLICATION: 'The visitor applies for something - a job, a loan, a program, membership',
+  COMPLETE_REGISTRATION: 'The visitor completes a registration or signup form',
+};
+
 const META_CONFIG_BY_OBJECTIVE = {
   OUTCOME_AWARENESS: { optimizationGoal: 'REACH', billingEvent: 'IMPRESSIONS', needsPixel: false, pixelEventType: null },
   OUTCOME_TRAFFIC: { optimizationGoal: 'LINK_CLICKS', billingEvent: 'IMPRESSIONS', needsPixel: false, pixelEventType: null },
@@ -386,11 +405,15 @@ Rules:
 - "ctaType" MUST be exactly one of: ${VALID_CTA_TYPES.join(', ')}
 - Budget across ad sets must sum to no more than the total given budget - true regardless of budgetStrategy, since even under CBO each ad set's dailyBudget here still represents its intended share of that same total, used as an informational reference and, for ABO, as its real enforced spend
 - Do NOT decide optimization_goal, billing_event, or promoted_object - those are Meta-specific technical syntax fully determined by the objective you choose, and are filled in deterministically after this response, not by you
+- ONLY if you choose "OUTCOME_LEADS" as the objective, also set "leadEventType" to EXACTLY ONE of these real Meta conversion events - pick whichever genuinely matches what this business means by "a lead" from its real context, not a default guess:
+${Object.entries(LEAD_EVENT_OPTIONS).map(([key, desc]) => `  - "${key}": ${desc}`).join('\n')}
+  For every other objective, omit "leadEventType" entirely (it means nothing outside OUTCOME_LEADS). This recommendation is validated against the ad account's real pixel history before being used - an unrecognized value, or one that's never actually fired on the pixel, falls back to "LEAD".
 
 Respond with ONLY a JSON object matching exactly this shape:
 {
   "name": "string - campaign name",
   "objective": "<one of the objectives above>",
+  "leadEventType": "<ONLY if objective is OUTCOME_LEADS - one of the real events listed above; omit this field entirely for every other objective>",
   "budgetStrategy": "ABO or CBO",
   "budgetType": "DAILY or LIFETIME",
   "adSets": [
@@ -558,11 +581,13 @@ const getOrCreateWebsiteVisitorsAudience = async (account, accessToken) => {
     return { id: account.websiteVisitorsAudienceId, name: 'Website visitors (last 180 days)' };
   }
 
-  const pixelsResponse = await axios.get(`${MARKETING_BASE}/${account.metaAdAccountId}/adspixels`, {
-    params: { fields: 'id,name', access_token: accessToken },
-  });
-  const pixel = pixelsResponse.data.data?.[0];
-  if (!pixel) return null; // no pixel connected - retargeting genuinely isn't available yet, not an error
+  // The explicitly chosen primaryPixelId, never "whichever pixel this ad
+  // account's /adspixels happens to list first" - a serious advertiser
+  // can have several (an old website's pixel still installed, the
+  // current website's real pixel, even another brand's pixel sharing the
+  // same ad account), and building a "website visitors" audience from
+  // the wrong one would retarget the wrong people entirely.
+  if (!account.primaryPixelId) return null; // no primary Pixel chosen yet - retargeting genuinely isn't available, not an error
 
   const audienceResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/customaudiences`, null, {
     params: {
@@ -573,7 +598,7 @@ const getOrCreateWebsiteVisitorsAudience = async (account, accessToken) => {
           operator: 'or',
           rules: [
             {
-              event_sources: [{ id: pixel.id, type: 'pixel' }],
+              event_sources: [{ id: account.primaryPixelId, type: 'pixel' }],
               retention_seconds: 180 * 24 * 60 * 60, // Meta's own maximum for pixel-based audiences
               filter: { operator: 'and', filters: [{ field: 'event', operator: 'eq', value: 'PageView' }] },
             },
@@ -848,6 +873,17 @@ const generateDraft = async (organizationId, userId, data) => {
   // within one campaign, and this app doesn't ask the AI to either.
   const metaConfig = getMetaConfigForObjective(parsed.objective);
 
+  // Checked against the pre-approved menu only here (cheap, no real API
+  // call yet) - genuinely confirming this event has fired on the chosen
+  // pixel is a live Meta check, done once, right before it's used, in
+  // approveDraftInternal below. An unrecognized value, or this field
+  // present for any objective other than OUTCOME_LEADS (where it means
+  // nothing), is simply discarded rather than stored.
+  const leadEventType =
+    metaConfig.pixelEventType === 'LEAD' && Object.keys(LEAD_EVENT_OPTIONS).includes(parsed.leadEventType)
+      ? parsed.leadEventType
+      : null;
+
   // Real, currency-specific minimums, queried once for this whole draft.
   // Non-critical by design: if this lookup fails, validation is simply
   // skipped here rather than blocking the draft - Meta's own approval-time
@@ -936,6 +972,7 @@ const generateDraft = async (organizationId, userId, data) => {
     currency: adAccount.currency,
     endDate: data.endDate,
     specialAdCategory: data.specialAdCategory,
+    leadEventType,
     budgetStrategy,
     budgetType,
     status: 'draft',
@@ -1344,26 +1381,57 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       // back whatever optimization_goal ended up stored - one campaign,
       // one objective, one real source of truth for what Meta needs here.
       // OUTCOME_AWARENESS/TRAFFIC/ENGAGEMENT resolve against the connected
-      // Page; OUTCOME_LEADS/SALES genuinely need a Meta Pixel, fetching
-      // the ad account's real, connected pixels and using the first one
-      // found. If none exist, this fails with a clear, actionable error
-      // rather than Meta's generic "select a promoted object" message, or
-      // silently sending the wrong kind of object (a Page) for a
-      // pixel-based goal.
+      // Page; OUTCOME_LEADS/SALES genuinely need a Meta Pixel - the
+      // explicitly chosen primaryPixelId, never "whichever pixel this ad
+      // account's /adspixels happens to list first". A serious advertiser
+      // can have several (an old website's pixel, the current real one,
+      // even another brand's pixel sharing the same ad account), and
+      // picking blindly could optimize - and report conversions - against
+      // entirely the wrong website.
       let promotedObject = { page_id: page.platformAccountId };
       if (metaConfig.needsPixel) {
-        const pixelsResponse = await axios.get(`${MARKETING_BASE}/${account.metaAdAccountId}/adspixels`, {
-          params: { fields: 'id,name', access_token: accessToken },
-        });
-        const pixel = pixelsResponse.data.data?.[0];
-        if (!pixel) {
+        if (!account.primaryPixelId) {
           throw new AppError(
-            'This campaign is set to optimize for website conversions, but no Meta Pixel is connected to this ad account. Set up a Pixel in Meta Events Manager first, or regenerate this draft with a different goal (e.g. link clicks).',
+            'This campaign is set to optimize for website conversions, but this ad account has no primary Pixel chosen. Select one under Meta Ads settings first, or regenerate this draft with a different goal (e.g. link clicks).',
             400,
             'VALIDATION_ERROR'
           );
         }
-        promotedObject = { pixel_id: pixel.id, custom_event_type: metaConfig.pixelEventType };
+
+        // The specific event this ad set should actually optimize toward.
+        // SALES is unambiguous at PURCHASE. LEADS uses whatever the AI
+        // recommended at generation time (draft.leadEventType), already
+        // checked then against the pre-approved menu - but re-checked
+        // here, live, against this exact pixel's real fire history: even
+        // the right pixel can genuinely never have recorded a given event
+        // (a common real gap - a business's booking page never got that
+        // event's tracking code added), which would leave the campaign
+        // optimizing toward something that simply never happens. A
+        // recommendation that hasn't actually fired falls back to LEAD,
+        // the one event almost every real lead-generation setup has;
+        // if the check itself fails (a transient API error, a permissions
+        // gap), this doesn't block approval - it's a real-world
+        // data-quality signal this app can warn about, not something it
+        // can fix on the advertiser's behalf, so it fails open rather
+        // than blocking an otherwise-valid campaign.
+        let eventType = metaConfig.pixelEventType;
+        if (eventType === 'LEAD' && draft.leadEventType && draft.leadEventType !== 'LEAD') {
+          try {
+            const recommendedFired = await hasEventFiredOnPixel(account.primaryPixelId, accessToken, draft.leadEventType);
+            if (recommendedFired) {
+              eventType = draft.leadEventType;
+            } else {
+              console.error(
+                `[campaignBuilder] recommended lead event "${draft.leadEventType}" has never fired on pixel ${account.primaryPixelId}, falling back to LEAD`
+              );
+            }
+          } catch (err) {
+            console.error('[campaignBuilder] live pixel event check failed, proceeding with the recommended event unverified:', err.message);
+            eventType = draft.leadEventType;
+          }
+        }
+
+        promotedObject = { pixel_id: account.primaryPixelId, custom_event_type: eventType };
       }
 
       // The hard backstop, immediately before the real network call: even
@@ -1555,4 +1623,5 @@ module.exports = {
   VALID_SPECIAL_AD_CATEGORIES,
   SPECIAL_AD_CATEGORY_RULES,
   sanitizeTargetingForSpecialAdCategory,
+  LEAD_EVENT_OPTIONS,
 };

@@ -32,6 +32,16 @@ const disconnect = catchAsync(async (req, res) => {
   return success(res, { adAccount });
 });
 
+const listPixels = catchAsync(async (req, res) => {
+  const pixels = await metaAdsService.listAvailablePixels(req.params.organizationId, req.user.id, req.params.adAccountId);
+  return success(res, { pixels });
+});
+
+const setPrimaryPixel = catchAsync(async (req, res) => {
+  const adAccount = await metaAdsService.setPrimaryPixel(req.params.organizationId, req.user.id, req.params.adAccountId, req.body.pixelId);
+  return success(res, { adAccount });
+});
+
 const syncNow = catchAsync(async (req, res) => {
   const result = await metaAdsService.syncNow(req.params.organizationId, req.user.id);
   return success(res, result);
@@ -72,4 +82,4 @@ const getSpendTrend = catchAsync(async (req, res) => {
   return success(res, { trend });
 });
 
-module.exports = { getConnectUrl, callback, list, disconnect, syncNow, listCampaigns, getCampaign, getCampaignMonitoring, listAudiences, getDashboard, getSpendTrend };
+module.exports = { getConnectUrl, callback, list, disconnect, listPixels, setPrimaryPixel, syncNow, listCampaigns, getCampaign, getCampaignMonitoring, listAudiences, getDashboard, getSpendTrend };

@@ -20,6 +20,12 @@ module.exports = (sequelize, DataTypes) => {
       currency: { type: DataTypes.STRING, allowNull: false },
       endDate: { type: DataTypes.DATEONLY, allowNull: true, field: 'end_date' },
       specialAdCategory: { type: DataTypes.STRING, allowNull: false, defaultValue: 'NONE', field: 'special_ad_category' },
+      // Only meaningful for OUTCOME_LEADS - which real Meta standard
+      // event this specific campaign should optimize toward (a booking,
+      // a contact form, a registration...), recommended by the AI from a
+      // small, pre-approved menu and validated against the ad account's
+      // real pixel history before being trusted.
+      leadEventType: { type: DataTypes.STRING, allowNull: true, field: 'lead_event_type' },
       budgetStrategy: { type: DataTypes.STRING, allowNull: false, defaultValue: 'ABO', field: 'budget_strategy' },
       budgetType: { type: DataTypes.STRING, allowNull: false, defaultValue: 'DAILY', field: 'budget_type' },
       status: { type: DataTypes.ENUM('draft', 'approved', 'created', 'rejected', 'failed'), allowNull: false, defaultValue: 'draft' },

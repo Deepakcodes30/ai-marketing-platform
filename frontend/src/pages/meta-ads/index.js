@@ -10,6 +10,8 @@ import {
   useGetMetaAdsDashboardQuery,
   useGetMetaAdsSpendTrendQuery,
   useGetCampaignMonitoringQuery,
+  useGetMetaPixelsQuery,
+  useSetPrimaryMetaPixelMutation,
 } from '../../store/api/metaAdsApi';
 import { useGetAnomaliesQuery, useDetectAnomaliesMutation, useDismissAnomalyMutation, useGenerateAnomalyRecommendationMutation, useGenerateMissingRecommendationsMutation } from '../../store/api/anomalyDetectionApi';
 import AppLayout from '../../components/layout/AppLayout';
@@ -17,6 +19,7 @@ import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
 import FormError from '../../components/common/FormError';
 import Spinner from '../../components/common/Spinner';
+import SelectField from '../../components/common/SelectField';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
 
@@ -65,24 +68,58 @@ function KpiCard({ label, value }) {
 
 function AdAccountRow({ account, organizationId }) {
   const [disconnect, { isLoading }] = useDisconnectMetaAdAccountMutation();
+  // Only loaded for a connected account - no point asking Meta for
+  // pixels on an account that can't use them anyway.
+  const { data: pixelsData, isFetching: pixelsLoading } = useGetMetaPixelsQuery(
+    { organizationId, adAccountId: account.id },
+    { skip: account.status !== 'connected' }
+  );
+  const [setPrimaryPixel, { isLoading: settingPixel, error: setPixelError }] = useSetPrimaryMetaPixelMutation();
+  const pixels = pixelsData?.pixels || [];
+  const primaryPixel = pixels.find((p) => p.isPrimary);
+
   return (
-    <div className="flex items-center justify-between rounded-xl bg-white p-4 shadow-sm">
-      <div>
-        <p className="text-sm font-medium text-ink-900">{account.name || account.metaAdAccountId}</p>
-        <p className="text-xs text-gray-400">
-          {account.metaAdAccountId} · {account.currency} · {account.status}
-          {account.lastSyncedAt && ` · last synced ${new Date(account.lastSyncedAt).toLocaleString()}`}
-        </p>
+    <div className="flex flex-col gap-3 rounded-xl bg-white p-4 shadow-sm">
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="text-sm font-medium text-ink-900">{account.name || account.metaAdAccountId}</p>
+          <p className="text-xs text-gray-400">
+            {account.metaAdAccountId} · {account.currency} · {account.status}
+            {account.lastSyncedAt && ` · last synced ${new Date(account.lastSyncedAt).toLocaleString()}`}
+          </p>
+        </div>
+        {account.status === 'connected' && (
+          <button
+            type="button"
+            onClick={() => disconnect({ organizationId, adAccountId: account.id })}
+            disabled={isLoading}
+            className="text-xs font-medium text-gray-400 hover:text-danger-500"
+          >
+            Disconnect
+          </button>
+        )}
       </div>
-      {account.status === 'connected' && (
-        <button
-          type="button"
-          onClick={() => disconnect({ organizationId, adAccountId: account.id })}
-          disabled={isLoading}
-          className="text-xs font-medium text-gray-400 hover:text-danger-500"
-        >
-          Disconnect
-        </button>
+      {account.status === 'connected' && !pixelsLoading && pixels.length > 0 && (
+        <div className="w-72">
+          <SelectField
+            id={`primary-pixel-${account.id}`}
+            label="Primary Pixel (used for conversion tracking and retargeting)"
+            // An explicit placeholder, not a cosmetic default to the
+            // first real pixel, when nothing has been chosen yet - the
+            // whole point of this fix is never silently assuming one.
+            options={primaryPixel ? pixels.map((p) => p.name || p.id) : ['Select a Pixel', ...pixels.map((p) => p.name || p.id)]}
+            value={primaryPixel?.name || primaryPixel?.id || 'Select a Pixel'}
+            onChange={(e) => {
+              const match = pixels.find((p) => (p.name || p.id) === e.target.value);
+              if (match) setPrimaryPixel({ organizationId, adAccountId: account.id, pixelId: match.id });
+            }}
+            disabled={settingPixel}
+          />
+          <FormError message={setPixelError?.data?.message} />
+        </div>
+      )}
+      {account.status === 'connected' && !pixelsLoading && pixels.length === 0 && (
+        <p className="text-xs text-gray-400">No Meta Pixel found for this ad account yet. Set one up in Meta Events Manager to enable conversion tracking and retargeting.</p>
       )}
     </div>
   );

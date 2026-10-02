@@ -122,6 +122,63 @@ const disconnectAdAccount = async (organizationId, userId, adAccountId) => {
   return account;
 };
 
+// The real pixels Meta reports for this specific ad account - never
+// assumed to be a single pixel, and never silently narrowed to "the
+// first one" by this app. A serious advertiser can have several (an old
+// website's pixel still installed, the current website's real pixel,
+// even another brand's pixel sharing the same ad account), and nothing
+// about "a pixel exists" tells you which one is the right one for THIS
+// account's campaigns.
+const listAvailablePixels = async (organizationId, userId, adAccountId) => {
+  await assertMembership(organizationId, userId);
+  const account = await MetaAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
+  if (!account) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
+  const accessToken = decrypt(account.accessToken);
+  const response = await axios.get(`${MARKETING_BASE}/${account.metaAdAccountId}/adspixels`, {
+    params: { fields: 'id,name,last_fired_time', access_token: accessToken },
+  });
+  return (response.data.data || []).map((p) => ({ ...p, isPrimary: p.id === account.primaryPixelId }));
+};
+
+// The one, explicit choice this app stores and reuses for every future
+// campaign and retargeting audience built from this ad account - "the
+// connected advertising configuration" the Pixel selection lives on,
+// not something re-picked per campaign draft the way the Page is.
+// Validated against this account's own real pixel list first, so a
+// pixel genuinely unrelated to this ad account (wrong id, a typo, a
+// pixel belonging to a different ad account entirely) can never be set.
+const setPrimaryPixel = async (organizationId, userId, adAccountId, pixelId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const account = await MetaAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
+  if (!account) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
+  const accessToken = decrypt(account.accessToken);
+  const response = await axios.get(`${MARKETING_BASE}/${account.metaAdAccountId}/adspixels`, {
+    params: { fields: 'id', access_token: accessToken },
+  });
+  const realPixelIds = new Set((response.data.data || []).map((p) => p.id));
+  if (!realPixelIds.has(String(pixelId))) {
+    throw new AppError('This Pixel does not belong to this ad account. Choose one from the list of pixels Meta reports for it.', 400, 'VALIDATION_ERROR');
+  }
+  await account.update({ primaryPixelId: String(pixelId) });
+  return account;
+};
+
+// Real, Meta-reported event activity for a pixel - closes the other half
+// of the "pick blindly" problem: even the RIGHT pixel can have never
+// actually recorded the specific event a campaign is about to optimize
+// toward (a common real gap: a business's checkout page never got the
+// Purchase event's tracking code added). Uses Meta's own documented
+// event_last_fired_time edge, which takes a specific event name and
+// reports whether/when it has fired - a direct, targeted answer to
+// exactly this question, rather than parsing a broader stats
+// aggregation this app has no confirmed response shape for.
+const hasEventFiredOnPixel = async (metaPixelId, accessToken, eventName) => {
+  const response = await axios.get(`${MARKETING_BASE}/${metaPixelId}/event_last_fired_time`, {
+    params: { event: eventName, access_token: accessToken },
+  });
+  return (response.data.data || []).length > 0;
+};
+
 // Meta's conversion tracking uses a flexible, open-ended action_type
 // taxonomy that varies by how the advertiser has configured pixel/
 // conversion events (common purchase-related types include "purchase",
@@ -569,6 +626,9 @@ module.exports = {
   handleCallback,
   listAdAccounts,
   disconnectAdAccount,
+  listAvailablePixels,
+  setPrimaryPixel,
+  hasEventFiredOnPixel,
   syncNow,
   syncAllAdAccounts,
   listCampaigns,
