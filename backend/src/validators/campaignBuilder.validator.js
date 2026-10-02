@@ -58,6 +58,13 @@ const generateDraftSchema = Joi.object({
     })
     .messages({ 'date.min': 'The end date must be at least 2 days from now.' }),
   generateFreshCreatives: Joi.boolean(),
+  // Explicit opt-in, defaulting to false: generating a draft is a cheap,
+  // local preview and must never have the side effect of creating a real
+  // external Meta asset on its own. Without these, someone could
+  // generate ten drafts and end up with real custom audiences on Meta
+  // they never asked for and may never approve a campaign for.
+  includeRetargeting: Joi.boolean().default(false),
+  includeLookalike: Joi.boolean().default(false),
   productName: Joi.string().allow(null, ''),
 });
 

@@ -468,6 +468,14 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const [budgetAmount, setBudgetAmount] = useState('');
   const [generateFreshCreatives, setGenerateFreshCreatives] = useState(false);
   const [productName, setProductName] = useState('');
+  // Both default to false - generating a draft is meant to be a cheap,
+  // local preview, and must never have the side effect of creating a
+  // real external Meta audience on its own. Without an explicit choice
+  // here, every draft would silently create (or reuse) one as soon as a
+  // Pixel exists - someone could generate ten drafts and end up with
+  // real Meta assets they never asked for.
+  const [includeRetargeting, setIncludeRetargeting] = useState(false);
+  const [includeLookalike, setIncludeLookalike] = useState(false);
   const defaultEndDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const minEndDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const [endDate, setEndDate] = useState(defaultEndDate);
@@ -504,6 +512,8 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const plans = plansData?.plans || [];
   const products = (productsData?.products || []).filter((p) => p.images?.length > 0);
   const eligiblePages = eligiblePagesData?.pages || [];
+  const selectedAccount = accounts.find((a) => String(a.id) === adAccountId);
+  const hasPrimaryPixel = !!selectedAccount?.primaryPixelId;
 
   const SPECIAL_AD_CATEGORY_OPTIONS = {
     'None of these apply': 'NONE',
@@ -531,12 +541,16 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
       specialAdCategory,
       generateFreshCreatives,
       productName: generateFreshCreatives ? productName : undefined,
+      includeRetargeting,
+      includeLookalike,
     });
     if (result.data) {
       setGoalDescription('');
       setBudgetAmount('');
       setEndDate(defaultEndDate);
       setSpecialAdCategory('NONE');
+      setIncludeRetargeting(false);
+      setIncludeLookalike(false);
     }
   };
 
@@ -562,8 +576,13 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
                 setAdAccountId(match ? String(match.id) : '');
                 // A Page valid for the previous ad account may not be
                 // valid for this one - never carry a stale selection
-                // across accounts.
+                // across accounts. Retargeting/lookalike availability is
+                // also account-specific (depends on that account's own
+                // chosen Pixel), so a choice made for one account
+                // shouldn't silently carry into another.
                 setPageId('');
+                setIncludeRetargeting(false);
+                setIncludeLookalike(false);
               }}
               required
             />
@@ -680,6 +699,32 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
             </div>
           )}
         </div>
+        {adAccountId && (
+          <div className="rounded-xl bg-gray-50 p-3">
+            <p className="text-sm font-medium text-ink-900">Retargeting</p>
+            {hasPrimaryPixel ? (
+              <div className="mt-2 flex flex-col gap-2">
+                <label className="flex items-center gap-2 text-sm text-ink-900">
+                  <input type="checkbox" checked={includeRetargeting} onChange={(e) => setIncludeRetargeting(e.target.checked)} />
+                  Include website visitors as a retargeting audience
+                </label>
+                <label className="flex items-center gap-2 text-sm text-ink-900">
+                  <input type="checkbox" checked={includeLookalike} onChange={(e) => setIncludeLookalike(e.target.checked)} />
+                  Also try a lookalike audience for prospecting
+                </label>
+                <p className="text-xs text-gray-500">
+                  Neither is used unless checked. Checking a box may create a real, reusable audience on Meta the first time —
+                  nothing is created if both stay unchecked.
+                </p>
+              </div>
+            ) : (
+              <p className="mt-1 text-xs text-gray-500">
+                Not available — this ad account has no primary Pixel chosen. Select one under Meta Ads settings to enable
+                retargeting.
+              </p>
+            )}
+          </div>
+        )}
         <FormError message={generateError?.data?.message} />
         <Button type="submit" isLoading={generating} disabled={!adAccountId || !pageId} className="w-fit">
           Generate draft

@@ -778,7 +778,15 @@ const generateDraft = async (organizationId, userId, data) => {
     if (keywords.length) {
       realInterests = await searchMetaInterests(adAccount.metaAdAccountId, accessToken, keywords);
     }
-    retargetingAudience = await getOrCreateWebsiteVisitorsAudience(adAccount, accessToken);
+    // Only called when the user explicitly asked for retargeting -
+    // generating a draft is meant to be a cheap, local preview, and must
+    // never have the side effect of creating a real external Meta asset
+    // on its own. Without this gate, someone could generate ten drafts
+    // and end up with real custom audiences on Meta they never asked for
+    // and may never approve a campaign for.
+    if (data.includeRetargeting) {
+      retargetingAudience = await getOrCreateWebsiteVisitorsAudience(adAccount, accessToken);
+    }
   } catch (err) {
     console.error('[campaignBuilder] interest/audience lookup failed, continuing without detailed targeting:', err.message);
   }
@@ -828,9 +836,21 @@ const generateDraft = async (organizationId, userId, data) => {
         .join('\n')}`
     );
   }
-  if (retargetingAudience) {
+  // Each told to the AI only when the user explicitly opted in - not
+  // whenever a pixel happens to exist. Independent flags: a user can
+  // want direct retargeting without a lookalike, or vice versa (the
+  // lookalike still technically depends on the same underlying visitor
+  // data as its source, resolved lazily at approval time if needed, but
+  // that's an implementation detail the AI doesn't need to know - it's
+  // never told about an option the user didn't actually ask for).
+  if (data.includeRetargeting && retargetingAudience) {
     promptParts.push(
-      `\nA real, auto-managed retargeting audience is available: id: ${retargetingAudience.id}, name: "${retargetingAudience.name}" (everyone who visited the website in the last 180 days). If the campaign goal would genuinely benefit from re-engaging warm visitors alongside reaching new people (e.g. conversions, sales, sign-ups - not pure brand awareness), consider giving ONE ad set this exact id/name pair in targeting.custom_audiences, framed as a distinct warm-audience angle from the other ad sets. Never invent a custom audience id yourself.\n\nA lookalike-audience option is also available, built from that same real visitor data, for prospecting cold customers who resemble them. It's country-specific and resolved automatically at approval time from whichever country you set in that ad set's own geo_locations - so for at most one ad set (a genuinely cold-prospecting angle, distinct from any retargeting ad set), you may set targeting.use_lookalike: true alongside its normal geo_locations/age/gender. This may end up unavailable if that country's visitor history is too new or small - the campaign will still work fine without it, so don't treat it as required.`
+      `\nA real, auto-managed retargeting audience is available: id: ${retargetingAudience.id}, name: "${retargetingAudience.name}" (everyone who visited the website in the last 180 days). If the campaign goal would genuinely benefit from re-engaging warm visitors alongside reaching new people (e.g. conversions, sales, sign-ups - not pure brand awareness), consider giving ONE ad set this exact id/name pair in targeting.custom_audiences, framed as a distinct warm-audience angle from the other ad sets. Never invent a custom audience id yourself.`
+    );
+  }
+  if (data.includeLookalike) {
+    promptParts.push(
+      `\nA lookalike-audience option is available, built from real website visitor data, for prospecting cold customers who resemble them. It's country-specific and resolved automatically at approval time from whichever country you set in that ad set's own geo_locations - so for at most one ad set (a genuinely cold-prospecting angle, distinct from any retargeting ad set), you may set targeting.use_lookalike: true alongside its normal geo_locations/age/gender. This may end up unavailable if that country's visitor history is too new or small - the campaign will still work fine without it, so don't treat it as required.`
     );
   }
   if (plan) {
@@ -979,10 +999,28 @@ const generateDraft = async (organizationId, userId, data) => {
   });
 
   for (const adSetData of parsed.adSets) {
+    // Enforced here, not just left to the prompt above: an LLM can
+    // include a field it was never told about (a learned pattern from
+    // what Meta targeting objects generally look like, not something
+    // this specific response was prompted for), so the user's actual
+    // opt-in choice is the deterministic gate, not a request made of the
+    // AI. If retargeting wasn't requested, the one real retargeting
+    // audience id this app ever offers is stripped outright if somehow
+    // present; if a lookalike wasn't requested, use_lookalike never
+    // survives into the stored draft regardless of what was returned.
+    let targeting = { ...adSetData.targeting };
+    if (!data.includeRetargeting && retargetingAudience && Array.isArray(targeting.custom_audiences)) {
+      targeting.custom_audiences = targeting.custom_audiences.filter((a) => String(a?.id) !== String(retargetingAudience.id));
+      if (targeting.custom_audiences.length === 0) delete targeting.custom_audiences;
+    }
+    if (!data.includeLookalike) {
+      delete targeting.use_lookalike;
+    }
+
     // Enforced here, not just requested of the AI above: the stored draft
     // itself can never contain non-compliant targeting for this category,
     // regardless of what the AI actually returned.
-    const sanitizedTargeting = sanitizeTargetingForSpecialAdCategory(adSetData.targeting, data.specialAdCategory);
+    const sanitizedTargeting = sanitizeTargetingForSpecialAdCategory(targeting, data.specialAdCategory);
     const adSet = await CampaignDraftAdSet.create({
       campaignDraftId: draft.id,
       name: adSetData.name,
