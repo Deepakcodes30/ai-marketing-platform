@@ -10,6 +10,10 @@ module.exports = (sequelize, DataTypes) => {
       optimizationGoal: { type: DataTypes.STRING, allowNull: false, field: 'optimization_goal' },
       billingEvent: { type: DataTypes.STRING, allowNull: false, field: 'billing_event' },
       metaAdSetId: { type: DataTypes.STRING, allowNull: true, field: 'meta_ad_set_id' },
+      // AUTOMATIC | REELS | STORY - where this ad set's ads may be shown. A
+      // placement, not a creative format; see PLACEMENT_TARGETING in the
+      // campaign builder for the exact Meta positions each maps to.
+      placement: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'AUTOMATIC' },
     },
     { tableName: 'campaign_draft_ad_sets', underscored: true, timestamps: true }
   );

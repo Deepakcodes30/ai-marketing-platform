@@ -71,6 +71,9 @@ const generateDraftSchema = Joi.object({
 const updateAdSetSchema = Joi.object({
   dailyBudget: Joi.number().positive(),
   targeting: Joi.object(),
+  // Where this ad set may be shown. Validated against the ad's actual
+  // creative in the service - Reels and Stories need vertical creative.
+  placement: Joi.string().valid('AUTOMATIC', 'REELS', 'STORY'),
 }).min(1);
 
 const updateAdCreativeSchema = Joi.object({

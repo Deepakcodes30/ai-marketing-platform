@@ -392,6 +392,201 @@ const sanitizeTargetingForSpecialAdCategory = (targeting, specialAdCategory) => 
   return sanitized;
 };
 
+// ---------------------------------------------------------------------
+// Creative formats and placements.
+//
+// IMAGE, CAROUSEL and VIDEO are real creative STRUCTURES on Meta, each its
+// own shape inside object_story_spec: a single image is `link_data` with a
+// `picture`, a carousel is `link_data` with `child_attachments`, and a
+// video is `video_data` with a `video_id` and a thumbnail (Meta rejects a
+// video_id placed inside link_data outright, error subcode 1443050).
+//
+// REELS and STORY are NOT creative structures. They're PLACEMENTS - a
+// property of the ad set (targeting.facebook_positions /
+// instagram_positions), layered on top of a vertical video or image
+// creative. Verified against Meta's placement-targeting reference:
+//   facebook_positions: ... story, facebook_reels, ...
+//   instagram_positions: ... story, reels, ...
+// with one hard, documented rule: Facebook `story` can't be selected on its
+// own - it requires Facebook feed or Instagram story alongside it. STORY
+// below includes Instagram story, which satisfies that.
+// ---------------------------------------------------------------------
+const AD_PLACEMENTS = ['AUTOMATIC', 'REELS', 'STORY'];
+
+const PLACEMENT_TARGETING = {
+  AUTOMATIC: {}, // no restriction - Meta's Advantage+ placements choose where the ad fits
+  REELS: {
+    publisher_platforms: ['facebook', 'instagram'],
+    facebook_positions: ['facebook_reels'],
+    instagram_positions: ['reels'],
+  },
+  STORY: {
+    publisher_platforms: ['facebook', 'instagram'],
+    facebook_positions: ['story'],
+    instagram_positions: ['story'],
+  },
+};
+
+// Placement is owned by the ad set's `placement` field, never by whatever
+// raw targeting object the AI or a manual edit supplies - same principle as
+// every other Meta-syntax decision in this file: the AI picks the strategy,
+// code writes the Meta fields. Any of these arriving inside `targeting` is
+// discarded, then the real ones are applied from `placement`.
+const PLACEMENT_TARGETING_KEYS = [
+  'publisher_platforms',
+  'facebook_positions',
+  'instagram_positions',
+  'audience_network_positions',
+  'messenger_positions',
+  'threads_positions',
+  'device_platforms',
+];
+const stripPlacementKeys = (targeting) => {
+  const cleaned = { ...(targeting || {}) };
+  for (const key of PLACEMENT_TARGETING_KEYS) delete cleaned[key];
+  return cleaned;
+};
+const applyPlacementTargeting = (targeting, placement) => ({
+  ...stripPlacementKeys(targeting),
+  ...(PLACEMENT_TARGETING[placement] || {}), // an unrecognized placement fails safe to no restriction, never to something arbitrary
+});
+
+// What orientation an asset genuinely is. Videos: the slideshow pipeline
+// renders square (1080x1080) and the AI reel pipeline renders vertical
+// (1080x1920) - both confirmed against the real pipeline output. Images
+// carry their own stored aspectRatio. Carousels are square cards and are
+// never a vertical-placement creative.
+const getAssetAspect = async (organizationId, sourceType, sourceId) => {
+  if (sourceType === 'video') {
+    const video = await Video.findOne({ where: { id: sourceId, organizationId } });
+    if (!video) return null;
+    return video.generationMethod === 'ai_reel' ? '9:16' : '1:1';
+  }
+  if (sourceType === 'creative') {
+    const creative = await Creative.findOne({ where: { id: sourceId, organizationId } });
+    return creative?.aspectRatio || null;
+  }
+  if (sourceType === 'carousel') return 'carousel';
+  return null;
+};
+
+const resolveAdAssets = async (organizationId, ads) =>
+  Promise.all(
+    (ads || []).map(async (ad) => ({
+      adName: ad.name,
+      sourceType: ad.creativeSourceType,
+      aspect: await getAssetAspect(organizationId, ad.creativeSourceType, ad.creativeSourceId),
+    }))
+  );
+
+// The compatibility matrix. Returns a list of plain-language problems;
+// empty means the placement is valid for every ad in the ad set.
+//   AUTOMATIC: anything works.
+//   REELS: vertical (9:16) video only.
+//   STORY: vertical (9:16) video or image - never a carousel.
+const checkPlacementCompatibility = (placement, assets) => {
+  if (!placement || placement === 'AUTOMATIC') return [];
+  const problems = [];
+  for (const asset of assets) {
+    const isVertical = asset.aspect === '9:16';
+    if (placement === 'REELS' && !(asset.sourceType === 'video' && isVertical)) {
+      problems.push(`Ad "${asset.adName}" isn't a vertical (9:16) video, which Reels requires.`);
+    }
+    if (placement === 'STORY' && !((asset.sourceType === 'video' || asset.sourceType === 'creative') && isVertical)) {
+      problems.push(`Ad "${asset.adName}" isn't a vertical (9:16) video or image, which Stories requires (carousels aren't supported there).`);
+    }
+  }
+  return problems;
+};
+
+// ---------------------------------------------------------------------
+// Getting a video into Meta. A hosted URL isn't enough: Meta has to ingest
+// it into the ad account's library (POST /act_X/advideos with file_url -
+// Meta fetches the file itself), then transcode it asynchronously, and
+// rejects a creative that references a video still in progress (the only
+// thumbnail available mid-processing is a generic placeholder that would be
+// stored permanently on the creative). So: upload, poll status until
+// `ready`, then take Meta's own preferred thumbnail.
+//
+// Runs as a PRE-FLIGHT, before the campaign exists on Meta - processing can
+// take minutes, and a timeout halfway through approval would strand a
+// paused campaign. The Meta video id is cached on the Video row the moment
+// the upload succeeds, so a retry resumes polling rather than re-uploading.
+// ---------------------------------------------------------------------
+const videoPollConfig = () => ({
+  intervalMs: Number(process.env.META_VIDEO_POLL_INTERVAL_MS) || 3000,
+  maxAttempts: Number(process.env.META_VIDEO_POLL_MAX_ATTEMPTS) || 15, // ~45s at the default interval
+});
+
+// Tolerant of the shapes Meta documents for this field: a nested
+// { video_status } object, or a bare string. Anything unrecognized reads as
+// "not ready" - never as ready.
+const readVideoStatus = (data) => {
+  const status = data?.status;
+  if (typeof status === 'string') return status;
+  return status?.video_status || null;
+};
+
+const ensureVideoReadyOnMeta = async ({ video, account, accessToken }) => {
+  const actKey = account.metaAdAccountId;
+  const cache = video.metaVideos || {};
+  const cached = cache[actKey] || {};
+  if (cached.ready && cached.videoId && cached.thumbnailUrl) {
+    return { videoId: cached.videoId, thumbnailUrl: cached.thumbnailUrl };
+  }
+
+  let videoId = cached.videoId;
+  if (!videoId) {
+    if (!video.videoUrl) {
+      throw new AppError(`Video "${video.topic || video.id}" has no hosted file to upload.`, 400, 'VALIDATION_ERROR');
+    }
+    const upload = await axios.post(`${MARKETING_BASE}/${actKey}/advideos`, null, {
+      params: { file_url: video.videoUrl, name: `${video.topic || 'Video'} #${video.id}`.slice(0, 100), access_token: accessToken },
+    });
+    videoId = upload.data.id;
+    // Persisted immediately: if processing outlasts this request, the retry
+    // picks up from here instead of uploading the same file again.
+    await video.update({ metaVideos: { ...cache, [actKey]: { videoId } } });
+  }
+
+  const { intervalMs, maxAttempts } = videoPollConfig();
+  let ready = false;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const statusResponse = await axios.get(`${MARKETING_BASE}/${videoId}`, { params: { fields: 'status', access_token: accessToken } });
+    const status = readVideoStatus(statusResponse.data);
+    if (status === 'ready') {
+      ready = true;
+      break;
+    }
+    if (status === 'error' || status === 'expired') {
+      // Unrecoverable for this upload - forget it so a retry uploads fresh.
+      await video.update({ metaVideos: { ...cache, [actKey]: {} } });
+      throw new AppError(
+        `Meta could not process the video "${video.topic || video.id}" (status: ${status}). Re-generate the video or pick a different one.`,
+        400,
+        'VALIDATION_ERROR'
+      );
+    }
+    if (attempt < maxAttempts) await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  if (!ready) {
+    throw new AppError(
+      `Meta is still processing the video "${video.topic || video.id}" - nothing has been created on Meta yet. Wait a minute and approve again; the upload is saved, so it won't start over.`,
+      409,
+      'VIDEO_STILL_PROCESSING'
+    );
+  }
+
+  const thumbResponse = await axios.get(`${MARKETING_BASE}/${videoId}/thumbnails`, { params: { access_token: accessToken } });
+  const thumbs = thumbResponse.data?.data || [];
+  const thumbnailUrl = (thumbs.find((t) => t.is_preferred) || thumbs[0])?.uri;
+  if (!thumbnailUrl) {
+    throw new AppError(`Meta has no thumbnail for the video "${video.topic || video.id}" yet. Try approving again shortly.`, 409, 'VIDEO_STILL_PROCESSING');
+  }
+  await video.update({ metaVideos: { ...cache, [actKey]: { videoId, ready: true, thumbnailUrl } } });
+  return { videoId, thumbnailUrl };
+};
+
 const SYSTEM_PROMPT = `You are building a concrete, launch-ready Meta Ads campaign structure. You will be given the business's real context, a budget, a goal, and a list of REAL, ALREADY-EXISTING creative assets (images/carousels/videos this business has already generated) with their IDs.
 
 Rules:
@@ -409,6 +604,8 @@ Rules:
 ${Object.entries(LEAD_EVENT_OPTIONS).map(([key, desc]) => `  - "${key}": ${desc}`).join('\n')}
   For every other objective, omit "leadEventType" entirely (it means nothing outside OUTCOME_LEADS). This recommendation is validated against the ad account's real pixel history before being used - an unrecognized value, or one that's never actually fired on the pixel, falls back to "LEAD".
 
+- Each ad set has a "placement": "AUTOMATIC" (default - Meta chooses where the ad fits; works for any creative), "REELS" (Facebook + Instagram Reels only), or "STORY" (Facebook + Instagram Stories only). Reels and Stories are full-screen VERTICAL surfaces: choose "REELS" only when that ad set's creative is a vertical (9:16) video, and "STORY" only when it is a vertical (9:16) video or image. Each asset above is labelled with its real orientation. Never choose REELS or STORY for a square or carousel creative - use "AUTOMATIC" there. A vertical video is a good reason to consider REELS or STORY for one ad set, not a requirement.
+
 Respond with ONLY a JSON object matching exactly this shape:
 {
   "name": "string - campaign name",
@@ -421,6 +618,7 @@ Respond with ONLY a JSON object matching exactly this shape:
       "name": "string",
       "dailyBudget": number,
       "targeting": { ...real targeting object... },
+      "placement": "AUTOMATIC or REELS or STORY",
       "ad": {
         "name": "string",
         "headline": "string",
@@ -872,9 +1070,9 @@ const generateDraft = async (organizationId, userId, data) => {
   }
 
   const assetList = [
-    ...creatives.map((c) => `- creative #${c.id}: ${c.prompt?.slice(0, 80) || c.creativeType}`),
-    ...carousels.map((c) => `- carousel #${c.id}: ${c.topic || c.coverHeadline}`),
-    ...videos.map((v) => `- video #${v.id}: ${v.topic || 'untitled video'}`),
+    ...creatives.map((c) => `- creative #${c.id} (image, ${c.aspectRatio}${c.aspectRatio === '9:16' ? ', vertical' : ''}): ${c.prompt?.slice(0, 80) || c.creativeType}`),
+    ...carousels.map((c) => `- carousel #${c.id} (carousel, square cards): ${c.topic || c.coverHeadline}`),
+    ...videos.map((v) => `- video #${v.id} (video, ${v.generationMethod === 'ai_reel' ? '9:16 vertical' : '1:1 square'}): ${v.topic || 'untitled video'}`),
   ];
   if (assetList.length === 0) {
     throw new AppError(
@@ -1088,7 +1286,7 @@ const generateDraft = async (organizationId, userId, data) => {
     // audience id this app ever offers is stripped outright if somehow
     // present; if a lookalike wasn't requested, use_lookalike never
     // survives into the stored draft regardless of what was returned.
-    let targeting = { ...adSetData.targeting };
+    let targeting = stripPlacementKeys(adSetData.targeting); // placement is set from the ad set's own field below, never from raw targeting
     if (!data.includeRetargeting && retargetingAudience && Array.isArray(targeting.custom_audiences)) {
       targeting.custom_audiences = targeting.custom_audiences.filter((a) => String(a?.id) !== String(retargetingAudience.id));
       if (targeting.custom_audiences.length === 0) delete targeting.custom_audiences;
@@ -1103,11 +1301,27 @@ const generateDraft = async (organizationId, userId, data) => {
     // itself can never contain non-compliant targeting for this category,
     // regardless of what the AI actually returned.
     const sanitizedTargeting = sanitizeTargetingForSpecialAdCategory(targeting, data.specialAdCategory);
+
+    // The AI's chosen placement, checked against what its chosen creative
+    // really is. An unrecognized value, or a REELS/STORY pick the creative
+    // can't satisfy (a square slideshow, a carousel), falls back to
+    // AUTOMATIC rather than storing a combination that would fail - or
+    // look broken - on Meta. (Edits and approval re-check this strictly.)
+    let placement = AD_PLACEMENTS.includes(adSetData.placement) ? adSetData.placement : 'AUTOMATIC';
+    if (placement !== 'AUTOMATIC') {
+      const assets = await resolveAdAssets(organizationId, [{ name: adSetData.ad.name, creativeSourceType: adSetData.ad.creativeSourceType, creativeSourceId: adSetData.ad.creativeSourceId }]);
+      const problems = checkPlacementCompatibility(placement, assets);
+      if (problems.length) {
+        console.error(`[campaignBuilder] AI chose ${placement} placement its creative can't satisfy, using AUTOMATIC instead: ${problems.join(' ')}`);
+        placement = 'AUTOMATIC';
+      }
+    }
     const adSet = await CampaignDraftAdSet.create({
       campaignDraftId: draft.id,
       name: adSetData.name,
       dailyBudget: adSetData.dailyBudget,
       targeting: sanitizedTargeting,
+      placement,
       optimizationGoal: metaConfig.optimizationGoal,
       billingEvent: metaConfig.billingEvent,
     });
@@ -1147,6 +1361,11 @@ const withResolvedCreativeImages = async (draft) => {
   for (const adSet of plain.adSets) {
     for (const ad of adSet.ads) {
       ad.creativeImageUrl = await getSourceImageUrl(draft.organizationId, ad.creativeSourceType, ad.creativeSourceId);
+      ad.creativeAspect = await getAssetAspect(draft.organizationId, ad.creativeSourceType, ad.creativeSourceId);
+      if (ad.creativeSourceType === 'video') {
+        const video = await Video.findOne({ where: { id: ad.creativeSourceId, organizationId: draft.organizationId } });
+        ad.creativeVideoUrl = video?.videoUrl || null;
+      }
     }
   }
   return plain;
@@ -1172,7 +1391,10 @@ const updateAdSet = async (organizationId, userId, adSetId, data) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const adSet = await CampaignDraftAdSet.findOne({
     where: { id: adSetId },
-    include: [{ model: CampaignDraft, as: 'campaignDraft', where: { organizationId } }],
+    include: [
+      { model: CampaignDraft, as: 'campaignDraft', where: { organizationId } },
+      { model: CampaignDraftAd, as: 'ads' },
+    ],
   });
   if (!adSet) throw new AppError('Ad set not found.', 404, 'NOT_FOUND');
   if (adSet.campaignDraft.status !== 'draft') {
@@ -1185,7 +1407,21 @@ const updateAdSet = async (organizationId, userId, adSetId, data) => {
   // could otherwise use to reintroduce demographic targeting a Special Ad
   // Category forbids, or an under-18 minimum a gambling campaign forbids,
   // regardless of what generation-time sanitization already did.
-  if (data.targeting != null) updates.targeting = sanitizeTargetingForSpecialAdCategory(data.targeting, adSet.campaignDraft.specialAdCategory);
+  if (data.targeting != null) {
+    // Raw placement keys are discarded here too - placement is edited via
+    // the `placement` field, which is validated against the ad creatives.
+    updates.targeting = sanitizeTargetingForSpecialAdCategory(stripPlacementKeys(data.targeting), adSet.campaignDraft.specialAdCategory);
+  }
+  if (data.placement != null) {
+    if (!AD_PLACEMENTS.includes(data.placement)) {
+      throw new AppError(`placement must be one of: ${AD_PLACEMENTS.join(', ')}.`, 400, 'VALIDATION_ERROR');
+    }
+    const problems = checkPlacementCompatibility(data.placement, await resolveAdAssets(organizationId, adSet.ads));
+    if (problems.length) {
+      throw new AppError(`This ad set can't use ${data.placement} placement: ${problems.join(' ')}`, 400, 'VALIDATION_ERROR');
+    }
+    updates.placement = data.placement;
+  }
   await adSet.update(updates);
   return adSet;
 };
@@ -1214,6 +1450,16 @@ const updateDraftAdCreative = async (organizationId, userId, adId, { creativeSou
   const Model = { creative: Creative, carousel: Carousel, video: Video }[creativeSourceType];
   const asset = await Model.findOne({ where: { id: creativeSourceId, organizationId, status: 'completed' } });
   if (!asset) throw new AppError('That creative asset was not found.', 404, 'NOT_FOUND');
+
+  // The ad set may be restricted to Reels or Stories - swapping in a
+  // square video or a carousel would silently break that.
+  const swapProblems = checkPlacementCompatibility(
+    ad.adSet.placement,
+    await resolveAdAssets(organizationId, [{ name: ad.name, creativeSourceType, creativeSourceId }])
+  );
+  if (swapProblems.length) {
+    throw new AppError(`That creative doesn't fit this ad set's ${ad.adSet.placement} placement: ${swapProblems.join(' ')} Change the ad set's placement first, or pick a vertical creative.`, 400, 'VALIDATION_ERROR');
+  }
 
   await ad.update({ creativeSourceType, creativeSourceId });
   return ad;
@@ -1249,30 +1495,52 @@ const getSourceImageUrl = async (organizationId, sourceType, sourceId) => {
   return null;
 };
 
-// Builds the real object_story_spec.link_data for an ad, branching on
-// what kind of asset it's actually built from - the real fix for
-// carousels being silently flattened to their cover image alone.
-// A carousel becomes a genuine Meta carousel ad (child_attachments, one
-// real card per slide the app already generated), not a single-image ad
-// with the cover as its only picture.
-const buildLinkData = async (organizationId, sourceType, sourceId, { website, headline, primaryText, ctaType }) => {
+// Builds the real object_story_spec payload for an ad, branching on what
+// kind of asset it's actually built from - each is its own genuine Meta
+// structure, not a flattened approximation:
+//   image    -> link_data with a picture
+//   carousel -> link_data with child_attachments (one real card per slide)
+//   video    -> video_data with a video_id and thumbnail. Meta rejects a
+//               video_id inside link_data outright (error subcode 1443050),
+//               so video can't be a variant of the image path. video_data
+//               requires a call_to_action, and unlike link_data the
+//               destination link lives inside the CTA's value.
+// Returns the field(s) to spread into object_story_spec, or null when the
+// asset can't be turned into a valid ad (a carousel with under 2 cards, a
+// missing image, a video that wasn't prepared).
+const buildCreativeStoryFields = async (organizationId, sourceType, sourceId, { website, headline, primaryText, ctaType, metaVideo }) => {
+  if (sourceType === 'video') {
+    if (!metaVideo?.videoId || !metaVideo?.thumbnailUrl) return null;
+    return {
+      video_data: {
+        video_id: metaVideo.videoId,
+        image_url: metaVideo.thumbnailUrl,
+        message: primaryText,
+        title: headline,
+        call_to_action: { type: ctaType, value: { link: website } },
+      },
+    };
+  }
+
   if (sourceType === 'carousel') {
     const carousel = await Carousel.findOne({ where: { id: sourceId, organizationId } });
     const slides = carousel?.slides || [];
     if (slides.length < 2) return null; // Meta requires at least 2 cards for a real carousel ad
     return {
-      message: primaryText,
-      link: website,
-      // caption must be a real URL, not marketing copy - omitted here so
-      // Meta applies its own documented default (falls back to the link
-      // URL above) rather than risk sending non-URL text like a headline.
-      child_attachments: slides.map((slide) => ({
-        link: website, // per-slide destination URLs aren't tracked separately yet - every card points at the same real site
-        picture: slide.imageUrl,
-        name: slide.heading || headline,
-        description: slide.body || '',
-      })),
-      call_to_action: { type: ctaType },
+      link_data: {
+        message: primaryText,
+        link: website,
+        // caption must be a real URL, not marketing copy - omitted here so
+        // Meta applies its own documented default (falls back to the link
+        // URL above) rather than risk sending non-URL text like a headline.
+        child_attachments: slides.map((slide) => ({
+          link: website, // per-slide destination URLs aren't tracked separately yet - every card points at the same real site
+          picture: slide.imageUrl,
+          name: slide.heading || headline,
+          description: slide.body || '',
+        })),
+        call_to_action: { type: ctaType },
+      },
     };
   }
 
@@ -1280,13 +1548,12 @@ const buildLinkData = async (organizationId, sourceType, sourceId, { website, he
   const imageUrl = await getSourceImageUrl(organizationId, sourceType, sourceId);
   if (!imageUrl) return null;
   return {
-    message: primaryText,
-    link: website,
-    // caption must be a real URL, not marketing copy - omitted here so
-    // Meta applies its own documented default (falls back to the link
-    // URL above) rather than risk sending non-URL text like a headline.
-    picture: imageUrl,
-    call_to_action: { type: ctaType },
+    link_data: {
+      message: primaryText,
+      link: website,
+      picture: imageUrl,
+      call_to_action: { type: ctaType },
+    },
   };
 };
 
@@ -1348,15 +1615,22 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   // SocialAccount record - an organization can have multiple connected
   // Pages, and an independent lookup had no guarantee of returning the
   // Instagram account actually linked to THIS page. Meta validates that
-  // instagram_actor_id must be linked to the page_id in the same
+  // the Instagram identity must be linked to the page_id in the same
   // request, so this must reflect the real, current linkage for this
   // exact page, not just any connected Instagram account for the org.
-  let instagramActorId;
+  // Sent as instagram_user_id: from Marketing API v22.0, Meta rejects the
+  // old instagram_actor_id inside object_story_spec outright (error
+  // subcode 2238281), and this app runs v25.0. Under the old field name
+  // the retry below would have silently stripped the identity from every
+  // ad, so Instagram placements - Reels and Stories included - would
+  // have been attributed to the Page instead of the business's own
+  // Instagram account, with no error to notice.
+  let instagramUserId;
   try {
     const pageDetailResponse = await axios.get(`${MARKETING_BASE}/${page.platformAccountId}`, {
       params: { fields: 'instagram_business_account', access_token: decrypt(page.accessToken) },
     });
-    instagramActorId = pageDetailResponse.data.instagram_business_account?.id;
+    instagramUserId = pageDetailResponse.data.instagram_business_account?.id;
   } catch (err) {
     console.error('[campaignBuilder] live Instagram linkage check failed, continuing without Instagram identity:', err.message);
   }
@@ -1400,6 +1674,57 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
         400,
         'VALIDATION_ERROR'
       );
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // PRE-FLIGHT. Everything above and in this block only reads and prepares;
+  // nothing exists on Meta until the try block below. That ordering is the
+  // point: a video can take minutes to process on Meta's side, and a
+  // failure after the campaign is created would strand a paused campaign.
+  // Anything that can fail for a slow-or-fixable reason fails HERE, with
+  // the draft untouched and safe to approve again.
+  // -------------------------------------------------------------------
+  // Placement vs. creative, strictly - the draft may have been edited since
+  // generation, and Reels/Stories need genuinely vertical creative.
+  for (const adSet of draft.adSets) {
+    const problems = checkPlacementCompatibility(adSet.placement, await resolveAdAssets(organizationId, adSet.ads));
+    if (problems.length) {
+      throw new AppError(`Ad set "${adSet.name}" is set to ${adSet.placement} placement, but: ${problems.join(' ')} Nothing was created on Meta. Change the placement or the creative and approve again.`, 400, 'VALIDATION_ERROR');
+    }
+  }
+  // Videos: uploaded into this ad account's library, processed, and given a
+  // thumbnail, one at a time, before any Meta object is created.
+  const preparedVideos = {};
+  for (const adSet of draft.adSets) {
+    for (const ad of adSet.ads) {
+      if (ad.creativeSourceType !== 'video') continue;
+      const video = await Video.findOne({ where: { id: ad.creativeSourceId, organizationId, status: 'completed' } });
+      if (!video) throw new AppError(`Ad "${ad.name}" uses a video that no longer exists or isn't finished. Pick a different creative.`, 400, 'VALIDATION_ERROR');
+      preparedVideos[ad.id] = await ensureVideoReadyOnMeta({ video, account, accessToken });
+    }
+  }
+  // Dry-run every ad's creative now. A carousel with under 2 usable cards or
+  // an image that's gone missing used to be discovered only inside the
+  // creation loop below - after the campaign and ad set already existed on
+  // Meta, stranding them. Building the same payload here, before anything is
+  // created, turns that into a clean failure with nothing to clean up.
+  for (const adSet of draft.adSets) {
+    for (const ad of adSet.ads) {
+      const dryRun = await buildCreativeStoryFields(organizationId, ad.creativeSourceType, ad.creativeSourceId, {
+        website: organization.website,
+        headline: ad.headline,
+        primaryText: ad.primaryText,
+        ctaType: ad.ctaType,
+        metaVideo: preparedVideos[ad.id],
+      });
+      if (!dryRun) {
+        throw new AppError(
+          `Ad "${ad.name}" can't be turned into a real ad - its image is missing, or it's a carousel with fewer than 2 usable slides. Nothing was created on Meta. Pick a different creative and approve again.`,
+          400,
+          'VALIDATION_ERROR'
+        );
+      }
     }
   }
 
@@ -1575,7 +1900,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       // or one this review missed - can ever put a non-compliant field on
       // the wire. Applying it twice to already-clean targeting is a no-op;
       // the only cost of being wrong here is the one that matters.
-      const finalTargeting = sanitizeTargetingForSpecialAdCategory(adSet.targeting, draft.specialAdCategory);
+      const finalTargeting = applyPlacementTargeting(sanitizeTargetingForSpecialAdCategory(adSet.targeting, draft.specialAdCategory), adSet.placement);
 
       const adSetResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adsets`, null, {
         params: {
@@ -1618,27 +1943,28 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       await adSet.update({ metaAdSetId, targeting: adSet.targeting });
 
       for (const ad of adSet.ads) {
-        const linkData = await buildLinkData(organizationId, ad.creativeSourceType, ad.creativeSourceId, {
+        const storyFields = await buildCreativeStoryFields(organizationId, ad.creativeSourceType, ad.creativeSourceId, {
           website: organization.website,
           headline: ad.headline,
           primaryText: ad.primaryText,
           ctaType: ad.ctaType,
+          metaVideo: preparedVideos[ad.id],
         });
-        if (!linkData) {
+        if (!storyFields) {
           throw new AppError(
-            `Ad "${ad.name}" references an asset that isn't supported for real ad creation yet - a video, or a carousel with fewer than 2 usable slides. Pick an image or carousel-based draft instead.`,
+            `Ad "${ad.name}" can't be turned into a real ad - its image is missing, or it's a carousel with fewer than 2 usable slides. Pick a different creative.`,
             400,
             'VALIDATION_ERROR'
           );
         }
 
         // 3. Ad creative - references the existing, already-hosted image(s)
-        const buildCreativeParams = (includeInstagramActor) => ({
+        const buildCreativeParams = (includeInstagramIdentity) => ({
           name: `${ad.name} - creative`,
           object_story_spec: JSON.stringify({
             page_id: page.platformAccountId,
-            ...(includeInstagramActor && instagramActorId ? { instagram_actor_id: instagramActorId } : {}),
-            link_data: linkData,
+            ...(includeInstagramIdentity && instagramUserId ? { instagram_user_id: instagramUserId } : {}),
+            ...storyFields,
           }),
           // Real UTM tracking so this campaign's traffic and conversions
           // can actually be attributed in Google Analytics or any other
@@ -1662,11 +1988,13 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
           // Instagram identity is an enhancement, not a requirement - an
           // ad works perfectly well attributed to the Page alone. Whatever
           // the underlying reason Meta rejected this specific
-          // instagram_actor_id (permissions, business-manager linkage, or
+          // instagram_user_id (permissions, business-manager linkage, or
           // something else), that should never block the whole campaign
           // approval when a plain, Page-only creative would succeed.
-          const rejectedInstagramActor = instagramActorId && err.response?.data?.error?.message?.includes('instagram_actor_id');
-          if (!rejectedInstagramActor) throw err;
+          const rejectionMessage = err.response?.data?.error?.message || '';
+          const rejectedInstagramIdentity =
+            instagramUserId && (rejectionMessage.includes('instagram_user_id') || rejectionMessage.includes('instagram_actor_id'));
+          if (!rejectedInstagramIdentity) throw err;
           console.error('[campaignBuilder] Meta rejected this Instagram identity, retrying with the Page alone:', err.response.data.error.message);
           creativeResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adcreatives`, null, {
             params: buildCreativeParams(false),
@@ -1713,9 +2041,9 @@ const listAvailableCreatives = async (organizationId, userId) => {
     Video.findAll({ where: { organizationId, status: 'completed' }, order: [['createdAt', 'DESC']] }),
   ]);
   return {
-    creatives: creatives.map((c) => ({ id: c.id, sourceType: 'creative', imageUrl: c.imageUrl, label: c.prompt?.slice(0, 60) })),
+    creatives: creatives.map((c) => ({ id: c.id, sourceType: 'creative', imageUrl: c.imageUrl, aspect: c.aspectRatio, label: c.prompt?.slice(0, 60) })),
     carousels: carousels.map((c) => ({ id: c.id, sourceType: 'carousel', imageUrl: c.coverImageUrl, label: c.topic || c.coverHeadline })),
-    videos: videos.map((v) => ({ id: v.id, sourceType: 'video', videoUrl: v.videoUrl, label: v.topic || 'Untitled video' })),
+    videos: videos.map((v) => ({ id: v.id, sourceType: 'video', videoUrl: v.videoUrl, aspect: v.generationMethod === 'ai_reel' ? '9:16' : '1:1', label: v.topic || 'Untitled video' })),
   };
 };
 
@@ -1752,4 +2080,8 @@ module.exports = {
   LEAD_EVENT_OPTIONS,
   LOOKALIKE_SOURCE_TYPES,
   validateLookalikeSpec,
+  AD_PLACEMENTS,
+  PLACEMENT_TARGETING,
+  checkPlacementCompatibility,
+  applyPlacementTargeting,
 };
