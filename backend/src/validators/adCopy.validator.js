@@ -38,6 +38,7 @@ const generateVariantSetSchema = Joi.object({
 });
 
 module.exports = {
+  HOOK_TYPES,
   createAdCopySchema,
   updateAdCopySchema,
   generateAdCopySchema,

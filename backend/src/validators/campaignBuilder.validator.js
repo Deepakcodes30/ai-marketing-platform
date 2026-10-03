@@ -65,6 +65,9 @@ const generateDraftSchema = Joi.object({
   // they never asked for and may never approve a campaign for.
   includeRetargeting: Joi.boolean().default(false),
   includeLookalike: Joi.boolean().default(false),
+  // How many ads to build in each ad set (1-4). Defaults to 1 so a caller that
+  // predates this field gets exactly the structure it always did.
+  adsPerAdSet: Joi.number().integer().min(1).max(4).default(1),
   productName: Joi.string().allow(null, ''),
 });
 

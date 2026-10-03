@@ -141,6 +141,9 @@ export default function CreativeIntelligencePage() {
                   <AttributeTag label="Length" value={row.attributes.lengthCategory} />
                   <AttributeTag label="Emotion" value={row.attributes.emotion} />
                   <AttributeTag label="Funnel stage" value={row.attributes.funnelStage} />
+                  <AttributeTag label="Angle" value={row.attributes.angle} />
+                  <AttributeTag label="Offer" value={row.attributes.offer} />
+                  <AttributeTag label="Placement" value={row.attributes.placement} />
                 </div>
               </div>
             ))}

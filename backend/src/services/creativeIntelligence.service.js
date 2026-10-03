@@ -192,6 +192,12 @@ const getPerformanceReport = async (organizationId, userId) => {
         lengthCategory: analysis.lengthCategory,
         emotion: analysis.emotion,
         funnelStage: analysis.funnelStage,
+        // Declared at generation, not classified after the fact - exact,
+        // from controlled vocabularies, so they group cleanly. placement
+        // belongs to the ad SET the ad runs in, so it's read from there.
+        angle: draftAd?.angle || null,
+        offer: draftAd?.offer || null,
+        placement: draftAd?.adSet?.placement || null,
       },
       performance,
     });

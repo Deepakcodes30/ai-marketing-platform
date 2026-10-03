@@ -10,7 +10,7 @@ const MIN_ADS_FOR_REPORT = 3; // fewer than this and any "pattern" is just noise
 const MIN_GROUP_SIZE = 2; // a single ad sharing a value isn't a pattern, it's one data point
 const WINNING_THRESHOLD = 1.2; // an attribute value needs to beat the average by at least 20% to count as a real signal, not noise
 
-const ATTRIBUTES = ['hook', 'format', 'audience', 'ctaCategory', 'lengthCategory', 'emotion', 'funnelStage'];
+const ATTRIBUTES = ['hook', 'format', 'audience', 'ctaCategory', 'lengthCategory', 'emotion', 'funnelStage', 'angle', 'offer', 'placement'];
 
 // Real, computed statistics - grouping every performance-linked analyzed
 // ad by each attribute value and comparing average ROAS/CTR against the
@@ -135,6 +135,15 @@ const getLatestDnaContext = async (organizationId) => {
   const latest = await CreativeDnaReport.findOne({ where: { organizationId }, order: [['createdAt', 'DESC']] });
   if (!latest) return null;
 
+  // angle / offer / placement have no dedicated columns - every
+  // attribute's full stats (winner included) live in supportingStats, so
+  // newer dimensions are read from there rather than needing a migration
+  // per dimension.
+  const supported = latest.supportingStats || {};
+  const winningAngle = supported.angle?.winner;
+  const winningOffer = supported.offer?.winner;
+  const winningPlacement = supported.placement?.winner;
+
   const winners = [
     latest.winningHook && `hook: ${latest.winningHook}`,
     latest.winningFormat && `format: ${latest.winningFormat}`,
@@ -143,6 +152,9 @@ const getLatestDnaContext = async (organizationId) => {
     latest.winningLengthCategory && `length: ${latest.winningLengthCategory}`,
     latest.winningEmotion && `emotion: ${latest.winningEmotion}`,
     latest.winningFunnelStage && `funnel stage: ${latest.winningFunnelStage}`,
+    winningAngle && `message angle: ${winningAngle}`,
+    winningOffer && `offer: ${winningOffer === 'none' ? 'no specific offer (plain product ads outperformed promotions)' : winningOffer}`,
+    winningPlacement && `placement: ${winningPlacement}`,
   ].filter(Boolean);
 
   if (winners.length === 0) return null;

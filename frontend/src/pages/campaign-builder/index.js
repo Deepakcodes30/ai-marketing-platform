@@ -301,6 +301,17 @@ function AdSetEditor({ adSet, organizationId, editable }) {
                 <p className="mt-1 text-xs text-gray-400">
                   {ad.description} · CTA: {ad.ctaType} · Creative: {ad.creativeSourceType} #{ad.creativeSourceId}
                 </p>
+                {(ad.hookType || ad.angle || ad.offer) && (
+                  <p className="mt-1 flex flex-wrap gap-1">
+                    {[['hook', ad.hookType], ['angle', ad.angle], ['offer', ad.offer]]
+                      .filter(([, v]) => v)
+                      .map(([k, v]) => (
+                        <span key={k} className="rounded-full bg-primary-50 px-2 py-0.5 text-[11px] text-primary-700">
+                          {k}: {String(v).replace(/_/g, ' ')}
+                        </span>
+                      ))}
+                  </p>
+                )}
                 {ad.metaAdId && <p className="mt-1 text-xs text-emerald-600">Real Meta ad ID: {ad.metaAdId}</p>}
               </div>
             </div>
@@ -476,6 +487,11 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   // real Meta assets they never asked for.
   const [includeRetargeting, setIncludeRetargeting] = useState(false);
   const [includeLookalike, setIncludeLookalike] = useState(false);
+  // Several ads per ad set is how Meta optimizes best (it shifts delivery
+  // toward whichever ad works) and the only way Creative DNA can compare
+  // anything - but the ads share one ad set's budget, so it's a deliberate
+  // choice, not a hidden default.
+  const [adsPerAdSet, setAdsPerAdSet] = useState('2');
   const defaultEndDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const minEndDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const [endDate, setEndDate] = useState(defaultEndDate);
@@ -543,6 +559,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
       productName: generateFreshCreatives ? productName : undefined,
       includeRetargeting,
       includeLookalike,
+      adsPerAdSet: Number(adsPerAdSet),
     });
     if (result.data) {
       setGoalDescription('');
@@ -698,6 +715,21 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
               )}
             </div>
           )}
+        </div>
+        <div className="rounded-xl bg-gray-50 p-3">
+          <div className="w-64">
+            <SelectField
+              id="adsPerAdSet"
+              label="Ad variants per ad set"
+              options={['1', '2', '3', '4']}
+              value={adsPerAdSet}
+              onChange={(e) => setAdsPerAdSet(e.target.value)}
+            />
+          </div>
+          <p className="mt-2 text-xs text-gray-500">
+            More than one lets Meta shift delivery toward the ad that works, and lets Creative DNA learn which hook, angle, and
+            offer perform. The variants share each ad set&apos;s budget, so with a small budget fewer is better.
+          </p>
         </div>
         {adAccountId && (
           <div className="rounded-xl bg-gray-50 p-3">

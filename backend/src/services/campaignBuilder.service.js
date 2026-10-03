@@ -16,6 +16,7 @@ const { assertMembership } = require('./organizationAccess.service');
 const { runIdempotent } = require('./idempotency.service');
 const { countryNameToIsoCode } = require('../utils/countryIsoCode.util');
 const { hasEventFiredOnPixel } = require('./metaAds.service');
+const { HOOK_TYPES } = require('../validators/adCopy.validator');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { getLatestDnaContext } = require('./creativeDna.service');
@@ -587,6 +588,57 @@ const ensureVideoReadyOnMeta = async ({ video, account, accessToken }) => {
   return { videoId, thumbnailUrl };
 };
 
+// Several ads per ad set - the structure Meta itself optimizes best (it
+// shifts delivery toward whichever ad is working), and the one Creative
+// DNA can actually learn from: with one ad per ad set there is nothing to
+// compare. Each ad carries strategy-declared tags drawn from CONTROLLED
+// vocabularies - free text would never group, and Creative DNA only
+// reports a pattern when at least two ads share a value. (This is
+// separate ads, not Meta's asset_feed_spec/Dynamic Creative, which is one
+// ad Meta recombines and reports only through asset-level breakdowns.)
+const MAX_ADS_PER_AD_SET = 4;
+const AD_HOOK_TYPES = HOOK_TYPES;
+const AD_ANGLES = {
+  problem_solution: 'names a problem the customer has, then shows the product solving it',
+  social_proof: 'leads with reviews, popularity, or other customers',
+  benefit_led: 'leads with the single clearest benefit',
+  urgency_scarcity: 'leads with a real time or stock constraint',
+  price_value: 'leads with price or value for money',
+  authority_trust: 'leads with expertise, credentials, or reliability',
+  lifestyle_aspiration: 'leads with who the customer becomes or the life it enables',
+  education_howto: 'teaches something useful, with the product as the answer',
+};
+const AD_OFFERS = {
+  none: 'no specific offer - the ad sells the product itself',
+  discount: 'a percentage or amount off',
+  free_shipping: 'free shipping or delivery',
+  bundle: 'a bundle or multi-buy deal',
+  limited_time: 'a time-limited promotion',
+  free_trial: 'a free trial or free sample',
+  guarantee: 'a money-back or satisfaction guarantee',
+};
+const cleanTag = (value, allowed) => (typeof value === 'string' && allowed.includes(value) ? value : null);
+
+// Accepts the new `ads` array, or the single `ad` shape older responses
+// (and older prompts) used. Exact duplicates - same creative AND same
+// copy - are dropped, since two identical ads teach nothing and split the
+// budget; the same creative with different copy (a copy test), or
+// different creative with the same copy (a visual test), are both kept.
+const normalizeAdVariants = (adSetData, maxAds) => {
+  const raw = Array.isArray(adSetData?.ads) && adSetData.ads.length ? adSetData.ads : adSetData?.ad ? [adSetData.ad] : [];
+  const seen = new Set();
+  const variants = [];
+  for (const ad of raw) {
+    if (!ad || typeof ad !== 'object') continue;
+    const key = [ad.creativeSourceType, ad.creativeSourceId, String(ad.headline || '').trim().toLowerCase(), String(ad.primaryText || '').trim().toLowerCase()].join('|');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    variants.push(ad);
+    if (variants.length >= maxAds) break;
+  }
+  return variants;
+};
+
 const SYSTEM_PROMPT = `You are building a concrete, launch-ready Meta Ads campaign structure. You will be given the business's real context, a budget, a goal, and a list of REAL, ALREADY-EXISTING creative assets (images/carousels/videos this business has already generated) with their IDs.
 
 Rules:
@@ -605,6 +657,9 @@ ${Object.entries(LEAD_EVENT_OPTIONS).map(([key, desc]) => `  - "${key}": ${desc}
   For every other objective, omit "leadEventType" entirely (it means nothing outside OUTCOME_LEADS). This recommendation is validated against the ad account's real pixel history before being used - an unrecognized value, or one that's never actually fired on the pixel, falls back to "LEAD".
 
 - Each ad set has a "placement": "AUTOMATIC" (default - Meta chooses where the ad fits; works for any creative), "REELS" (Facebook + Instagram Reels only), or "STORY" (Facebook + Instagram Stories only). Reels and Stories are full-screen VERTICAL surfaces: choose "REELS" only when that ad set's creative is a vertical (9:16) video, and "STORY" only when it is a vertical (9:16) video or image. Each asset above is labelled with its real orientation. Never choose REELS or STORY for a square or carousel creative - use "AUTOMATIC" there. A vertical video is a good reason to consider REELS or STORY for one ad set, not a requirement.
+- Each ad set has an "ads" array. When asked for more than one ad per ad set, make them genuinely different from each other so the results teach something: vary the message angle, the hook type, and/or the creative - never the same creative with near-identical copy. If only one creative asset exists, vary the copy's angle and hook instead. Never repeat the exact same creative AND copy twice in one ad set.
+- Tag every ad with "hookType" (one of: ${AD_HOOK_TYPES.join(', ')}), "angle" (one of: ${Object.keys(AD_ANGLES).join(', ')}) and "offer" (one of: ${Object.keys(AD_OFFERS).join(', ')}). The tags must truthfully describe that ad's actual copy. Angles: ${Object.entries(AD_ANGLES).map(([k, v]) => `${k} = ${v}`).join('; ')}.
+- "offer" must be "none" unless the business context above actually states that exact offer. NEVER invent a discount, free shipping, guarantee, trial, or deadline the business has not stated - a made-up offer is a false claim in a real ad.
 
 Respond with ONLY a JSON object matching exactly this shape:
 {
@@ -619,15 +674,20 @@ Respond with ONLY a JSON object matching exactly this shape:
       "dailyBudget": number,
       "targeting": { ...real targeting object... },
       "placement": "AUTOMATIC or REELS or STORY",
-      "ad": {
-        "name": "string",
-        "headline": "string",
-        "primaryText": "string",
-        "description": "string",
-        "ctaType": "<one of the CTA types above>",
-        "creativeSourceType": "creative|carousel|video",
-        "creativeSourceId": <number, one of the provided existing asset IDs>
-      }
+      "ads": [
+        {
+          "name": "string",
+          "headline": "string",
+          "primaryText": "string",
+          "description": "string",
+          "ctaType": "<one of the CTA types above>",
+          "creativeSourceType": "creative|carousel|video",
+          "creativeSourceId": <number, one of the provided existing asset IDs>,
+          "hookType": "<one hook type above>",
+          "angle": "<one angle above>",
+          "offer": "<one offer above>"
+        }
+      ]
     }
   ]
 }`;
@@ -999,6 +1059,12 @@ const generateDraft = async (organizationId, userId, data) => {
     throw new AppError(`specialAdCategory must be one of: ${VALID_SPECIAL_AD_CATEGORIES.join(', ')}.`, 400, 'VALIDATION_ERROR');
   }
 
+  // How many ads to build per ad set. Defaults to 1 when a caller doesn't
+  // say - an API client that predates this field must not suddenly get a
+  // different structure (more ads split an ad set's budget). The UI sets
+  // it deliberately.
+  const maxAdsPerAdSet = Math.min(MAX_ADS_PER_AD_SET, Math.max(1, Number.isInteger(data.adsPerAdSet) ? data.adsPerAdSet : 1));
+
   const adAccount = await MetaAdAccount.unscoped().findOne({ where: { id: data.adAccountId, organizationId, status: 'connected' } });
   if (!adAccount) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
 
@@ -1088,6 +1154,11 @@ const generateDraft = async (organizationId, userId, data) => {
     `Goal: "${data.goalDescription}"`,
     `\nExisting, real, already-generated creative assets you MUST choose from:\n${assetList.join('\n')}`,
   ];
+  promptParts.push(
+    maxAdsPerAdSet > 1
+      ? `\nBuild exactly ${maxAdsPerAdSet} ads in EVERY ad set (the "ads" array must have ${maxAdsPerAdSet} entries per ad set), each genuinely different per the rules above. They share the ad set's budget and audience, and Meta will shift delivery toward whichever performs best - so the variety is the point. If this business's Creative DNA above names a proven winning hook, angle, or format, make at least one ad lean into it and use the others to test something different.`
+      : `\nBuild exactly 1 ad per ad set (the "ads" array has a single entry).`
+  );
   // Informational only, so the AI doesn't waste effort designing ad sets
   // around targeting that will be stripped - the backend enforces the
   // real rule regardless of what's returned here (sanitizeTargetingForSpecialAdCategory),
@@ -1198,17 +1269,21 @@ const generateDraft = async (organizationId, userId, data) => {
   const scheduledDays = Math.max(1, Math.ceil((new Date(data.endDate) - Date.now()) / (24 * 60 * 60 * 1000)));
 
   for (const adSet of parsed.adSets) {
-    const source = adSet.ad?.creativeSourceType;
-    const sourceId = adSet.ad?.creativeSourceId;
-    if (!source || !validAssetIds[source]?.has(sourceId)) {
-      throw new AppError(
-        'The AI referenced a creative asset that does not exist. Please try again.',
-        502,
-        'AI_PARSE_ERROR'
-      );
+    // Every ad variant is validated, not just the first - each one
+    // becomes a real ad on Meta, so each must reference a real asset and
+    // a real CTA type. (Zero usable ads fails with the same message the
+    // single-ad shape always used.)
+    const variants = normalizeAdVariants(adSet, maxAdsPerAdSet);
+    if (variants.length === 0) {
+      throw new AppError('The AI referenced a creative asset that does not exist. Please try again.', 502, 'AI_PARSE_ERROR');
     }
-    if (!VALID_CTA_TYPES.includes(adSet.ad?.ctaType)) {
-      throw new AppError('The AI returned an invalid call-to-action type. Please try again.', 502, 'AI_PARSE_ERROR');
+    for (const variant of variants) {
+      if (!variant.creativeSourceType || !validAssetIds[variant.creativeSourceType]?.has(variant.creativeSourceId)) {
+        throw new AppError('The AI referenced a creative asset that does not exist. Please try again.', 502, 'AI_PARSE_ERROR');
+      }
+      if (!VALID_CTA_TYPES.includes(variant.ctaType)) {
+        throw new AppError('The AI returned an invalid call-to-action type. Please try again.', 502, 'AI_PARSE_ERROR');
+      }
     }
     const usedInterests = adSet.targeting?.interests;
     if (Array.isArray(usedInterests) && usedInterests.some((i) => !validInterestIds.has(String(i.id)))) {
@@ -1309,7 +1384,12 @@ const generateDraft = async (organizationId, userId, data) => {
     // look broken - on Meta. (Edits and approval re-check this strictly.)
     let placement = AD_PLACEMENTS.includes(adSetData.placement) ? adSetData.placement : 'AUTOMATIC';
     if (placement !== 'AUTOMATIC') {
-      const assets = await resolveAdAssets(organizationId, [{ name: adSetData.ad.name, creativeSourceType: adSetData.ad.creativeSourceType, creativeSourceId: adSetData.ad.creativeSourceId }]);
+      // Checked against EVERY ad in the ad set - one square video among
+      // four ads makes REELS unusable for the whole ad set.
+      const assets = await resolveAdAssets(
+        organizationId,
+        normalizeAdVariants(adSetData, maxAdsPerAdSet).map((v) => ({ name: v.name, creativeSourceType: v.creativeSourceType, creativeSourceId: v.creativeSourceId }))
+      );
       const problems = checkPlacementCompatibility(placement, assets);
       if (problems.length) {
         console.error(`[campaignBuilder] AI chose ${placement} placement its creative can't satisfy, using AUTOMATIC instead: ${problems.join(' ')}`);
@@ -1325,16 +1405,23 @@ const generateDraft = async (organizationId, userId, data) => {
       optimizationGoal: metaConfig.optimizationGoal,
       billingEvent: metaConfig.billingEvent,
     });
-    await CampaignDraftAd.create({
-      campaignDraftAdSetId: adSet.id,
-      name: adSetData.ad.name,
-      headline: adSetData.ad.headline,
-      primaryText: adSetData.ad.primaryText,
-      description: adSetData.ad.description,
-      ctaType: adSetData.ad.ctaType,
-      creativeSourceType: adSetData.ad.creativeSourceType,
-      creativeSourceId: adSetData.ad.creativeSourceId,
-    });
+    for (const variant of normalizeAdVariants(adSetData, maxAdsPerAdSet)) {
+      await CampaignDraftAd.create({
+        campaignDraftAdSetId: adSet.id,
+        name: variant.name,
+        headline: variant.headline,
+        primaryText: variant.primaryText,
+        description: variant.description,
+        ctaType: variant.ctaType,
+        creativeSourceType: variant.creativeSourceType,
+        creativeSourceId: variant.creativeSourceId,
+        // Controlled vocabularies only - anything else is stored as null
+        // rather than as free text that would never group in Creative DNA.
+        hookType: cleanTag(variant.hookType, AD_HOOK_TYPES),
+        angle: cleanTag(variant.angle, Object.keys(AD_ANGLES)),
+        offer: cleanTag(variant.offer, Object.keys(AD_OFFERS)),
+      });
+    }
   }
 
   return getDraft(organizationId, userId, draft.id);
@@ -1695,15 +1782,31 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   }
   // Videos: uploaded into this ad account's library, processed, and given a
   // thumbnail, one at a time, before any Meta object is created.
-  const preparedVideos = {};
+  // With several ads per ad set, a draft can reference several distinct
+  // videos - and each may need up to ~45s of Meta processing. Prepared one
+  // after another that could stretch a single approval request to minutes,
+  // so distinct videos are prepared concurrently, once each (the same video
+  // used by several ads is uploaded and polled a single time).
+  const videoAds = [];
   for (const adSet of draft.adSets) {
     for (const ad of adSet.ads) {
-      if (ad.creativeSourceType !== 'video') continue;
-      const video = await Video.findOne({ where: { id: ad.creativeSourceId, organizationId, status: 'completed' } });
-      if (!video) throw new AppError(`Ad "${ad.name}" uses a video that no longer exists or isn't finished. Pick a different creative.`, 400, 'VALIDATION_ERROR');
-      preparedVideos[ad.id] = await ensureVideoReadyOnMeta({ video, account, accessToken });
+      if (ad.creativeSourceType === 'video') videoAds.push(ad);
     }
   }
+  const uniqueVideoIds = [...new Set(videoAds.map((ad) => ad.creativeSourceId))];
+  const preparedByVideoId = {};
+  await Promise.all(
+    uniqueVideoIds.map(async (videoId) => {
+      const video = await Video.findOne({ where: { id: videoId, organizationId, status: 'completed' } });
+      if (!video) {
+        const firstAd = videoAds.find((ad) => ad.creativeSourceId === videoId);
+        throw new AppError(`Ad "${firstAd.name}" uses a video that no longer exists or isn't finished. Pick a different creative.`, 400, 'VALIDATION_ERROR');
+      }
+      preparedByVideoId[videoId] = await ensureVideoReadyOnMeta({ video, account, accessToken });
+    })
+  );
+  const preparedVideos = {};
+  for (const ad of videoAds) preparedVideos[ad.id] = preparedByVideoId[ad.creativeSourceId];
   // Dry-run every ad's creative now. A carousel with under 2 usable cards or
   // an image that's gone missing used to be discovered only inside the
   // creation loop below - after the campaign and ad set already existed on
@@ -2078,6 +2181,11 @@ module.exports = {
   SPECIAL_AD_CATEGORY_RULES,
   sanitizeTargetingForSpecialAdCategory,
   LEAD_EVENT_OPTIONS,
+  AD_ANGLES,
+  AD_OFFERS,
+  AD_HOOK_TYPES,
+  MAX_ADS_PER_AD_SET,
+  normalizeAdVariants,
   LOOKALIKE_SOURCE_TYPES,
   validateLookalikeSpec,
   AD_PLACEMENTS,

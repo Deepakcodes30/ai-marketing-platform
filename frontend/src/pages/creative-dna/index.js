@@ -19,6 +19,10 @@ const DNA_FIELDS = [
   { key: 'winningLengthCategory', label: 'Length' },
   { key: 'winningEmotion', label: 'Emotion' },
   { key: 'winningFunnelStage', label: 'Funnel stage' },
+  // No dedicated columns for these - their winners live in supportingStats.
+  { statsKey: 'angle', label: 'Message angle' },
+  { statsKey: 'offer', label: 'Offer' },
+  { statsKey: 'placement', label: 'Placement' },
 ];
 
 function DnaCard({ field, value }) {
@@ -104,7 +108,7 @@ export default function CreativeDnaPage() {
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {DNA_FIELDS.map((f) => (
-              <DnaCard key={f.key} field={f.label} value={latest[f.key]} />
+              <DnaCard key={f.key || f.statsKey} field={f.label} value={f.key ? latest[f.key] : latest.supportingStats?.[f.statsKey]?.winner} />
             ))}
           </div>
 

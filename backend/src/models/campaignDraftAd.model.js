@@ -15,6 +15,11 @@ module.exports = (sequelize, DataTypes) => {
       metaAdId: { type: DataTypes.STRING, allowNull: true, field: 'meta_ad_id' },
       testBatchId: { type: DataTypes.STRING, allowNull: true, field: 'test_batch_id' },
       hookType: { type: DataTypes.STRING, allowNull: true, field: 'hook_type' },
+      // Strategy-declared at generation, from controlled vocabularies (see
+      // AD_ANGLES / AD_OFFERS) - what Creative DNA groups by to learn which
+      // message angle and offer type actually perform.
+      angle: { type: DataTypes.STRING(50), allowNull: true },
+      offer: { type: DataTypes.STRING(50), allowNull: true },
     },
     { tableName: 'campaign_draft_ads', underscored: true, timestamps: true }
   );
