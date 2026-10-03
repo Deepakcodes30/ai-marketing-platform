@@ -11,6 +11,13 @@ module.exports = (sequelize, DataTypes) => {
       accountStatus: { type: DataTypes.STRING, allowNull: true, field: 'account_status' },
       accessToken: { type: DataTypes.TEXT, allowNull: false, field: 'access_token' },
       websiteVisitorsAudienceId: { type: DataTypes.STRING, allowNull: true, field: 'website_visitors_audience_id' },
+      // Generalizes websiteVisitorsAudienceId (kept for backward
+      // compatibility - an already-created audience from before this
+      // field existed is reused rather than recreated) to every real
+      // source type this app can build a Custom Audience from: website
+      // visitors, add-to-cart, initiated checkout, purchasers,
+      // high-value purchasers, repeat purchasers. Keyed by source type.
+      sourceAudienceIds: { type: DataTypes.JSON, allowNull: true, field: 'source_audience_ids' },
       // The real Meta pixel ID (not this app's own row id) this account's
       // conversion tracking and retargeting should use - explicitly
       // chosen by the user, never inferred as "whichever pixel comes

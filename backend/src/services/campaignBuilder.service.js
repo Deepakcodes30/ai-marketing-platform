@@ -576,59 +576,138 @@ const searchMetaInterests = async (metaAdAccountId, accessToken, keywords) => {
 // many custom audiences an account can create, and a fresh "all
 // visitors" audience per campaign would just be a wasteful duplicate of
 // one that already exists and keeps updating its own membership.
-const getOrCreateWebsiteVisitorsAudience = async (account, accessToken) => {
-  if (account.websiteVisitorsAudienceId) {
-    return { id: account.websiteVisitorsAudienceId, name: 'Website visitors (last 180 days)' };
+// Six real signals this app can build a Custom Audience from, verified
+// against Meta's own Audience Rules reference
+// (developers.facebook.com/documentation/ads-commerce/marketing-api/audiences/guides/audience-rules):
+// a plain event filter for the first four, plus a real `aggregation`
+// clause for the value- and frequency-based ones - `{type: "sum", field:
+// "value", operator: ">=", value}` for a spend threshold, and `{type:
+// "count", operator: ">=", value: "2"}` for "fired more than once" (the
+// docs state `field` is required unless the type is "count", exactly the
+// shape used here). For ecommerce specifically, a real purchaser or
+// high-value-purchaser signal is a far stronger lookalike seed than
+// generic visitors - this is the menu the AI chooses from, not a decision
+// this app makes for every business the same way.
+const LOOKALIKE_SOURCE_TYPES = {
+  WEBSITE_VISITORS: { label: 'Website visitors', event: 'PageView' },
+  ADD_TO_CART: { label: 'Added to cart', event: 'AddToCart' },
+  INITIATED_CHECKOUT: { label: 'Started checkout', event: 'InitiateCheckout' },
+  PURCHASERS: { label: 'Purchasers', event: 'Purchase' },
+  HIGH_VALUE_PURCHASERS: {
+    label: 'High-value purchasers',
+    event: 'Purchase',
+    // A threshold is inherently business-specific ($50 is high-value for
+    // one business, trivial for another) - the AI's recommended
+    // threshold (grounded in this business's own real product pricing,
+    // already part of its context) is used verbatim here; only its
+    // shape (a positive number) is validated, not its judgment.
+    buildAggregation: (threshold) => ({ type: 'sum', field: 'value', operator: '>=', value: String(threshold) }),
+  },
+  REPEAT_PURCHASERS: {
+    label: 'Repeat purchasers',
+    event: 'Purchase',
+    buildAggregation: () => ({ type: 'count', operator: '>=', value: '2' }),
+  },
+};
+
+// Shared by generation time and approval time (the same defense-in-depth
+// principle used throughout this file): an AI response is validated once
+// when first stored, but a draft can also be edited after generation via
+// updateAdSet, so the stored value is never trusted blindly at the one
+// point it's actually used to create a real Meta asset either. An
+// unrecognized source type, an out-of-range ratio, or a missing/invalid
+// threshold for HIGH_VALUE_PURCHASERS all fall back to the same safe
+// default (broad website visitors at the tightest 1% match) rather than
+// risking something that could fail - or silently misbehave - on Meta's
+// side. `true` (the shape used before this feature existed) is also
+// normalized here, so an older draft still resolves to a real choice.
+const validateLookalikeSpec = (useLookalike) => {
+  const requested = useLookalike === true ? {} : useLookalike || {};
+  const sourceType = Object.keys(LOOKALIKE_SOURCE_TYPES).includes(requested.sourceType) ? requested.sourceType : 'WEBSITE_VISITORS';
+  const ratio = Number.isInteger(requested.ratio) && requested.ratio >= 1 && requested.ratio <= 10 ? requested.ratio : 1;
+  const validated = { sourceType, ratio };
+  if (sourceType === 'HIGH_VALUE_PURCHASERS') {
+    validated.highValueThreshold = Number(requested.highValueThreshold) > 0 ? Number(requested.highValueThreshold) : 50;
+  }
+  return validated;
+};
+
+const buildAudienceRule = (pixelId, sourceType, highValueThreshold) => {
+  const config = LOOKALIKE_SOURCE_TYPES[sourceType];
+  const filter = { operator: 'and', filters: [{ field: 'event', operator: 'eq', value: config.event }] };
+  const rule = {
+    event_sources: [{ id: pixelId, type: 'pixel' }],
+    retention_seconds: 180 * 24 * 60 * 60, // Meta's own maximum for pixel-based audiences
+    filter,
+  };
+  if (config.buildAggregation) {
+    rule.aggregation = config.buildAggregation(highValueThreshold);
+  }
+  return { inclusions: { operator: 'or', rules: [rule] } };
+};
+
+// Generalizes the single, hardcoded "website visitors" audience into any
+// of the six real source types above - built once per source type per ad
+// account and cached (sourceAudienceIds), the same reasoning as before:
+// Meta caps how many custom audiences an account can create, and
+// recreating an identical one per campaign would be wasteful. The
+// pre-existing websiteVisitorsAudienceId is checked first for the
+// WEBSITE_VISITORS case specifically, so an audience created before this
+// richer caching existed is reused rather than orphaned and duplicated.
+const getOrCreateSourceAudience = async (account, accessToken, sourceType, highValueThreshold) => {
+  const config = LOOKALIKE_SOURCE_TYPES[sourceType];
+  if (!config) return null; // defensive only - callers validate sourceType first
+
+  if (sourceType === 'WEBSITE_VISITORS' && account.websiteVisitorsAudienceId) {
+    return { id: account.websiteVisitorsAudienceId, name: config.label };
+  }
+  const cached = account.sourceAudienceIds || {};
+  if (cached[sourceType]) {
+    return { id: cached[sourceType], name: config.label };
   }
 
   // The explicitly chosen primaryPixelId, never "whichever pixel this ad
   // account's /adspixels happens to list first" - a serious advertiser
   // can have several (an old website's pixel still installed, the
   // current website's real pixel, even another brand's pixel sharing the
-  // same ad account), and building a "website visitors" audience from
-  // the wrong one would retarget the wrong people entirely.
-  if (!account.primaryPixelId) return null; // no primary Pixel chosen yet - retargeting genuinely isn't available, not an error
+  // same ad account), and building any of these audiences from the wrong
+  // one would target entirely the wrong people.
+  if (!account.primaryPixelId) return null; // no primary Pixel chosen yet - not an error, just not available
 
   const audienceResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/customaudiences`, null, {
     params: {
-      name: 'Website visitors (last 180 days) - auto-managed',
+      name: `${config.label} (last 180 days) - auto-managed`,
       subtype: 'WEBSITE',
-      rule: JSON.stringify({
-        inclusions: {
-          operator: 'or',
-          rules: [
-            {
-              event_sources: [{ id: account.primaryPixelId, type: 'pixel' }],
-              retention_seconds: 180 * 24 * 60 * 60, // Meta's own maximum for pixel-based audiences
-              filter: { operator: 'and', filters: [{ field: 'event', operator: 'eq', value: 'PageView' }] },
-            },
-          ],
-        },
-      }),
+      rule: JSON.stringify(buildAudienceRule(account.primaryPixelId, sourceType, highValueThreshold)),
       prefill: '1', // backfill from existing pixel history immediately, not just visits going forward
       access_token: accessToken,
     },
   });
 
-  await account.update({ websiteVisitorsAudienceId: audienceResponse.data.id });
-  return { id: audienceResponse.data.id, name: 'Website visitors (last 180 days)' };
+  await account.update({ sourceAudienceIds: { ...cached, [sourceType]: audienceResponse.data.id } });
+  return { id: audienceResponse.data.id, name: config.label };
 };
 
-// Lookalike audiences are country-specific and Meta requires a source
-// audience of at least 100 people to build one from - a brand-new or
-// low-traffic site's pixel audience can easily be smaller than that, so
-// this checks the real, current size first and returns null rather than
-// erroring when there simply isn't enough signal yet (expected for a
-// new business, not a bug). Cached per country on the ad account, since
-// recreating an identical lookalike on every campaign approval would be
-// wasteful the same way recreating the source audience would be.
-const getOrCreateLookalikeAudience = async (account, accessToken, country) => {
+// Lookalike audiences are country-specific, and Meta requires a source
+// audience of at least 100 people to build one from at all - narrower
+// signals (high-value or repeat purchasers especially) are naturally
+// smaller than broad website visitors, so this real, live check matters
+// more here than it did for the single-source version, not less. Checks
+// the real, current size first and returns null rather than erroring
+// when there simply isn't enough signal yet (expected for a new or
+// low-volume business, not a bug). Cached per source type, ratio, and
+// country - the "quality" (ratio) is now a real, AI-recommended choice,
+// not a hardcoded 1%, so two different ratios from the same source are
+// genuinely different Meta audiences, not interchangeable.
+const getOrCreateLookalikeAudience = async (account, accessToken, country, sourceType, ratio, highValueThreshold) => {
+  const cacheKey = `${sourceType}:${ratio}:${country}`;
   const cached = account.lookalikeAudienceIds || {};
-  if (cached[country]) {
-    return { id: cached[country], name: `Lookalike (1%) - ${country}` };
+  const label = `${LOOKALIKE_SOURCE_TYPES[sourceType].label} lookalike (${ratio}%) - ${country}`;
+  if (cached[cacheKey]) {
+    return { id: cached[cacheKey], name: label };
   }
 
-  const sourceAudience = await getOrCreateWebsiteVisitorsAudience(account, accessToken);
+  const sourceAudience = await getOrCreateSourceAudience(account, accessToken, sourceType, highValueThreshold);
   if (!sourceAudience) return null; // no pixel connected at all
 
   const sizeResponse = await axios.get(`${MARKETING_BASE}/${sourceAudience.id}`, {
@@ -636,22 +715,23 @@ const getOrCreateLookalikeAudience = async (account, accessToken, country) => {
   });
   if ((sizeResponse.data.approximate_count_lower_bound || 0) < 100) {
     // Meta's own hard floor for building a lookalike at all - not enough
-    // real visitor history yet, expected for a new or low-traffic site.
+    // real history for this specific signal yet, expected for a new
+    // business or a narrow signal like high-value purchasers.
     return null;
   }
 
   const lookalikeResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/customaudiences`, null, {
     params: {
-      name: `Lookalike (1%) - ${country} - auto-managed`,
+      name: `${label} - auto-managed`,
       subtype: 'LOOKALIKE',
       origin_audience_id: sourceAudience.id,
-      lookalike_spec: JSON.stringify({ type: 'similarity', country, ratio: 0.01 }),
+      lookalike_spec: JSON.stringify({ type: 'similarity', country, ratio: ratio / 100 }),
       access_token: accessToken,
     },
   });
 
-  await account.update({ lookalikeAudienceIds: { ...cached, [country]: lookalikeResponse.data.id } });
-  return { id: lookalikeResponse.data.id, name: `Lookalike (1%) - ${country}` };
+  await account.update({ lookalikeAudienceIds: { ...cached, [cacheKey]: lookalikeResponse.data.id } });
+  return { id: lookalikeResponse.data.id, name: label };
 };
 
 // Real, currency-specific minimum daily budgets for this exact ad
@@ -785,7 +865,7 @@ const generateDraft = async (organizationId, userId, data) => {
     // and end up with real custom audiences on Meta they never asked for
     // and may never approve a campaign for.
     if (data.includeRetargeting) {
-      retargetingAudience = await getOrCreateWebsiteVisitorsAudience(adAccount, accessToken);
+      retargetingAudience = await getOrCreateSourceAudience(adAccount, accessToken, 'WEBSITE_VISITORS');
     }
   } catch (err) {
     console.error('[campaignBuilder] interest/audience lookup failed, continuing without detailed targeting:', err.message);
@@ -850,7 +930,7 @@ const generateDraft = async (organizationId, userId, data) => {
   }
   if (data.includeLookalike) {
     promptParts.push(
-      `\nA lookalike-audience option is available, built from real website visitor data, for prospecting cold customers who resemble them. It's country-specific and resolved automatically at approval time from whichever country you set in that ad set's own geo_locations - so for at most one ad set (a genuinely cold-prospecting angle, distinct from any retargeting ad set), you may set targeting.use_lookalike: true alongside its normal geo_locations/age/gender. This may end up unavailable if that country's visitor history is too new or small - the campaign will still work fine without it, so don't treat it as required.`
+      `\nA lookalike-audience option is available, for prospecting cold customers who resemble a real signal from this business's own website. It's country-specific and resolved automatically at approval time from whichever country you set in that ad set's own geo_locations - so for at most one ad set (a genuinely cold-prospecting angle, distinct from any retargeting ad set), you may set targeting.use_lookalike to an object (not just true) alongside its normal geo_locations/age/gender:\n{"sourceType": "<one of the 6 values below>", "ratio": <integer 1-10>, "highValueThreshold": <number, ONLY for HIGH_VALUE_PURCHASERS>}\n\nChoose sourceType based on what this business actually has and what the goal needs - a stronger, narrower signal beats a generic one when the data supports it:\n  - "WEBSITE_VISITORS": anyone who visited (broadest reach, works for any business, use when nothing more specific fits or ecommerce signals aren't realistic for this business)\n  - "ADD_TO_CART": added a product to cart (ecommerce only - real purchase intent, not just browsing)\n  - "INITIATED_CHECKOUT": started checkout (ecommerce only - stronger intent than cart alone)\n  - "PURCHASERS": completed a purchase (ecommerce only - the strongest standard signal for finding more real buyers)\n  - "HIGH_VALUE_PURCHASERS": purchased above a real threshold you set in highValueThreshold, grounded in this business's own actual price points from its context above (ecommerce only - best for maximizing revenue per customer, not just purchase count)\n  - "REPEAT_PURCHASERS": purchased more than once (ecommerce only - best for finding loyal, high-LTV-type customers)\n\nratio is the precision/reach tradeoff (Meta's real, standard 1-10% range): lower (1-2) for a tighter, more similar match - better for a narrower or more valuable source like HIGH_VALUE_PURCHASERS; higher (5-10) for broader reach when the source is already broad, like WEBSITE_VISITORS, or when the goal genuinely needs scale over precision. This may end up unavailable if the chosen signal has too little real history yet (common for a new business, or a narrow signal like high-value purchasers) - the campaign will still work fine without it, so don't treat it as required.`
     );
   }
   if (plan) {
@@ -1015,6 +1095,8 @@ const generateDraft = async (organizationId, userId, data) => {
     }
     if (!data.includeLookalike) {
       delete targeting.use_lookalike;
+    } else if (targeting.use_lookalike) {
+      targeting.use_lookalike = validateLookalikeSpec(targeting.use_lookalike);
     }
 
     // Enforced here, not just requested of the AI above: the stored draft
@@ -1364,10 +1446,16 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     for (const adSet of draft.adSets) {
       if (adSet.targeting?.use_lookalike) {
         const country = adSet.targeting.geo_locations?.countries?.[0];
+        // Re-validated here, not just trusted from generation time - the
+        // same defense-in-depth principle as everywhere else in this
+        // file: a draft can be edited after generation via updateAdSet,
+        // so this is the one point right before a real Meta asset is
+        // actually created, not a value carried forward on faith.
+        const { sourceType, ratio, highValueThreshold } = validateLookalikeSpec(adSet.targeting.use_lookalike);
         let lookalike = null;
         if (country) {
           try {
-            lookalike = await getOrCreateLookalikeAudience(account, accessToken, country);
+            lookalike = await getOrCreateLookalikeAudience(account, accessToken, country, sourceType, ratio, highValueThreshold);
           } catch (err) {
             console.error('[campaignBuilder] lookalike audience resolution failed, continuing without it:', err.message);
           }
@@ -1662,4 +1750,6 @@ module.exports = {
   SPECIAL_AD_CATEGORY_RULES,
   sanitizeTargetingForSpecialAdCategory,
   LEAD_EVENT_OPTIONS,
+  LOOKALIKE_SOURCE_TYPES,
+  validateLookalikeSpec,
 };
