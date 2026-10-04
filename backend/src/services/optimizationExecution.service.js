@@ -25,6 +25,7 @@ const {
 } = require('./optimization.service');
 const { microsToUnits } = require('./googleAds.service');
 const env = require('../config/env');
+const { googleAdsHeaders } = require('../utils/googleAdsHeaders.util');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -58,11 +59,7 @@ const getGoogleAccessTokenForCampaign = async (campaignId) => {
   return { campaign, account, accessToken: tokenResponse.data.access_token };
 };
 
-const googleHeaders = (accessToken) => ({
-  Authorization: `Bearer ${accessToken}`,
-  'developer-token': env.google.adsDeveloperToken,
-  'Content-Type': 'application/json',
-});
+const googleHeaders = googleAdsHeaders;
 
 // ---- Meta executors (unchanged from the original Step 41 build) ----
 

@@ -9,6 +9,22 @@ require('dotenv').config();
 // send a forged X-Forwarded-For and pick their own rate-limit identity.
 // Also accepts a subnet list (e.g. "loopback, 10.0.0.0/8") for setups
 // where the proxy's address is known instead.
+// The Google Ads API version, validated at startup. Google's REST endpoint is
+// versioned by MAJOR version only (https://googleads.googleapis.com/v25/...);
+// minor releases (v25.1, v25.2) are NOT separate endpoints - Google updates the
+// major-version endpoint automatically, so "v25" already serves v25.2's features.
+// A value like "v25.2" or "v25_2" would build a URL Google doesn't have and break
+// every Google call, so it is refused here with an explanation rather than
+// discovered as a wall of 404s.
+const parseGoogleAdsApiVersion = (raw) => {
+  const value = String(raw || 'v25').trim().toLowerCase();
+  if (/^v\d+$/.test(value)) return value;
+  throw new Error(
+    `GOOGLE_ADS_API_VERSION must be a major version like "v25" (got "${raw}"). Minor versions such as v25.2 are not separate endpoints - ` +
+      'Google updates the major-version endpoint automatically, so "v25" already serves v25.2. Set it to the major version only.'
+  );
+};
+
 const parseTrustProxy = (raw) => {
   if (raw === undefined || raw === '' || raw === 'false' || raw === '0') return false;
   if (/^\d+$/.test(raw)) return Number(raw);
@@ -133,18 +149,20 @@ module.exports = {
   google: {
     adsClientId: process.env.GOOGLE_ADS_CLIENT_ID,
     adsClientSecret: process.env.GOOGLE_ADS_CLIENT_SECRET,
-    // A SEPARATE credential from the OAuth client above - approved
-    // independently by Google, often more slowly than App Review. Real
-    // API access requires both; the OAuth client alone isn't enough.
+    // OPTIONAL. Google sunset developer tokens on 2026-09-09: API access levels now
+    // attach to the Google Cloud project that owns the OAuth client above, and the
+    // developer-token header is accepted and ignored (Google says a future major
+    // version will reject it). It is sent only when this is set - existing setups keep
+    // working unchanged, and removing the variable is all it takes to stop sending it.
     adsDeveloperToken: process.env.GOOGLE_ADS_DEVELOPER_TOKEN,
     adsRedirectUri: process.env.GOOGLE_ADS_REDIRECT_URI || 'http://localhost:5050/api/v1/google-ads/callback',
-    // Google ships major versions roughly every 3 months with ~10-12
-    // month support windows (confirmed as of this build: v20-v22 released
-    // through 2025, v23/v23.1 in Jan/Feb 2026, v24 by April 2026 with v23
-    // support dropped the same release) - configurable for the same
-    // reason as Meta's marketingApiVersion above. Verify this is still
-    // current before relying on it; Google's cadence is faster than Meta's.
-    adsApiVersion: process.env.GOOGLE_ADS_API_VERSION || 'v24',
+    // Major version only (see parseGoogleAdsApiVersion). Defaults to v25 (released
+    // 2026-07-22; its sunset is August 2027). v24 sunsets May 2027, so it still works
+    // but is on a clock. v25 is a major release with breaking changes - none of which
+    // touch the resources this app uses (checked against Google's v25 release notes) -
+    // and it adds one account-side requirement: a Google Cloud project with only TEST
+    // access level now gets CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION on real accounts.
+    adsApiVersion: parseGoogleAdsApiVersion(process.env.GOOGLE_ADS_API_VERSION),
   },
   fal: {
     // Powers real AI video generation (Seedance, via fal.ai's unified

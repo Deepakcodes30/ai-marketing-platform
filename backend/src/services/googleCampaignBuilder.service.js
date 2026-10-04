@@ -3,48 +3,78 @@ const {
   GoogleCampaignDraft,
   GoogleCampaignDraftAdGroup,
   GoogleCampaignDraftAd,
+  GoogleCampaignDraftAssetGroup,
   GoogleCampaignPlan,
   GoogleAdAccount,
   BrandProfile,
   Organization,
+  Creative,
 } = require('../models');
+const { Op } = require('sequelize');
 const { assertMembership } = require('./organizationAccess.service');
 const { runIdempotent } = require('./idempotency.service');
 const { isGoogleRevokedTokenError } = require('../utils/googleErrors.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { getLatestDnaContext } = require('./googleCreativeIntelligence.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
+const { buildDisplayUrl } = require('./privateAsset.service');
+const { googleAdsHeaders } = require('../utils/googleAdsHeaders.util');
+const { STRATEGIES, fetchBiddingSignals, decideBiddingStrategy, toCampaignBidding } = require('./googleBidding.service');
 const { microsToUnits } = require('./googleAds.service');
 const { VALID_MATCH_TYPES } = require('./googleCampaignPlanner.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const env = require('../config/env');
 const AppError = require('../errors/AppError');
+const {
+  PMAX,
+  cleanAndValidateTextAssets,
+  resolveBusinessName,
+  prepareAllImages,
+  buildPerformanceMaxOperations,
+  parseMutateResults,
+  cleanSearchThemes,
+  applySearchThemes,
+  computeBudgetAdvisory,
+} = require('./googlePerformanceMax.service');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const OWNER_ROLE = ['owner']; // approving real spend requires the highest role, same bar as Meta's Step 33
 const GOOGLE_ADS_BASE = `https://googleads.googleapis.com/${env.google.adsApiVersion}`;
 const MICROS_PER_UNIT = 1_000_000;
 
-// Google Ads API errors are never nested under an "error" key - that's
-// Meta's shape, not Google's. Google's real structure wraps the specific,
-// actionable GoogleAdsError objects inside response.data.details[0].errors,
-// with response.data.message itself only ever a generic summary like
-// "Request contains an invalid argument." Reading only that generic
-// summary (or worse, falling through to Axios's own "Request failed with
-// status code 400") would leave every real failure reason invisible.
+// Google's specific, actionable reasons are GoogleAdsFailure objects in a
+// "details" array, and response.message itself is only ever a generic summary
+// like "Request contains an invalid argument." - reading just that summary (or
+// falling through to axios's own "Request failed with status code 400") would
+// leave every real failure reason invisible.
+//
+// Where that "details" array sits is NOT consistent across what is documented:
+// this code was originally written for the bare shape ({code, message,
+// details}) - the shape real responses had when it was built - while Google's
+// own forum threads show the same failure both bare and wrapped in the
+// standard Google envelope ({"error": {code, message, status, details}}).
+// Both are accepted, so a response in either shape yields the real reason.
 const extractGoogleAdsErrorMessage = (err) => {
-  const failureDetail = err.response?.data?.details?.find((d) => d['@type']?.includes('GoogleAdsFailure'));
+  const body = err.response?.data;
+  const envelope = body?.error && typeof body.error === 'object' ? body.error : body;
+  const failureDetail = envelope?.details?.find((d) => d['@type']?.includes('GoogleAdsFailure'));
   const specificErrors = failureDetail?.errors;
   if (specificErrors?.length) {
-    return specificErrors
+    const message = specificErrors
       .map((e) => {
         const field = e.location?.fieldPathElements?.map((p) => p.fieldName).join('.');
         return field ? `${e.message} (field: ${field})` : e.message;
       })
       .join('; ');
+    // v25 refuses real accounts from a Google Cloud project that only has TEST
+    // access. Google's own message is terse; this says what to actually do.
+    const needsAccessLevel = specificErrors.some((e) => e.errorCode?.authorizationError === 'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION');
+    return needsAccessLevel
+      ? `${message} This Google Cloud project only has Test access, which Google Ads API v25 does not allow on real accounts. Open the Google Ads API Overview page for the Cloud project that owns this app's OAuth client and apply for Explorer or Basic access.`
+      : message;
   }
-  return err.response?.data?.message || err.message;
+  return envelope?.message || body?.message || err.message;
 };
 
 // A conservative, well-researched starter set - not an exhaustive
@@ -98,17 +128,21 @@ const generateDraft = async (organizationId, userId, data) => {
   if (data.campaignPlanId) {
     plan = await GoogleCampaignPlan.findOne({ where: { id: data.campaignPlanId, organizationId } });
   }
-  // Real creation logic (the approval step) only supports Search
-  // campaigns for now - Performance Max uses Asset Groups, a genuinely
-  // different resource model this platform doesn't build against yet.
-  // Rather than half-build that, drafts are scoped to Search only, with
-  // a clear message rather than a silent gap.
-  if (plan && plan.recommendedChannelType !== 'SEARCH') {
-    throw new AppError(
-      'Only Search campaigns can be built and launched right now - Performance Max uses a different structure (Asset Groups) this platform doesn\'t support yet. Generate a new plan requesting Search, or build this one manually.',
-      400,
-      'VALIDATION_ERROR'
-    );
+  // The plan's recommendation is the default, an explicit choice wins.
+  // Both Search and Performance Max are built end to end now - the planner
+  // can recommend either and the builder will build it.
+  const channelType = data.campaignType || plan?.recommendedChannelType || 'SEARCH';
+  if (!['SEARCH', 'PERFORMANCE_MAX'].includes(channelType)) {
+    throw new AppError('campaignType must be SEARCH or PERFORMANCE_MAX.', 400, 'VALIDATION_ERROR');
+  }
+
+  // Google requires every API-created campaign to carry the advertiser's
+  // own EU political advertising self-declaration (creation fails with
+  // FieldError.REQUIRED without it). It's a legal statement only the
+  // advertiser can make, so it's never defaulted - checked again here, not
+  // just by the route's validator.
+  if (typeof data.containsEuPoliticalAdvertising !== 'boolean') {
+    throw new AppError('Declare whether this campaign contains political advertising targeted at the European Union - Google requires an answer for every campaign.', 400, 'VALIDATION_ERROR');
   }
 
   const finalUrl = data.finalUrl || (await BrandProfile.findOne({ where: { organizationId } }))?.website;
@@ -116,10 +150,24 @@ const generateDraft = async (organizationId, userId, data) => {
     throw new AppError('A landing page URL is required for a real Google ad - provide one, or add a website to your Brand Profile first.', 400, 'VALIDATION_ERROR');
   }
 
+  // Chosen before the AI call so a goal that can't be pursued is refused without spending a generation on it.
+  const bidding = await decideBidding({
+    adAccount,
+    goal: data.businessGoal,
+    campaignType: channelType,
+    dailyBudget: data.budgetAmount,
+    currency: adAccount.currencyCode || 'USD',
+    override: data.biddingStrategy,
+  });
+
   const [businessContext, dnaContext] = await Promise.all([
     buildContext(organizationId),
     getLatestDnaContext(organizationId).catch(() => null),
   ]);
+
+  if (channelType === 'PERFORMANCE_MAX') {
+    return generatePerformanceMaxDraft({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding });
+  }
 
   const keywordGroups = plan?.keywordRecommendations?.length
     ? plan.keywordRecommendations
@@ -184,12 +232,17 @@ const generateDraft = async (organizationId, userId, data) => {
     createdByUserId: userId,
     name: parsed.campaignName,
     advertisingChannelType: 'SEARCH',
+    containsEuPoliticalAdvertising: data.containsEuPoliticalAdvertising,
     dailyBudget: data.budgetAmount,
     currency: adAccount.currencyCode || 'USD',
     endDate: data.endDate,
     negativeKeywords,
     assets,
-    language: data.language,
+    businessGoal: data.businessGoal,
+    bidding,
+    // Search: not stored. Google no longer supports language targeting there (Sept 2026), so a stored
+    // value would show on the draft as a setting that is never applied.
+    language: null,
     status: 'draft',
   });
 
@@ -243,23 +296,325 @@ const generateDraft = async (organizationId, userId, data) => {
   return getDraft(organizationId, userId, draft.id);
 };
 
+const PMAX_SYSTEM_PROMPT = `You are writing the creative copy for a Google Ads Performance Max asset group. Performance Max has no keywords: Google's AI combines your text with the business's images into ads across Search, YouTube, Display, Discover, Gmail and Maps, in many different combinations. Your job is to give it varied, genuinely different, truthful copy to combine.
+
+Rules:
+- Ground everything in the REAL business context given (real products, real customer language, real positioning). NEVER invent a discount, price, guarantee, award, statistic, shipping promise, or deadline the business context does not state - a made-up claim is a false claim in a real ad.
+- "headlines": 8 to 15, each 30 characters or fewer (Google's hard limit), at least one of them 15 characters or fewer, no exclamation marks. They are shown in random combinations, so each must stand on its own and read well next to any other - never number them or make one depend on another.
+- "longHeadlines": 3 to 5, each 90 characters or fewer, no exclamation marks.
+- "descriptions": 4 or 5, each 90 characters or fewer, at least one of them 60 characters or fewer.
+- Cover different angles across the set (a clear benefit, proof, a problem and its solution, who it's for) rather than rewording one idea.
+- "searchThemes": 5 to 15 short phrases, each 5 words or fewer, plain words only (no punctuation, no URLs), describing what real customers would type when they want what this business sells. They are hints to Google about likely buyers, not targeting - ground them in the real business, never in a competitor's brand name.
+- Do NOT write a business name, keywords, URLs, or image instructions - those are supplied separately.
+
+Respond with ONLY a JSON object:
+{
+  "campaignName": "string - short, specific campaign name",
+  "headlines": ["string"],
+  "longHeadlines": ["string"],
+  "descriptions": ["string"],
+  "searchThemes": ["string"]
+}`;
+
+// Draft generation only - zero Google API calls happen here, same as the
+// Search flow. Performance Max has more preconditions than Search, so the
+// ones checkable from our own database are checked up front, ALL at once,
+// so the person fixes everything in one pass instead of discovering them
+// one failed attempt at a time.
+// Runs a GAQL query against one Google Ads customer.
+const gaqlPost = (headers, customerId) => (body) =>
+  axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/googleAds:search`, body, { headers }).then((r) => r.data);
+
+const biddingError = (blocked, prefix = '', suffix = '') =>
+  new AppError(`${prefix}${blocked.reason} ${blocked.fix}${suffix}`, blocked.retryable ? 502 : 400, blocked.retryable ? 'GOOGLE_API_ERROR' : 'VALIDATION_ERROR');
+
+// DRAFT time. Chooses the bidding strategy from what the business is trying to achieve and what this account can
+// actually support (conversion actions, history, values, budget) - see googleBidding.service. A goal that cannot be
+// pursued is refused here, with the fix, before anything is generated or saved. An unreadable account is refused too,
+// as retryable: the old code silently fell back to Maximize Clicks on any error, turning a blip into a wrong strategy.
+// Traffic needs no account data, so a Traffic draft makes no Google call at all.
+const decideBidding = async ({ adAccount, goal, campaignType, dailyBudget, currency, override }) => {
+  const needsSignals = goal !== 'TRAFFIC' || (override && override !== 'MAXIMIZE_CLICKS');
+  let signals = null;
+  if (needsSignals) {
+    try {
+      const account = await GoogleAdAccount.unscoped().findByPk(adAccount.id);
+      const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+      signals = await fetchBiddingSignals(gaqlPost(headers, account.googleCustomerId));
+    } catch (err) {
+      console.error('[googleCampaignBuilder] could not read the account to choose a bidding strategy:', extractGoogleAdsErrorMessage(err));
+    }
+  }
+  const decision = decideBiddingStrategy({ goal, campaignType, signals, dailyBudget: Number(dailyBudget), currency, override: override || null });
+  if (decision.blocked) throw biddingError(decision.blocked);
+  return { ...decision, decidedAt: new Date().toISOString() };
+};
+
+// APPROVAL time. Sends the strategy that was reviewed - but first re-checks its HARD prerequisites against the account
+// as it is now (conversion tracking can be removed between draft and approval). Called during preparation, before
+// anything exists on Google's side: it can refuse, and a refusal after the budget was created would strand the budget.
+// Drafts from before goal-driven bidding have no stored decision and use the older tracking-based rule.
+const resolveCampaignBidding = async ({ draft, headers, customerId }) => {
+  const stored = draft.bidding;
+  if (!stored?.strategy) return resolveBiddingStrategy(headers, customerId);
+  if (stored.strategy !== 'MAXIMIZE_CLICKS') {
+    const signals = await fetchBiddingSignals(gaqlPost(headers, customerId));
+    const again = decideBiddingStrategy({
+      goal: stored.goal,
+      campaignType: draft.advertisingChannelType,
+      signals,
+      dailyBudget: Number(draft.dailyBudget),
+      currency: draft.currency,
+      override: stored.strategy,
+    });
+    if (again.blocked) {
+      throw biddingError(
+        again.blocked,
+        `This draft's bidding strategy (${STRATEGIES[stored.strategy]}) no longer fits this Google Ads account: `,
+        ' Nothing was created on your Google Ads account - generate a new draft once that is sorted.'
+      );
+    }
+  }
+  return toCampaignBidding(stored);
+};
+
+// Which of the business's own creatives go into the asset group. An explicit
+// choice is VALIDATED, never silently replaced: each must be this workspace's
+// own, finished creative of the right shape, within the per-ratio limit. Only
+// when nobody chose anything for a ratio is the newest-first default used - and
+// that is reported (autoSelected) so the review can say so instead of passing
+// a default off as a decision.
+const pickAssetGroupCreatives = async (organizationId, { landscapeCreativeIds, squareCreativeIds }) => {
+  const usable = { organizationId, status: 'completed', imageUrl: { [Op.ne]: null } };
+  const load = async (ids, ratio, label) => {
+    if (Array.isArray(ids) && ids.length) {
+      const unique = [...new Set(ids.map(Number))];
+      if (unique.length > PMAX.MAX_IMAGES_PER_RATIO) {
+        throw new AppError(`Choose at most ${PMAX.MAX_IMAGES_PER_RATIO} ${label} images.`, 400, 'VALIDATION_ERROR');
+      }
+      const rows = await Creative.findAll({ where: { ...usable, id: unique, aspectRatio: ratio } });
+      if (rows.length !== unique.length) {
+        throw new AppError(`Some of the chosen ${label} images aren't available - each must be one of this workspace's finished ${ratio} creatives.`, 400, 'VALIDATION_ERROR');
+      }
+      return { rows: unique.map((id) => rows.find((r) => r.id === id)), explicit: true };
+    }
+    const rows = await Creative.findAll({ where: { ...usable, aspectRatio: ratio }, order: [['createdAt', 'DESC']], limit: PMAX.MAX_IMAGES_PER_RATIO });
+    return { rows, explicit: false };
+  };
+  const [landscape, square] = await Promise.all([load(landscapeCreativeIds, '16:9', 'landscape (16:9)'), load(squareCreativeIds, '1:1', 'square (1:1)')]);
+  return { landscape: landscape.rows, square: square.rows, autoSelected: !landscape.explicit || !square.explicit };
+};
+
+// Google's "daily budget of at least 3x your CPA" guidance, compared against
+// this account's real cost per conversion over the last 30 days (Google's own
+// window for CPA). Strictly advisory and never fatal: no history, a failed
+// lookup, or too few conversions to mean anything all simply yield null.
+const fetchBudgetAdvisory = async ({ adAccount, dailyBudget, currency }) => {
+  try {
+    const account = await GoogleAdAccount.unscoped().findByPk(adAccount.id);
+    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+    const response = await axios.post(
+      `${GOOGLE_ADS_BASE}/customers/${account.googleCustomerId}/googleAds:search`,
+      { query: 'SELECT metrics.cost_micros, metrics.conversions FROM customer WHERE segments.date DURING LAST_30_DAYS' },
+      { headers }
+    );
+    const rows = response.data.results || [];
+    const costMicros = rows.reduce((sum, r) => sum + Number(r.metrics?.costMicros || 0), 0);
+    const conversions = rows.reduce((sum, r) => sum + Number(r.metrics?.conversions || 0), 0);
+    return computeBudgetAdvisory({ dailyBudget, costMicros, conversions, currency });
+  } catch (err) {
+    console.error('[googleCampaignBuilder] budget advisory unavailable, continuing without it:', extractGoogleAdsErrorMessage(err));
+    return null;
+  }
+};
+
+const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding }) => {
+  const [organization, brandProfile] = await Promise.all([
+    Organization.findByPk(organizationId),
+    BrandProfile.findOne({ where: { organizationId } }),
+  ]);
+  const businessName = resolveBusinessName(brandProfile?.name, organization?.name);
+
+  const { landscape, square, autoSelected } = await pickAssetGroupCreatives(organizationId, data);
+  const missing = [];
+  if (landscape.length === 0) missing.push('a 16:9 image in Creative Studio (Google needs a 1.91:1 landscape image, which is cropped from 16:9)');
+  if (square.length === 0) missing.push('a 1:1 square image in Creative Studio');
+  if (!brandProfile?.logoUrl) missing.push('a brand logo (add one in Brand Setup)');
+  if (missing.length) {
+    throw new AppError(
+      `Performance Max needs assets this business doesn't have yet: ${missing.join('; ')}. Add them, or choose a Search campaign instead.`,
+      400,
+      'VALIDATION_ERROR'
+    );
+  }
+
+  const promptParts = [
+    `Business context:\n${formatContextAsText(businessContext)}\n`,
+    `Budget: ${data.budgetAmount} ${adAccount.currencyCode || 'USD'}`,
+    `Goal: "${data.goalDescription}"`,
+    `Landing page: ${finalUrl}`,
+  ];
+  if (plan?.adCopyStrategy) promptParts.push(`\nAd copy strategy: ${plan.adCopyStrategy}`);
+  if (dnaContext) promptParts.push(`\n${dnaContext}`);
+
+  let raw;
+  try {
+    raw = await aiProvider.generateText({ system: PMAX_SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 2500 });
+  } catch (err) {
+    console.error('[googleCampaignBuilder] Performance Max AI call failed:', err.message);
+    throw new AppError('Could not generate a campaign draft right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
+  }
+  const parsed = parseAiJson(raw);
+  if (!parsed || typeof parsed.campaignName !== 'string' || !parsed.campaignName.trim()) {
+    console.error('[googleCampaignBuilder] invalid Performance Max draft structure from AI:', raw);
+    throw new AppError('Could not generate a valid campaign draft. Please try again.', 502, 'AI_PARSE_ERROR');
+  }
+  // Google's real limits, enforced here (not just requested in the prompt)
+  // BEFORE anything is persisted, so a bad AI response leaves no orphan draft.
+  const text = cleanAndValidateTextAssets(parsed);
+  const campaignName = parsed.campaignName.trim().slice(0, 100);
+  // Themes the person typed come first, then the AI's - all cleaned the same way.
+  const searchThemes = cleanSearchThemes([...(Array.isArray(data.searchThemes) ? data.searchThemes : []), ...(Array.isArray(parsed.searchThemes) ? parsed.searchThemes : [])]);
+  // Legacy column, kept coherent with the decision (the decision itself lives in `bidding`).
+  const biddingFocus = bidding.strategy === 'MAXIMIZE_CONVERSION_VALUE' ? 'CONVERSION_VALUE' : 'CONVERSIONS';
+  const budgetAdvisory = await fetchBudgetAdvisory({ adAccount, dailyBudget: data.budgetAmount, currency: adAccount.currencyCode || 'USD' });
+
+  const draft = await GoogleCampaignDraft.create({
+    organizationId,
+    adAccountId: adAccount.id,
+    googleCampaignPlanId: plan?.id || null,
+    createdByUserId: userId,
+    name: campaignName,
+    advertisingChannelType: 'PERFORMANCE_MAX',
+    containsEuPoliticalAdvertising: data.containsEuPoliticalAdvertising,
+    // Opted OUT of final URL expansion unless explicitly allowed: ad spend
+    // goes to the page that was reviewed, not wherever Google decides.
+    urlExpansionOptOut: !data.allowUrlExpansion,
+    biddingFocus,
+    businessGoal: data.businessGoal,
+    bidding,
+    budgetAdvisory,
+    dailyBudget: data.budgetAmount,
+    currency: adAccount.currencyCode || 'USD',
+    endDate: data.endDate,
+    language: data.language,
+    status: 'draft',
+  });
+  await GoogleCampaignDraftAssetGroup.create({
+    campaignDraftId: draft.id,
+    name: `${campaignName} - Asset Group 1`.slice(0, 120),
+    finalUrl,
+    headlines: text.headlines,
+    longHeadlines: text.longHeadlines,
+    descriptions: text.descriptions,
+    businessName,
+    landscapeCreativeIds: landscape.map((c) => c.id),
+    squareCreativeIds: square.map((c) => c.id),
+    searchThemes,
+    imagesAutoSelected: autoSelected,
+    // Snapshotted now, so a later logo change can't silently alter a draft
+    // someone has already reviewed.
+    logoUrl: brandProfile.logoUrl,
+  });
+
+  return getDraft(organizationId, userId, draft.id);
+};
+
 const withFullDraft = {
   include: [
     { model: GoogleAdAccount, as: 'adAccount' },
     { model: GoogleCampaignDraftAdGroup, as: 'adGroups', include: [{ model: GoogleCampaignDraftAd, as: 'ads' }] },
+    { model: GoogleCampaignDraftAssetGroup, as: 'assetGroups' },
   ],
+};
+
+// Performance Max drafts reference this app's own creatives by id; the
+// review UI needs to SEE which images will be used before anyone approves
+// spend, so the real image URLs are attached to the response.
+const withResolvedAssetGroupImages = async (draft) => {
+  const plain = draft.toJSON();
+  for (const group of plain.assetGroups || []) {
+    const ids = [...(group.landscapeCreativeIds || []), ...(group.squareCreativeIds || [])];
+    const creatives = ids.length ? await Creative.findAll({ where: { id: ids, organizationId: draft.organizationId }, attributes: ['id', 'imageUrl'] }) : [];
+    const urlById = Object.fromEntries(creatives.map((c) => [c.id, c.imageUrl]));
+    group.landscapeImages = (group.landscapeCreativeIds || []).map((id) => ({ id, url: urlById[id] || null }));
+    group.squareImages = (group.squareCreativeIds || []).map((id) => ({ id, url: urlById[id] || null }));
+    // logoUrl is a private storage key, which no <img> can load. The review
+    // screen gets a short-lived signed display URL instead (the raw key stays
+    // untouched - approval reads it through storage).
+    group.logoDisplayUrl = buildDisplayUrl(draft.organizationId, group.logoUrl);
+  }
+  return plain;
+};
+
+// Editing a Performance Max draft BEFORE it's approved - the images, the copy, the search
+// themes. Everything goes through the same validation as generation, so an edit can
+// never produce something Google would refuse. The business name and logo are not
+// editable here: they come from the brand profile.
+const updateAssetGroup = async (organizationId, userId, assetGroupId, data) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const group = await GoogleCampaignDraftAssetGroup.findByPk(assetGroupId, { include: [{ model: GoogleCampaignDraft, as: 'campaignDraft' }] });
+  if (!group || group.campaignDraft.organizationId !== organizationId) throw new AppError('Asset group not found.', 404, 'NOT_FOUND');
+  if (group.campaignDraft.status !== 'draft') throw new AppError('Only a draft that has not been approved can be edited.', 400, 'VALIDATION_ERROR');
+
+  const updates = {};
+  if (data.landscapeCreativeIds || data.squareCreativeIds) {
+    const picked = await pickAssetGroupCreatives(organizationId, {
+      landscapeCreativeIds: data.landscapeCreativeIds || group.landscapeCreativeIds,
+      squareCreativeIds: data.squareCreativeIds || group.squareCreativeIds,
+    });
+    if (picked.landscape.length === 0 || picked.square.length === 0) {
+      throw new AppError('Performance Max needs at least one landscape (16:9) and one square (1:1) image.', 400, 'VALIDATION_ERROR');
+    }
+    updates.landscapeCreativeIds = picked.landscape.map((c) => c.id);
+    updates.squareCreativeIds = picked.square.map((c) => c.id);
+    updates.imagesAutoSelected = false; // someone chose these
+  }
+  if (data.headlines || data.longHeadlines || data.descriptions) {
+    try {
+      const cleaned = cleanAndValidateTextAssets({
+        headlines: data.headlines || group.headlines,
+        longHeadlines: data.longHeadlines || group.longHeadlines,
+        descriptions: data.descriptions || group.descriptions,
+      });
+      Object.assign(updates, cleaned);
+    } catch (err) {
+      if (err.code !== 'AI_PARSE_ERROR') throw err;
+      // The same rules as for the AI's copy, worded for a person's edit and reported as theirs to fix.
+      throw new AppError(err.message.replace("The AI's Performance Max copy didn't meet", "That copy doesn't meet").replace(' Please try again.', ''), 400, 'VALIDATION_ERROR');
+    }
+  }
+  if (data.searchThemes) updates.searchThemes = cleanSearchThemes(data.searchThemes);
+
+  await group.update(updates);
+  return getDraft(organizationId, userId, group.campaignDraftId);
+};
+
+// The creatives that can fill each Performance Max image slot, for a person to choose from.
+const listEligibleCreatives = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  const find = (aspectRatio) =>
+    Creative.findAll({
+      where: { organizationId, status: 'completed', imageUrl: { [Op.ne]: null }, aspectRatio },
+      attributes: ['id', 'imageUrl', 'createdAt'],
+      order: [['createdAt', 'DESC']],
+      limit: 50,
+    });
+  const [landscape, square] = await Promise.all([find('16:9'), find('1:1')]);
+  return { landscape, square };
 };
 
 const listDrafts = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
-  return GoogleCampaignDraft.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']], ...withFullDraft });
+  const drafts = await GoogleCampaignDraft.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']], ...withFullDraft });
+  return Promise.all(drafts.map(withResolvedAssetGroupImages));
 };
 
 const getDraft = async (organizationId, userId, draftId) => {
   await assertMembership(organizationId, userId);
   const draft = await GoogleCampaignDraft.findOne({ where: { id: draftId, organizationId }, ...withFullDraft });
   if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
-  return draft;
+  return withResolvedAssetGroupImages(draft);
 };
 
 const rejectDraft = async (organizationId, userId, draftId) => {
@@ -270,11 +625,7 @@ const rejectDraft = async (organizationId, userId, draftId) => {
   await draft.destroy();
 };
 
-const googleHeaders = (accessToken) => ({
-  Authorization: `Bearer ${accessToken}`,
-  'developer-token': env.google.adsDeveloperToken,
-  'Content-Type': 'application/json',
-});
+const googleHeaders = googleAdsHeaders;
 
 const getAccessToken = async (refreshToken) => {
   const response = await axios.post('https://oauth2.googleapis.com/token', null, {
@@ -348,6 +699,9 @@ const resolveLanguageConstant = async (headers, customerId, languageCode) => {
 // Maximize Conversions when real tracking already exists,
 // Maximize Clicks - a genuine improvement over manual bidding, and
 // safe with zero conversion data - when it doesn't.
+//
+// Now only the fallback for drafts created BEFORE goal-driven bidding (they have no stored decision). Maximize
+// Clicks is TargetSpend in Google's API - there is no maximizeClicks campaign field, which this used to send.
 const resolveBiddingStrategy = async (headers, customerId) => {
   try {
     const response = await axios.post(
@@ -362,7 +716,7 @@ const resolveBiddingStrategy = async (headers, customerId) => {
   } catch (err) {
     console.error('[googleCampaignBuilder] conversion tracking status check failed, defaulting to Maximize Clicks:', extractGoogleAdsErrorMessage(err));
   }
-  return { maximizeClicks: {} };
+  return { targetSpend: {} };
 };
 
 // Real audience segment resolution - closes Search's rough equivalent
@@ -424,6 +778,136 @@ const getMinimumViableDailyBudgetMicros = async (headers, customerId, geoTargetC
 // exist before a Campaign can reference it, a Campaign before its Ad
 // Groups, an Ad Group before its Keywords and Ads - each a distinct,
 // sequential real API call, not one atomic operation.
+// Performance Max requires conversion tracking. Unlike resolveBiddingStrategy
+// (which quietly falls back to Maximize Clicks), there is no fallback here
+// - so this reports true / false / null, where null means the check itself
+// failed. A failed CHECK doesn't block (Google will reject a genuinely
+// untracked account itself); only a definite "not tracked" does.
+const getConversionTrackingState = async (headers, customerId) => {
+  try {
+    const response = await axios.post(
+      `${GOOGLE_ADS_BASE}/customers/${customerId}/googleAds:search`,
+      { query: 'SELECT customer.conversion_tracking_setting.conversion_tracking_status FROM customer' },
+      { headers }
+    );
+    const status = response.data.results?.[0]?.customer?.conversionTrackingSetting?.conversionTrackingStatus;
+    if (!status) return null;
+    return !['NOT_CONVERSION_TRACKED', 'UNSPECIFIED', 'UNKNOWN'].includes(status);
+  } catch (err) {
+    console.error('[googleCampaignBuilder] conversion tracking check failed, not blocking on it:', extractGoogleAdsErrorMessage(err));
+    return null;
+  }
+};
+
+// Performance Max approval, in two deliberately different phases.
+//
+// PREPARATION (token, targeting, conversion tracking, fetching and
+// converting every image) happens first and changes nothing on Google. A
+// failure here - an image too small, no conversion tracking - is something
+// the person can fix, so it must NOT burn the draft; it's reported and the
+// draft stays approvable.
+//
+// CREATION is a single all-or-nothing request (see
+// buildPerformanceMaxOperations), so if it fails nothing exists on the
+// account. Unlike the stage-by-stage Search flow there is nothing stranded
+// to account for, so the draft is left retryable too, with the real error
+// recorded - never marked failed over objects that were never created.
+const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => {
+  const assetGroup = draft.assetGroups?.[0];
+  if (!assetGroup) throw new AppError('This Performance Max draft has no asset group to create. Reject it and generate a new one.', 400, 'VALIDATION_ERROR');
+  const customerId = draft.adAccount.googleCustomerId;
+
+  let headers;
+  let geoTargetConstant;
+  let languageConstant = null;
+  let biddingFields = null;
+  let images;
+  try {
+    const accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken));
+    headers = googleHeaders(accessToken);
+
+    const organization = await Organization.findByPk(organizationId);
+    if (!organization?.country) {
+      throw new AppError('This organization has no country set - approving would create a real campaign with no location targeting, which Google defaults to serving worldwide. Add a country under Brand Setup first.', 400, 'VALIDATION_ERROR');
+    }
+    geoTargetConstant = await resolveGeoTargetConstant(headers, organization.country);
+    if (!geoTargetConstant) {
+      throw new AppError(`Could not resolve a real Google geo-target for country "${organization.country}" - approving would create a real campaign with no location targeting. Check this organization's country under Brand Setup.`, 400, 'VALIDATION_ERROR');
+    }
+
+    if ((await getConversionTrackingState(headers, customerId)) === false) {
+      throw new AppError('Performance Max optimizes toward conversions, but this Google Ads account has no conversion tracking set up. Set up conversion tracking in Google Ads first, or build a Search campaign instead.', 400, 'VALIDATION_ERROR');
+    }
+
+    // Re-checks the reviewed strategy's prerequisites before anything is created (see resolveCampaignBidding).
+    biddingFields = await resolveCampaignBidding({ draft, headers, customerId });
+
+    try {
+      languageConstant = await resolveLanguageConstant(headers, customerId, draft.language || 'en');
+    } catch (err) {
+      // Non-critical, same reasoning as the Search flow: a campaign without an explicit language criterion still runs.
+      console.error('[googleCampaignBuilder] language resolution failed, continuing without it:', extractGoogleAdsErrorMessage(err));
+    }
+
+    const ids = [...assetGroup.landscapeCreativeIds, ...assetGroup.squareCreativeIds];
+    const creatives = await Creative.findAll({ where: { id: ids, organizationId, status: 'completed' } });
+    const urlsFor = (idList) => idList.map((id) => creatives.find((c) => c.id === id)?.imageUrl).filter(Boolean);
+    images = await prepareAllImages({
+      landscapeUrls: urlsFor(assetGroup.landscapeCreativeIds),
+      squareUrls: urlsFor(assetGroup.squareCreativeIds),
+      // The column is named logoUrl but holds the private storage KEY
+      // snapshotted from the brand profile - read through storage, never
+      // fetched as a URL.
+      logoKey: assetGroup.logoUrl,
+    });
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    const message = extractGoogleAdsErrorMessage(err);
+    console.error(`[googleCampaignBuilder] Performance Max preparation failed for draft ${draft.id}:`, message);
+    if (isGoogleRevokedTokenError(err)) await draft.adAccount.update({ status: 'revoked' });
+    throw new AppError(`Could not prepare this Performance Max campaign: ${message.replace(/\.+$/, '')}. Nothing was created on your Google Ads account - you can try again.`, 502, 'GOOGLE_API_ERROR');
+  }
+
+  const toGoogleDate = (d) => new Date(d).toISOString().slice(0, 10);
+  const { operations } = buildPerformanceMaxOperations({
+    customerId,
+    draft,
+    assetGroup,
+    budgetMicros: Math.round(Number(draft.dailyBudget) * MICROS_PER_UNIT),
+    startDate: toGoogleDate(Date.now()),
+    endDate: toGoogleDate(draft.endDate),
+    geoTargetConstant,
+    languageConstant,
+    images,
+    bidding: biddingFields,
+  });
+
+  let created;
+  try {
+    const response = await axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/googleAds:mutate`, { mutateOperations: operations }, { headers, maxBodyLength: Infinity });
+    created = parseMutateResults(response.data);
+  } catch (err) {
+    const message = extractGoogleAdsErrorMessage(err);
+    console.error(`[googleCampaignBuilder] Performance Max creation failed for draft ${draft.id}:`, message);
+    await draft.update({ errorMessage: message });
+    if (isGoogleRevokedTokenError(err)) await draft.adAccount.update({ status: 'revoked' });
+    throw new AppError(`Google rejected this Performance Max campaign: ${message.replace(/\.+$/, '')}. Google applies it as one all-or-nothing request, so nothing was created on your account - you can fix the issue and approve again, or reject this draft.`, 502, 'GOOGLE_API_ERROR');
+  }
+
+  await draft.update({ googleBudgetId: created.budget, googleCampaignId: created.campaign, status: 'approved', approvedByUserId: userId, approvedAt: new Date(), errorMessage: null });
+  // Search themes go in their own request AFTER the campaign exists, with per-theme failure handling: a
+  // policy rejection of one optional hint must never undo - or fail - an otherwise-valid campaign.
+  const signalsStatus = assetGroup.searchThemes?.length
+    ? await applySearchThemes({
+        post: (body) => axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/googleAds:mutate`, body, { headers }).then((r) => r.data),
+        describeError: extractGoogleAdsErrorMessage,
+        assetGroupResourceName: created.assetGroup,
+        themes: assetGroup.searchThemes,
+      })
+    : null;
+  await assetGroup.update({ googleAssetGroupId: created.assetGroup, signalsStatus });
+};
+
 const approveDraftInternal = async (organizationId, userId, draftId) => {
   await assertMembership(organizationId, userId, OWNER_ROLE);
   const draft = await GoogleCampaignDraft.findOne({
@@ -431,12 +915,32 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     include: [
       { model: GoogleAdAccount.unscoped(), as: 'adAccount' },
       { model: GoogleCampaignDraftAdGroup, as: 'adGroups', include: [{ model: GoogleCampaignDraftAd, as: 'ads' }] },
+      { model: GoogleCampaignDraftAssetGroup, as: 'assetGroups' },
     ],
   });
   if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
   if (draft.status !== 'draft') throw new AppError('This draft has already been processed.', 400, 'VALIDATION_ERROR');
 
+  // Checked BEFORE the creation try/catch below, which marks a draft
+  // permanently failed on any error - a missing declaration is something to
+  // fix, not a reason to destroy the draft. Only reachable for a draft
+  // created before the declaration existed: the app never answers this legal
+  // self-declaration on the advertiser's behalf.
+  if (typeof draft.containsEuPoliticalAdvertising !== 'boolean') {
+    throw new AppError('This draft was created before Google required an EU political advertising declaration, and has none on record. Reject it and generate a new draft, which will ask you to answer it.', 400, 'VALIDATION_ERROR');
+  }
+
+  if (draft.advertisingChannelType === 'PERFORMANCE_MAX') {
+    await approvePerformanceMaxDraft({ organizationId, userId, draft });
+    return getDraft(organizationId, userId, draft.id);
+  }
+
   const customerId = draft.adAccount.googleCustomerId;
+
+  // Flips to true the moment the first real object is about to be created on Google's side. Everything before that
+  // (access, targeting, the budget sanity check, the bidding re-check) is PREPARATION: a refusal there created nothing,
+  // so it must not be reported as a half-finished creation or burn the draft - see the catch below.
+  let createdOnGoogle = false;
 
   try {
     const accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken));
@@ -485,7 +989,12 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       console.error('[googleCampaignBuilder] budget sanity check failed, continuing without it:', extractGoogleAdsErrorMessage(err));
     }
 
+    // Settled HERE, before anything exists on Google's side: it can refuse (the account's conversion setup may have
+    // changed since the draft was written), and a refusal after the budget was created would strand that budget.
+    const biddingStrategy = await resolveCampaignBidding({ draft, headers, customerId });
+
     // 1. Budget, referenced by the campaign next.
+    createdOnGoogle = true; // set BEFORE the call: if it fails mid-flight the budget may still exist
     const budgetResponse = await axios.post(
       `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignBudgets:mutate`,
       {
@@ -519,8 +1028,6 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     const startDate = toGoogleDate(Date.now());
     const endDate = toGoogleDate(draft.endDate);
 
-    const biddingStrategy = await resolveBiddingStrategy(headers, customerId);
-
     // 2. Campaign, created PAUSED - never enabled automatically.
     const campaignResponse = await axios.post(
       `${GOOGLE_ADS_BASE}/customers/${customerId}/campaigns:mutate`,
@@ -533,6 +1040,12 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
               advertisingChannelType: draft.advertisingChannelType,
               campaignBudget: budgetResourceName,
               ...biddingStrategy,
+              // Required by Google on every API-created campaign (creation
+              // fails with FieldError.REQUIRED without it). The advertiser's
+              // own answer, stored on the draft - never assumed.
+              containsEuPoliticalAdvertising: draft.containsEuPoliticalAdvertising
+                ? 'CONTAINS_EU_POLITICAL_ADVERTISING'
+                : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
               startDate,
               endDate,
               // Explicit rather than left to an undocumented default.
@@ -591,24 +1104,13 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       }
     }
 
-    // Real language targeting - closes gap #12. Non-critical by design,
-    // same reasoning as negative keywords: a campaign without an
-    // explicit language criterion still runs, this is an important
-    // refinement for multi-lingual markets, not a hard requirement like
-    // geo-targeting, so a resolution failure shouldn't block an
-    // otherwise-successful approval.
-    try {
-      const languageResourceName = await resolveLanguageConstant(headers, customerId, draft.language || 'en');
-      if (languageResourceName) {
-        await axios.post(
-          `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignCriteria:mutate`,
-          { operations: [{ create: { campaign: campaignResourceName, language: { languageConstant: languageResourceName } } }] },
-          { headers }
-        );
-      }
-    } catch (err) {
-      console.error(`[googleCampaignBuilder] applying language targeting failed, continuing without it:`, extractGoogleAdsErrorMessage(err));
-    }
+    // No language criterion on Search campaigns. Google removed manual language
+    // targeting from Search and AI Max for Search in September 2026 (ads now match
+    // users by the language of the ad copy and landing page): adding
+    // CampaignCriterion.language to a Search campaign fails with
+    // ContextError.OPERATION_NOT_PERMITTED_FOR_CONTEXT. This step used to run here as
+    // a non-fatal refinement; it would now just make one doomed call per approval.
+    // Performance Max is unaffected - it still applies language to its other channels.
 
     // Real ad assets (callouts, structured snippet) - closes the gap
     // where campaigns had no extensions at all, despite them being a
@@ -757,6 +1259,16 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     await draft.update({ status: 'approved', approvedByUserId: userId, approvedAt: new Date() });
     return getDraft(organizationId, userId, draft.id);
   } catch (err) {
+    // Nothing exists on Google yet: this was a preparation refusal or failure. The draft stays approvable/retryable
+    // and the message says what actually happened (Performance Max has always behaved this way). Before this, such a
+    // refusal was reported as "failed partway through ... objects were kept" and the draft was marked failed - both false.
+    if (!createdOnGoogle) {
+      if (err instanceof AppError) throw err;
+      const message = extractGoogleAdsErrorMessage(err);
+      console.error(`[googleCampaignBuilder] preparation failed for draft ${draft.id}:`, message);
+      if (isGoogleRevokedTokenError(err)) await draft.adAccount.update({ status: 'revoked' });
+      throw new AppError(`Could not prepare this campaign: ${message.replace(/\.+$/, '')}. Nothing was created on your Google Ads account - you can try again.`, 502, 'GOOGLE_API_ERROR');
+    }
     // Real Google IDs already created (budget, campaign, any completed ad
     // groups) are kept on the draft rows exactly as they were set above -
     // never discarded, so what actually exists on Google stays visible
@@ -780,6 +1292,6 @@ const approveDraft = async (organizationId, userId, draftId) => {
   return runIdempotent(`google-campaign-approve-${organizationId}-${draftId}`, () => approveDraftInternal(organizationId, userId, draftId));
 };
 
-module.exports = { generateDraft, listDrafts, getDraft, rejectDraft, approveDraft };
+module.exports = { generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives };
 
 

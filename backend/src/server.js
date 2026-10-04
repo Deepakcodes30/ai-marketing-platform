@@ -17,6 +17,7 @@ const start = async () => {
     app.listen(env.port, () => {
       console.log(`Server running on port ${env.port} [${env.nodeEnv}]`);
       console.log(describeSandbox());
+      console.log(`Google Ads API: ${env.google.adsApiVersion}${env.google.adsDeveloperToken ? ' (developer-token header configured - optional since 2026-09-09)' : ''}`);
     });
 
     startAutoPublishScheduler();

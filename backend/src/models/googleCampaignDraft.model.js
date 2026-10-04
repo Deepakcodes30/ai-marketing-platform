@@ -15,6 +15,15 @@ module.exports = (sequelize, DataTypes) => {
       negativeKeywords: { type: DataTypes.JSON, allowNull: true, field: 'negative_keywords' },
       assets: { type: DataTypes.JSON, allowNull: true },
       language: { type: DataTypes.STRING, allowNull: true },
+      // null = never answered (a draft from before this existed). The
+      // advertiser's own legal self-declaration to Google; never guessed.
+      containsEuPoliticalAdvertising: { type: DataTypes.BOOLEAN, allowNull: true, field: 'contains_eu_political_advertising' },
+      // Performance Max only - see the migration for why this defaults true.
+      businessGoal: { type: DataTypes.STRING(20), allowNull: true, field: 'business_goal' },
+      bidding: { type: DataTypes.JSON, allowNull: true },
+      biddingFocus: { type: DataTypes.STRING(30), allowNull: false, defaultValue: 'CONVERSIONS', field: 'bidding_focus' },
+      budgetAdvisory: { type: DataTypes.JSON, allowNull: true, field: 'budget_advisory' },
+      urlExpansionOptOut: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true, field: 'url_expansion_opt_out' },
       status: { type: DataTypes.ENUM('draft', 'approved', 'failed'), allowNull: false, defaultValue: 'draft' },
       approvedByUserId: { type: DataTypes.INTEGER, allowNull: true, field: 'approved_by_user_id' },
       approvedAt: { type: DataTypes.DATE, allowNull: true, field: 'approved_at' },

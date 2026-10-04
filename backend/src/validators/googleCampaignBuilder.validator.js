@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const { GOALS, STRATEGIES } = require('../services/googleBidding.service');
 
 const generateDraftSchema = Joi.object({
   adAccountId: Joi.number().integer().required(),
@@ -24,6 +25,41 @@ const generateDraftSchema = Joi.object({
   // but this is a genuine, meaningful choice for multi-lingual markets,
   // not a silent, unconfigurable default.
   language: Joi.string().lowercase().min(2).max(5).default('en'),
+  // SEARCH or PERFORMANCE_MAX. Optional: defaults to the chosen plan's
+  // recommendation, or SEARCH when there is no plan.
+  campaignType: Joi.string().valid('SEARCH', 'PERFORMANCE_MAX'),
+  // The advertiser's own EU political advertising self-declaration - Google
+  // requires an answer on every API-created campaign (creation fails with
+  // FieldError.REQUIRED without one). Deliberately REQUIRED with no default:
+  // a legal statement only the advertiser can make, never assumed.
+  containsEuPoliticalAdvertising: Joi.boolean().required(),
+  // Performance Max only: allow Google to send traffic to pages other than
+  // the final URL. Defaults to false - spend goes to the reviewed page.
+  allowUrlExpansion: Joi.boolean().default(false),
+  // What this campaign is trying to achieve. REQUIRED with no default: the bidding strategy is chosen from it,
+  // and guessing a goal means guessing what the money is for.
+  businessGoal: Joi.string().valid(...Object.keys(GOALS)).required(),
+  // Optional explicit strategy. Left out, the platform chooses from the goal and the account's real data. Given,
+  // it is validated against the same hard prerequisites - never silently replaced.
+  biddingStrategy: Joi.string().valid(...Object.keys(STRATEGIES)),
+  // Performance Max only. The creatives to use for the landscape (16:9, cropped to 1.91:1) and square (1:1)
+  // slots. Leave out and the newest creatives are used by default - and the draft says so.
+  landscapeCreativeIds: Joi.array().items(Joi.number().integer().positive()).max(5),
+  squareCreativeIds: Joi.array().items(Joi.number().integer().positive()).max(5),
+  // Performance Max only. Optional search themes to suggest to Google (hints about likely buyers, never
+  // targeting); the AI proposes some too. Cleaned and capped server-side.
+  searchThemes: Joi.array().items(Joi.string().max(160)).max(50),
 });
 
-module.exports = { generateDraftSchema };
+// Editing a Performance Max asset group before approval. Everything is optional; whatever is given is
+// re-validated against Google's real limits exactly as generated content is.
+const updateAssetGroupSchema = Joi.object({
+  landscapeCreativeIds: Joi.array().items(Joi.number().integer().positive()).min(1).max(5),
+  squareCreativeIds: Joi.array().items(Joi.number().integer().positive()).min(1).max(5),
+  headlines: Joi.array().items(Joi.string().max(200)).max(30),
+  longHeadlines: Joi.array().items(Joi.string().max(300)).max(15),
+  descriptions: Joi.array().items(Joi.string().max(300)).max(15),
+  searchThemes: Joi.array().items(Joi.string().max(160)).max(50),
+}).min(1);
+
+module.exports = { generateDraftSchema, updateAssetGroupSchema };

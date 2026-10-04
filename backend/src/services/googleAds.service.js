@@ -6,8 +6,11 @@ const {
   GoogleAdGroup,
   GoogleAd,
   GoogleAdInsight,
+  GoogleAssetGroup,
 } = require('../models');
+const { syncAssetGroupsForCampaign } = require('./googleAssetGroupSync.service');
 const { assertMembership } = require('./organizationAccess.service');
+const { googleAdsHeaders } = require('../utils/googleAdsHeaders.util');
 const { isGoogleRevokedTokenError } = require('../utils/googleErrors.util');
 const { encrypt, decrypt } = require('../utils/tokenEncryption.util');
 const { signState, verifyState } = require('../utils/oauthState.util'); // shared with Meta - genuinely provider-agnostic
@@ -70,11 +73,7 @@ const getAccessToken = async (refreshToken) => {
   return response.data.access_token;
 };
 
-const authHeaders = (accessToken) => ({
-  Authorization: `Bearer ${accessToken}`,
-  'developer-token': env.google.adsDeveloperToken,
-  'Content-Type': 'application/json',
-});
+const authHeaders = googleAdsHeaders;
 
 const handleCallback = async (code, state) => {
   const { organizationId, userId } = await verifyState(state);
@@ -200,6 +199,21 @@ const syncAdAccount = async (account) => {
     });
     campaignCount++;
 
+    // Performance Max has no ad groups or ads, so everything below this block finds nothing for it. Its
+    // reporting lives at the asset group - non-fatal, like the insights fetch: a failure here must not stop
+    // the rest of the account from syncing.
+    if (c.advertisingChannelType === 'PERFORMANCE_MAX') {
+      try {
+        await syncAssetGroupsForCampaign({
+          post: (body) => axios.post(`${ADS_API_BASE}/customers/${account.googleCustomerId}/googleAds:search`, body, { headers }).then((r) => r.data),
+          organizationId: account.organizationId,
+          campaign,
+        });
+      } catch (err) {
+        console.error(`[googleAds] asset group sync failed for campaign ${c.id}:`, err.response?.data || err.message);
+      }
+    }
+
     const adGroupsResponse = await axios.post(
       `${ADS_API_BASE}/customers/${account.googleCustomerId}/googleAds:search`,
       { query: `SELECT ad_group.id, ad_group.name, ad_group.status FROM ad_group WHERE campaign.id = ${c.id} AND ad_group.status != 'REMOVED'` },
@@ -307,6 +321,7 @@ const listCampaigns = async (organizationId, userId) => {
     include: [
       { model: GoogleAdAccount, as: 'adAccount', attributes: ['id', 'name', 'currencyCode'] },
       { model: GoogleAdInsight, as: 'insights', separate: true, order: [['syncedAt', 'DESC']], limit: 1 },
+      { model: GoogleAssetGroup, as: 'assetGroups', separate: true, order: [['spend', 'DESC']] },
     ],
     order: [['createdAt', 'DESC']],
   });

@@ -27,4 +27,14 @@ const approve = catchAsync(async (req, res) => {
   return success(res, { draft });
 });
 
-module.exports = { generate, list, getOne, reject, approve };
+const updateAssetGroup = catchAsync(async (req, res) => {
+  const draft = await service.updateAssetGroup(req.params.organizationId, req.user.id, req.params.assetGroupId, req.body);
+  return success(res, { draft });
+});
+
+const eligibleCreatives = catchAsync(async (req, res) => {
+  const creatives = await service.listEligibleCreatives(req.params.organizationId, req.user.id);
+  return success(res, creatives);
+});
+
+module.exports = { generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives };

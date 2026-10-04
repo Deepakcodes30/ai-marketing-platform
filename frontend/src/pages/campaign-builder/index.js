@@ -27,6 +27,8 @@ import {
   useGenerateGoogleCampaignDraftMutation,
   useRejectGoogleCampaignDraftMutation,
   useApproveGoogleCampaignDraftMutation,
+  useGetEligibleGoogleCreativesQuery,
+  useUpdateGoogleAssetGroupMutation,
 } from '../../store/api/googleCampaignBuilderApi';
 import AppLayout from '../../components/layout/AppLayout';
 import PlatformTabs from '../../components/common/PlatformTabs';
@@ -774,6 +776,183 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   );
 }
 
+const BIDDING_LABELS = { MAXIMIZE_CLICKS: 'Maximize Clicks', MAXIMIZE_CONVERSIONS: 'Maximize Conversions', MAXIMIZE_CONVERSION_VALUE: 'Maximize Conversion Value' };
+const GOAL_LABELS = { TRAFFIC: 'Traffic', LEADS: 'Leads', SALES: 'Sales', REVENUE: 'Revenue', PROFIT: 'Profit' };
+
+// The bidding decision the platform made from the goal and this account's real data - shown with its reasoning so the
+// strategy is reviewed like everything else on the draft, not hidden behind a default.
+function BiddingPanel({ bidding, currency }) {
+  if (!bidding?.strategy) return null;
+  const target = bidding.target;
+  const sig = bidding.signals;
+  return (
+    <div className="mb-3 rounded-lg bg-gray-50 p-3 text-xs">
+      <p className="font-medium text-ink-900">
+        Bidding: {BIDDING_LABELS[bidding.strategy]}
+        {target?.type === 'CPA' && ` · target cost per conversion ${(target.micros / 1e6).toFixed(2)} ${currency}`}
+        {target?.type === 'ROAS' && ` · target return ${target.value}x`}
+        <span className="ml-2 font-normal text-gray-500">for the goal &ldquo;{GOAL_LABELS[bidding.goal] || bidding.goal}&rdquo;</span>
+      </p>
+      {bidding.overridden && <p className="mt-1 text-gray-500">You chose this strategy yourself.</p>}
+      {bidding.degraded && <p className="mt-1 text-amber-700">Bidding for clicks for now - this account can&apos;t optimize for the goal yet.</p>}
+      {bidding.rationale?.length > 0 && (
+        <ul className="mt-1 list-disc pl-4 text-gray-600">
+          {bidding.rationale.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+      )}
+      {bidding.warnings?.length > 0 && (
+        <ul className="mt-2 list-disc rounded-lg bg-amber-50 p-2 pl-6 text-amber-700">
+          {bidding.warnings.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+      )}
+      {sig && (
+        <p className="mt-2 text-[11px] text-gray-400">
+          Based on this account&apos;s last 30 days: {sig.conversionsLast30Days} conversions, {sig.spendLast30Days} {currency} spend
+          {sig.averageCpa != null && `, ${sig.averageCpa} ${currency} per conversion`}
+          {sig.returnOnAdSpend != null && `, ${sig.returnOnAdSpend}x return`}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// A grid of this workspace's own creatives to choose from. Nothing is pre-selected on a form: a person
+// picks the images that represent their business, they are not silently chosen for them.
+function ImageChoiceGrid({ label, options, selected, onToggle, max = 5 }) {
+  return (
+    <div className="mt-2">
+      <p className="text-xs font-medium text-gray-500">
+        {label} - {selected.length}/{max} chosen
+      </p>
+      {options.length === 0 ? (
+        <p className="mt-1 text-xs text-danger-500">None yet - create one in Creative Studio first.</p>
+      ) : (
+        <div className="mt-1 flex flex-wrap gap-2">
+          {options.map((c) => {
+            const on = selected.includes(c.id);
+            return (
+              <button
+                type="button"
+                key={c.id}
+                onClick={() => onToggle(c.id)}
+                aria-pressed={on}
+                className={`overflow-hidden rounded-lg border-2 ${on ? 'border-primary-600' : 'border-transparent opacity-70 hover:opacity-100'}`}
+              >
+                <img src={c.imageUrl} alt="" className="h-16 w-16 object-cover" />
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {options.length > 0 && (
+        <button type="button" className="mt-1 text-xs text-primary-600" onClick={() => options.slice(0, 3).forEach((c) => !selected.includes(c.id) && onToggle(c.id))}>
+          Choose the newest 3
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Editing a Performance Max draft before it is approved: images, copy, search themes. Every save is
+// re-checked against Google's real limits by the server, so a rejected edit explains exactly why.
+function PmaxAssetEditor({ group, organizationId, onDone }) {
+  const { data } = useGetEligibleGoogleCreativesQuery(organizationId, { skip: !organizationId });
+  const [save, { isLoading, error }] = useUpdateGoogleAssetGroupMutation();
+  const [landscape, setLandscape] = useState(group.landscapeCreativeIds || []);
+  const [square, setSquare] = useState(group.squareCreativeIds || []);
+  const [headlines, setHeadlines] = useState((group.headlines || []).join('\n'));
+  const [longHeadlines, setLongHeadlines] = useState((group.longHeadlines || []).join('\n'));
+  const [descriptions, setDescriptions] = useState((group.descriptions || []).join('\n'));
+  const [themes, setThemes] = useState((group.searchThemes || []).join('\n'));
+  const lines = (text) => text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const toggle = (setter) => (id) => setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= 5 ? prev : [...prev, id]));
+  const handleSave = async () => {
+    const result = await save({
+      organizationId,
+      assetGroupId: group.id,
+      landscapeCreativeIds: landscape,
+      squareCreativeIds: square,
+      headlines: lines(headlines),
+      longHeadlines: lines(longHeadlines),
+      descriptions: lines(descriptions),
+      searchThemes: lines(themes),
+    });
+    if (result.data) onDone();
+  };
+  const area = 'mt-1 w-full rounded-lg border border-gray-200 p-2 text-sm text-ink-900';
+  return (
+    <div className="rounded-lg border border-gray-200 bg-white p-3">
+      <ImageChoiceGrid label="Landscape images (16:9, cropped to 1.91:1)" options={data?.landscape || []} selected={landscape} onToggle={toggle(setLandscape)} />
+      <ImageChoiceGrid label="Square images (1:1)" options={data?.square || []} selected={square} onToggle={toggle(setSquare)} />
+      <label className="mt-3 block text-xs font-medium text-gray-500">
+        Headlines - one per line (3 to 15, each 30 characters or fewer, at least one 15 or fewer)
+        <textarea className={area} rows={4} value={headlines} onChange={(e) => setHeadlines(e.target.value)} />
+      </label>
+      <label className="mt-2 block text-xs font-medium text-gray-500">
+        Long headlines - one per line (1 to 5, each 90 characters or fewer)
+        <textarea className={area} rows={2} value={longHeadlines} onChange={(e) => setLongHeadlines(e.target.value)} />
+      </label>
+      <label className="mt-2 block text-xs font-medium text-gray-500">
+        Descriptions - one per line (2 to 5, each 90 characters or fewer, at least one 60 or fewer)
+        <textarea className={area} rows={3} value={descriptions} onChange={(e) => setDescriptions(e.target.value)} />
+      </label>
+      <label className="mt-2 block text-xs font-medium text-gray-500">
+        Search themes - one per line (hints about likely buyers, not targeting)
+        <textarea className={area} rows={3} value={themes} onChange={(e) => setThemes(e.target.value)} />
+      </label>
+      <FormError message={error?.data?.message} />
+      <div className="mt-2 flex gap-2">
+        <Button type="button" isLoading={isLoading} disabled={landscape.length === 0 || square.length === 0} onClick={handleSave}>
+          Save changes
+        </Button>
+        <button type="button" className="text-xs text-gray-500" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PmaxAssetGroupExtras({ draft, group, organizationId }) {
+  const [editing, setEditing] = useState(false);
+  const editable = draft.status === 'draft';
+  const themes = group.searchThemes || [];
+  const signals = group.signalsStatus;
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      {editable && group.imagesAutoSelected && (
+        <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
+          Nobody chose these images - the newest creatives were used by default. Check them, or choose your own with Edit assets.
+        </p>
+      )}
+      {themes.length > 0 && <p className="text-xs text-gray-500">Search themes (hints to Google, not targeting): {themes.join(', ')}</p>}
+      {signals && (
+        <div className={`text-xs ${signals.message ? 'text-amber-700' : 'text-emerald-600'}`}>
+          <p>{signals.message || `All ${signals.applied} search themes were accepted by Google.`}</p>
+          {signals.failed?.map((f, i) => (
+            <p key={i}>
+              Not accepted: {f.text ? `"${f.text}" - ` : ''}
+              {f.reason}
+            </p>
+          ))}
+        </div>
+      )}
+      {editable &&
+        (editing ? (
+          <PmaxAssetEditor group={group} organizationId={organizationId} onDone={() => setEditing(false)} />
+        ) : (
+          <button type="button" className="w-fit text-xs font-medium text-primary-600" onClick={() => setEditing(true)}>
+            Edit assets
+          </button>
+        ))}
+    </div>
+  );
+}
+
 function GoogleDraftCard({ draft, organizationId }) {
   const [reject, { isLoading: rejecting }] = useRejectGoogleCampaignDraftMutation();
   const [approve, { isLoading: approving, error: approveError }] = useApproveGoogleCampaignDraftMutation();
@@ -786,8 +965,15 @@ function GoogleDraftCard({ draft, organizationId }) {
         <div>
           <p className="font-medium text-ink-900">{draft.name}</p>
           <p className="text-xs text-gray-400">
-            {draft.advertisingChannelType} · {draft.dailyBudget} {draft.currency}/day · {draft.adAccount?.name} · runs until {draft.endDate}
+            {draft.advertisingChannelType === 'PERFORMANCE_MAX' ? 'Performance Max' : 'Search'} · {draft.dailyBudget} {draft.currency}/day · {draft.adAccount?.name} · runs until {draft.endDate}
             {draft.language && draft.language !== 'en' && <> · {LANGUAGE_NAMES[draft.language] || draft.language}</>}
+            {draft.containsEuPoliticalAdvertising === true && <> · declared: EU political advertising</>}
+            {draft.advertisingChannelType === 'PERFORMANCE_MAX' && <> · {draft.urlExpansionOptOut ? 'ads go only to the landing page' : 'Google may use other pages'}</>}
+            {draft.bidding?.strategy ? (
+              <> · bids: {BIDDING_LABELS[draft.bidding.strategy]}</>
+            ) : (
+              draft.advertisingChannelType === 'PERFORMANCE_MAX' && <> · bids for {draft.biddingFocus === 'CONVERSION_VALUE' ? 'conversion value' : 'conversions'}</>
+            )}
           </p>
         </div>
         <span
@@ -799,6 +985,14 @@ function GoogleDraftCard({ draft, organizationId }) {
         </span>
       </div>
 
+      <BiddingPanel bidding={draft.bidding} currency={draft.currency} />
+      {draft.budgetAdvisory && (
+        <p className={`mb-3 rounded-lg p-3 text-xs ${draft.budgetAdvisory.status === 'low' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
+          {draft.budgetAdvisory.status === 'low'
+            ? `Google recommends a daily budget of at least 3x your cost per conversion. Based on ${draft.budgetAdvisory.basis} (${draft.budgetAdvisory.averageCpa} ${draft.budgetAdvisory.currency} from ${draft.budgetAdvisory.conversionsConsidered} conversions), that is about ${draft.budgetAdvisory.recommendedDailyBudget} ${draft.budgetAdvisory.currency}/day. At ${draft.budgetAdvisory.dailyBudget} ${draft.budgetAdvisory.currency}/day this campaign may ramp up slowly and get fewer conversions. This is a recommendation, not a limit.`
+            : `This daily budget meets Google's guidance of at least 3x your cost per conversion (${draft.budgetAdvisory.averageCpa} ${draft.budgetAdvisory.currency} average over the last 30 days).`}
+        </p>
+      )}
       {(draft.negativeKeywords?.length > 0 || draft.assets?.callouts?.length > 0 || draft.assets?.structuredSnippet) && (
         <div className="mb-3 flex flex-col gap-1 rounded-lg bg-gray-50 p-3 text-xs text-gray-500">
           {draft.negativeKeywords?.length > 0 && <p>Negative keywords: {draft.negativeKeywords.join(', ')}</p>}
@@ -810,6 +1004,33 @@ function GoogleDraftCard({ draft, organizationId }) {
           )}
         </div>
       )}
+
+      {draft.assetGroups?.map((group) => (
+        <div key={group.id} className="mt-3 rounded-lg bg-gray-50 p-3">
+          <p className="text-sm font-medium text-ink-900">{group.name}</p>
+          <p className="mt-1 text-xs text-gray-500">Business name: {group.businessName} · Landing page: {group.finalUrl}</p>
+          <div className="mt-2 rounded-lg bg-white p-2">
+            <p className="text-xs font-medium text-gray-500">Headlines ({group.headlines.length})</p>
+            <p className="text-sm text-ink-900">{group.headlines.join(' / ')}</p>
+            <p className="mt-1 text-xs font-medium text-gray-500">Long headlines ({group.longHeadlines.length})</p>
+            <p className="text-sm text-ink-900">{group.longHeadlines.join(' / ')}</p>
+            <p className="mt-1 text-xs font-medium text-gray-500">Descriptions ({group.descriptions.length})</p>
+            <p className="text-sm text-gray-700">{group.descriptions.join(' / ')}</p>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {[...(group.landscapeImages || []), ...(group.squareImages || [])].map((img) =>
+              img.url ? <img key={img.id} src={img.url} alt="" className="h-14 w-14 rounded-lg object-cover" /> : null
+            )}
+            {/* logoUrl is a private storage key no <img> can load; the API sends a short-lived signed URL as logoDisplayUrl */}
+            {group.logoDisplayUrl && <img src={group.logoDisplayUrl} alt="Logo" className="h-14 w-14 rounded-lg bg-white object-contain p-1" />}
+          </div>
+          <p className="mt-1 text-xs text-gray-400">
+            Landscape images are cropped to 1.91:1 and the logo is padded to a square when sent to Google.
+          </p>
+          <PmaxAssetGroupExtras draft={draft} group={group} organizationId={organizationId} />
+          {group.googleAssetGroupId && <p className="mt-1 text-xs text-emerald-600">Real Google asset group: {group.googleAssetGroupId}</p>}
+        </div>
+      ))}
 
       {draft.adGroups?.map((adGroup) => (
         <div key={adGroup.id} className="mt-3 rounded-lg bg-gray-50 p-3">
@@ -835,6 +1056,12 @@ function GoogleDraftCard({ draft, organizationId }) {
         </div>
       ))}
 
+      {draft.status === 'draft' && draft.containsEuPoliticalAdvertising == null && (
+        <p className="mt-3 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
+          This draft predates Google's required EU political advertising declaration and can't be approved. Reject it and generate a new one.
+        </p>
+      )}
+
       {draft.errorMessage && <p className="mt-3 text-xs text-danger-500">{draft.errorMessage}</p>}
       <FormError message={approveError?.data?.message} />
 
@@ -851,8 +1078,8 @@ function GoogleDraftCard({ draft, organizationId }) {
           <button
             type="button"
             onClick={() => approve({ organizationId, draftId: draft.id })}
-            disabled={approving}
-            className="rounded-lg bg-primary-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-600"
+            disabled={approving || draft.containsEuPoliticalAdvertising == null}
+            className="rounded-lg bg-primary-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {approving ? 'Creating on Google…' : 'Approve & create (paused)'}
           </button>
@@ -863,10 +1090,10 @@ function GoogleDraftCard({ draft, organizationId }) {
 }
 
 // Genuinely separate from the Meta section above, not threaded through
-// its ad-set/creative-picker complexity - Google's Search-only flow is
-// simpler (keywords instead of audiences, no visual creative selection)
-// and deserves its own clear, self-contained UI rather than overloading
-// Meta's more complex one.
+// its ad-set/creative-picker complexity - Google's flow is different in
+// kind (Search is keyword-based; Performance Max is an asset group of copy
+// and images with no keywords or ad sets) and deserves its own clear,
+// self-contained UI rather than overloading Meta's more complex one.
 function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const [adAccountId, setAdAccountId] = useState('');
   const [campaignPlanId, setCampaignPlanId] = useState('');
@@ -877,9 +1104,28 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   const minEndDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const [endDate, setEndDate] = useState(defaultEndDate);
   const [language, setLanguage] = useState('en');
+  // '' means "follow the chosen plan's recommendation (or Search)"; an
+  // explicit pick overrides it.
+  const [campaignType, setCampaignType] = useState('');
+  // Deliberately starts unanswered and is cleared after every submission:
+  // Google requires the advertiser's own EU political advertising
+  // self-declaration on every campaign, and it must never be defaulted.
+  const [euDeclaration, setEuDeclaration] = useState('');
+  const [allowUrlExpansion, setAllowUrlExpansion] = useState(false);
+  // Performance Max only. Bidding is a choice (only the advertiser knows whether their conversions carry
+  // real values); the images are chosen, never defaulted, on this form.
+  // What the campaign is trying to achieve. REQUIRED and deliberately unanswered at first: the bidding strategy is chosen
+  // from it (plus the account's real conversion data), so it must never be guessed.
+  const [businessGoal, setBusinessGoal] = useState('');
+  const [biddingStrategy, setBiddingStrategy] = useState(''); // '' = let the platform decide
+  const [landscapeIds, setLandscapeIds] = useState([]);
+  const [squareIds, setSquareIds] = useState([]);
+  const [themesText, setThemesText] = useState('');
+  const toggleId = (setter) => (id) => setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= 5 ? prev : [...prev, id]));
 
   const { data: draftsData, isLoading: draftsLoading } = useGetGoogleCampaignDraftsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: accountsData } = useGetGoogleAdAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const { data: eligibleCreatives } = useGetEligibleGoogleCreativesQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: plansData } = useGetGoogleCampaignPlansQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: googleDnaData } = useGetGoogleAdDnaReportsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const [generate, { isLoading: generating, error: generateError }] = useGenerateGoogleCampaignDraftMutation();
@@ -894,7 +1140,41 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
 
   const drafts = draftsData?.drafts || [];
   const accounts = (accountsData?.adAccounts || []).filter((a) => a.status === 'connected');
-  const plans = (plansData?.plans || []).filter((p) => p.recommendedChannelType === 'SEARCH');
+  // Every plan is buildable now - Performance Max plans used to be silently
+  // hidden here, so a plan could be recommended in the planner and never
+  // appear in the builder.
+  const plans = plansData?.plans || [];
+  const CHANNEL_LABELS = { SEARCH: 'Search', PERFORMANCE_MAX: 'Performance Max' };
+  const planLabel = (p) => `${p.goalDescription.slice(0, 40)} · ${CHANNEL_LABELS[p.recommendedChannelType] || p.recommendedChannelType}`;
+  const selectedPlan = plans.find((p) => String(p.id) === campaignPlanId);
+  const effectiveType = campaignType || selectedPlan?.recommendedChannelType || 'SEARCH';
+  const GOAL_OPTIONS = {
+    'Select a goal…': '',
+    'Traffic - get people to the website': 'TRAFFIC',
+    'Leads - sign-ups, enquiries, bookings, calls': 'LEADS',
+    'Sales - get purchases': 'SALES',
+    'Revenue - maximize the money sales bring in': 'REVENUE',
+    'Profit - maximize profit, not just revenue': 'PROFIT',
+  };
+  const GOAL_HELP = {
+    TRAFFIC: 'Bids for as many clicks as your budget allows. Doesn\'t consider whether clicks convert.',
+    LEADS: 'Bids for the most conversions. Needs a conversion action (a lead form, call, sign-up) set up in Google Ads.',
+    SALES: 'Bids for the most purchases - and for the most value per purchase if your conversions carry real values.',
+    REVENUE: 'Bids for the most conversion value. Needs conversion values (e.g. order totals) to be tracked.',
+    PROFIT: 'Google bids on the conversion value you report - so the value sent with each conversion must be your profit, not your revenue.',
+  };
+  const STRATEGY_OPTIONS = {
+    'Recommended - the platform decides': '',
+    'Maximize Clicks': 'MAXIMIZE_CLICKS',
+    'Maximize Conversions': 'MAXIMIZE_CONVERSIONS',
+    'Maximize Conversion Value': 'MAXIMIZE_CONVERSION_VALUE',
+  };
+  const EU_OPTIONS = {
+    'Select an answer…': '',
+    'No — this campaign has no EU political advertising': 'no',
+    'Yes — this campaign contains EU political advertising': 'yes',
+  };
+  const euLabel = Object.keys(EU_OPTIONS).find((label) => EU_OPTIONS[label] === euDeclaration);
 
   const LANGUAGE_OPTIONS = { English: 'en', Hindi: 'hi', Spanish: 'es', French: 'fr', German: 'de', Italian: 'it' };
   const languageLabel = Object.keys(LANGUAGE_OPTIONS).find((label) => LANGUAGE_OPTIONS[label] === language);
@@ -909,19 +1189,35 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
       budgetAmount: Number(budgetAmount),
       finalUrl: finalUrl || undefined,
       endDate: new Date(endDate).toISOString(),
-      language,
+      language: effectiveType === 'PERFORMANCE_MAX' ? language : undefined,
+      campaignType: effectiveType,
+      containsEuPoliticalAdvertising: euDeclaration === 'yes',
+      allowUrlExpansion: effectiveType === 'PERFORMANCE_MAX' ? allowUrlExpansion : undefined,
+      businessGoal,
+      biddingStrategy: biddingStrategy || undefined,
+      landscapeCreativeIds: effectiveType === 'PERFORMANCE_MAX' ? landscapeIds : undefined,
+      squareCreativeIds: effectiveType === 'PERFORMANCE_MAX' ? squareIds : undefined,
+      searchThemes:
+        effectiveType === 'PERFORMANCE_MAX' && themesText.trim() ? themesText.split('\n').map((t) => t.trim()).filter(Boolean) : undefined,
     });
     if (result.data) {
       setGoalDescription('');
       setBudgetAmount('');
       setEndDate(defaultEndDate);
       setLanguage('en');
+      setEuDeclaration('');
+      setAllowUrlExpansion(false);
+      setBusinessGoal('');
+      setBiddingStrategy('');
+      setLandscapeIds([]);
+      setSquareIds([]);
+      setThemesText('');
     }
   };
 
   return (
     <>
-      <Notice message="Every campaign and ad is created PAUSED on Google, even after approval. A separate action in Google Ads is required to actually start spending. Only Search campaigns can be built and launched here for now." />
+      <Notice message="Every campaign and ad is created PAUSED on Google, even after approval. A separate action in Google Ads is required to actually start spending. Both Search and Performance Max campaigns can be built and launched here." />
       {googleDnaData?.reports?.length > 0 && (
         <div className="mt-3">
           <Notice message="Generated ad copy is also informed by your Google Ad Copy DNA — the proven headline and description patterns from your own past-performing ads." />
@@ -948,14 +1244,16 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
               <SelectField
                 id="googleCampaignPlanId"
                 label="Use a plan (optional)"
-                options={['None', ...plans.map((p) => p.goalDescription.slice(0, 40))]}
-                value={campaignPlanId ? plans.find((p) => String(p.id) === campaignPlanId)?.goalDescription.slice(0, 40) : 'None'}
+                options={['None', ...plans.map(planLabel)]}
+                value={selectedPlan ? planLabel(selectedPlan) : 'None'}
                 onChange={(e) => {
+                  // A new plan means following ITS recommendation again.
+                  setCampaignType('');
                   if (e.target.value === 'None') {
                     setCampaignPlanId('');
                     return;
                   }
-                  const match = plans.find((p) => p.goalDescription.slice(0, 40) === e.target.value);
+                  const match = plans.find((p) => planLabel(p) === e.target.value);
                   setCampaignPlanId(match ? String(match.id) : '');
                 }}
               />
@@ -975,13 +1273,29 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
               required
             />
           </div>
-          <div className="w-40">
+          {effectiveType === 'PERFORMANCE_MAX' ? (
+            <div className="w-40">
+              <SelectField
+                id="googleLanguage"
+                label="Language"
+                options={Object.keys(LANGUAGE_OPTIONS)}
+                value={languageLabel}
+                onChange={(e) => setLanguage(LANGUAGE_OPTIONS[e.target.value])}
+              />
+            </div>
+          ) : (
+            // Google removed manual language targeting from Search in September 2026 - there is nothing to set.
+            <p className="w-56 self-end text-xs text-gray-500">
+              Google now matches Search ads to people by the language of your ad copy and landing page, so Search has no language setting.
+            </p>
+          )}
+          <div className="w-48">
             <SelectField
-              id="googleLanguage"
-              label="Language"
-              options={Object.keys(LANGUAGE_OPTIONS)}
-              value={languageLabel}
-              onChange={(e) => setLanguage(LANGUAGE_OPTIONS[e.target.value])}
+              id="googleCampaignType"
+              label="Campaign type"
+              options={['Search', 'Performance Max']}
+              value={CHANNEL_LABELS[effectiveType]}
+              onChange={(e) => setCampaignType(e.target.value === 'Performance Max' ? 'PERFORMANCE_MAX' : 'SEARCH')}
             />
           </div>
           <div className="w-64">
@@ -1003,8 +1317,79 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
           onChange={(e) => setGoalDescription(e.target.value)}
           required
         />
+        {effectiveType === 'PERFORMANCE_MAX' && (
+          <div className="rounded-xl bg-gray-50 p-3">
+            <p className="text-sm font-medium text-ink-900">Performance Max</p>
+            <p className="mt-1 text-xs text-gray-500">
+              Google combines your copy and images into ads across Search, YouTube, Display, Gmail and Maps - there are no keywords.
+              It needs a 16:9 image and a 1:1 image in Creative Studio, a logo in Brand Setup, and conversion tracking on the ad account.
+              The draft will list anything missing.
+            </p>
+            <label className="mt-2 flex items-center gap-2 text-sm text-ink-900">
+              <input type="checkbox" checked={allowUrlExpansion} onChange={(e) => setAllowUrlExpansion(e.target.checked)} />
+              Let Google send traffic to other pages on my website
+            </label>
+            <p className="text-xs text-gray-500">Off by default: ads go only to the landing page you review.</p>
+            <p className="mt-2 text-xs text-gray-500">
+              Performance Max can only bid for conversions or conversion value - it has no clicks strategy, so choose a goal other than Traffic.
+            </p>
+            <p className="mt-3 text-sm font-medium text-ink-900">Images</p>
+            <p className="text-xs text-gray-500">Choose the creatives that represent your business - at least one of each.</p>
+            <ImageChoiceGrid label="Landscape (16:9, cropped to 1.91:1)" options={eligibleCreatives?.landscape || []} selected={landscapeIds} onToggle={toggleId(setLandscapeIds)} />
+            <ImageChoiceGrid label="Square (1:1)" options={eligibleCreatives?.square || []} selected={squareIds} onToggle={toggleId(setSquareIds)} />
+            <label className="mt-3 block text-xs font-medium text-gray-500">
+              Search themes (optional) - one per line. Hints to Google about the kind of customer to find, not targeting. Leave blank to let the AI suggest some.
+              <textarea
+                className="mt-1 w-full rounded-lg border border-gray-200 p-2 text-sm text-ink-900"
+                rows={3}
+                value={themesText}
+                onChange={(e) => setThemesText(e.target.value)}
+                placeholder={'e.g. handmade leather wallet\ncustom engraved gifts'}
+              />
+            </label>
+          </div>
+        )}
+        <div className="w-full max-w-md rounded-xl bg-gray-50 p-3">
+          <SelectField
+            id="googleGoal"
+            label="What is this campaign trying to achieve?"
+            options={Object.keys(GOAL_OPTIONS)}
+            value={Object.keys(GOAL_OPTIONS).find((label) => GOAL_OPTIONS[label] === businessGoal)}
+            onChange={(e) => setBusinessGoal(GOAL_OPTIONS[e.target.value])}
+            required
+          />
+          {businessGoal && <p className="mt-1 text-xs text-gray-500">{GOAL_HELP[businessGoal]}</p>}
+          <p className="mt-1 text-xs text-gray-500">
+            The bidding strategy is chosen from this goal and this Google Ads account&apos;s real data: its conversion actions, recent
+            conversion volume, whether conversions carry values, and your budget. You&apos;ll see the choice and the reasoning on the draft.
+          </p>
+          <div className="mt-3">
+            <SelectField
+              id="googleBiddingStrategy"
+              label="Bidding strategy (optional)"
+              options={Object.keys(STRATEGY_OPTIONS)}
+              value={Object.keys(STRATEGY_OPTIONS).find((label) => STRATEGY_OPTIONS[label] === biddingStrategy)}
+              onChange={(e) => setBiddingStrategy(STRATEGY_OPTIONS[e.target.value])}
+            />
+            <p className="mt-1 text-xs text-gray-500">Leave on Recommended unless you know you want a specific one - a choice that this account can&apos;t support is refused with the reason.</p>
+          </div>
+        </div>
+        <div className="w-full max-w-md">
+          <SelectField
+            id="googleEuDeclaration"
+            label="Political advertising declaration (required by Google)"
+            options={Object.keys(EU_OPTIONS)}
+            value={euLabel}
+            onChange={(e) => setEuDeclaration(EU_OPTIONS[e.target.value])}
+            required
+          />
+          <p className="mt-1 text-xs text-gray-500">
+            Google requires this self-declaration on every campaign. A campaign declared as containing political advertising
+            about the EU will not serve in the EU.
+          </p>
+        </div>
         <FormError message={generateError?.data?.message} />
-        <Button type="submit" isLoading={generating} disabled={!adAccountId} className="w-fit">
+        <Button type="submit" isLoading={generating} disabled={!adAccountId || !euDeclaration || !businessGoal || (effectiveType === 'PERFORMANCE_MAX' && (landscapeIds.length === 0 || squareIds.length === 0))} className="w-fit">
           Generate draft
         </Button>
       </form>
