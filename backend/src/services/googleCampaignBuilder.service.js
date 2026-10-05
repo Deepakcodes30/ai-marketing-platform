@@ -32,6 +32,8 @@ const {
   CREATABLE,
 } = require('./googleConversionSetup.service');
 const { microsToUnits } = require('./googleAds.service');
+const { countryNameToIsoCode } = require('../utils/countryIsoCode.util');
+const { searchLocations, validateLocationTargeting, buildLocationCriteria, geoTargetTypeSetting, positiveGeoResourceNames } = require('./googleLocation.service');
 const { VALID_MATCH_TYPES } = require('./googleCampaignPlanner.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
@@ -168,6 +170,9 @@ const generateDraft = async (organizationId, userId, data) => {
     throw new AppError('A landing page URL is required for a real Google ad - provide one, or add a website to your Brand Profile first.', 400, 'VALIDATION_ERROR');
   }
 
+  // Where it runs - checked against Google first (cheap, and a bad place is the quickest thing to refuse).
+  const locationRecord = await decideLocation({ adAccount, input: data.locationTargeting });
+
   // Chosen before the AI call so a goal that can't be pursued is refused without spending a generation on it.
   const { bidding, conversionSetup: conversionSetupRecord } = await decideBidding({
     adAccount,
@@ -186,7 +191,7 @@ const generateDraft = async (organizationId, userId, data) => {
   ]);
 
   if (channelType === 'PERFORMANCE_MAX') {
-    return generatePerformanceMaxDraft({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding, conversionSetup: conversionSetupRecord });
+    return generatePerformanceMaxDraft({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding, conversionSetup: conversionSetupRecord, locationTargeting: locationRecord });
   }
 
   const keywordGroups = plan?.keywordRecommendations?.length
@@ -261,6 +266,7 @@ const generateDraft = async (organizationId, userId, data) => {
     businessGoal: data.businessGoal,
     bidding,
     conversionSetup: conversionSetupRecord,
+    locationTargeting: locationRecord,
     // Search: not stored. Google no longer supports language targeting there (Sept 2026), so a stored
     // value would show on the draft as a setting that is never applied.
     language: null,
@@ -342,6 +348,75 @@ Respond with ONLY a JSON object:
 // ones checkable from our own database are checked up front, ALL at once,
 // so the person fixes everything in one pass instead of discovering them
 // one failed attempt at a time.
+// Google's place lookup (not customer-specific).
+const geoSuggestPost = (headers) => (body) => axios.post(`${GOOGLE_ADS_BASE}/geoTargetConstants:suggest`, body, { headers }).then((r) => r.data);
+
+// DRAFT time: validates where the person said they sell, against Google. Names and types are Google's, not the client's; a place that
+// doesn't fit the chosen mode (a country picked as a city...) is refused. Plain Worldwide with no exclusions needs no Google call.
+const decideLocation = async ({ adAccount, input }) => {
+  const needsGoogle = (input?.targets?.length || 0) + (input?.exclusions?.length || 0) > 0;
+  let post = null;
+  if (needsGoogle) {
+    try {
+      const account = await GoogleAdAccount.unscoped().findByPk(adAccount.id);
+      post = geoSuggestPost(googleHeaders(await getAccessToken(decrypt(account.refreshToken))));
+    } catch (err) {
+      console.error('[googleCampaignBuilder] could not reach Google to check the chosen places:', extractGoogleAdsErrorMessage(err));
+      throw new AppError("Couldn't check those places with Google just now. Try again in a moment.", 502, 'GOOGLE_API_ERROR');
+    }
+  }
+  try {
+    return await validateLocationTargeting({ input, post });
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    console.error('[googleCampaignBuilder] checking places failed:', extractGoogleAdsErrorMessage(err));
+    throw new AppError("Couldn't check those places with Google just now. Try again in a moment.", 502, 'GOOGLE_API_ERROR');
+  }
+};
+
+// APPROVAL, preparation phase: re-verifies the places against Google before anything is created (a place can be retired between draft and
+// approval). Drafts from before location targeting have none stored and use the organization's country, as they always did.
+const prepareLocation = async ({ draft, organizationId, headers }) => {
+  const stored = draft.locationTargeting;
+  if (stored?.mode) {
+    try {
+      const record = await validateLocationTargeting({ input: { ...stored, acknowledgeWorldwide: stored.mode === 'WORLDWIDE' }, post: geoSuggestPost(headers) });
+      return { record, geoConstants: positiveGeoResourceNames(record) };
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      throw new AppError(`The location targeting chosen for this draft no longer holds: ${err.message} Nothing was created on your Google Ads account - generate a new draft and choose again.`, err.statusCode, err.code);
+    }
+  }
+  const organization = await Organization.findByPk(organizationId);
+  if (!organization?.country) {
+    throw new AppError('This organization has no country set - approving would create a real campaign with no location targeting, which Google defaults to serving worldwide. Add a country under your organization settings first.', 400, 'VALIDATION_ERROR');
+  }
+  const legacy = await resolveGeoTargetConstant(headers, organization.country);
+  if (!legacy) {
+    throw new AppError(`Could not resolve a real Google geo-target for country "${organization.country}" - approving would create a real campaign with no location targeting.`, 400, 'VALIDATION_ERROR');
+  }
+  return { record: null, legacy, geoConstants: [legacy] };
+};
+
+// Place search for the "where do you sell?" step. Restricted to a country when one is given. Returns the country this organization is in
+// as a SUGGESTION to prefill - it is never applied automatically.
+const searchLocationsForAccount = async (organizationId, userId, { adAccountId, q, kind, countryCode }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const account = await GoogleAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
+  if (!account) throw new AppError('Google Ads account not found.', 404, 'NOT_FOUND');
+  const organization = await Organization.findByPk(organizationId);
+  const defaultCountryCode = (organization?.country && countryNameToIsoCode(organization.country)) || null;
+  try {
+    const post = geoSuggestPost(googleHeaders(await getAccessToken(decrypt(account.refreshToken))));
+    const results = await searchLocations({ post, query: q, kind: ['COUNTRY', 'STATE', 'CITY'].includes(kind) ? kind : 'ANY', countryCode: countryCode || undefined });
+    return { defaultCountryCode, results };
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    console.error('[googleCampaignBuilder] place search failed:', extractGoogleAdsErrorMessage(err));
+    throw new AppError("Couldn't search Google's places just now. Try again in a moment.", 502, 'GOOGLE_API_ERROR');
+  }
+};
+
 // POSTs a mutate to one Google Ads customer's resource endpoint and resolves to the body.
 const gadsMutate = (headers, customerId) => (path, operations) =>
   axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/${path}:mutate`, { operations }, { headers }).then((r) => r.data);
@@ -527,7 +602,7 @@ const fetchBudgetAdvisory = async ({ adAccount, dailyBudget, currency }) => {
   }
 };
 
-const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding, conversionSetup }) => {
+const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding, conversionSetup, locationTargeting }) => {
   const [organization, brandProfile] = await Promise.all([
     Organization.findByPk(organizationId),
     BrandProfile.findOne({ where: { organizationId } }),
@@ -593,6 +668,7 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
     businessGoal: data.businessGoal,
     bidding,
     conversionSetup,
+    locationTargeting,
     budgetAdvisory,
     dailyBudget: data.budgetAmount,
     currency: adAccount.currencyCode || 'USD',
@@ -842,15 +918,20 @@ const getAccessToken = async (refreshToken) => {
 // targeting) into a genuine Google-assigned geo target constant via
 // Google's own suggest endpoint, rather than guessing or maintaining a
 // hardcoded country-to-ID table ourselves.
+// Now only the path for drafts created BEFORE location targeting existed. It used to take the first suggestion for the name, whatever
+// it was - so a name shared by a country and a US state or a city could resolve to the wrong thing. It is restricted to the country's own
+// ISO code when this app can map it, and the result must actually be a COUNTRY.
 const resolveGeoTargetConstant = async (headers, countryName) => {
+  const isoCode = countryNameToIsoCode(countryName);
   const response = await axios.post(
     `${GOOGLE_ADS_BASE}/geoTargetConstants:suggest`,
-    { locationNames: { names: [countryName] } },
+    { locale: 'en', ...(isoCode ? { countryCode: isoCode } : {}), locationNames: { names: [countryName] } },
     { headers }
   );
-  const suggestion = response.data.geoTargetConstantSuggestions?.[0];
-  if (!suggestion) return null;
-  return suggestion.geoTargetConstant.resourceName;
+  const country = (response.data.geoTargetConstantSuggestions || []).find(
+    (s) => s.geoTargetConstant?.targetType === 'Country' && s.geoTargetConstant?.status !== 'REMOVAL_PLANNED'
+  );
+  return country ? country.geoTargetConstant.resourceName : null;
 };
 
 // Real language resolution - closes gap #12, giving multi-lingual
@@ -944,13 +1025,14 @@ const resolveUserInterest = async (headers, customerId, keyword) => {
 // keyword's average cost per click, the campaign is functionally
 // broken - unable to generate meaningful traffic no matter how correct
 // everything else is.
-const getMinimumViableDailyBudgetMicros = async (headers, customerId, geoTargetConstant, allKeywordTexts) => {
+const getMinimumViableDailyBudgetMicros = async (headers, customerId, geoTargetConstants, allKeywordTexts) => {
   if (allKeywordTexts.length === 0) return null;
   const response = await axios.post(
     `${GOOGLE_ADS_BASE}/customers/${customerId}:generateKeywordHistoricalMetrics`,
     {
       keywords: [...new Set(allKeywordTexts)],
-      geoTargetConstants: geoTargetConstant ? [geoTargetConstant] : undefined,
+      // Every positively targeted place (none for Worldwide or a radius - the estimate is then not location-specific, which is fine for a sanity check).
+      geoTargetConstants: geoTargetConstants?.length ? geoTargetConstants : undefined,
       keywordPlanNetwork: 'GOOGLE_SEARCH',
       language: 'languageConstants/1000', // English - this app doesn't track a business language preference yet, and this is an estimate for a sanity check, not a hard requirement
     },
@@ -1013,7 +1095,7 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
   const customerId = draft.adAccount.googleCustomerId;
 
   let headers;
-  let geoTargetConstant;
+  let locationPlan;
   let languageConstant = null;
   let biddingFields = null;
   let conversionGoalPlan = null;
@@ -1022,14 +1104,8 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
     const accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken));
     headers = googleHeaders(accessToken);
 
-    const organization = await Organization.findByPk(organizationId);
-    if (!organization?.country) {
-      throw new AppError('This organization has no country set - approving would create a real campaign with no location targeting, which Google defaults to serving worldwide. Add a country under Brand Setup first.', 400, 'VALIDATION_ERROR');
-    }
-    geoTargetConstant = await resolveGeoTargetConstant(headers, organization.country);
-    if (!geoTargetConstant) {
-      throw new AppError(`Could not resolve a real Google geo-target for country "${organization.country}" - approving would create a real campaign with no location targeting. Check this organization's country under Brand Setup.`, 400, 'VALIDATION_ERROR');
-    }
+    // Where the campaign runs, re-verified with Google before anything is created.
+    locationPlan = await prepareLocation({ draft, organizationId, headers });
 
     if ((await getConversionTrackingState(headers, customerId)) === false) {
       throw new AppError('Performance Max optimizes toward conversions, but this Google Ads account has no conversion tracking set up. Set up conversion tracking in Google Ads first, or build a Search campaign instead.', 400, 'VALIDATION_ERROR');
@@ -1073,7 +1149,7 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
     budgetMicros: Math.round(Number(draft.dailyBudget) * MICROS_PER_UNIT),
     startDate: toGoogleDate(Date.now()),
     endDate: toGoogleDate(draft.endDate),
-    geoTargetConstant,
+    locationPlan,
     languageConstant,
     images,
     bidding: biddingFields,
@@ -1146,32 +1222,15 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     const accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken));
     const headers = googleHeaders(accessToken);
 
-    // Resolved early, before anything is created on Google's side -
-    // needed for both the budget check right below and the actual
-    // geo-targeting criterion applied later, so it's only resolved once.
-    const organization = await Organization.findByPk(organizationId);
-    if (!organization?.country) {
-      throw new AppError(
-        `This organization has no country set - approving would create a real campaign with no location targeting, which Google defaults to serving worldwide. Add a country under Brand Setup first.`,
-        400,
-        'VALIDATION_ERROR'
-      );
-    }
-    const geoTargetConstant = await resolveGeoTargetConstant(headers, organization.country);
-    if (!geoTargetConstant) {
-      throw new AppError(
-        `Could not resolve a real Google geo-target for country "${organization.country}" - approving would create a real campaign with no location targeting, which Google defaults to serving worldwide. Check the country set under Brand Setup.`,
-        400,
-        'VALIDATION_ERROR'
-      );
-    }
+    // Where the campaign runs, re-verified with Google BEFORE anything is created (it is also what the budget check below estimates for).
+    const locationPlan = await prepareLocation({ draft, organizationId, headers });
 
     // A real, data-driven budget sanity check - closes gap #10. Checked
     // before anything is created on Google's side, so a genuinely
     // unworkable budget is caught with nothing to clean up afterward.
     const allKeywordTexts = draft.adGroups.flatMap((ag) => (ag.keywords || []).map((k) => k.text));
     try {
-      const minViableMicros = await getMinimumViableDailyBudgetMicros(headers, customerId, geoTargetConstant, allKeywordTexts);
+      const minViableMicros = await getMinimumViableDailyBudgetMicros(headers, customerId, locationPlan.geoConstants, allKeywordTexts);
       const dailyBudgetMicros = Math.round(Number(draft.dailyBudget) * MICROS_PER_UNIT);
       if (minViableMicros && dailyBudgetMicros < minViableMicros) {
         const minViableUnits = (minViableMicros / MICROS_PER_UNIT).toFixed(2);
@@ -1243,6 +1302,8 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
               advertisingChannelType: draft.advertisingChannelType,
               campaignBudget: budgetResourceName,
               ...biddingStrategy,
+              // How people are matched to the places - always sent explicitly, so what the draft shows is what runs.
+              ...(locationPlan.record ? { geoTargetTypeSetting: geoTargetTypeSetting(locationPlan.record) } : {}),
               // Required by Google on every API-created campaign (creation
               // fails with FieldError.REQUIRED without it). The advertiser's
               // own answer, stored on the draft - never assumed.
@@ -1274,14 +1335,15 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     const campaignResourceName = campaignResponse.data.results[0].resourceName;
     await draft.update({ googleCampaignId: campaignResourceName });
 
-    // Real geo-targeting criterion, using the geoTargetConstant already
-    // resolved at the start of approveDraft - the campaign now exists,
-    // so this criterion can finally reference it.
-    await axios.post(
-      `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignCriteria:mutate`,
-      { operations: [{ create: { campaign: campaignResourceName, location: { geoTargetConstant } } }] },
-      { headers }
-    );
+    // Every place - targets, radius areas and exclusions - in ONE request, which Google applies all-or-nothing: a campaign can't end up
+    // with half its places. Worldwide has none (a campaign with no location criteria shows everywhere, which is exactly what was chosen).
+    // Drafts from before location targeting get the single country criterion they always did.
+    const locationCriteria = locationPlan.record
+      ? buildLocationCriteria({ campaignResourceName, locationTargeting: locationPlan.record })
+      : [{ campaign: campaignResourceName, location: { geoTargetConstant: locationPlan.legacy } }];
+    if (locationCriteria.length > 0) {
+      await axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/campaignCriteria:mutate`, { operations: locationCriteria.map((create) => ({ create })) }, { headers });
+    }
 
     // Real negative keywords - closes the gap where campaigns had none
     // at all, letting ads show for irrelevant, adjacent searches that
@@ -1498,6 +1560,6 @@ const approveDraft = async (organizationId, userId, draftId) => {
   return runIdempotent(`google-campaign-approve-${organizationId}-${draftId}`, () => approveDraftInternal(organizationId, userId, draftId));
 };
 
-module.exports = { generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives, getConversionSetupView, retryConversionGoal, createConversionActionForAccount, getConversionActionTag };
+module.exports = { generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, createConversionActionForAccount, getConversionActionTag };
 
 

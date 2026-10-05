@@ -34,6 +34,13 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['GoogleCampaignDraft'],
     }),
+    // Searches Google's real places (countries, states, cities, postal areas) - for the "where do you sell?" step.
+    getGoogleLocationSearch: builder.query({
+      query: ({ organizationId, adAccountId, q, kind, countryCode }) => ({
+        url: `/organizations/${organizationId}/google-campaign-drafts/location-search`,
+        params: { adAccountId, q, kind, countryCode },
+      }),
+    }),
     // The account's real conversion actions for a chosen goal type, ranked, with a recommendation.
     getGoogleConversionSetup: builder.query({
       query: ({ organizationId, adAccountId, goalType, businessGoal }) => ({
@@ -83,6 +90,7 @@ export const {
   useApproveGoogleCampaignDraftMutation,
   useGetEligibleGoogleCreativesQuery,
   useUpdateGoogleAssetGroupMutation,
+  useLazyGetGoogleLocationSearchQuery,
   useGetGoogleConversionSetupQuery,
   useCreateGoogleConversionActionMutation,
   useLazyGetGoogleConversionActionTagQuery,

@@ -19,6 +19,7 @@ module.exports = (sequelize, DataTypes) => {
       // advertiser's own legal self-declaration to Google; never guessed.
       containsEuPoliticalAdvertising: { type: DataTypes.BOOLEAN, allowNull: true, field: 'contains_eu_political_advertising' },
       // Performance Max only - see the migration for why this defaults true.
+      locationTargeting: { type: DataTypes.JSON, allowNull: true, field: 'location_targeting' },
       conversionSetup: { type: DataTypes.JSON, allowNull: true, field: 'conversion_setup' },
       businessGoal: { type: DataTypes.STRING(20), allowNull: true, field: 'business_goal' },
       bidding: { type: DataTypes.JSON, allowNull: true },

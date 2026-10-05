@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import {
@@ -29,6 +29,7 @@ import {
   useApproveGoogleCampaignDraftMutation,
   useGetEligibleGoogleCreativesQuery,
   useUpdateGoogleAssetGroupMutation,
+  useLazyGetGoogleLocationSearchQuery,
   useGetGoogleConversionSetupQuery,
   useCreateGoogleConversionActionMutation,
   useLazyGetGoogleConversionActionTagQuery,
@@ -835,6 +836,278 @@ const CONVERSION_GOAL_TYPES = {
 };
 const CONVERSION_GOAL_LABELS = { PURCHASE: 'Purchase', LEAD: 'Lead', SIGN_UP: 'Sign-up', PHONE_CALL: 'Phone call', ADD_TO_CART: 'Add to cart', OTHER: 'Other' };
 
+const LOCATION_MODES = {
+  'Select where you sell…': '',
+  Worldwide: 'WORLDWIDE',
+  Countries: 'COUNTRIES',
+  'States / regions': 'STATES',
+  'Cities & postal areas': 'CITIES',
+  'Radius around a place': 'RADIUS',
+};
+const LOCATION_MODE_LABELS = { WORLDWIDE: 'Worldwide', COUNTRIES: 'Countries', STATES: 'States / regions', CITIES: 'Cities & postal areas', RADIUS: 'Radius around a place' };
+const LOCATION_KIND = { COUNTRIES: 'COUNTRY', STATES: 'STATE', CITIES: 'CITY' };
+const LOCATION_NOUN = { COUNTRIES: 'country', STATES: 'state or region', CITIES: 'city, town or postal code' };
+const EMPTY_LOCATION = { mode: '', countryCode: '', targets: [], exclusions: [], proximities: [], presence: 'PRESENCE_OR_INTEREST', acknowledgeWorldwide: false };
+
+// Is the "where do you sell?" answer complete enough to send?
+const locationReady = (l) =>
+  !!l.mode && (l.mode === 'WORLDWIDE' ? l.acknowledgeWorldwide : l.mode === 'RADIUS' ? l.proximities.length > 0 : l.targets.length > 0);
+
+// What is sent: only ids (and, for a radius, the address). The server re-checks every place with Google and keeps Google's own names/types.
+const locationPayload = (l) => ({
+  mode: l.mode,
+  countryCode: l.countryCode ? l.countryCode.toUpperCase() : undefined,
+  targets: l.targets.map((p) => ({ id: p.id })),
+  exclusions: l.exclusions.map((p) => ({ id: p.id })),
+  proximities: l.proximities.map(({ address, radius, radiusUnits }) => ({ address, radius, radiusUnits })),
+  presence: l.presence,
+  acknowledgeWorldwide: l.mode === 'WORLDWIDE' ? true : undefined,
+});
+
+// Search Google's real places. Results show their TYPE, so a person can tell a city from a state from a country - and the server refuses
+// a place that doesn't fit what they chose to pick.
+function PlaceSearch({ organizationId, adAccountId, kind, countryCode, placeholder, takenIds, onPick, onSuggestCountry }) {
+  const [text, setText] = useState('');
+  const [search, { data, isFetching, error }] = useLazyGetGoogleLocationSearchQuery();
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const onType = (value) => {
+    setText(value);
+    clearTimeout(timer.current);
+    if (value.trim().length >= 2) {
+      timer.current = setTimeout(() => search({ organizationId, adAccountId: Number(adAccountId), q: value.trim(), kind, countryCode: countryCode || undefined }), 400);
+    }
+  };
+  const showing = text.trim().length >= 2;
+  const results = (data?.results || []).filter((r) => !takenIds.includes(r.id));
+  return (
+    <div>
+      <input className="w-full rounded-lg border border-gray-200 p-2 text-sm text-ink-900" value={text} onChange={(e) => onType(e.target.value)} placeholder={placeholder} />
+      {showing && isFetching && <p className="mt-1 text-[11px] text-gray-500">Searching…</p>}
+      <FormError message={error?.data?.message} />
+      {showing && !isFetching && data && results.length === 0 && (
+        <p className="mt-1 text-[11px] text-gray-500">No matching places{countryCode ? ` in ${countryCode.toUpperCase()}` : ''}.</p>
+      )}
+      {showing && results.length > 0 && (
+        <ul className="mt-1 max-h-48 overflow-auto rounded-lg border border-gray-200 bg-white">
+          {results.map((r) => (
+            <li key={r.id}>
+              <button
+                type="button"
+                className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs hover:bg-gray-50"
+                onClick={() => {
+                  onPick(r);
+                  setText('');
+                }}
+              >
+                <span>
+                  <b className="text-ink-900">{r.name}</b> <span className="text-gray-500">- {r.canonicalName}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] text-gray-600">{r.targetType}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {showing && data?.defaultCountryCode && !countryCode && onSuggestCountry && (
+        <button type="button" className="mt-1 text-[11px] font-medium text-primary-600" onClick={() => onSuggestCountry(data.defaultCountryCode)}>
+          These come from every country - show only places in {data.defaultCountryCode}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function PlaceChips({ places, onRemove, tone = 'neutral' }) {
+  if (!places.length) return null;
+  const color = tone === 'exclude' ? 'bg-danger-50 text-danger-600' : 'bg-primary-50 text-primary-700';
+  return (
+    <div className="mt-2 flex flex-wrap gap-1">
+      {places.map((p, i) => (
+        <span key={p.id || i} className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] ${color}`}>
+          {p.label || p.canonicalName || p.name}
+          {p.targetType && <span className="opacity-60">({p.targetType})</span>}
+          <button type="button" aria-label="Remove" className="font-bold" onClick={() => onRemove(i)}>
+            ×
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// "Where do you sell?" - worldwide, countries, states, cities and postal areas, or a radius around an address; places to exclude; and how
+// people are matched to the places. Nothing is assumed from the organization's country any more.
+function LocationSection({ organizationId, adAccountId, value, onChange }) {
+  const set = (patch) => onChange({ ...value, ...patch });
+  const [radius, setRadius] = useState({ streetAddress: '', cityName: '', postalCode: '', countryCode: '', radius: '10', radiusUnits: 'KILOMETERS' });
+  const [radiusError, setRadiusError] = useState('');
+  const mode = value.mode;
+  const kind = LOCATION_KIND[mode];
+  const takenIds = [...value.targets, ...value.exclusions].map((p) => p.id);
+  const addRadius = () => {
+    const country = (radius.countryCode || value.countryCode || '').trim().toUpperCase();
+    const km = Number(radius.radius) * (radius.radiusUnits === 'MILES' ? 1.609344 : 1);
+    if (!/^[A-Z]{2}$/.test(country)) return setRadiusError('Enter the two-letter country code, e.g. IN.');
+    if (!radius.cityName.trim() && !radius.postalCode.trim() && !radius.streetAddress.trim()) return setRadiusError('Enter a city, a postal code or a street address for the centre.');
+    if (!Number.isFinite(km) || km < 1) return setRadiusError('Google needs a radius of at least 1 km.');
+    if (Number(radius.radius) > (radius.radiusUnits === 'MILES' ? 300 : 500)) return setRadiusError('The largest radius supported here is 500 km (300 miles). For a wider area, choose states or countries.');
+    const address = { streetAddress: radius.streetAddress.trim(), cityName: radius.cityName.trim(), postalCode: radius.postalCode.trim(), countryCode: country };
+    const label = `${Number(radius.radius)} ${radius.radiusUnits === 'MILES' ? 'mi' : 'km'} around ${[address.streetAddress, address.cityName, address.postalCode, country].filter(Boolean).join(', ')}`;
+    set({ proximities: [...value.proximities, { label, address, radius: Number(radius.radius), radiusUnits: radius.radiusUnits }] });
+    setRadiusError('');
+    setRadius({ ...radius, streetAddress: '', cityName: '', postalCode: '' });
+  };
+  const names = (list) => list.map((p) => p.name || p.label).join(', ');
+  const who = value.presence === 'PRESENCE' ? 'in, or regularly in,' : 'in, regularly in, or interested in';
+  const input = 'rounded-lg border border-gray-200 p-2 text-sm text-ink-900';
+  return (
+    <div className="w-full max-w-md rounded-xl bg-gray-50 p-3">
+      <SelectField
+        id="googleLocationMode"
+        label="Where do you sell?"
+        options={Object.keys(LOCATION_MODES)}
+        value={Object.keys(LOCATION_MODES).find((label) => LOCATION_MODES[label] === mode)}
+        onChange={(e) => onChange({ ...value, mode: LOCATION_MODES[e.target.value], targets: [], proximities: [], acknowledgeWorldwide: false })}
+        required
+      />
+      <p className="mt-1 text-xs text-gray-500">Your campaign shows ads only in the places you choose here - not just your organization&apos;s country.</p>
+
+      {mode === 'WORLDWIDE' && (
+        <div className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
+          <p>Worldwide shows your ads in every country and territory Google supports, and your budget is spent across all of them. Most small businesses sell somewhere specific.</p>
+          <label className="mt-2 flex cursor-pointer items-start gap-2 text-ink-900">
+            <input type="checkbox" className="mt-0.5" checked={value.acknowledgeWorldwide} onChange={(e) => set({ acknowledgeWorldwide: e.target.checked })} />
+            <span>Yes, show my ads worldwide.</span>
+          </label>
+        </div>
+      )}
+
+      {kind && (
+        <div className="mt-3">
+          {mode !== 'COUNTRIES' && (
+            <label className="mb-2 block text-xs text-gray-600">
+              Search only in country (optional, two letters)
+              <input className={`${input} mt-1 w-24`} maxLength={2} value={value.countryCode} onChange={(e) => set({ countryCode: e.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase() })} placeholder="IN" />
+            </label>
+          )}
+          <p className="mb-1 text-xs font-medium text-gray-600">Add a {LOCATION_NOUN[mode]} to target</p>
+          <PlaceSearch
+            key={mode}
+            organizationId={organizationId}
+            adAccountId={adAccountId}
+            kind={kind}
+            countryCode={mode === 'COUNTRIES' ? undefined : value.countryCode}
+            placeholder={mode === 'COUNTRIES' ? 'e.g. India' : mode === 'STATES' ? 'e.g. Maharashtra' : 'e.g. Mumbai or 400001'}
+            takenIds={takenIds}
+            onPick={(p) => set({ targets: [...value.targets, p] })}
+            onSuggestCountry={mode === 'COUNTRIES' ? undefined : (code) => set({ countryCode: code })}
+          />
+          <PlaceChips places={value.targets} onRemove={(i) => set({ targets: value.targets.filter((_, j) => j !== i) })} />
+        </div>
+      )}
+
+      {mode === 'RADIUS' && (
+        <div className="mt-3 rounded-lg border border-gray-200 bg-white p-2 text-xs">
+          <p className="font-medium text-gray-600">Add a place and a radius around it</p>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <input className={`${input} col-span-2`} placeholder="Street address (optional)" value={radius.streetAddress} onChange={(e) => setRadius({ ...radius, streetAddress: e.target.value })} />
+            <input className={input} placeholder="City" value={radius.cityName} onChange={(e) => setRadius({ ...radius, cityName: e.target.value })} />
+            <input className={input} placeholder="Postal code" value={radius.postalCode} onChange={(e) => setRadius({ ...radius, postalCode: e.target.value })} />
+            <input className={input} placeholder="Country code, e.g. IN" maxLength={2} value={radius.countryCode || value.countryCode} onChange={(e) => setRadius({ ...radius, countryCode: e.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase() })} />
+            <div className="flex gap-1">
+              <input className={`${input} w-full`} type="number" min="1" step="any" value={radius.radius} onChange={(e) => setRadius({ ...radius, radius: e.target.value })} />
+              <select className={input} value={radius.radiusUnits} onChange={(e) => setRadius({ ...radius, radiusUnits: e.target.value })}>
+                <option value="KILOMETERS">km</option>
+                <option value="MILES">miles</option>
+              </select>
+            </div>
+          </div>
+          <p className="mt-1 text-[11px] text-gray-400">Google finds the centre from the address. Minimum 1 km; Google notes a very small radius may show ads only intermittently.</p>
+          {radiusError && <p className="mt-1 text-[11px] text-danger-600">{radiusError}</p>}
+          <button type="button" className="mt-2 text-xs font-medium text-primary-600" onClick={addRadius}>
+            + Add this radius
+          </button>
+          <PlaceChips places={value.proximities} onRemove={(i) => set({ proximities: value.proximities.filter((_, j) => j !== i) })} />
+        </div>
+      )}
+
+      {mode && (
+        <details className="mt-3" open={value.exclusions.length > 0}>
+          <summary className="cursor-pointer text-xs font-medium text-gray-600">Exclude places (optional){value.exclusions.length ? ` - ${value.exclusions.length}` : ''}</summary>
+          <div className="mt-2">
+            <PlaceSearch
+              organizationId={organizationId}
+              adAccountId={adAccountId}
+              kind="ANY"
+              countryCode={value.countryCode}
+              placeholder="A country, state or city NOT to show ads in"
+              takenIds={takenIds}
+              onPick={(p) => set({ exclusions: [...value.exclusions, p] })}
+            />
+            <PlaceChips tone="exclude" places={value.exclusions} onRemove={(i) => set({ exclusions: value.exclusions.filter((_, j) => j !== i) })} />
+            <p className="mt-1 text-[11px] text-gray-400">Exclusions always apply to people physically in the excluded place.</p>
+          </div>
+        </details>
+      )}
+
+      {mode && (
+        <fieldset className="mt-3">
+          <legend className="text-xs font-medium text-gray-600">Who should see your ads?</legend>
+          {[
+            ['PRESENCE_OR_INTEREST', 'People in, regularly in, or interested in these places', "Google's default and recommendation. Also reaches people who aren't there but have shown interest in the place."],
+            ['PRESENCE', 'Only people in, or regularly in, these places', 'Narrower. Choose this if you only serve people who are physically there (a salon, a plumber). Google notes switching away from the default usually lowers impressions.'],
+          ].map(([id, label, help]) => (
+            <label key={id} className="mt-1 flex cursor-pointer items-start gap-2 text-xs text-ink-900">
+              <input type="radio" name="googleLocationPresence" className="mt-0.5" checked={value.presence === id} onChange={() => set({ presence: id })} />
+              <span>
+                <b>{label}</b>
+                <span className="block text-gray-500">{help}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      {locationReady(value) && (
+        <p className="mt-3 rounded-lg bg-white p-2 text-xs text-gray-600">
+          Your ads will be shown to people {who}{' '}
+          <b>{mode === 'WORLDWIDE' ? 'any country' : names(mode === 'RADIUS' ? value.proximities : value.targets)}</b>
+          {value.exclusions.length > 0 && (
+            <>
+              , but <b>not</b> people in <b>{names(value.exclusions)}</b>
+            </>
+          )}
+          .
+        </p>
+      )}
+    </div>
+  );
+}
+
+// Where a draft will run, as Google knows the places (names and types are Google's).
+function LocationPanel({ draft }) {
+  const lt = draft.locationTargeting;
+  if (!lt?.mode) return null;
+  const who = lt.presence === 'PRESENCE' ? 'People in, or regularly in,' : 'People in, regularly in, or interested in';
+  return (
+    <div className="mb-3 rounded-lg bg-gray-50 p-3 text-xs">
+      <p className="font-medium text-ink-900">Where it runs: {LOCATION_MODE_LABELS[lt.mode]}</p>
+      <p className="mt-1 text-gray-600">
+        {who} {lt.mode === 'WORLDWIDE' ? 'any country' : (lt.mode === 'RADIUS' ? lt.proximities.map((p) => p.label) : lt.targets.map((t) => `${t.canonicalName} (${t.targetType})`)).join('; ')}
+        {lt.exclusions?.length > 0 && <>; not in {lt.exclusions.map((t) => `${t.canonicalName} (${t.targetType})`).join('; ')}</>}.
+      </p>
+      {lt.warnings?.length > 0 && (
+        <ul className="mt-2 list-disc rounded-lg bg-amber-50 p-2 pl-6 text-amber-700">
+          {lt.warnings.map((w, i) => (
+            <li key={i}>{w}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 const CREATABLE_GOAL_TYPES = ['PURCHASE', 'LEAD', 'SIGN_UP', 'ADD_TO_CART'];
 
 // The tag a website conversion needs. Google: the global site tag goes on EVERY page of the site; the event snippet goes on the page
@@ -1331,6 +1604,7 @@ function GoogleDraftCard({ draft, organizationId }) {
 
       <BiddingPanel bidding={draft.bidding} currency={draft.currency} />
       <ConversionGoalPanel draft={draft} organizationId={organizationId} />
+      <LocationPanel draft={draft} />
       {draft.budgetAdvisory && (
         <p className={`mb-3 rounded-lg p-3 text-xs ${draft.budgetAdvisory.status === 'low' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
           {draft.budgetAdvisory.status === 'low'
@@ -1465,6 +1739,8 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   const [biddingStrategy, setBiddingStrategy] = useState(''); // '' = let the platform decide
   // Conversion setup (every goal except Traffic): which kind of conversion, and which action in the account. The chosen action
   // defaults to the recommendation but must be CONFIRMED; changing the account, the goal type or the choice un-confirms it.
+  // Where the campaign runs. REQUIRED and unanswered at first - the organization's country is no longer assumed.
+  const [location, setLocation] = useState(EMPTY_LOCATION);
   const [conversionGoalType, setConversionGoalType] = useState('');
   const [pick, setPick] = useState({ key: '', id: '' });
   const [confirmKey, setConfirmKey] = useState('');
@@ -1561,6 +1837,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
       allowUrlExpansion: effectiveType === 'PERFORMANCE_MAX' ? allowUrlExpansion : undefined,
       businessGoal,
       biddingStrategy: biddingStrategy || undefined,
+      locationTargeting: locationPayload(location),
       conversionGoalType: needsConversionSetup ? conversionGoalType : undefined,
       conversionActionIds: needsConversionSetup ? [chosenActionId] : undefined,
       landscapeCreativeIds: effectiveType === 'PERFORMANCE_MAX' ? landscapeIds : undefined,
@@ -1577,6 +1854,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
       setAllowUrlExpansion(false);
       setBusinessGoal('');
       setConversionGoalType('');
+      setLocation(EMPTY_LOCATION);
       setPick({ key: '', id: '' });
       setConfirmKey('');
       setBiddingStrategy('');
@@ -1720,6 +1998,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
             </label>
           </div>
         )}
+        <LocationSection organizationId={activeOrganizationId} adAccountId={adAccountId} value={location} onChange={setLocation} />
         <div className="w-full max-w-md rounded-xl bg-gray-50 p-3">
           <SelectField
             id="googleGoal"
@@ -1777,7 +2056,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
           </p>
         </div>
         <FormError message={generateError?.data?.message} />
-        <Button type="submit" isLoading={generating} disabled={!adAccountId || !euDeclaration || !businessGoal || !conversionReady || (effectiveType === 'PERFORMANCE_MAX' && (landscapeIds.length === 0 || squareIds.length === 0))} className="w-fit">
+        <Button type="submit" isLoading={generating} disabled={!adAccountId || !euDeclaration || !businessGoal || !conversionReady || !locationReady(location) || (effectiveType === 'PERFORMANCE_MAX' && (landscapeIds.length === 0 || squareIds.length === 0))} className="w-fit">
           Generate draft
         </Button>
       </form>

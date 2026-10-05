@@ -61,4 +61,14 @@ const conversionActionTag = catchAsync(async (req, res) => {
   return success(res, result);
 });
 
-module.exports = { generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };
+const locationSearch = catchAsync(async (req, res) => {
+  const result = await service.searchLocationsForAccount(req.params.organizationId, req.user.id, {
+    adAccountId: Number(req.query.adAccountId),
+    q: req.query.q,
+    kind: req.query.kind,
+    countryCode: req.query.countryCode,
+  });
+  return success(res, result);
+});
+
+module.exports = { locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };

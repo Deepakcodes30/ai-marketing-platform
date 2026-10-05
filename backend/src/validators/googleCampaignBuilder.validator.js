@@ -1,6 +1,7 @@
 const Joi = require('joi');
 const { GOALS, STRATEGIES } = require('../services/googleBidding.service');
 const { GOAL_TYPES } = require('../services/googleConversionSetup.service');
+const { MODES, PRESENCE } = require('../services/googleLocation.service');
 
 const generateDraftSchema = Joi.object({
   adAccountId: Joi.number().integer().required(),
@@ -40,6 +41,33 @@ const generateDraftSchema = Joi.object({
   // What this campaign is trying to achieve. REQUIRED with no default: the bidding strategy is chosen from it,
   // and guessing a goal means guessing what the money is for.
   businessGoal: Joi.string().valid(...Object.keys(GOALS)).required(),
+  // WHERE the campaign runs: worldwide, countries, states, cities/postal areas, or a radius around an address - plus places to exclude
+  // and how people are matched to them. REQUIRED: the organization's country used to be silently assumed. The server re-verifies every
+  // place against Google by ID and keeps Google's own names and types, so only the ids (and, for a radius, the address) matter here.
+  locationTargeting: Joi.object({
+    mode: Joi.string().valid(...Object.keys(MODES)).required(),
+    countryCode: Joi.string().length(2),
+    targets: Joi.array().items(Joi.object({ id: Joi.alternatives().try(Joi.string().pattern(/^\d+$/), Joi.number().integer().positive()).required() }).unknown(true)).max(50),
+    exclusions: Joi.array().items(Joi.object({ id: Joi.alternatives().try(Joi.string().pattern(/^\d+$/), Joi.number().integer().positive()).required() }).unknown(true)).max(50),
+    proximities: Joi.array()
+      .items(
+        Joi.object({
+          address: Joi.object({
+            streetAddress: Joi.string().allow('').max(120),
+            cityName: Joi.string().allow('').max(100),
+            provinceCode: Joi.string().allow('').max(10),
+            postalCode: Joi.string().allow('').max(20),
+            countryCode: Joi.string().length(2).required(),
+          }).required(),
+          radius: Joi.number().positive().required(),
+          radiusUnits: Joi.string().valid('KILOMETERS', 'MILES').required(),
+        }).unknown(true)
+      )
+      .max(20),
+    presence: Joi.string().valid(...Object.keys(PRESENCE)).required(),
+    // Worldwide spends in every country, so it needs an explicit yes.
+    acknowledgeWorldwide: Joi.boolean().when('mode', { is: 'WORLDWIDE', then: Joi.boolean().valid(true).required(), otherwise: Joi.optional() }),
+  }).required(),
   // The conversion setup the person CONFIRMED: which kind of conversion, and which action(s) in the account the campaign
   // should optimize toward. Required for every goal except Traffic (which has no conversion to optimize for) - without it
   // a campaign silently optimizes toward whatever the account happens to have biddable. Validated against the account's

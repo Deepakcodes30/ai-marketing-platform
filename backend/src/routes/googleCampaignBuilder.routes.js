@@ -12,6 +12,7 @@ router.use(authenticate); // every route below this line is a protected route
 
 router.get('/:organizationId/google-campaign-drafts', requireFeature('google_campaign_builder'), controller.list);
 // Declared before /:draftId so these literal paths are never read as a draft id.
+router.get('/:organizationId/google-campaign-drafts/location-search', requireFeature('google_campaign_builder'), controller.locationSearch);
 router.get('/:organizationId/google-campaign-drafts/conversion-setup', requireFeature('google_campaign_builder'), controller.conversionSetup);
 router.post(
   '/:organizationId/google-campaign-drafts/conversion-actions',

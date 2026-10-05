@@ -1,6 +1,7 @@
 const axios = require('axios');
 const sharp = require('sharp');
 const AppError = require('../errors/AppError');
+const { buildLocationCriteria, geoTargetTypeSetting } = require('./googleLocation.service');
 const env = require('../config/env');
 const storage = require('./storage');
 
@@ -323,7 +324,7 @@ const prepareAllImages = async ({ landscapeUrls, squareUrls, logoKey }, fetcher 
 // brandGuidelinesEnabled follows Google's default (on): the business name and
 // logo link to the CAMPAIGN (campaignAssetOperation, below). With it off
 // (GOOGLE_PMAX_BRAND_GUIDELINES=false) they link to the ASSET GROUP instead.
-const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMicros, startDate, endDate, geoTargetConstant, languageConstant, images, bidding = null, brandGuidelines = brandGuidelinesEnabled() }) => {
+const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMicros, startDate, endDate, locationPlan, languageConstant, images, bidding = null, brandGuidelines = brandGuidelinesEnabled() }) => {
   const resource = (type, id) => `customers/${customerId}/${type}/${id}`;
   const BUDGET = resource('campaignBudgets', -1);
   const CAMPAIGN = resource('campaigns', -2);
@@ -350,6 +351,8 @@ const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMi
         // constraining bids before there is conversion history makes a campaign under-deliver.
         // The reviewed decision (goal-driven; see googleBidding.service). Drafts from before it fall back to the old toggle.
         ...(bidding || (draft.biddingFocus === 'CONVERSION_VALUE' ? { maximizeConversionValue: {} } : { maximizeConversions: {} })),
+        // How people are matched to the places - always sent explicitly, so what the draft shows is what runs.
+        ...(locationPlan?.record ? { geoTargetTypeSetting: geoTargetTypeSetting(locationPlan.record) } : {}),
         urlExpansionOptOut: draft.urlExpansionOptOut !== false,
         brandGuidelinesEnabled: brandGuidelines,
         containsEuPoliticalAdvertising: draft.containsEuPoliticalAdvertising ? 'CONTAINS_EU_POLITICAL_ADVERTISING' : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
@@ -359,7 +362,12 @@ const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMi
     },
   });
 
-  operations.push({ campaignCriterionOperation: { create: { campaign: CAMPAIGN, location: { geoTargetConstant } } } });
+  // Every place (targets, radius areas, exclusions) goes into the same atomic request as the campaign itself. Drafts from before location
+  // targeting get the single country criterion they always did.
+  const locationCriteria = locationPlan?.record
+    ? buildLocationCriteria({ campaignResourceName: CAMPAIGN, locationTargeting: locationPlan.record })
+    : [{ campaign: CAMPAIGN, location: { geoTargetConstant: locationPlan?.legacy } }];
+  for (const create of locationCriteria) operations.push({ campaignCriterionOperation: { create } });
   if (languageConstant) {
     operations.push({ campaignCriterionOperation: { create: { campaign: CAMPAIGN, language: { languageConstant } } } });
   }
