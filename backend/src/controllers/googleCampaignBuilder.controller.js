@@ -37,4 +37,28 @@ const eligibleCreatives = catchAsync(async (req, res) => {
   return success(res, creatives);
 });
 
-module.exports = { generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives };
+const conversionSetup = catchAsync(async (req, res) => {
+  const view = await service.getConversionSetupView(req.params.organizationId, req.user.id, {
+    adAccountId: Number(req.query.adAccountId),
+    goalType: req.query.goalType,
+    businessGoal: req.query.businessGoal,
+  });
+  return success(res, view);
+});
+
+const retryConversionGoal = catchAsync(async (req, res) => {
+  const draft = await service.retryConversionGoal(req.params.organizationId, req.user.id, req.params.draftId);
+  return success(res, { draft });
+});
+
+const createConversionAction = catchAsync(async (req, res) => {
+  const result = await service.createConversionActionForAccount(req.params.organizationId, req.user.id, req.body);
+  return success(res, result);
+});
+
+const conversionActionTag = catchAsync(async (req, res) => {
+  const result = await service.getConversionActionTag(req.params.organizationId, req.user.id, { adAccountId: Number(req.query.adAccountId), actionId: req.params.actionId });
+  return success(res, result);
+});
+
+module.exports = { generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };

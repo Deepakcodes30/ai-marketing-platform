@@ -1,5 +1,6 @@
 const Joi = require('joi');
 const { GOALS, STRATEGIES } = require('../services/googleBidding.service');
+const { GOAL_TYPES } = require('../services/googleConversionSetup.service');
 
 const generateDraftSchema = Joi.object({
   adAccountId: Joi.number().integer().required(),
@@ -39,6 +40,16 @@ const generateDraftSchema = Joi.object({
   // What this campaign is trying to achieve. REQUIRED with no default: the bidding strategy is chosen from it,
   // and guessing a goal means guessing what the money is for.
   businessGoal: Joi.string().valid(...Object.keys(GOALS)).required(),
+  // The conversion setup the person CONFIRMED: which kind of conversion, and which action(s) in the account the campaign
+  // should optimize toward. Required for every goal except Traffic (which has no conversion to optimize for) - without it
+  // a campaign silently optimizes toward whatever the account happens to have biddable. Validated against the account's
+  // real, current conversion actions server-side.
+  conversionGoalType: Joi.string().valid(...Object.keys(GOAL_TYPES)).when('businessGoal', { is: 'TRAFFIC', then: Joi.optional(), otherwise: Joi.required() }),
+  conversionActionIds: Joi.array()
+    .items(Joi.alternatives().try(Joi.string().pattern(/^\d+$/), Joi.number().integer().positive()))
+    .min(1)
+    .max(3)
+    .when('businessGoal', { is: 'TRAFFIC', then: Joi.optional(), otherwise: Joi.required() }),
   // Optional explicit strategy. Left out, the platform chooses from the goal and the account's real data. Given,
   // it is validated against the same hard prerequisites - never silently replaced.
   biddingStrategy: Joi.string().valid(...Object.keys(STRATEGIES)),
@@ -62,4 +73,18 @@ const updateAssetGroupSchema = Joi.object({
   searchThemes: Joi.array().items(Joi.string().max(160)).max(50),
 }).min(1);
 
-module.exports = { generateDraftSchema, updateAssetGroupSchema };
+// Creating a conversion action changes the person's Google Ads ACCOUNT (not just a draft), so the request must carry an explicit
+// confirmation. Only goal types that are a page on the website can be created here.
+const createConversionActionSchema = Joi.object({
+  adAccountId: Joi.number().integer().positive().required(),
+  goalType: Joi.string().valid('PURCHASE', 'LEAD', 'SIGN_UP', 'ADD_TO_CART').required(),
+  name: Joi.string().trim().max(100),
+  // A typical value of one conversion (an average order, an estimated lead value). Optional: leave out and none is set.
+  defaultValue: Joi.number().positive().max(1e9),
+  // false (default): created as a SECONDARY action, so it affects only the campaign that chooses it. true: a primary action for the
+  // whole account - which also steers every campaign still using account-level goals.
+  makePrimary: Joi.boolean().default(false),
+  confirm: Joi.boolean().valid(true).required(),
+});
+
+module.exports = { generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema };

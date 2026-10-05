@@ -4,14 +4,23 @@ const authenticate = require('../middlewares/authenticate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
-const { generateDraftSchema, updateAssetGroupSchema } = require('../validators/googleCampaignBuilder.validator');
+const { generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema } = require('../validators/googleCampaignBuilder.validator');
 
 const router = express.Router();
 
 router.use(authenticate); // every route below this line is a protected route
 
 router.get('/:organizationId/google-campaign-drafts', requireFeature('google_campaign_builder'), controller.list);
-// Declared before /:draftId so "eligible-creatives" is never read as a draft id.
+// Declared before /:draftId so these literal paths are never read as a draft id.
+router.get('/:organizationId/google-campaign-drafts/conversion-setup', requireFeature('google_campaign_builder'), controller.conversionSetup);
+router.post(
+  '/:organizationId/google-campaign-drafts/conversion-actions',
+  requireFeature('google_campaign_builder'),
+  validate(createConversionActionSchema),
+  controller.createConversionAction
+);
+router.get('/:organizationId/google-campaign-drafts/conversion-actions/:actionId/tag', requireFeature('google_campaign_builder'), controller.conversionActionTag);
+router.post('/:organizationId/google-campaign-drafts/:draftId/retry-conversion-goal', requireFeature('google_campaign_builder'), controller.retryConversionGoal);
 router.get('/:organizationId/google-campaign-drafts/eligible-creatives', requireFeature('google_campaign_builder'), controller.eligibleCreatives);
 router.patch(
   '/:organizationId/google-campaign-drafts/asset-groups/:assetGroupId',

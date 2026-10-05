@@ -100,6 +100,59 @@ const fetchBiddingSignals = async (post) => {
   };
 };
 
+// Once a person has chosen which conversion action(s) a campaign optimizes toward, the strategy should be judged on THOSE
+// actions' history - not the whole account's, which mixes in conversions the campaign will never chase. Conversion volume and
+// value come from the chosen actions (already read by the conversion setup); spend can't be split by conversion action in
+// Google's reporting, so it is the account's total - which makes cost-per-conversion an UPPER bound when the account also
+// spends toward other goals. Said plainly in the reasoning, and it errs toward a looser target, not a tighter one.
+const signalsFromSelection = ({ selected, costMicros30, costBasis = 'account', trackingStatus, metricsUnavailable }) => ({
+  trackingSetUp: trackingStatus ? !TRACKING_NOT_SET_UP.includes(trackingStatus) : null,
+  primaryActions: selected.map((a) => ({ id: String(a.id), name: a.name || null, category: a.category || null, defaultValue: num(a.defaultValue), alwaysUseDefaultValue: a.alwaysUseDefaultValue === true })),
+  conversions30: selected.reduce((sum, a) => sum + num(a.conversions30), 0),
+  conversionsValue30: selected.reduce((sum, a) => sum + num(a.value30), 0),
+  costMicros30: num(costMicros30),
+  metricsUnavailable: !!metricsUnavailable,
+  scoped: true,
+  costBasis, // 'campaigns' = spend of the campaigns that recorded the chosen action's conversions; 'account' = the whole account
+});
+
+// Spend can't be split by conversion action in Google's reporting, so "what did this action's conversions cost" can only be
+// approximated. The whole account's spend (below) is the loosest bound. A tighter one: only the spend of the campaigns that actually
+// recorded one of the chosen actions' conversions in the last 30 days - a campaign that never produced one can't be why its cost
+// per conversion is what it is. Still an upper bound if those campaigns also chase other goals. Returns null if neither can be read.
+const fetchScopedCost = async (post, actionIds) => {
+  const wanted = new Set((actionIds || []).map(String));
+  try {
+    const [conv, cost] = await Promise.all([
+      post({ query: 'SELECT campaign.id, segments.conversion_action, metrics.all_conversions FROM campaign WHERE segments.date DURING LAST_30_DAYS' }),
+      post({ query: 'SELECT campaign.id, metrics.cost_micros FROM campaign WHERE segments.date DURING LAST_30_DAYS' }),
+    ]);
+    const recorded = new Set();
+    for (const row of conv.results || []) {
+      const id = String(row.segments?.conversionAction || '').split('/').pop();
+      if (wanted.has(id) && num(row.metrics?.allConversions) > 0) recorded.add(String(row.campaign?.id));
+    }
+    if (recorded.size > 0) {
+      const spend = (cost.results || []).filter((r) => recorded.has(String(r.campaign?.id))).reduce((sum, r) => sum + num(r.metrics?.costMicros), 0);
+      if (spend > 0) return { costMicros30: spend, costBasis: 'campaigns' };
+    }
+  } catch (err) {
+    /* fall through to the account-wide figure */
+  }
+  const total = await fetchAccountCost30(post);
+  return total == null ? null : { costMicros30: total, costBasis: 'account' };
+};
+
+// The account's total spend over the last 30 days. Returns null if it can't be read.
+const fetchAccountCost30 = async (post) => {
+  try {
+    const body = await post({ query: 'SELECT metrics.cost_micros FROM customer WHERE segments.date DURING LAST_30_DAYS' });
+    return (body.results || []).reduce((sum, row) => sum + num(row.metrics?.costMicros), 0);
+  } catch (err) {
+    return null;
+  }
+};
+
 const derive = (signals) => {
   if (!signals) return null;
   const hasPrimaryAction = signals.primaryActions.length > 0;
@@ -137,6 +190,8 @@ const snapshot = (signals, d) =>
         valueAvailable: d.valueAvailable,
         constantValuesOnly: d.constantValuesOnly,
         metricsUnavailable: signals.metricsUnavailable,
+        scopedToChosenAction: !!signals.scoped,
+        costBasis: signals.scoped ? signals.costBasis || 'account' : null,
       }
     : null;
 
@@ -282,25 +337,43 @@ const decideBiddingStrategy = ({ goal, campaignType = 'SEARCH', signals, dailyBu
     const need = isCpa ? THRESHOLDS.TARGET_CPA_MIN_CONVERSIONS : THRESHOLDS.TARGET_ROAS_MIN_CONVERSIONS;
     const n = Math.round(signals.conversions30);
     const budgetFloor = d.averageCpa != null ? d.averageCpa * THRESHOLDS.BUDGET_CPA_MULTIPLE : null;
+    const scoped = !!signals.scoped;
+    const who = scoped ? 'The conversion action you chose recorded' : 'This account recorded';
     if (signals.metricsUnavailable) {
       warnings.push("Recent performance couldn't be read, so no target is set - the campaign will simply maximize within your budget.");
     } else if (n === 0) {
-      warnings.push('This account recorded no conversions in the last 30 days, so Google has little to learn from. Expect a slow start, and check that the conversion tag is firing.');
+      warnings.push(
+        scoped
+          ? 'The conversion action you chose recorded no conversions in the last 30 days, so Google has little to learn from. Expect a slow start, and check that its tag or import is working.'
+          : 'This account recorded no conversions in the last 30 days, so Google has little to learn from. Expect a slow start, and check that the conversion tag is firing.'
+      );
     } else if (n < need) {
       rationale.push(
         isCpa
-          ? `This account recorded ${n} conversion${n === 1 ? '' : 's'} in the last 30 days; Google recommends about ${need} before adding a cost-per-conversion target, so none is set and the campaign is left to learn.`
-          : `This account recorded ${n} conversion${n === 1 ? '' : 's'} in the last 30 days; Google's minimum for a Target ROAS is ${need}, so none is set and the campaign is left to learn.`
+          ? `${who} ${n} conversion${n === 1 ? '' : 's'} in the last 30 days; Google recommends about ${need} before adding a cost-per-conversion target, so none is set and the campaign is left to learn.`
+          : `${who} ${n} conversion${n === 1 ? '' : 's'} in the last 30 days; Google's minimum for a Target ROAS is ${need}, so none is set and the campaign is left to learn.`
       );
     } else if (budgetFloor != null && Number(dailyBudget) < budgetFloor) {
       rationale.push(`The daily budget (${money(dailyBudget, currency)}) is below 3x this account's average cost per conversion (${money(budgetFloor, currency)}) - Google's guidance for conversion bidding - so no target is set. A tight budget already limits how many conversions Google can find, and a target on top would limit them further.`);
       warnings.push(`Consider a daily budget of at least ${money(budgetFloor, currency)} (3x your ${money(d.averageCpa, currency)} average cost per conversion) so conversion bidding has room to work.`);
     } else if (isCpa && d.averageCpa) {
       target = { type: 'CPA', micros: Math.round(d.averageCpa * MICROS) };
-      rationale.push(`This account averaged ${money(d.averageCpa, currency)} per conversion over the last 30 days (${n} conversions). That average is used as the Target CPA - the starting target Google itself recommends - so cost per conversion stays near what you already get instead of demanding a change.`);
+      rationale.push(
+        scoped && signals.costBasis === 'campaigns'
+          ? `The campaigns that recorded this action's conversions spent ${money(signals.costMicros30 / MICROS, currency)} over the last 30 days; divided by the chosen action's ${n} conversions that comes to ${money(d.averageCpa, currency)} per conversion (an upper bound if those campaigns also chase other goals). That figure is used as the Target CPA - the starting target Google itself recommends - so cost per conversion stays near what you already get instead of demanding a change.`
+          : scoped
+          ? `This account's spend over the last 30 days divided by the chosen action's ${n} conversions comes to ${money(d.averageCpa, currency)} per conversion (an upper bound if the account also spends toward other goals). That figure is used as the Target CPA - the starting target Google itself recommends - so cost per conversion stays near what you already get instead of demanding a change.`
+          : `This account averaged ${money(d.averageCpa, currency)} per conversion over the last 30 days (${n} conversions). That average is used as the Target CPA - the starting target Google itself recommends - so cost per conversion stays near what you already get instead of demanding a change.`
+      );
     } else if (!isCpa && d.roas && signals.conversionsValue30 > 0) {
       target = { type: 'ROAS', value: Math.round(d.roas * 100) / 100 };
-      rationale.push(`Over the last 30 days this account earned ${money(signals.conversionsValue30, currency)} in conversion value on ${money(signals.costMicros30 / MICROS, currency)} of spend (${n} conversions) - a return of ${target.value}x. That observed return is used as the Target ROAS, so bidding stays near what you already earn instead of demanding more.`);
+      rationale.push(
+        scoped && signals.costBasis === 'campaigns'
+          ? `The chosen action recorded ${money(signals.conversionsValue30, currency)} in conversion value over the last 30 days against ${money(signals.costMicros30 / MICROS, currency)} spent by the campaigns that recorded it (${n} conversions) - a return of ${target.value}x (a lower bound if those campaigns also chase other goals). That observed return is used as the Target ROAS, so bidding stays near what you already earn instead of demanding more.`
+          : scoped
+          ? `The chosen action recorded ${money(signals.conversionsValue30, currency)} in conversion value over the last 30 days against ${money(signals.costMicros30 / MICROS, currency)} of account spend (${n} conversions) - a return of ${target.value}x (a lower bound if the account also spends toward other goals). That observed return is used as the Target ROAS, so bidding stays near what you already earn instead of demanding more.`
+          : `Over the last 30 days this account earned ${money(signals.conversionsValue30, currency)} in conversion value on ${money(signals.costMicros30 / MICROS, currency)} of spend (${n} conversions) - a return of ${target.value}x. That observed return is used as the Target ROAS, so bidding stays near what you already earn instead of demanding more.`
+      );
     }
     if (!target && budgetFloor != null && Number(dailyBudget) < budgetFloor && n >= need) {
       /* already explained above */
@@ -340,6 +413,9 @@ module.exports = {
   STRATEGIES,
   THRESHOLDS,
   fetchBiddingSignals,
+  signalsFromSelection,
+  fetchAccountCost30,
+  fetchScopedCost,
   decideBiddingStrategy,
   toCampaignBidding,
 };

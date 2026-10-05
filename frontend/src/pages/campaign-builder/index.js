@@ -29,6 +29,10 @@ import {
   useApproveGoogleCampaignDraftMutation,
   useGetEligibleGoogleCreativesQuery,
   useUpdateGoogleAssetGroupMutation,
+  useGetGoogleConversionSetupQuery,
+  useCreateGoogleConversionActionMutation,
+  useLazyGetGoogleConversionActionTagQuery,
+  useRetryGoogleConversionGoalMutation,
 } from '../../store/api/googleCampaignBuilderApi';
 import AppLayout from '../../components/layout/AppLayout';
 import PlatformTabs from '../../components/common/PlatformTabs';
@@ -820,6 +824,346 @@ function BiddingPanel({ bidding, currency }) {
   );
 }
 
+const CONVERSION_GOAL_TYPES = {
+  'Select a conversion goal…': '',
+  Purchase: 'PURCHASE',
+  Lead: 'LEAD',
+  'Sign-up': 'SIGN_UP',
+  'Phone call': 'PHONE_CALL',
+  'Add to cart': 'ADD_TO_CART',
+  Other: 'OTHER',
+};
+const CONVERSION_GOAL_LABELS = { PURCHASE: 'Purchase', LEAD: 'Lead', SIGN_UP: 'Sign-up', PHONE_CALL: 'Phone call', ADD_TO_CART: 'Add to cart', OTHER: 'Other' };
+
+const CREATABLE_GOAL_TYPES = ['PURCHASE', 'LEAD', 'SIGN_UP', 'ADD_TO_CART'];
+
+// The tag a website conversion needs. Google: the global site tag goes on EVERY page of the site; the event snippet goes on the page
+// that means the conversion happened. Until it is live the action records nothing - and a campaign pointed at it has nothing to learn from.
+function TagInstructions({ snippets, where, name }) {
+  const [copied, setCopied] = useState('');
+  const pageLoad = snippets?.find((s) => s.type === 'WEBPAGE');
+  const onClick = snippets?.find((s) => s.type === 'WEBPAGE_ONCLICK');
+  const copy = async (key, text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      setTimeout(() => setCopied(''), 1500);
+    } catch (e) {
+      /* clipboard unavailable - the text is selectable */
+    }
+  };
+  if (!pageLoad && !onClick) {
+    return <p className="mt-2 text-xs text-gray-500">No website tag is available for &ldquo;{name}&rdquo; - it may be imported or managed elsewhere. Open it in Google Ads (Goals → Conversions) for its setup.</p>;
+  }
+  const block = (key, label, text) => (
+    <div className="mt-2">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-medium text-gray-600">{label}</span>
+        <button type="button" className="text-[11px] text-primary-600" onClick={() => copy(key, text)}>
+          {copied === key ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <pre className="mt-1 max-h-40 overflow-auto rounded-lg bg-white p-2 text-[11px] text-gray-700">{text}</pre>
+    </div>
+  );
+  return (
+    <div className="mt-2 rounded-lg border border-gray-200 bg-white p-2 text-xs text-gray-600">
+      <p className="font-medium text-ink-900">Install the tag for &ldquo;{name}&rdquo;</p>
+      <ol className="mt-1 list-decimal pl-4">
+        <li>Put the <b>global site tag</b> on <b>every page</b> of your website (inside &lt;head&gt;).</li>
+        <li>Put the <b>event snippet</b> on {where || 'the page that means the conversion happened'}, below the global tag.</li>
+        <li>Until it&apos;s live this action records nothing, and a campaign aimed at it has nothing to learn from.</li>
+      </ol>
+      {pageLoad?.globalSiteTag && block('global', 'Global site tag', pageLoad.globalSiteTag)}
+      {pageLoad?.eventSnippet && block('event', 'Event snippet (fires when that page loads)', pageLoad.eventSnippet)}
+      {onClick?.eventSnippet && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-[11px] text-gray-500">Click-triggered version (for a button or link instead of a page load)</summary>
+          {block('onclick', 'Event snippet (call it from a click handler)', onClick.eventSnippet)}
+        </details>
+      )}
+    </div>
+  );
+}
+
+// Creates a website conversion action in the person's Google Ads account. This changes their ACCOUNT (not just this draft), so it
+// is explicit: it says exactly what will be created, defaults to a SECONDARY action (so it can't start steering their other campaigns),
+// and needs a confirmation tick. The tag to install is shown straight away.
+function CreateConversionAction({ organizationId, adAccountId, goalType, onCreated, onRecheck }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [value, setValue] = useState('');
+  const [makePrimary, setMakePrimary] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [result, setResult] = useState(null);
+  const [create, { isLoading, error }] = useCreateGoogleConversionActionMutation();
+  const label = CONVERSION_GOAL_LABELS[goalType];
+  const handleCreate = async () => {
+    const res = await create({
+      organizationId,
+      adAccountId: Number(adAccountId),
+      goalType,
+      name: name.trim() || undefined,
+      defaultValue: value ? Number(value) : undefined,
+      makePrimary,
+      confirm: true,
+    });
+    if (res.data) {
+      setResult(res.data);
+      onCreated(res.data.action.id);
+    }
+  };
+  return (
+    <div className="mt-3">
+      {!open && !result && (
+        <button type="button" className="text-xs font-medium text-primary-600" onClick={() => setOpen(true)}>
+          + Create a new {label} conversion action
+        </button>
+      )}
+      {open && !result && (
+        <div className="rounded-lg border border-gray-200 bg-white p-3 text-xs">
+          <p className="font-medium text-ink-900">Create a {label} conversion action in your Google Ads account</p>
+          <p className="mt-1 text-gray-500">A website conversion: Google gives you a tag to put on your site, and it starts counting once the tag is live.</p>
+          <label className="mt-2 block text-gray-600">
+            Name (optional)
+            <input className="mt-1 w-full rounded-lg border border-gray-200 p-2 text-sm text-ink-900" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} placeholder={`AI Marketing - ${label}`} />
+          </label>
+          <label className="mt-2 block text-gray-600">
+            Typical value of one conversion (optional){goalType === 'PURCHASE' ? ' - used only when an order doesn\'t report its own amount' : ''}
+            <input className="mt-1 w-full rounded-lg border border-gray-200 p-2 text-sm text-ink-900" type="number" min="0" step="any" value={value} onChange={(e) => setValue(e.target.value)} placeholder="e.g. 25" />
+          </label>
+          <label className="mt-3 flex cursor-pointer items-start gap-2 text-gray-600">
+            <input type="checkbox" className="mt-0.5" checked={makePrimary} onChange={(e) => setMakePrimary(e.target.checked)} />
+            <span>
+              Make it a <b>primary</b> action for the whole account. Leave this off unless you want your <i>other</i> campaigns that use account-level goals to start
+              optimizing for it too. Off, it affects only the campaign that chooses it.
+            </span>
+          </label>
+          <label className="mt-3 flex cursor-pointer items-start gap-2 text-ink-900">
+            <input type="checkbox" className="mt-0.5" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
+            <span>I confirm: create this conversion action in my Google Ads account.</span>
+          </label>
+          <FormError message={error?.data?.message} />
+          <div className="mt-3 flex gap-2">
+            <Button type="button" isLoading={isLoading} disabled={!confirm} onClick={handleCreate}>
+              Create conversion action
+            </Button>
+            <button type="button" className="text-xs text-gray-500" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {result && (
+        <div className="rounded-lg border border-emerald-200 bg-white p-3 text-xs">
+          <p className="font-medium text-emerald-700">
+            {result.created ? 'Created' : 'Already in your account'}: &ldquo;{result.action.name}&rdquo;
+          </p>
+          {result.created && !result.action.primary && !result.primaryUpdateFailed && (
+            <p className="mt-1 text-gray-600">It&apos;s a secondary action, so it won&apos;t steer any of your other campaigns - only campaigns that choose it.</p>
+          )}
+          {result.primaryUpdateFailed && (
+            <p className="mt-1 text-amber-700">
+              It was created, but Google wouldn&apos;t mark it secondary ({result.primaryUpdateFailed}). It is currently a primary action, so it may also steer your other campaigns once it
+              records conversions - change it in Google Ads (Goals → Conversions) if you don&apos;t want that.
+            </p>
+          )}
+          <TagInstructions snippets={result.snippets} where={result.where} name={result.action.name} />
+          <button type="button" className="mt-2 text-xs font-medium text-primary-600" onClick={onRecheck}>
+            I&apos;ve installed the tag - check for conversions
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Shows the install tag for an action that has recorded nothing yet.
+function ShowTagButton({ organizationId, adAccountId, action }) {
+  const [load, { data, isFetching, error }] = useLazyGetGoogleConversionActionTagQuery();
+  const [shown, setShown] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="mt-1 block text-[11px] font-medium text-primary-600"
+        onClick={() => {
+          setShown(true);
+          load({ organizationId, adAccountId: Number(adAccountId), actionId: action.id });
+        }}
+      >
+        {shown ? 'Refresh tag' : 'Show install tag'}
+      </button>
+      {shown && isFetching && <span className="mt-1 block text-[11px] text-gray-500">Loading…</span>}
+      {shown && error && <FormError message={error?.data?.message} />}
+      {shown && data && <TagInstructions snippets={data.snippets} where={data.where} name={action.name} />}
+    </>
+  );
+}
+
+// Which conversion this campaign should chase. By default a Google campaign optimizes toward EVERY conversion the account counts
+// (page views, an old test action, a newsletter sign-up...), not the outcome the business actually wants. The person picks the kind
+// of conversion, sees the account's real matching actions (with their real 30-day volume), is offered a recommendation, and must
+// confirm - nothing is applied silently.
+function ConversionSetupSection({ organizationId, adAccountId, goalType, onGoalType, view, loading, error, onRetry, chosenId, onChoose, onCreated, confirmed, onConfirm }) {
+  const chosen = view?.candidates?.find((a) => a.id === chosenId);
+  const rec = view?.recommendation;
+  const recommended = rec?.recommendedId ? view.candidates.find((a) => a.id === rec.recommendedId) : null;
+  return (
+    <div className="w-full max-w-md rounded-xl bg-gray-50 p-3">
+      <p className="text-sm font-medium text-ink-900">Conversion setup</p>
+      <p className="mt-1 text-xs text-gray-500">
+        Unless told otherwise, a Google campaign optimizes toward <b>every</b> conversion the account counts - not just the one you care about.
+        Choose the one this campaign should chase, and it will optimize only for that.
+      </p>
+      <div className="mt-3">
+        <SelectField
+          id="googleConversionGoalType"
+          label="Which conversion goal?"
+          options={Object.keys(CONVERSION_GOAL_TYPES)}
+          value={Object.keys(CONVERSION_GOAL_TYPES).find((label) => CONVERSION_GOAL_TYPES[label] === goalType)}
+          onChange={(e) => onGoalType(CONVERSION_GOAL_TYPES[e.target.value])}
+          required
+        />
+      </div>
+      {goalType && loading && <p className="mt-2 text-xs text-gray-500">Reading this account&apos;s conversion actions…</p>}
+      {goalType && !loading && error && (
+        <div className="mt-2">
+          <FormError message={error?.data?.message || "Couldn't read this account's conversion actions."} />
+          <button type="button" className="text-xs font-medium text-primary-600" onClick={onRetry}>
+            Try again
+          </button>
+        </div>
+      )}
+      {view?.crossAccount && (
+        <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
+          This Google Ads account uses conversion tracking managed in another (manager) account. Campaign conversion goals have to be set there,
+          which this app can&apos;t do yet - set this campaign&apos;s goals in Google Ads, or use an account that manages its own conversions.
+        </p>
+      )}
+      {view && !view.crossAccount && (
+        <>
+          {view.warnings?.map((w, i) => (
+            <p key={i} className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
+              {w}
+            </p>
+          ))}
+          {view.candidates.length === 0 ? (
+            <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
+              This account has no enabled <b>{CONVERSION_GOAL_LABELS[goalType]}</b> conversion action. Set one up in Google Ads (Goals → Conversions), or
+              choose &ldquo;Other&rdquo; to pick from every action in the account.
+            </p>
+          ) : (
+            <>
+              {recommended && (
+                <p className="mt-2 rounded-lg bg-primary-50 p-2 text-xs text-primary-700">
+                  Recommended: <b>{recommended.name}</b> <span className="opacity-70">({rec.source === 'ai' ? 'AI pick' : 'best match by volume and type'})</span> - {rec.reasoning}
+                </p>
+              )}
+              <ul className="mt-2 flex flex-col gap-2">
+                {view.candidates.map((a) => (
+                  <li key={a.id} className={`rounded-lg border p-2 text-xs ${chosenId === a.id ? 'border-primary-600 bg-white' : 'border-gray-200 bg-white'}`}>
+                    <label className="flex cursor-pointer items-start gap-2">
+                      <input type="radio" name="googleConversionAction" className="mt-0.5" checked={chosenId === a.id} onChange={() => onChoose(a.id)} />
+                      <span className="flex-1">
+                        <span className="font-medium text-ink-900">{a.name}</span>
+                        <span className="ml-2 text-gray-500">
+                          {String(a.category).toLowerCase().replace(/_/g, ' ')} · {a.primary ? 'primary' : 'secondary'} · {a.conversions30} conversions in 30 days
+                          {a.value30 > 0 && ` · value ${a.value30}`}
+                        </span>
+                        {a.warnings?.map((w, i) => (
+                          <span key={i} className="mt-1 block text-amber-700">
+                            This action {w}.
+                          </span>
+                        ))}
+                        {a.conversions30 === 0 && <ShowTagButton organizationId={organizationId} adAccountId={adAccountId} action={a} />}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              {chosen && (
+                <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-ink-900">
+                  <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => onConfirm(e.target.checked)} />
+                  <span>
+                    I confirm this campaign should optimize <b>only</b> toward &ldquo;{chosen.name}&rdquo; - not the account&apos;s other conversion goals.
+                  </span>
+                </label>
+              )}
+            </>
+          )}
+          {CREATABLE_GOAL_TYPES.includes(goalType) && (
+            <CreateConversionAction organizationId={organizationId} adAccountId={adAccountId} goalType={goalType} onCreated={onCreated} onRecheck={onRetry} />
+          )}
+          {goalType && !CREATABLE_GOAL_TYPES.includes(goalType) && view.candidates.length === 0 && (
+            <p className="mt-2 text-[11px] text-gray-500">
+              {CONVERSION_GOAL_LABELS[goalType]} conversions can&apos;t be created from here (they aren&apos;t a page on your website). Set one up in Google Ads, then come back.
+            </p>
+          )}
+          {view.others?.length > 0 && (
+            <details className="mt-2">
+              <summary className="cursor-pointer text-xs text-gray-500">Other conversion actions in this account ({view.others.length})</summary>
+              <ul className="mt-1 text-[11px] text-gray-500">
+                {view.others.map((a) => (
+                  <li key={a.id}>
+                    {a.name} - {String(a.category).toLowerCase().replace(/_/g, ' ')}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-[11px] text-gray-400">These don&apos;t match the goal you chose. Pick &ldquo;Other&rdquo; as the goal to choose one of them.</p>
+            </details>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// The conversion goal on a draft: what the campaign will (or does) optimize toward, and whether Google really has it set.
+function ConversionGoalPanel({ draft, organizationId }) {
+  const [retry, { isLoading, error }] = useRetryGoogleConversionGoalMutation();
+  const setup = draft.conversionSetup;
+  if (!setup?.actions?.length) return null;
+  const names = setup.actions.map((a) => `"${a.name}"`).join(', ');
+  return (
+    <div className="mb-3 rounded-lg bg-gray-50 p-3 text-xs">
+      <p className="font-medium text-ink-900">
+        Conversion goal: {CONVERSION_GOAL_LABELS[setup.goalType] || setup.goalType} · {names}
+      </p>
+      {setup.status === 'pending' && (
+        <p className="mt-1 text-gray-600">Applied when you approve: this campaign will optimize only toward {names}, not the account&apos;s other conversion goals.</p>
+      )}
+      {setup.status === 'configured' && (
+        <p className="mt-1 text-emerald-700">
+          Set in Google Ads: this campaign optimizes only toward {names}
+          {setup.verified === true ? ' (read back from Google and confirmed).' : '.'}
+        </p>
+      )}
+      {setup.status === 'failed' && (
+        <div className="mt-1 rounded-lg bg-amber-50 p-2 text-amber-700">
+          <p>The campaign was created, but its conversion goal could not be set: {setup.error}</p>
+          <p className="mt-1 font-medium">Don&apos;t enable this campaign yet - it would optimize toward the account&apos;s default conversion goals instead.</p>
+          {draft.status === 'approved' && (
+            <div className="mt-2">
+              <Button type="button" isLoading={isLoading} onClick={() => retry({ organizationId, draftId: draft.id })}>
+                Retry setting the conversion goal
+              </Button>
+              <FormError message={error?.data?.message} />
+            </div>
+          )}
+        </div>
+      )}
+      {setup.warnings?.length > 0 && (
+        <ul className="mt-2 list-disc rounded-lg bg-amber-50 p-2 pl-6 text-amber-700">
+          {setup.warnings.map((w, i) => (
+            <li key={i}>{w}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // A grid of this workspace's own creatives to choose from. Nothing is pre-selected on a form: a person
 // picks the images that represent their business, they are not silently chosen for them.
 function ImageChoiceGrid({ label, options, selected, onToggle, max = 5 }) {
@@ -986,6 +1330,7 @@ function GoogleDraftCard({ draft, organizationId }) {
       </div>
 
       <BiddingPanel bidding={draft.bidding} currency={draft.currency} />
+      <ConversionGoalPanel draft={draft} organizationId={organizationId} />
       {draft.budgetAdvisory && (
         <p className={`mb-3 rounded-lg p-3 text-xs ${draft.budgetAdvisory.status === 'low' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
           {draft.budgetAdvisory.status === 'low'
@@ -1118,6 +1463,27 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   // from it (plus the account's real conversion data), so it must never be guessed.
   const [businessGoal, setBusinessGoal] = useState('');
   const [biddingStrategy, setBiddingStrategy] = useState(''); // '' = let the platform decide
+  // Conversion setup (every goal except Traffic): which kind of conversion, and which action in the account. The chosen action
+  // defaults to the recommendation but must be CONFIRMED; changing the account, the goal type or the choice un-confirms it.
+  const [conversionGoalType, setConversionGoalType] = useState('');
+  const [pick, setPick] = useState({ key: '', id: '' });
+  const [confirmKey, setConfirmKey] = useState('');
+  const needsConversionSetup = !!businessGoal && businessGoal !== 'TRAFFIC';
+  const setupKey = `${adAccountId}|${conversionGoalType}`;
+  const {
+    currentData: setupView, // currentData, not data: a result for a previous account or goal type must never count as the current one
+    isFetching: setupLoading,
+    error: setupError,
+    refetch: refetchSetup,
+  } = useGetGoogleConversionSetupQuery(
+    { organizationId: activeOrganizationId, adAccountId, goalType: conversionGoalType, businessGoal },
+    { skip: !activeOrganizationId || !adAccountId || !needsConversionSetup || !conversionGoalType }
+  );
+  const chosenActionId = pick.key === setupKey ? pick.id : setupView?.recommendation?.recommendedId || '';
+  const conversionConfirmed = !!chosenActionId && confirmKey === `${setupKey}|${chosenActionId}`;
+  const conversionReady =
+    !needsConversionSetup ||
+    (!!conversionGoalType && !!setupView && !setupView.crossAccount && setupView.candidates.some((a) => a.id === chosenActionId) && conversionConfirmed);
   const [landscapeIds, setLandscapeIds] = useState([]);
   const [squareIds, setSquareIds] = useState([]);
   const [themesText, setThemesText] = useState('');
@@ -1195,6 +1561,8 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
       allowUrlExpansion: effectiveType === 'PERFORMANCE_MAX' ? allowUrlExpansion : undefined,
       businessGoal,
       biddingStrategy: biddingStrategy || undefined,
+      conversionGoalType: needsConversionSetup ? conversionGoalType : undefined,
+      conversionActionIds: needsConversionSetup ? [chosenActionId] : undefined,
       landscapeCreativeIds: effectiveType === 'PERFORMANCE_MAX' ? landscapeIds : undefined,
       squareCreativeIds: effectiveType === 'PERFORMANCE_MAX' ? squareIds : undefined,
       searchThemes:
@@ -1208,6 +1576,9 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
       setEuDeclaration('');
       setAllowUrlExpansion(false);
       setBusinessGoal('');
+      setConversionGoalType('');
+      setPick({ key: '', id: '' });
+      setConfirmKey('');
       setBiddingStrategy('');
       setLandscapeIds([]);
       setSquareIds([]);
@@ -1374,6 +1745,23 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
             <p className="mt-1 text-xs text-gray-500">Leave on Recommended unless you know you want a specific one - a choice that this account can&apos;t support is refused with the reason.</p>
           </div>
         </div>
+        {needsConversionSetup && (
+          <ConversionSetupSection
+            organizationId={activeOrganizationId}
+            adAccountId={adAccountId}
+            onCreated={(id) => setPick({ key: setupKey, id })}
+            goalType={conversionGoalType}
+            onGoalType={setConversionGoalType}
+            view={setupView}
+            loading={setupLoading}
+            error={setupError}
+            onRetry={refetchSetup}
+            chosenId={chosenActionId}
+            onChoose={(id) => setPick({ key: setupKey, id })}
+            confirmed={conversionConfirmed}
+            onConfirm={(checked) => setConfirmKey(checked ? `${setupKey}|${chosenActionId}` : '')}
+          />
+        )}
         <div className="w-full max-w-md">
           <SelectField
             id="googleEuDeclaration"
@@ -1389,7 +1777,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
           </p>
         </div>
         <FormError message={generateError?.data?.message} />
-        <Button type="submit" isLoading={generating} disabled={!adAccountId || !euDeclaration || !businessGoal || (effectiveType === 'PERFORMANCE_MAX' && (landscapeIds.length === 0 || squareIds.length === 0))} className="w-fit">
+        <Button type="submit" isLoading={generating} disabled={!adAccountId || !euDeclaration || !businessGoal || !conversionReady || (effectiveType === 'PERFORMANCE_MAX' && (landscapeIds.length === 0 || squareIds.length === 0))} className="w-fit">
           Generate draft
         </Button>
       </form>

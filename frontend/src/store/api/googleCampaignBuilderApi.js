@@ -34,6 +34,38 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['GoogleCampaignDraft'],
     }),
+    // The account's real conversion actions for a chosen goal type, ranked, with a recommendation.
+    getGoogleConversionSetup: builder.query({
+      query: ({ organizationId, adAccountId, goalType, businessGoal }) => ({
+        url: `/organizations/${organizationId}/google-campaign-drafts/conversion-setup`,
+        params: { adAccountId, goalType, businessGoal },
+      }),
+      providesTags: ['GoogleConversionSetup'],
+    }),
+    // Creates a website conversion action in the person's Google Ads account (owner only; the request must carry confirm: true).
+    createGoogleConversionAction: builder.mutation({
+      query: ({ organizationId, ...body }) => ({
+        url: `/organizations/${organizationId}/google-campaign-drafts/conversion-actions`,
+        method: 'POST',
+        body,
+      }),
+      // The new action must show up in the setup list without a manual refresh.
+      invalidatesTags: ['GoogleConversionSetup'],
+    }),
+    // The tag for an existing conversion action, and whether it has started recording.
+    getGoogleConversionActionTag: builder.query({
+      query: ({ organizationId, adAccountId, actionId }) => ({
+        url: `/organizations/${organizationId}/google-campaign-drafts/conversion-actions/${actionId}/tag`,
+        params: { adAccountId },
+      }),
+    }),
+    retryGoogleConversionGoal: builder.mutation({
+      query: ({ organizationId, draftId }) => ({
+        url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/retry-conversion-goal`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['GoogleCampaignDraft'],
+    }),
     approveGoogleCampaignDraft: builder.mutation({
       query: ({ organizationId, draftId }) => ({
         url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/approve`,
@@ -51,4 +83,8 @@ export const {
   useApproveGoogleCampaignDraftMutation,
   useGetEligibleGoogleCreativesQuery,
   useUpdateGoogleAssetGroupMutation,
+  useGetGoogleConversionSetupQuery,
+  useCreateGoogleConversionActionMutation,
+  useLazyGetGoogleConversionActionTagQuery,
+  useRetryGoogleConversionGoalMutation,
 } = googleCampaignBuilderApi;

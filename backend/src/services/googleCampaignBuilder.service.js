@@ -19,7 +19,18 @@ const { getLatestDnaContext } = require('./googleCreativeIntelligence.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { buildDisplayUrl } = require('./privateAsset.service');
 const { googleAdsHeaders } = require('../utils/googleAdsHeaders.util');
-const { STRATEGIES, fetchBiddingSignals, decideBiddingStrategy, toCampaignBidding } = require('./googleBidding.service');
+const { STRATEGIES, fetchBiddingSignals, signalsFromSelection, fetchScopedCost, decideBiddingStrategy, toCampaignBidding } = require('./googleBidding.service');
+const {
+  GOAL_TYPES,
+  fetchConversionSetup,
+  buildSetupView,
+  validateSelection,
+  buildConversionSetupRecord,
+  configureCampaignConversionGoal,
+  createConversionAction,
+  fetchTagSnippets,
+  CREATABLE,
+} = require('./googleConversionSetup.service');
 const { microsToUnits } = require('./googleAds.service');
 const { VALID_MATCH_TYPES } = require('./googleCampaignPlanner.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -70,9 +81,16 @@ const extractGoogleAdsErrorMessage = (err) => {
     // v25 refuses real accounts from a Google Cloud project that only has TEST
     // access. Google's own message is terse; this says what to actually do.
     const needsAccessLevel = specificErrors.some((e) => e.errorCode?.authorizationError === 'CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION');
-    return needsAccessLevel
-      ? `${message} This Google Cloud project only has Test access, which Google Ads API v25 does not allow on real accounts. Open the Google Ads API Overview page for the Cloud project that owns this app's OAuth client and apply for Explorer or Basic access.`
-      : message;
+    // A custom conversion goal must live in the account that owns conversion tracking. If detection missed that this account's
+    // tracking is managed elsewhere, Google says so with this code - turn it into the actual explanation.
+    const wrongConversionOwner = specificErrors.some((e) => Object.values(e.errorCode || {}).includes('CUSTOM_GOAL_DOES_NOT_BELONG_TO_GOOGLE_ADS_CONVERSION_CUSTOMER'));
+    if (needsAccessLevel) {
+      return `${message} This Google Cloud project only has Test access, which Google Ads API v25 does not allow on real accounts. Open the Google Ads API Overview page for the Cloud project that owns this app's OAuth client and apply for Explorer or Basic access.`;
+    }
+    if (wrongConversionOwner) {
+      return `${message} This Google Ads account's conversion tracking is managed in another (manager) account, so its conversion goals have to be set there - set this campaign's goals in Google Ads.`;
+    }
+    return message;
   }
   return envelope?.message || body?.message || err.message;
 };
@@ -151,13 +169,15 @@ const generateDraft = async (organizationId, userId, data) => {
   }
 
   // Chosen before the AI call so a goal that can't be pursued is refused without spending a generation on it.
-  const bidding = await decideBidding({
+  const { bidding, conversionSetup: conversionSetupRecord } = await decideBidding({
     adAccount,
     goal: data.businessGoal,
     campaignType: channelType,
     dailyBudget: data.budgetAmount,
     currency: adAccount.currencyCode || 'USD',
     override: data.biddingStrategy,
+    conversionGoalType: data.conversionGoalType,
+    conversionActionIds: data.conversionActionIds,
   });
 
   const [businessContext, dnaContext] = await Promise.all([
@@ -166,7 +186,7 @@ const generateDraft = async (organizationId, userId, data) => {
   ]);
 
   if (channelType === 'PERFORMANCE_MAX') {
-    return generatePerformanceMaxDraft({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding });
+    return generatePerformanceMaxDraft({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding, conversionSetup: conversionSetupRecord });
   }
 
   const keywordGroups = plan?.keywordRecommendations?.length
@@ -240,6 +260,7 @@ const generateDraft = async (organizationId, userId, data) => {
     assets,
     businessGoal: data.businessGoal,
     bidding,
+    conversionSetup: conversionSetupRecord,
     // Search: not stored. Google no longer supports language targeting there (Sept 2026), so a stored
     // value would show on the draft as a setting that is never applied.
     language: null,
@@ -321,6 +342,10 @@ Respond with ONLY a JSON object:
 // ones checkable from our own database are checked up front, ALL at once,
 // so the person fixes everything in one pass instead of discovering them
 // one failed attempt at a time.
+// POSTs a mutate to one Google Ads customer's resource endpoint and resolves to the body.
+const gadsMutate = (headers, customerId) => (path, operations) =>
+  axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/${path}:mutate`, { operations }, { headers }).then((r) => r.data);
+
 // Runs a GAQL query against one Google Ads customer.
 const gaqlPost = (headers, customerId) => (body) =>
   axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/googleAds:search`, body, { headers }).then((r) => r.data);
@@ -329,36 +354,67 @@ const biddingError = (blocked, prefix = '', suffix = '') =>
   new AppError(`${prefix}${blocked.reason} ${blocked.fix}${suffix}`, blocked.retryable ? 502 : 400, blocked.retryable ? 'GOOGLE_API_ERROR' : 'VALIDATION_ERROR');
 
 // DRAFT time. Chooses the bidding strategy from what the business is trying to achieve and what this account can
-// actually support (conversion actions, history, values, budget) - see googleBidding.service. A goal that cannot be
-// pursued is refused here, with the fix, before anything is generated or saved. An unreadable account is refused too,
-// as retryable: the old code silently fell back to Maximize Clicks on any error, turning a blip into a wrong strategy.
-// Traffic needs no account data, so a Traffic draft makes no Google call at all.
-const decideBidding = async ({ adAccount, goal, campaignType, dailyBudget, currency, override }) => {
-  const needsSignals = goal !== 'TRAFFIC' || (override && override !== 'MAXIMIZE_CLICKS');
+// actually support - see googleBidding.service - AND validates the conversion setup the person confirmed (which conversion
+// action(s) the campaign should optimize toward) against the account's real, current actions. The strategy is then judged on
+// THAT action's history, not the whole account's. A goal that cannot be pursued, or a choice that doesn't hold up, is refused
+// here with the reason and the fix, before anything is generated or saved. An unreadable account is refused too, as
+// retryable: the old code silently fell back to Maximize Clicks on any error. Traffic needs no conversion setup and no
+// account data, so a Traffic draft makes no Google call at all.
+const decideBidding = async ({ adAccount, goal, campaignType, dailyBudget, currency, override, conversionGoalType, conversionActionIds }) => {
+  const needsConversionSetup = goal !== 'TRAFFIC';
+  const needsAccountSignals = !needsConversionSetup && override && override !== 'MAXIMIZE_CLICKS';
   let signals = null;
-  if (needsSignals) {
+  let conversionSetup = null;
+  if (needsConversionSetup || needsAccountSignals) {
+    let headers = null;
+    let customerId = null;
     try {
       const account = await GoogleAdAccount.unscoped().findByPk(adAccount.id);
-      const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
-      signals = await fetchBiddingSignals(gaqlPost(headers, account.googleCustomerId));
+      headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+      customerId = account.googleCustomerId;
     } catch (err) {
       console.error('[googleCampaignBuilder] could not read the account to choose a bidding strategy:', extractGoogleAdsErrorMessage(err));
+    }
+    if (headers && needsConversionSetup) {
+      let setup = null;
+      try {
+        setup = await fetchConversionSetup(gaqlPost(headers, customerId));
+      } catch (err) {
+        console.error("[googleCampaignBuilder] could not read the account's conversion actions:", extractGoogleAdsErrorMessage(err));
+      }
+      if (!setup) throw biddingError({ reason: "Couldn't read this Google Ads account's conversion actions just now.", fix: 'Try again in a moment.', retryable: true });
+      const { selected, warnings } = validateSelection({ goalType: conversionGoalType, businessGoal: goal, selectedIds: conversionActionIds, setup, customerId });
+      const spend = await fetchScopedCost(gaqlPost(headers, customerId), selected.map((a) => a.id));
+      signals = signalsFromSelection({ selected, costMicros30: spend?.costMicros30 ?? 0, costBasis: spend?.costBasis, trackingStatus: setup.trackingStatus, metricsUnavailable: setup.metricsUnavailable || !spend });
+      conversionSetup = buildConversionSetupRecord({ goalType: conversionGoalType, selected, warnings });
+    } else if (headers) {
+      signals = await fetchBiddingSignals(gaqlPost(headers, customerId));
     }
   }
   const decision = decideBiddingStrategy({ goal, campaignType, signals, dailyBudget: Number(dailyBudget), currency, override: override || null });
   if (decision.blocked) throw biddingError(decision.blocked);
-  return { ...decision, decidedAt: new Date().toISOString() };
+  return { bidding: { ...decision, decidedAt: new Date().toISOString() }, conversionSetup };
 };
 
 // APPROVAL time. Sends the strategy that was reviewed - but first re-checks its HARD prerequisites against the account
 // as it is now (conversion tracking can be removed between draft and approval). Called during preparation, before
 // anything exists on Google's side: it can refuse, and a refusal after the budget was created would strand the budget.
 // Drafts from before goal-driven bidding have no stored decision and use the older tracking-based rule.
-const resolveCampaignBidding = async ({ draft, headers, customerId }) => {
+const resolveCampaignBidding = async ({ draft, headers, customerId, plan = null }) => {
   const stored = draft.bidding;
   if (!stored?.strategy) return resolveBiddingStrategy(headers, customerId);
   if (stored.strategy !== 'MAXIMIZE_CLICKS') {
-    const signals = await fetchBiddingSignals(gaqlPost(headers, customerId));
+    // The draft was judged on the conversion action(s) the person chose, so the re-check must be too - judging it on the whole
+    // account here would refuse a strategy that is valid for the chosen action just because OTHER actions differ (e.g. have no
+    // values). Without a conversion setup (a Traffic draft overridden to a conversion strategy, or an older draft) the whole
+    // account is the only scope there is.
+    let signals;
+    if (plan) {
+      const spend = await fetchScopedCost(gaqlPost(headers, customerId), plan.selected.map((a) => a.id));
+      signals = signalsFromSelection({ selected: plan.selected, costMicros30: spend?.costMicros30 ?? 0, costBasis: spend?.costBasis, trackingStatus: plan.trackingStatus, metricsUnavailable: plan.metricsUnavailable || !spend });
+    } else {
+      signals = await fetchBiddingSignals(gaqlPost(headers, customerId));
+    }
     const again = decideBiddingStrategy({
       goal: stored.goal,
       campaignType: draft.advertisingChannelType,
@@ -376,6 +432,49 @@ const resolveCampaignBidding = async ({ draft, headers, customerId }) => {
     }
   }
   return toCampaignBidding(stored);
+};
+
+// APPROVAL, preparation phase: before anything exists on Google's side, re-check that the conversion action(s) the person
+// confirmed are still there and usable (an action can be removed between draft and approval). Refusing here creates nothing;
+// refusing after the campaign exists would leave a campaign steered by account-default goals. Null when there is nothing to
+// configure (a Traffic draft, or one from before conversion setup existed).
+const prepareConversionGoal = async ({ draft, headers, customerId }) => {
+  const record = draft.conversionSetup;
+  if (!record?.actions?.length) return null;
+  const setup = await fetchConversionSetup(gaqlPost(headers, customerId));
+  try {
+    const { selected } = validateSelection({ goalType: record.goalType, businessGoal: draft.businessGoal, selectedIds: record.actions.map((a) => a.id), setup, customerId });
+    return { selected, conversionCustomer: setup.conversionCustomer, trackingStatus: setup.trackingStatus, metricsUnavailable: setup.metricsUnavailable };
+  } catch (err) {
+    if (!(err instanceof AppError)) throw err;
+    throw new AppError(`The conversion setup chosen for this draft no longer holds: ${err.message} Nothing was created on your Google Ads account - generate a new draft and choose again.`, err.statusCode, err.code);
+  }
+};
+
+// APPROVAL, after the campaign exists: make it optimize toward exactly the chosen conversion action(s). The campaign is created
+// PAUSED, so nothing spends while this is pending - which is why a failure here does not fail the approval, but is recorded
+// loudly on the draft (status 'failed', with the reason) and can be retried. Until it succeeds, enabling the campaign would
+// have it optimize toward the account's default goals, so the draft says so.
+const applyConversionGoal = async ({ draft, headers, customerId, campaignResourceName, plan }) => {
+  if (!plan) return;
+  try {
+    const result = await configureCampaignConversionGoal({
+      post: gaqlPost(headers, customerId),
+      mutate: (path, operations) => axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/${path}:mutate`, { operations }, { headers }).then((r) => r.data),
+      customerId,
+      campaignResourceName,
+      selected: plan.selected,
+      conversionCustomer: plan.conversionCustomer,
+      trackingStatus: plan.trackingStatus,
+    });
+    await draft.update({
+      conversionSetup: { ...draft.conversionSetup, status: 'configured', customGoal: result.customGoal, customGoalReused: result.customGoalReused, verified: result.verified, configuredAt: new Date().toISOString(), error: null },
+    });
+  } catch (err) {
+    const message = err instanceof AppError ? err.message : extractGoogleAdsErrorMessage(err);
+    console.error(`[googleCampaignBuilder] conversion goal setup failed for draft ${draft.id}:`, message);
+    await draft.update({ conversionSetup: { ...draft.conversionSetup, status: 'failed', error: message } });
+  }
 };
 
 // Which of the business's own creatives go into the asset group. An explicit
@@ -428,7 +527,7 @@ const fetchBudgetAdvisory = async ({ adAccount, dailyBudget, currency }) => {
   }
 };
 
-const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding }) => {
+const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding, conversionSetup }) => {
   const [organization, brandProfile] = await Promise.all([
     Organization.findByPk(organizationId),
     BrandProfile.findOne({ where: { organizationId } }),
@@ -493,6 +592,7 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
     biddingFocus,
     businessGoal: data.businessGoal,
     bidding,
+    conversionSetup,
     budgetAdvisory,
     dailyBudget: data.budgetAmount,
     currency: adAccount.currencyCode || 'USD',
@@ -602,6 +702,101 @@ const listEligibleCreatives = async (organizationId, userId) => {
     });
   const [landscape, square] = await Promise.all([find('16:9'), find('1:1')]);
   return { landscape, square };
+};
+
+// The conversion setup screen: the account's real conversion actions for a chosen goal type, ranked, with a recommendation.
+const getConversionSetupView = async (organizationId, userId, { adAccountId, goalType, businessGoal }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  if (!GOAL_TYPES[goalType]) throw new AppError('Choose a conversion goal type.', 400, 'VALIDATION_ERROR');
+  const account = await GoogleAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
+  if (!account) throw new AppError('Google Ads account not found.', 404, 'NOT_FOUND');
+  let setup;
+  try {
+    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+    setup = await fetchConversionSetup(gaqlPost(headers, account.googleCustomerId));
+  } catch (err) {
+    console.error("[googleCampaignBuilder] could not read the account's conversion actions:", extractGoogleAdsErrorMessage(err));
+    throw new AppError("Couldn't read this Google Ads account's conversion actions just now. Try again in a moment.", 502, 'GOOGLE_API_ERROR');
+  }
+  const businessContextText = await buildContext(organizationId).then(formatContextAsText).catch(() => null);
+  const view = await buildSetupView({ setup, customerId: account.googleCustomerId, goalType, businessGoal, businessContextText, generateText: aiProvider.generateText });
+  return { goalTypes: Object.entries(GOAL_TYPES).map(([id, g]) => ({ id, label: g.label, description: g.description })), ...view };
+};
+
+// Re-runs the campaign's conversion-goal setup for an approved draft whose setup failed (or never ran). Safe to repeat:
+// an existing custom goal is reused and the same settings are simply applied again. Owner only, like approval.
+const retryConversionGoal = async (organizationId, userId, draftId) => {
+  await assertMembership(organizationId, userId, OWNER_ROLE);
+  const draft = await GoogleCampaignDraft.findOne({ where: { id: draftId, organizationId }, include: [{ model: GoogleAdAccount.unscoped(), as: 'adAccount' }] });
+  if (!draft) throw new AppError('Draft not found.', 404, 'NOT_FOUND');
+  if (draft.status !== 'approved' || !draft.googleCampaignId) throw new AppError('Only an approved draft has a campaign whose conversion goal can be set up.', 400, 'VALIDATION_ERROR');
+  if (!draft.conversionSetup?.actions?.length) throw new AppError('This draft has no conversion setup to apply.', 400, 'VALIDATION_ERROR');
+  if (draft.conversionSetup.status !== 'configured') {
+    const customerId = draft.adAccount.googleCustomerId;
+    const headers = googleHeaders(await getAccessToken(decrypt(draft.adAccount.refreshToken)));
+    const plan = await prepareConversionGoal({ draft, headers, customerId });
+    await applyConversionGoal({ draft, headers, customerId, campaignResourceName: draft.googleCampaignId, plan });
+  }
+  return getDraft(organizationId, userId, draft.id);
+};
+
+// Creates a website conversion action in the person's Google Ads account (or returns the one already there) and hands back the tag
+// to install. It changes their ACCOUNT, not just a draft, so it is owner-only like approval - and the request must carry an explicit
+// confirmation (the validator enforces it). See createConversionAction for why it is created as secondary unless asked otherwise.
+const createConversionActionForAccount = async (organizationId, userId, { adAccountId, goalType, name, defaultValue, makePrimary }) => {
+  await assertMembership(organizationId, userId, OWNER_ROLE);
+  const account = await GoogleAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
+  if (!account) throw new AppError('Google Ads account not found.', 404, 'NOT_FOUND');
+  const customerId = account.googleCustomerId;
+  let headers;
+  let setup;
+  try {
+    headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+    setup = await fetchConversionSetup(gaqlPost(headers, customerId));
+  } catch (err) {
+    console.error("[googleCampaignBuilder] could not read the account's conversion actions:", extractGoogleAdsErrorMessage(err));
+    throw new AppError("Couldn't read this Google Ads account's conversion actions just now. Try again in a moment.", 502, 'GOOGLE_API_ERROR');
+  }
+  try {
+    const result = await createConversionAction({
+      post: gaqlPost(headers, customerId),
+      mutate: gadsMutate(headers, customerId),
+      customerId,
+      setup,
+      goalType,
+      name,
+      defaultValue,
+      currency: account.currencyCode || 'USD',
+      makePrimary: !!makePrimary,
+    });
+    return { ...result, goalType };
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    if (isGoogleRevokedTokenError(err)) await account.update({ status: 'revoked' });
+    throw new AppError(`Google couldn't create the conversion action: ${extractGoogleAdsErrorMessage(err)}`, 502, 'GOOGLE_API_ERROR');
+  }
+};
+
+// The tag for an existing conversion action - so the install instructions can be shown again later, and so a person can see whether
+// the action has started recording (a brand-new action shows 0 until its tag is live).
+const getConversionActionTag = async (organizationId, userId, { adAccountId, actionId }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const account = await GoogleAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
+  if (!account) throw new AppError('Google Ads account not found.', 404, 'NOT_FOUND');
+  let setup;
+  let snippets;
+  try {
+    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+    setup = await fetchConversionSetup(gaqlPost(headers, account.googleCustomerId));
+    const action = setup.actions.find((a) => a.id === String(actionId));
+    if (!action) throw new AppError('That conversion action was not found (or is not enabled) in this Google Ads account.', 404, 'NOT_FOUND');
+    snippets = await fetchTagSnippets(gaqlPost(headers, account.googleCustomerId), action.id);
+    const where = Object.values(CREATABLE).find((c) => c.category === action.category)?.where || null;
+    return { action, snippets, where, recording: action.conversions30 > 0 };
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError("Couldn't read this conversion action from Google Ads just now. Try again in a moment.", 502, 'GOOGLE_API_ERROR');
+  }
 };
 
 const listDrafts = async (organizationId, userId) => {
@@ -821,6 +1016,7 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
   let geoTargetConstant;
   let languageConstant = null;
   let biddingFields = null;
+  let conversionGoalPlan = null;
   let images;
   try {
     const accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken));
@@ -840,7 +1036,8 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
     }
 
     // Re-checks the reviewed strategy's prerequisites before anything is created (see resolveCampaignBidding).
-    biddingFields = await resolveCampaignBidding({ draft, headers, customerId });
+    conversionGoalPlan = await prepareConversionGoal({ draft, headers, customerId });
+    biddingFields = await resolveCampaignBidding({ draft, headers, customerId, plan: conversionGoalPlan });
 
     try {
       languageConstant = await resolveLanguageConstant(headers, customerId, draft.language || 'en');
@@ -906,6 +1103,9 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
       })
     : null;
   await assetGroup.update({ googleAssetGroupId: created.assetGroup, signalsStatus });
+
+  // Steer the (still PAUSED) campaign toward exactly the conversion action(s) the person chose. Never fails the approval.
+  await applyConversionGoal({ draft, headers, customerId, campaignResourceName: created.campaign, plan: conversionGoalPlan });
 };
 
 const approveDraftInternal = async (organizationId, userId, draftId) => {
@@ -991,7 +1191,10 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
 
     // Settled HERE, before anything exists on Google's side: it can refuse (the account's conversion setup may have
     // changed since the draft was written), and a refusal after the budget was created would strand that budget.
-    const biddingStrategy = await resolveCampaignBidding({ draft, headers, customerId });
+    // The chosen conversion action(s) must still be usable BEFORE anything is created - and they are also the scope the bidding
+    // strategy is re-checked against, so this comes first.
+    const conversionGoalPlan = await prepareConversionGoal({ draft, headers, customerId });
+    const biddingStrategy = await resolveCampaignBidding({ draft, headers, customerId, plan: conversionGoalPlan });
 
     // 1. Budget, referenced by the campaign next.
     createdOnGoogle = true; // set BEFORE the call: if it fails mid-flight the budget may still exist
@@ -1256,6 +1459,9 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       }
     }
 
+    // Steer the (still PAUSED) campaign toward exactly the conversion action(s) the person chose. Never fails the approval.
+    await applyConversionGoal({ draft, headers, customerId, campaignResourceName, plan: conversionGoalPlan });
+
     await draft.update({ status: 'approved', approvedByUserId: userId, approvedAt: new Date() });
     return getDraft(organizationId, userId, draft.id);
   } catch (err) {
@@ -1292,6 +1498,6 @@ const approveDraft = async (organizationId, userId, draftId) => {
   return runIdempotent(`google-campaign-approve-${organizationId}-${draftId}`, () => approveDraftInternal(organizationId, userId, draftId));
 };
 
-module.exports = { generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives };
+module.exports = { generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives, getConversionSetupView, retryConversionGoal, createConversionActionForAccount, getConversionActionTag };
 
 
