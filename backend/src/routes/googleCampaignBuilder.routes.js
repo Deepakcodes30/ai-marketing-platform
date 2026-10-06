@@ -4,7 +4,7 @@ const authenticate = require('../middlewares/authenticate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
-const { generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema } = require('../validators/googleCampaignBuilder.validator');
+const { generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema, updateNegativeKeywordsSchema, updateDraftKeywordsSchema } = require('../validators/googleCampaignBuilder.validator');
 
 const router = express.Router();
 
@@ -21,6 +21,8 @@ router.post(
   controller.createConversionAction
 );
 router.get('/:organizationId/google-campaign-drafts/conversion-actions/:actionId/tag', requireFeature('google_campaign_builder'), controller.conversionActionTag);
+router.patch('/:organizationId/google-campaign-drafts/:draftId/keywords', requireFeature('google_campaign_builder'), validate(updateDraftKeywordsSchema), controller.updateDraftKeywords);
+router.patch('/:organizationId/google-campaign-drafts/:draftId/negative-keywords', requireFeature('google_campaign_builder'), validate(updateNegativeKeywordsSchema), controller.updateNegativeKeywords);
 router.post('/:organizationId/google-campaign-drafts/:draftId/retry-conversion-goal', requireFeature('google_campaign_builder'), controller.retryConversionGoal);
 router.get('/:organizationId/google-campaign-drafts/eligible-creatives', requireFeature('google_campaign_builder'), controller.eligibleCreatives);
 router.patch(

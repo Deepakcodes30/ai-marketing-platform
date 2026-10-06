@@ -68,6 +68,9 @@ const generateDraftSchema = Joi.object({
     // Worldwide spends in every country, so it needs an explicit yes.
     acknowledgeWorldwide: Joi.boolean().when('mode', { is: 'WORLDWIDE', then: Joi.boolean().valid(true).required(), otherwise: Joi.optional() }),
   }).required(),
+  // Keywords the person wants to target (Search only), one per entry. Optional. They are checked like every other keyword - never trusted -
+  // and the AI still proposes a proper list around them.
+  seedKeywords: Joi.array().items(Joi.string().trim().max(80)).max(30),
   // The conversion setup the person CONFIRMED: which kind of conversion, and which action(s) in the account the campaign
   // should optimize toward. Required for every goal except Traffic (which has no conversion to optimize for) - without it
   // a campaign silently optimizes toward whatever the account happens to have biddable. Validated against the account's
@@ -115,4 +118,19 @@ const createConversionActionSchema = Joi.object({
   confirm: Joi.boolean().valid(true).required(),
 });
 
-module.exports = { generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema };
+// A person's edits to the negative keyword plan: accept suggestions, take applied terms out, or add their own. Every term is re-judged
+// server-side; a term that would block the campaign's own keywords is refused, and other risks must be acknowledged.
+// A person's edits to a saved draft's keywords: add to an ad group, or take one out. Every addition is vetted server-side like a generated keyword.
+const updateDraftKeywordsSchema = Joi.object({
+  remove: Joi.array().items(Joi.object({ adGroupId: Joi.number().integer().positive().required(), text: Joi.string().max(80).required(), matchType: Joi.string().valid('BROAD', 'PHRASE', 'EXACT') })).max(50),
+  add: Joi.array().items(Joi.object({ adGroupId: Joi.number().integer().positive().required(), text: Joi.string().max(200).required(), matchType: Joi.string().valid('BROAD', 'PHRASE', 'EXACT') })).max(20),
+}).min(1);
+
+const updateNegativeKeywordsSchema = Joi.object({
+  apply: Joi.array().items(Joi.string().max(80)).max(50),
+  remove: Joi.array().items(Joi.string().max(80)).max(50),
+  add: Joi.array().items(Joi.object({ term: Joi.string().max(80).required(), matchType: Joi.string().valid('PHRASE', 'EXACT') })).max(20),
+  acknowledgeRisks: Joi.boolean(),
+}).min(1);
+
+module.exports = { updateDraftKeywordsSchema, updateNegativeKeywordsSchema, generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema };

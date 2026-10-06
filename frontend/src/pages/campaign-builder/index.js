@@ -30,6 +30,8 @@ import {
   useGetEligibleGoogleCreativesQuery,
   useUpdateGoogleAssetGroupMutation,
   useLazyGetGoogleLocationSearchQuery,
+  useUpdateGoogleNegativeKeywordsMutation,
+  useUpdateGoogleDraftKeywordsMutation,
   useGetGoogleConversionSetupQuery,
   useCreateGoogleConversionActionMutation,
   useLazyGetGoogleConversionActionTagQuery,
@@ -1108,6 +1110,249 @@ function LocationPanel({ draft }) {
   );
 }
 
+// Negative keywords stop your ads showing on searches. Used wrongly they silently remove the searches you want - a course company blocking
+// "course", a recruiter blocking "jobs" - so nothing is added just because it is on a generic list. Each term here was proposed with a reason and
+// then checked against your business, your campaign's own keywords and ads, and your account's real searches. What is added carries the reason;
+// what only needs your yes is a suggestion; what failed a check is shown with exactly why.
+function NegativeKeywordPanel({ draft, organizationId }) {
+  const [update, { isLoading, error }] = useUpdateGoogleNegativeKeywordsMutation();
+  const [custom, setCustom] = useState('');
+  const [exact, setExact] = useState(false);
+  const [needsAck, setNeedsAck] = useState(false);
+  const plan = draft.negativeKeywordPlan;
+  if (draft.advertisingChannelType !== 'SEARCH') return null;
+  if (!plan) {
+    return draft.negativeKeywords?.length > 0 ? (
+      <div className="mb-3 rounded-lg bg-gray-50 p-3 text-xs text-gray-600">
+        <p className="font-medium text-ink-900">Negative keywords</p>
+        <p className="mt-1">{draft.negativeKeywords.join(', ')}</p>
+        <p className="mt-1 text-amber-700">This draft was made before negative keywords were checked against your business. They are reviewed when you approve it: only the ones that survive the checks are added.</p>
+      </div>
+    ) : null;
+  }
+  const editable = draft.status === 'draft';
+  const send = (body) => update({ organizationId, draftId: draft.id, ...body });
+  const submitAdd = async (acknowledge) => {
+    const res = await send({ add: [{ term: custom.trim(), matchType: exact ? 'EXACT' : 'PHRASE' }], ...(acknowledge ? { acknowledgeRisks: true } : {}) });
+    if (res.data) {
+      setCustom('');
+      setNeedsAck(false);
+    } else if (res.error?.status === 409) {
+      setNeedsAck(true);
+    }
+  };
+  const evidence = (e) => (e.evidence && e.evidence.matchingSearchTerms > 0 ? ` (${e.evidence.clicks} clicks, ${e.evidence.cost} spent, ${e.evidence.conversions} conversions in your account)` : '');
+  return (
+    <div className="mb-3 rounded-lg bg-gray-50 p-3 text-xs">
+      <p className="font-medium text-ink-900">
+        Negative keywords: {plan.applied.length} will be added · {plan.suggested.length} suggested · {plan.rejected.length} not added
+      </p>
+      <p className="mt-1 text-[11px] text-gray-500">
+        {plan.searchTermsAnalyzed != null
+          ? `Checked against ${plan.searchTermsAnalyzed} real searches from your account over the last ${plan.windowDays} days, your business description, and this campaign's own keywords and ads.`
+          : "No search history was available, so only your business description and this campaign's own keywords and ads were used - suggestions are cautious."}
+      </p>
+      {plan.note && <p className="mt-1 text-[11px] text-amber-700">{plan.note}</p>}
+
+      <p className="mt-3 font-medium text-gray-600">Will be added</p>
+      {plan.applied.length === 0 && <p className="mt-1 text-gray-500">Nothing - no term passed every check with enough justification.</p>}
+      <ul className="mt-1 flex flex-col gap-1">
+        {plan.applied.map((e) => (
+          <li key={`${e.term}-${e.matchType}`} className="rounded-lg bg-white p-2">
+            <span className="font-medium text-ink-900">{e.term}</span>
+            {e.matchType === 'EXACT' && <span className="ml-1 rounded-full bg-gray-100 px-1.5 text-[10px] text-gray-600">exact</span>}
+            {e.variantOf && <span className="ml-1 text-gray-400">(plural/singular form of &ldquo;{e.variantOf}&rdquo;)</span>}
+            <span className="block text-gray-500">{e.variantOf ? e.reason : e.why}{evidence(e)}</span>
+            {e.acknowledgedRisks && <span className="block text-amber-700">You added this after being warned: {e.acknowledgedRisks.join(', ').toLowerCase().replace(/_/g, ' ')}.</span>}
+            {editable && !e.variantOf && (
+              <button type="button" className="mt-1 text-[11px] font-medium text-primary-600" disabled={isLoading} onClick={() => send({ remove: [e.term] })}>
+                Take out
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      {plan.suggested.length > 0 && (
+        <>
+          <p className="mt-3 font-medium text-gray-600">Suggested - only if you know these searches aren&apos;t for you</p>
+          <ul className="mt-1 flex flex-col gap-1">
+            {plan.suggested.map((e) => (
+              <li key={`${e.term}-${e.matchType}`} className="rounded-lg bg-white p-2">
+                <span className="font-medium text-ink-900">{e.term}</span>
+                {e.matchType === 'EXACT' && <span className="ml-1 rounded-full bg-gray-100 px-1.5 text-[10px] text-gray-600">exact</span>}
+                <span className="block text-gray-500">{e.reason ? `${e.reason} ` : ''}{e.why}{evidence(e)}</span>
+                {editable && (
+                  <button type="button" className="mt-1 text-[11px] font-medium text-primary-600" disabled={isLoading} onClick={() => send({ apply: [e.term] })}>
+                    Add this
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {plan.rejected.length > 0 && (
+        <details className="mt-3">
+          <summary className="cursor-pointer font-medium text-gray-600">Not added, and why ({plan.rejected.length})</summary>
+          <ul className="mt-1 flex flex-col gap-1">
+            {plan.rejected.map((e) => (
+              <li key={`${e.term}-${e.matchType}`} className="rounded-lg bg-white p-2">
+                <span className="font-medium text-ink-900 line-through">{e.term}</span>
+                {e.reasons.map((r, i) => (
+                  <span key={i} className="block text-gray-500">{r.message}</span>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {editable && (
+        <div className="mt-3 border-t border-gray-200 pt-3">
+          <p className="font-medium text-gray-600">Add your own</p>
+          <div className="mt-1 flex gap-2">
+            <input className="w-full rounded-lg border border-gray-200 p-2 text-sm text-ink-900" value={custom} maxLength={80} onChange={(e) => { setCustom(e.target.value); setNeedsAck(false); }} placeholder="A search you don't want your ads to show on" />
+            <Button type="button" isLoading={isLoading && !needsAck} disabled={!custom.trim()} onClick={() => submitAdd(false)}>
+              Add
+            </Button>
+          </div>
+          <label className="mt-1 flex cursor-pointer items-center gap-2 text-[11px] text-gray-500">
+            <input type="checkbox" checked={exact} onChange={(e) => setExact(e.target.checked)} />
+            Exact match only (block just this precise search, not searches that contain it)
+          </label>
+          {needsAck && (
+            <div className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-700">
+              <p>{error?.data?.message}</p>
+              <Button type="button" isLoading={isLoading} onClick={() => submitAdd(true)}>
+                Add it anyway
+              </Button>
+            </div>
+          )}
+          {!needsAck && <FormError message={error?.data?.message} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// How a Search draft's keyword list was built and checked. Every keyword - from a plan, the AI, you, or Google's Keyword Planner - is checked:
+// sentences about your goal ("I want to"), over-long or illegal text, job-seeker phrases your business doesn't serve, duplicates, and (where Google
+// can tell) keywords nobody searches. What was removed is shown with the reason; nothing is invented to fill a gap.
+function KeywordPanel({ draft, organizationId }) {
+  const [update, { isLoading, error }] = useUpdateGoogleDraftKeywordsMutation();
+  const [adGroupId, setAdGroupId] = useState('');
+  const [text, setText] = useState('');
+  const [matchType, setMatchType] = useState('PHRASE');
+  const r = draft.keywordReport;
+  if (draft.advertisingChannelType !== 'SEARCH' || !r) return null;
+  const sourceLabel = { user: 'yours', ideas: 'from Keyword Planner' };
+  const editable = draft.status === 'draft';
+  const totalKeywords = (draft.adGroups || []).reduce((n, g) => n + (g.keywords || []).length, 0);
+  const selectedGroup = adGroupId || String(draft.adGroups?.[0]?.id || '');
+  const send = (body) => update({ organizationId, draftId: draft.id, ...body });
+  const removeKeyword = (g, k) => {
+    if ((g.keywords || []).length === 1 && !window.confirm(`"${k.text}" is the only keyword in "${g.name}". Removing it removes that ad group and its ad. Continue?`)) return;
+    send({ remove: [{ adGroupId: g.id, text: k.text, matchType: k.matchType }] });
+  };
+  const addKeyword = async () => {
+    const res = await send({ add: [{ adGroupId: Number(selectedGroup), text: text.trim(), matchType }] });
+    if (res.data) setText('');
+  };
+  return (
+    <div className="mb-3 rounded-lg bg-gray-50 p-3 text-xs">
+      <p className="font-medium text-ink-900">
+        Keywords: {r.kept} kept{r.dropped?.length ? ` · ${r.dropped.length} removed` : ''}
+        {r.addedFromIdeas ? ` · ${r.addedFromIdeas} from Google Keyword Planner` : ''}
+      </p>
+      <p className="mt-1 text-[11px] text-gray-500">
+        {r.demandChecked ? 'Monthly search volume (an average) comes from Google Keyword Planner.' : 'Search volume could not be checked for these keywords.'}
+      </p>
+      {(draft.adGroups || []).map((g) => (
+        <div key={g.id || g.name} className="mt-2">
+          <p className="font-medium text-gray-600">{g.name}</p>
+          <ul className="mt-1 flex flex-wrap gap-1">
+            {(g.keywords || []).map((k) => (
+              <li key={`${k.text}-${k.matchType}`} className="rounded-full bg-white px-2 py-1 text-[11px] text-ink-900">
+                {k.text} <span className="text-gray-400">{String(k.matchType || '').toLowerCase()}</span>
+                {k.volume != null && <span className="text-gray-500"> · ~{Number(k.volume).toLocaleString()}/mo</span>}
+                {sourceLabel[k.source] && <span className="text-primary-600"> · {sourceLabel[k.source]}</span>}
+                {editable && (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${k.text}`}
+                    title={totalKeywords <= 1 ? 'A campaign needs at least one keyword' : 'Remove this keyword'}
+                    className="ml-1 font-bold text-gray-400 hover:text-danger-600 disabled:opacity-30"
+                    disabled={isLoading || totalKeywords <= 1}
+                    onClick={() => removeKeyword(g, k)}
+                  >
+                    ×
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {editable && (
+        <div className="mt-3 border-t border-gray-200 pt-3">
+          <p className="font-medium text-gray-600">Add a keyword</p>
+          <div className="mt-1 flex flex-wrap gap-2">
+            <select className="rounded-lg border border-gray-200 p-2 text-sm text-ink-900" value={selectedGroup} onChange={(e) => setAdGroupId(e.target.value)}>
+              {(draft.adGroups || []).map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+            <input className="min-w-[10rem] flex-1 rounded-lg border border-gray-200 p-2 text-sm text-ink-900" value={text} maxLength={80} onChange={(e) => setText(e.target.value)} placeholder="what a customer would type" />
+            <select className="rounded-lg border border-gray-200 p-2 text-sm text-ink-900" value={matchType} onChange={(e) => setMatchType(e.target.value)}>
+              <option value="PHRASE">phrase</option>
+              <option value="EXACT">exact</option>
+              <option value="BROAD">broad</option>
+            </select>
+            <Button type="button" isLoading={isLoading} disabled={!text.trim()} onClick={addKeyword}>
+              Add
+            </Button>
+          </div>
+          <p className="mt-1 text-[11px] text-gray-400">Checked like every other keyword. Broad match only works with conversion-based Smart Bidding; otherwise it is changed to phrase.</p>
+          <FormError message={error?.data?.message} />
+        </div>
+      )}
+      {r.changed?.length > 0 && (
+        <ul className="mt-2 list-disc pl-5 text-gray-600">
+          {r.changed.map((c, i) => (
+            <li key={i}>
+              &ldquo;{c.text}&rdquo;: {c.notes.join(' ')}
+            </li>
+          ))}
+        </ul>
+      )}
+      {r.warnings?.length > 0 && (
+        <ul className="mt-2 list-disc rounded-lg bg-amber-50 p-2 pl-6 text-amber-700">
+          {r.warnings.map((w, i) => (
+            <li key={i}>{w}</li>
+          ))}
+        </ul>
+      )}
+      {r.dropped?.length > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer font-medium text-gray-600">Removed, and why ({r.dropped.length})</summary>
+          <ul className="mt-1 flex flex-col gap-1">
+            {r.dropped.map((d, i) => (
+              <li key={i} className="rounded-lg bg-white p-2">
+                <span className="font-medium text-ink-900 line-through">{d.text}</span>
+                <span className="block text-gray-500">{d.reasons.join(' ')}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 const CREATABLE_GOAL_TYPES = ['PURCHASE', 'LEAD', 'SIGN_UP', 'ADD_TO_CART'];
 
 // The tag a website conversion needs. Google: the global site tag goes on EVERY page of the site; the event snippet goes on the page
@@ -1605,6 +1850,8 @@ function GoogleDraftCard({ draft, organizationId }) {
       <BiddingPanel bidding={draft.bidding} currency={draft.currency} />
       <ConversionGoalPanel draft={draft} organizationId={organizationId} />
       <LocationPanel draft={draft} />
+      <NegativeKeywordPanel draft={draft} organizationId={organizationId} />
+      <KeywordPanel draft={draft} organizationId={organizationId} />
       {draft.budgetAdvisory && (
         <p className={`mb-3 rounded-lg p-3 text-xs ${draft.budgetAdvisory.status === 'low' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
           {draft.budgetAdvisory.status === 'low'
@@ -1614,7 +1861,6 @@ function GoogleDraftCard({ draft, organizationId }) {
       )}
       {(draft.negativeKeywords?.length > 0 || draft.assets?.callouts?.length > 0 || draft.assets?.structuredSnippet) && (
         <div className="mb-3 flex flex-col gap-1 rounded-lg bg-gray-50 p-3 text-xs text-gray-500">
-          {draft.negativeKeywords?.length > 0 && <p>Negative keywords: {draft.negativeKeywords.join(', ')}</p>}
           {draft.assets?.callouts?.length > 0 && <p>Callouts: {draft.assets.callouts.join(', ')}</p>}
           {draft.assets?.structuredSnippet && (
             <p>
@@ -1741,6 +1987,8 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   // defaults to the recommendation but must be CONFIRMED; changing the account, the goal type or the choice un-confirms it.
   // Where the campaign runs. REQUIRED and unanswered at first - the organization's country is no longer assumed.
   const [location, setLocation] = useState(EMPTY_LOCATION);
+  // Keywords the person wants to target (Search). Optional - but when no valid keywords can be found they are the way forward.
+  const [seedKeywordsText, setSeedKeywordsText] = useState('');
   const [conversionGoalType, setConversionGoalType] = useState('');
   const [pick, setPick] = useState({ key: '', id: '' });
   const [confirmKey, setConfirmKey] = useState('');
@@ -1838,6 +2086,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
       businessGoal,
       biddingStrategy: biddingStrategy || undefined,
       locationTargeting: locationPayload(location),
+      seedKeywords: effectiveType === 'SEARCH' ? seedKeywordsText.split('\n').map((k) => k.trim()).filter(Boolean) : undefined,
       conversionGoalType: needsConversionSetup ? conversionGoalType : undefined,
       conversionActionIds: needsConversionSetup ? [chosenActionId] : undefined,
       landscapeCreativeIds: effectiveType === 'PERFORMANCE_MAX' ? landscapeIds : undefined,
@@ -1855,6 +2104,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
       setBusinessGoal('');
       setConversionGoalType('');
       setLocation(EMPTY_LOCATION);
+      setSeedKeywordsText('');
       setPick({ key: '', id: '' });
       setConfirmKey('');
       setBiddingStrategy('');
@@ -1996,6 +2246,30 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
                 placeholder={'e.g. handmade leather wallet\ncustom engraved gifts'}
               />
             </label>
+          </div>
+        )}
+        {effectiveType === 'SEARCH' && (
+          <div className="w-full max-w-md">
+            <label htmlFor="googleSeedKeywords" className="block text-sm font-medium text-ink-900">
+              Keywords you want to target (optional)
+            </label>
+            <textarea
+              id="googleSeedKeywords"
+              rows={3}
+              className="mt-1 w-full rounded-lg border border-gray-200 p-2 text-sm text-ink-900"
+              value={seedKeywordsText}
+              onChange={(e) => setSeedKeywordsText(e.target.value)}
+              placeholder={'One per line, e.g.\npremium leather travel bag\nleather weekender bag'}
+            />
+            <p className="mt-1 text-xs text-gray-500">
+              A keyword is what a customer would type into Google - not a sentence about your goal. Yours are checked like every other keyword: goal-style phrases, job-related phrases your business doesn&apos;t
+              serve, and keywords with no real search volume are removed.
+            </p>
+            {generateError?.data?.code === 'NO_VALID_KEYWORDS' && (
+              <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
+                No valid keywords could be built, so nothing was created. Type the keywords you want to target above, or add more detail about what you sell to your business profile, then try again.
+              </p>
+            )}
           </div>
         )}
         <LocationSection organizationId={activeOrganizationId} adAccountId={adAccountId} value={location} onChange={setLocation} />

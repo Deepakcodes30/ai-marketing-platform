@@ -71,4 +71,14 @@ const locationSearch = catchAsync(async (req, res) => {
   return success(res, result);
 });
 
-module.exports = { locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };
+const updateNegativeKeywords = catchAsync(async (req, res) => {
+  const draft = await service.updateNegativeKeywords(req.params.organizationId, req.user.id, req.params.draftId, req.body);
+  return success(res, { draft });
+});
+
+const updateDraftKeywords = catchAsync(async (req, res) => {
+  const draft = await service.updateDraftKeywords(req.params.organizationId, req.user.id, req.params.draftId, req.body);
+  return success(res, { draft });
+});
+
+module.exports = { updateDraftKeywords, updateNegativeKeywords, locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };

@@ -8,6 +8,8 @@ const { listReports: listGoogleAdDnaReports } = require('./googleCreativeIntelli
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
+const { vetPlanKeywords } = require('./googleKeywords.service');
+const { businessSelfText } = require('./googleNegativeKeywords.service');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 // Deliberately scoped to the two channel types that fit a small
@@ -110,10 +112,13 @@ const generatePlan = async (organizationId, userId, data) => {
   // Validate every keyword's match type too - never trust the AI's
   // structured choice blindly, the same principle applied to Meta's
   // objective/CTA validation throughout this platform.
-  const keywordGroups = Array.isArray(parsed.keywordGroups) ? parsed.keywordGroups : [];
-  for (const group of keywordGroups) {
-    group.keywords = (group.keywords || []).filter((k) => k.text && VALID_MATCH_TYPES.includes(k.matchType));
-  }
+  // Every keyword is checked here too, so junk ("I want to", the goal restated, over-long or illegal text, duplicates) is never STORED on a plan.
+  // The checks that need Google (real search volume) and the bidding strategy (broad match) happen when a draft is built from the plan.
+  const keywordGroups = vetPlanKeywords({
+    keywordGroups: Array.isArray(parsed.keywordGroups) ? parsed.keywordGroups : [],
+    businessText: businessSelfText(businessContext),
+    goalDescription: data.goalDescription,
+  }).groups.map((g) => ({ adGroupName: g.adGroupName, keywords: g.keywords.map(({ text, matchType }) => ({ text, matchType })) }));
 
   return GoogleCampaignPlan.create({
     organizationId,

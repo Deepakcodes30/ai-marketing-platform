@@ -34,6 +34,24 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['GoogleCampaignDraft'],
     }),
+    // Add a keyword to a saved draft's ad group, or take one out. Additions are vetted like generated keywords.
+    updateGoogleDraftKeywords: builder.mutation({
+      query: ({ organizationId, draftId, ...body }) => ({
+        url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/keywords`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['GoogleCampaignDraft'],
+    }),
+    // Accept a suggested negative keyword, take an applied one out, or add your own (risks must be acknowledged).
+    updateGoogleNegativeKeywords: builder.mutation({
+      query: ({ organizationId, draftId, ...body }) => ({
+        url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/negative-keywords`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['GoogleCampaignDraft'],
+    }),
     // Searches Google's real places (countries, states, cities, postal areas) - for the "where do you sell?" step.
     getGoogleLocationSearch: builder.query({
       query: ({ organizationId, adAccountId, q, kind, countryCode }) => ({
@@ -91,6 +109,8 @@ export const {
   useGetEligibleGoogleCreativesQuery,
   useUpdateGoogleAssetGroupMutation,
   useLazyGetGoogleLocationSearchQuery,
+  useUpdateGoogleNegativeKeywordsMutation,
+  useUpdateGoogleDraftKeywordsMutation,
   useGetGoogleConversionSetupQuery,
   useCreateGoogleConversionActionMutation,
   useLazyGetGoogleConversionActionTagQuery,

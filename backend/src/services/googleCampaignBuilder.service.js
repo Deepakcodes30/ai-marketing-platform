@@ -9,6 +9,7 @@ const {
   BrandProfile,
   Organization,
   Creative,
+  sequelize,
 } = require('../models');
 const { Op } = require('sequelize');
 const { assertMembership } = require('./organizationAccess.service');
@@ -33,6 +34,8 @@ const {
 } = require('./googleConversionSetup.service');
 const { microsToUnits } = require('./googleAds.service');
 const { countryNameToIsoCode } = require('../utils/countryIsoCode.util');
+const { BASELINE_NEGATIVE_ENGINE, businessSelfText, urlText, fetchSearchTerms } = require('./googleNegativeKeywords.service');
+const { resolveKeywordGroups, isSmartBidding, applyKeywordEdits, fetchKeywordMetrics, LIMITS: KEYWORD_LIMITS } = require('./googleKeywords.service');
 const { searchLocations, validateLocationTargeting, buildLocationCriteria, geoTargetTypeSetting, positiveGeoResourceNames } = require('./googleLocation.service');
 const { VALID_MATCH_TYPES } = require('./googleCampaignPlanner.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -97,25 +100,17 @@ const extractGoogleAdsErrorMessage = (err) => {
   return envelope?.message || body?.message || err.message;
 };
 
-// A conservative, well-researched starter set - not an exhaustive
-// account-wide list, since over-blocking a brand-new campaign with no
-// real search-term data yet is a genuine, well-documented risk. Limited
-// to the two categories every industry source agrees are safe to
-// exclude for virtually any commercial business: job/career seekers and
-// DIY/informational intent. Deliberately excludes more business-
-// dependent terms like "free" or "cheap", which some businesses
-// genuinely offer - those are left to the AI's business-specific
-// judgment below instead of a blanket, one-size-fits-all exclusion.
-const UNIVERSAL_NEGATIVE_KEYWORDS = [
-  'jobs', 'careers', 'hiring', 'employment', 'salary', 'resume', 'internship',
-  'how to', 'tutorial', 'diy', 'do it yourself', 'course', 'wikipedia', 'what is',
-];
+// There is deliberately NO fixed list of negative keywords here. A list of "universal" negatives (jobs, careers, course, diy, how to...) was
+// appended to every Search campaign, and it is not universal: it blocks "course" for a course company, "jobs" and "hiring" for a recruiter,
+// "diy" and "how to" for a DIY brand - the searches they exist for. Negatives now come from BASELINE_NEGATIVE_ENGINE (googleNegativeKeywords
+// .service): the AI PROPOSES candidates with reasons, and deterministic checks against the business, the campaign's own keywords and ad copy,
+// and the account's real search terms decide. A keyword is never blocked solely because it appears in a generic list.
 
 const SYSTEM_PROMPT = `You are writing a real, launch-ready Google Search Ads campaign structure. Given a business's real context, a budget, ad groups with real keywords, and a goal, write the actual ad group names, and for EACH ad group, real Responsive Search Ad content.
 
 Every ad group needs 3-15 headlines (each 30 characters or fewer - Google's real limit) and 2-4 descriptions (each 90 characters or fewer - Google's real limit). Ground every headline/description in the real business context and keyword themes given - reference actual products/value propositions, don't write generic ad copy. If real proven ad copy patterns are given, follow them.
 
-Also suggest 3-8 real, campaign-wide negative keywords specific to THIS business and its actual keyword themes - genuinely likely irrelevant or low-intent searches someone might make that would waste budget (e.g. a related product/service this business doesn't actually offer, a genuinely different intent the given keywords could be confused with). Do not repeat generic terms like "free" or "jobs" - a universal baseline already covers those. Only suggest something if it's a real, specific risk for this business; an empty list is fine if nothing genuinely applies.
+Also propose negative keyword CANDIDATES - searches likely to waste THIS business's budget. Each needs an "intent" (one of JOB_SEEKER, LEARNER, INFORMATIONAL, FREE_SEEKER, USED_OR_REPAIR, COMPETITOR, OTHER) and a one-sentence "reason" that points at a specific fact about this business. Think through those intents one at a time and propose a term ONLY if this business clearly does not serve that intent, saying why. NEVER propose a word just because it is commonly blocked: a course company must never get "course", a recruiter must never get "jobs" or "hiring", a DIY brand must never get "diy" or "how to" - if the business itself sells, offers, advertises or targets it, it is NOT a negative. Never propose a word that appears in the keywords or the ad copy you are writing. Your candidates are checked afterwards against the business, its keywords, its ad copy and its real search history, and anything that fails is discarded - so only propose what you can justify. Use 1-6 words each. An empty list is the right answer if nothing genuinely applies.
 
 Also write 4-8 real callouts (each 25 characters or fewer - Google's real limit) - short, specific selling points grounded in the real business context (e.g. "Same-Day Response", "Licensed & Insured"), not generic filler. And, only if it genuinely fits this business, one structured snippet: pick EXACTLY ONE header from "Service Catalog" or "Types" (whichever fits better - these are the only two safe, universally-applicable headers; every other real Google Ads header like "Amenities" or "Featured Hotels" only fits specific verticals and must not be used here) with 3-10 real values (each 25 characters or fewer). Omit structuredSnippet entirely if neither header genuinely fits.
 
@@ -126,7 +121,7 @@ Also suggest 1-3 real audience interest keywords for EACH ad group - genuine in-
 Respond with ONLY a JSON object matching exactly this shape:
 {
   "campaignName": "string",
-  "negativeKeywords": ["string", ...],
+  "negativeKeywordCandidates": [{"term": "string", "intent": "JOB_SEEKER|LEARNER|INFORMATIONAL|FREE_SEEKER|USED_OR_REPAIR|COMPETITOR|OTHER", "reason": "string"}],
   "callouts": ["string", ...],
   "structuredSnippet": {"header": "Service Catalog" or "Types", "values": ["string", ...]},
   "adGroups": [
@@ -194,15 +189,26 @@ const generateDraft = async (organizationId, userId, data) => {
     return generatePerformanceMaxDraft({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding, conversionSetup: conversionSetupRecord, locationTargeting: locationRecord });
   }
 
-  const keywordGroups = plan?.keywordRecommendations?.length
-    ? plan.keywordRecommendations
-    : [{ adGroupName: 'General', keywords: [{ text: data.goalDescription.split(' ').slice(0, 3).join(' '), matchType: 'BROAD' }] }];
+  // The keyword list. There is NO fallback that invents one: this used to become a single BROAD keyword made of the first three words of the
+  // goal sentence - "I want to" - on the default path (a plan is optional). Every keyword, from the plan, the AI, the person or Google's Keyword
+  // Planner, is checked; with nothing valid this throws NO_VALID_KEYWORDS and nothing is created or paid for (the ad copy is never requested).
+  const { groups: keywordGroups, report: keywordReport } = await resolveKeywordGroups({
+    plan,
+    userKeywords: data.seedKeywords || [],
+    goalDescription: data.goalDescription,
+    businessText: businessSelfText(businessContext),
+    businessContextText: formatContextAsText(businessContext),
+    finalUrl,
+    geoTargetConstants: positiveGeoResourceNames(locationRecord),
+    smartBidding: isSmartBidding(bidding.strategy),
+    io: { generateText: aiProvider.generateText, ...(await googleKeywordIo(adAccount.id)) },
+  });
 
   const promptParts = [
     `Business context:\n${formatContextAsText(businessContext)}\n`,
     `Budget: ${data.budgetAmount} ${adAccount.currencyCode || 'USD'}`,
     `Goal: "${data.goalDescription}"`,
-    `Real ad group themes and keywords to write ads for:\n${keywordGroups.map((g) => `- ${g.adGroupName}: ${g.keywords.map((k) => k.text).join(', ')}`).join('\n')}`,
+    `Real ad group themes and keywords to write ads for:\n${keywordGroups.map((g) => `- ${g.adGroupName}: ${g.keywords.map((k) => k.text).join(', ')}`).join('\n')}\nWrite exactly one ad group in your response for EACH theme above, and use each theme's name EXACTLY as written above for that ad group's "name".`,
   ];
   if (plan?.adCopyStrategy) promptParts.push(`\nAd copy strategy: ${plan.adCopyStrategy}`);
   if (dnaContext) promptParts.push(`\n${dnaContext}`);
@@ -221,13 +227,25 @@ const generateDraft = async (organizationId, userId, data) => {
     throw new AppError('Could not generate a valid campaign draft. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
-  // Real strings only, reasonable length, deduplicated against the
-  // universal baseline (and each other) - the AI's suggestions
-  // supplement, never replace, the conservative baseline above.
-  const aiNegatives = (Array.isArray(parsed.negativeKeywords) ? parsed.negativeKeywords : [])
-    .filter((k) => typeof k === 'string' && k.trim().length > 0 && k.length <= 80)
-    .map((k) => k.trim().toLowerCase());
-  const negativeKeywords = [...new Set([...UNIVERSAL_NEGATIVE_KEYWORDS, ...aiNegatives])];
+  // The AI only PROPOSES negatives. Whether each one is added is decided by deterministic checks it cannot talk its way past (see
+  // googleNegativeKeywords.service): would it block this campaign's own keywords? does the business itself use the word? did searches
+  // containing it already convert in this account? Evidence-backed terms are applied, the rest are suggestions for a person, and vetoed
+  // ones are shown with the reason. Nothing is added merely because it is on a generic list.
+  const negativePlan = BASELINE_NEGATIVE_ENGINE.buildPlan({
+    aiCandidates: aiNegativeCandidates(parsed),
+    positiveKeywords: keywordGroups.flatMap((g) => g.keywords.map((k) => k.text)),
+    businessText: businessSelfText(businessContext),
+    campaignText: campaignTextOf({
+      headlines: parsed.adGroups.flatMap((g) => (Array.isArray(g.headlines) ? g.headlines : [])),
+      descriptions: parsed.adGroups.flatMap((g) => (Array.isArray(g.descriptions) ? g.descriptions : [])),
+      callouts: Array.isArray(parsed.callouts) ? parsed.callouts : [],
+      snippetValues: Array.isArray(parsed.structuredSnippet?.values) ? parsed.structuredSnippet.values : [],
+      finalUrl,
+      goal: data.goalDescription,
+    }),
+    searchTerms: await loadSearchTerms(adAccount.id),
+  });
+  const negativeKeywords = BASELINE_NEGATIVE_ENGINE.appliedTerms(negativePlan);
 
   // Real limits, enforced here rather than trusted from the prompt
   // alone: callouts and structured snippet values must each be 25
@@ -250,6 +268,43 @@ const generateDraft = async (organizationId, userId, data) => {
   }
   const assets = { callouts, structuredSnippet };
 
+  // Every ad group is validated BEFORE the draft exists. An ad group must (a) have enough valid headlines and descriptions and (b) match a vetted keyword
+  // group BY NAME. The old code gave an ad group whose name didn't match the FIRST group's keywords (two renamed groups got identical keywords), and
+  // saved the draft even if every ad group was skipped - leaving a draft with no ad groups at all.
+  const adGroupSpecs = [];
+  const usedKeywordGroups = new Set();
+  const skippedAdGroups = [];
+  for (const aiAdGroup of parsed.adGroups) {
+    const headlines = (aiAdGroup.headlines || []).filter((h) => h && h.length <= 30).slice(0, 15);
+    const descriptions = (aiAdGroup.descriptions || []).filter((d) => d && d.length <= 90).slice(0, 4);
+    if (headlines.length < 3 || descriptions.length < 2) {
+      skippedAdGroups.push(`"${aiAdGroup.name}" had too few valid headlines or descriptions`);
+      continue;
+    }
+    const wanted = String(aiAdGroup.name ?? '').trim().toLowerCase();
+    const matchingKeywordGroup = keywordGroups.find((g) => g.adGroupName.toLowerCase() === wanted && !usedKeywordGroups.has(g.adGroupName));
+    if (!matchingKeywordGroup) {
+      skippedAdGroups.push(`"${aiAdGroup.name}" did not match any keyword group by name`);
+      continue;
+    }
+    usedKeywordGroups.add(matchingKeywordGroup.adGroupName);
+    const rawPath1 = typeof aiAdGroup.path1 === 'string' ? aiAdGroup.path1.trim().toLowerCase() : '';
+    const path1 = rawPath1.length > 0 && rawPath1.length <= 15 && !rawPath1.includes(' ') ? rawPath1 : null;
+    const audienceKeywords = [...new Set(
+      (Array.isArray(aiAdGroup.audienceKeywords) ? aiAdGroup.audienceKeywords : [])
+        .filter((k) => typeof k === 'string' && k.trim().length > 0 && k.length <= 80)
+        .map((k) => k.trim())
+    )].slice(0, 3);
+    adGroupSpecs.push({ name: matchingKeywordGroup.adGroupName, keywords: matchingKeywordGroup.keywords, headlines, descriptions, path1, audienceKeywords });
+  }
+  const leftOut = keywordGroups.filter((g) => !usedKeywordGroups.has(g.adGroupName)).map((g) => g.adGroupName);
+  if (adGroupSpecs.length === 0) {
+    console.error('[googleCampaignBuilder] no usable ad group:', skippedAdGroups.join('; '));
+    throw new AppError("The AI's ad copy didn't line up with your keyword groups, so nothing was created. Please generate again.", 502, 'AI_PARSE_ERROR');
+  }
+  if (leftOut.length) keywordReport.warnings.push(`These keyword groups were left out because no ad copy was written for them: ${leftOut.join(', ')}.`);
+  keywordReport.leftOutGroups = leftOut;
+
   const draft = await GoogleCampaignDraft.create({
     organizationId,
     adAccountId: adAccount.id,
@@ -261,7 +316,9 @@ const generateDraft = async (organizationId, userId, data) => {
     dailyBudget: data.budgetAmount,
     currency: adAccount.currencyCode || 'USD',
     endDate: data.endDate,
+    keywordReport,
     negativeKeywords,
+    negativeKeywordPlan: negativePlan,
     assets,
     businessGoal: data.businessGoal,
     bidding,
@@ -273,50 +330,19 @@ const generateDraft = async (organizationId, userId, data) => {
     status: 'draft',
   });
 
-  for (const aiAdGroup of parsed.adGroups) {
-    // Real headline/description LENGTH limits enforced here, not left to
-    // Google's own API to reject at creation time - the same principle
-    // as validating Meta's CTA types before persisting a draft.
-    const headlines = (aiAdGroup.headlines || []).filter((h) => h && h.length <= 30).slice(0, 15);
-    const descriptions = (aiAdGroup.descriptions || []).filter((d) => d && d.length <= 90).slice(0, 4);
-    if (headlines.length < 3 || descriptions.length < 2) {
-      console.error(`[googleCampaignBuilder] ad group "${aiAdGroup.name}" had too few valid headlines/descriptions after length filtering, skipping`);
-      continue;
-    }
-
-    const matchingKeywordGroup = keywordGroups.find((g) => g.adGroupName === aiAdGroup.name) || keywordGroups[0];
-    const validKeywords = (matchingKeywordGroup.keywords || []).filter((k) => k.text && VALID_MATCH_TYPES.includes(k.matchType));
-
-    // 15 characters or fewer (Google's real limit) and no spaces
-    // (Google rejects them) - omitted entirely rather than truncated or
-    // guessed if it fails either check, since a wrong path is worse
-    // than no path at all.
-    const rawPath1 = typeof aiAdGroup.path1 === 'string' ? aiAdGroup.path1.trim().toLowerCase() : '';
-    const path1 = rawPath1.length > 0 && rawPath1.length <= 15 && !rawPath1.includes(' ') ? rawPath1 : null;
-
-    // Real strings only, reasonable length, deduplicated, capped at 3 -
-    // resolved to real Google user_interest segments at approval time,
-    // when a real access token is already available. Kept as plain
-    // suggested keywords here since generateDraft makes no real Google
-    // API calls by design.
-    const audienceKeywords = [...new Set(
-      (Array.isArray(aiAdGroup.audienceKeywords) ? aiAdGroup.audienceKeywords : [])
-        .filter((k) => typeof k === 'string' && k.trim().length > 0 && k.length <= 80)
-        .map((k) => k.trim())
-    )].slice(0, 3);
-
+  for (const spec of adGroupSpecs) {
     const adGroup = await GoogleCampaignDraftAdGroup.create({
       campaignDraftId: draft.id,
-      name: aiAdGroup.name,
-      keywords: validKeywords,
-      audienceKeywords,
+      name: spec.name,
+      keywords: spec.keywords,
+      audienceKeywords: spec.audienceKeywords,
     });
     await GoogleCampaignDraftAd.create({
       campaignDraftAdGroupId: adGroup.id,
-      headlines,
-      descriptions,
+      headlines: spec.headlines,
+      descriptions: spec.descriptions,
       finalUrl,
-      path1,
+      path1: spec.path1,
     });
   }
 
@@ -348,6 +374,85 @@ Respond with ONLY a JSON object:
 // ones checkable from our own database are checked up front, ALL at once,
 // so the person fixes everything in one pass instead of discovering them
 // one failed attempt at a time.
+// Google's Keyword Planner, for the keyword steps (real search volume, real keyword ideas). Empty when the account can't be reached - those steps
+// are then skipped, never faked.
+const googleKeywordIo = async (adAccountId) => {
+  try {
+    const account = await GoogleAdAccount.unscoped().findByPk(adAccountId);
+    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+    const call = (path) => (body) => axios.post(`${GOOGLE_ADS_BASE}/customers/${account.googleCustomerId}:${path}`, body, { headers }).then((r) => r.data);
+    return { metricsPost: call('generateKeywordHistoricalMetrics'), ideasPost: call('generateKeywordIdeas') };
+  } catch (err) {
+    console.error('[googleCampaignBuilder] Keyword Planner unavailable, keywords checked without search data:', extractGoogleAdsErrorMessage(err));
+    return {};
+  }
+};
+
+// The account's real search terms (last 90 days), or null. Never fatal: with no history the engine simply has no evidence, so it applies less.
+const loadSearchTerms = async (adAccountId) => {
+  try {
+    const account = await GoogleAdAccount.unscoped().findByPk(adAccountId);
+    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+    return await fetchSearchTerms(gaqlPost(headers, account.googleCustomerId));
+  } catch (err) {
+    console.error('[googleCampaignBuilder] search terms unavailable, judging negatives without account evidence:', extractGoogleAdsErrorMessage(err));
+    return null;
+  }
+};
+
+// What the AI proposed, as candidates. The older bare-string shape is still read - but as candidates to be judged, never trusted.
+const aiNegativeCandidates = (parsed) => [
+  ...(Array.isArray(parsed?.negativeKeywordCandidates) ? parsed.negativeKeywordCandidates : [])
+    .filter((c) => c && typeof c.term === 'string')
+    .map((c) => ({ term: c.term, intent: c.intent, reason: c.reason })),
+  ...(Array.isArray(parsed?.negativeKeywords) ? parsed.negativeKeywords : [])
+    .filter((k) => typeof k === 'string')
+    .map((term) => ({ term, intent: 'OTHER', reason: 'Suggested by the AI.' })),
+];
+
+// The words the campaign itself uses - the keywords, the ads, the callouts, the landing page and the goal - everything a negative must not contradict.
+const campaignTextOf = ({ headlines = [], descriptions = [], callouts = [], snippetValues = [], finalUrl, goal }) =>
+  [...headlines, ...descriptions, ...callouts, ...snippetValues, urlText(finalUrl), goal || ''].filter(Boolean).join(' . ');
+
+// Where a draft already holds its keywords and copy (a saved draft, not the raw AI output).
+const draftCampaignInputs = (draft) => {
+  const groups = draft.adGroups || [];
+  const keywordText = (k) => (typeof k === 'string' ? k : k?.text);
+  return {
+    positiveKeywords: groups.flatMap((g) => (g.keywords || []).map(keywordText)).filter(Boolean),
+    campaignText: campaignTextOf({
+      headlines: groups.flatMap((g) => (g.ads || []).flatMap((a) => a.headlines || [])),
+      descriptions: groups.flatMap((g) => (g.ads || []).flatMap((a) => a.descriptions || [])),
+      callouts: draft.assets?.callouts || [],
+      snippetValues: draft.assets?.structuredSnippet?.values || [],
+      finalUrl: groups.map((g) => g.ads?.[0]?.finalUrl).find(Boolean),
+    }),
+  };
+};
+
+// APPROVAL: the negatives that will actually be created. A draft made with the engine carries its plan. A draft from BEFORE the engine holds
+// the old unconditional list - so it is re-judged here, with the same checks, and only what survives and is clearly justified is applied; the
+// outcome is saved on the draft so it can be seen. Judging failures never block an approval: the safe fallback is simply no negatives.
+const resolveNegativePlan = async ({ draft, organizationId, headers, customerId }) => {
+  if (draft.negativeKeywordPlan?.applied) return draft.negativeKeywordPlan;
+  const legacy = (draft.negativeKeywords || []).filter((t) => typeof t === 'string');
+  if (legacy.length === 0) return { applied: [] };
+  try {
+    const context = await buildContext(organizationId);
+    const { positiveKeywords, campaignText } = draftCampaignInputs(draft);
+    const searchTerms = await fetchSearchTerms(gaqlPost(headers, customerId));
+    const plan = {
+      ...BASELINE_NEGATIVE_ENGINE.buildPlan({ legacyTerms: legacy, positiveKeywords, businessText: businessSelfText(context), campaignText, searchTerms }),
+      note: 'This draft was made before negative keywords were checked against your business; they were reviewed when it was approved.',
+    };
+    await draft.update({ negativeKeywordPlan: plan, negativeKeywords: BASELINE_NEGATIVE_ENGINE.appliedTerms(plan) }).catch(() => {});
+    return plan;
+  } catch (err) {
+    console.error('[googleCampaignBuilder] could not review the negative keywords, applying none:', err.message);
+    return { applied: [] };
+  }
+};
+
 // Google's place lookup (not customer-specific).
 const geoSuggestPost = (headers) => (body) => axios.post(`${GOOGLE_ADS_BASE}/geoTargetConstants:suggest`, body, { headers }).then((r) => r.data);
 
@@ -875,6 +980,108 @@ const getConversionActionTag = async (organizationId, userId, { adAccountId, act
   }
 };
 
+// A person's edits to a Search draft's KEYWORDS: add one to an ad group, or take one out. Every addition is vetted exactly as a generated keyword is and
+// can't be one an applied negative would block; removing the last keyword of an ad group removes the ad group; a draft can't be left with none.
+// Everything is saved together or not at all. Volume for a new keyword is looked up when Google is reachable - a keyword the person chose on purpose is
+// kept even with no measurable volume, but they are told.
+const updateDraftKeywords = async (organizationId, userId, draftId, { remove = [], add = [] }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const draft = await GoogleCampaignDraft.findOne({
+    where: { id: draftId, organizationId },
+    include: [{ model: GoogleCampaignDraftAdGroup, as: 'adGroups', include: [{ model: GoogleCampaignDraftAd, as: 'ads' }] }],
+  });
+  if (!draft) throw new AppError('Draft not found.', 404, 'NOT_FOUND');
+  if (draft.advertisingChannelType !== 'SEARCH') throw new AppError('Keywords apply to Search campaigns.', 400, 'VALIDATION_ERROR');
+  if (draft.status !== 'draft') throw new AppError('Only a draft that has not been approved can be edited.', 400, 'VALIDATION_ERROR');
+
+  const negatives = draft.negativeKeywordPlan?.applied
+    ? draft.negativeKeywordPlan.applied.map((e) => ({ term: e.term, matchType: e.matchType }))
+    : (draft.negativeKeywords || []).filter((t) => typeof t === 'string').map((term) => ({ term, matchType: 'PHRASE' }));
+  const result = applyKeywordEdits({
+    groups: draft.adGroups.map((g) => ({ id: g.id, name: g.name, keywords: g.keywords || [] })),
+    remove,
+    add,
+    businessText: businessSelfText(await buildContext(organizationId).catch(() => null)),
+    smartBidding: isSmartBidding(draft.bidding?.strategy),
+    appliedNegatives: negatives,
+  });
+
+  // real volume for what was added (when Google can be asked)
+  const warnings = [...result.warnings];
+  if (result.added.length) {
+    const io = await googleKeywordIo(draft.adAccountId);
+    if (io.metricsPost) {
+      const metrics = await fetchKeywordMetrics({ post: io.metricsPost, keywords: result.added.map((a) => a.text), geoTargetConstants: positiveGeoResourceNames(draft.locationTargeting) });
+      for (const g of result.groups) {
+        for (const k of g.keywords) {
+          const m = k.source === 'user' && result.added.some((a) => a.text === k.text && a.group === g.name) ? metrics.byText.get(k.text) : null;
+          if (!m) continue;
+          k.volume = m.volume;
+          k.competition = m.competition;
+          if (m.volume === 0 && metrics.ok) warnings.push(`"${k.text}": Google reports no measurable monthly searches for this - ads on it would almost never show. It was kept because you chose it.`);
+        }
+      }
+    }
+  }
+
+  const kept = result.groups.reduce((n, g) => n + g.keywords.length, 0);
+  const prior = draft.keywordReport || { steps: [], dropped: [], changed: [], warnings: [], addedFromIdeas: 0, demandChecked: false };
+  // Only the thin-campaign warning is recomputed after an edit (in either of its two wordings); everything else that was true stays true.
+  const stale = /^Only \d+ valid keywords?\b/;
+  const report = {
+    ...prior,
+    kept,
+    thin: kept < KEYWORD_LIMITS.THIN_BELOW,
+    changed: [...(prior.changed || []), ...result.notes.map((n) => ({ text: n.slice(1, n.indexOf('"', 1)), notes: [n.slice(n.indexOf(':') + 2)] }))],
+    warnings: [
+      ...new Set([
+        ...(prior.warnings || []).filter((w) => !stale.test(w)),
+        ...warnings,
+        ...(kept < KEYWORD_LIMITS.THIN_BELOW ? [`Only ${kept} valid keyword${kept === 1 ? '' : 's'} - this campaign will reach a narrow set of searches.`] : []),
+      ]),
+    ],
+    edits: [...(prior.edits || []), ...result.removed.map((r) => ({ type: 'removed', ...r })), ...result.added.map((a) => ({ type: 'added', ...a }))].slice(-100),
+  };
+
+  await sequelize.transaction(async (transaction) => {
+    for (const g of result.groups) await GoogleCampaignDraftAdGroup.update({ keywords: g.keywords }, { where: { id: g.id }, transaction });
+    for (const g of result.removedGroups) {
+      await GoogleCampaignDraftAd.destroy({ where: { campaignDraftAdGroupId: g.id }, transaction });
+      await GoogleCampaignDraftAdGroup.destroy({ where: { id: g.id }, transaction });
+    }
+    await draft.update({ keywordReport: report }, { transaction });
+  });
+  return getDraft(organizationId, userId, draft.id);
+};
+
+// A person's edits to a Search draft's negative keywords: accept a suggestion, take an applied term out, or add their own. Every change is
+// re-judged: a term that would block the campaign's own keywords is refused; other risks must be acknowledged (the error says what they are).
+const updateNegativeKeywords = async (organizationId, userId, draftId, { apply = [], remove = [], add = [], acknowledgeRisks = false }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const draft = await GoogleCampaignDraft.findOne({
+    where: { id: draftId, organizationId },
+    include: [{ model: GoogleCampaignDraftAdGroup, as: 'adGroups', include: [{ model: GoogleCampaignDraftAd, as: 'ads' }] }],
+  });
+  if (!draft) throw new AppError('Draft not found.', 404, 'NOT_FOUND');
+  if (draft.advertisingChannelType !== 'SEARCH') throw new AppError('Negative keywords apply to Search campaigns.', 400, 'VALIDATION_ERROR');
+  if (draft.status !== 'draft') throw new AppError('Only a draft that has not been approved can be edited.', 400, 'VALIDATION_ERROR');
+  if (!draft.negativeKeywordPlan?.applied) throw new AppError('This draft has not been reviewed yet - its negative keywords are checked when it is approved.', 400, 'VALIDATION_ERROR');
+
+  const { positiveKeywords, campaignText } = draftCampaignInputs(draft);
+  let plan = draft.negativeKeywordPlan;
+  for (const term of apply) plan = BASELINE_NEGATIVE_ENGINE.applySuggested({ plan, term, positiveKeywords });
+  for (const term of remove) plan = BASELINE_NEGATIVE_ENGINE.unapplyTerm({ plan, term });
+  if (add.length) {
+    const businessText = businessSelfText(await buildContext(organizationId).catch(() => null));
+    const searchTerms = await loadSearchTerms(draft.adAccountId);
+    for (const a of add) {
+      plan = BASELINE_NEGATIVE_ENGINE.addTerm({ plan, term: a.term, matchType: a.matchType, positiveKeywords, businessText, campaignText, searchTerms, acknowledgeRisks });
+    }
+  }
+  await draft.update({ negativeKeywordPlan: plan, negativeKeywords: BASELINE_NEGATIVE_ENGINE.appliedTerms(plan) });
+  return getDraft(organizationId, userId, draft.id);
+};
+
 const listDrafts = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
   const drafts = await GoogleCampaignDraft.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']], ...withFullDraft });
@@ -1353,13 +1560,15 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     // campaign without negatives still reaches the right audience, it's
     // just less budget-efficient, so a failure here shouldn't block an
     // otherwise-successful approval.
-    if (draft.negativeKeywords?.length > 0) {
+    // Only what the engine APPLIED (or, for an older draft, what survived re-judging) - each with the match type it was judged under.
+    const negativePlan = await resolveNegativePlan({ draft, organizationId, headers, customerId });
+    if ((negativePlan.applied || []).length > 0) {
       try {
         await axios.post(
           `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignCriteria:mutate`,
           {
-            operations: draft.negativeKeywords.map((text) => ({
-              create: { campaign: campaignResourceName, negative: true, keyword: { text, matchType: 'PHRASE' } },
+            operations: negativePlan.applied.map((e) => ({
+              create: { campaign: campaignResourceName, negative: true, keyword: { text: e.term, matchType: e.matchType === 'EXACT' ? 'EXACT' : 'PHRASE' } },
             })),
           },
           { headers }
@@ -1560,6 +1769,6 @@ const approveDraft = async (organizationId, userId, draftId) => {
   return runIdempotent(`google-campaign-approve-${organizationId}-${draftId}`, () => approveDraftInternal(organizationId, userId, draftId));
 };
 
-module.exports = { generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, createConversionActionForAccount, getConversionActionTag };
+module.exports = { generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, updateNegativeKeywords, updateDraftKeywords, createConversionActionForAccount, getConversionActionTag };
 
 
