@@ -183,7 +183,7 @@ const feedBackToLearnings = async (assessment) => {
 // campaign followed. A decided verdict is final; pending and inconclusive ones are re-evaluated each time (conversions arrive late, baselines mature).
 const assessGoogleCampaigns = async (organizationId, userId, { adAccountId } = {}) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
-  const drafts = await GoogleCampaignDraft.findAll({ where: { organizationId, status: 'approved', googleCampaignId: { [Op.ne]: null }, ...(adAccountId ? { adAccountId } : {}) }, order: [['approvedAt', 'ASC']] });
+  const drafts = await GoogleCampaignDraft.findAll({ where: { organizationId, status: { [Op.in]: ['approved', 'approved_needs_attention'] }, googleCampaignId: { [Op.ne]: null }, ...(adAccountId ? { adAccountId } : {}) }, order: [['approvedAt', 'ASC']] });
   const goalByCampaign = new Map(drafts.map((d) => [campaignIdOf(d.googleCampaignId), d.businessGoal]));
   const results = [];
   const callsByAccount = new Map();

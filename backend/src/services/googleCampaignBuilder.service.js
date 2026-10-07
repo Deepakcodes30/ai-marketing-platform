@@ -14,6 +14,7 @@ const {
 const { Op } = require('sequelize');
 const { assertMembership } = require('./organizationAccess.service');
 const { runIdempotent } = require('./idempotency.service');
+const draftStatus = require('./googleDraftStatus');
 const { isGoogleRevokedTokenError } = require('../utils/googleErrors.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const brainVersions = require('./businessBrainVersion.service');
@@ -52,6 +53,7 @@ const env = require('../config/env');
 const AppError = require('../errors/AppError');
 const {
   PMAX,
+  pmaxBudgetName,
   cleanAndValidateTextAssets,
   resolveBusinessName,
   prepareAllImages,
@@ -919,8 +921,16 @@ const withFullDraft = {
 // Performance Max drafts reference this app's own creatives by id; the
 // review UI needs to SEE which images will be used before anyone approves
 // spend, so the real image URLs are attached to the response.
+// After any step that can change what is configured: a campaign that exists is 'approved' only if everything asked for is set up, otherwise 'approved_needs_attention'.
+const settleStatus = async (draft) => {
+  if (!draftStatus.isApprovedStatus(draft.status)) return;
+  const next = draftStatus.settledStatus(draft);
+  if (next !== draft.status) await draft.update({ status: next });
+};
+
 const withResolvedAssetGroupImages = async (draft) => {
   const plain = draft.toJSON();
+  plain.attention = draftStatus.isApprovedStatus(plain.status) ? draftStatus.attentionSummary(plain) : null;
   for (const group of plain.assetGroups || []) {
     const ids = [...(group.landscapeCreativeIds || []), ...(group.squareCreativeIds || [])];
     const creatives = ids.length ? await Creative.findAll({ where: { id: ids, organizationId: draft.organizationId }, attributes: ['id', 'imageUrl'] }) : [];
@@ -1019,7 +1029,7 @@ const retryConversionGoal = async (organizationId, userId, draftId) => {
   await assertMembership(organizationId, userId, OWNER_ROLE);
   const draft = await GoogleCampaignDraft.findOne({ where: { id: draftId, organizationId }, include: [{ model: GoogleAdAccount.unscoped(), as: 'adAccount' }] });
   if (!draft) throw new AppError('Draft not found.', 404, 'NOT_FOUND');
-  if (draft.status !== 'approved' || !draft.googleCampaignId) throw new AppError('Only an approved draft has a campaign whose conversion goal can be set up.', 400, 'VALIDATION_ERROR');
+  if (!draftStatus.isApprovedStatus(draft.status) || !draft.googleCampaignId) throw new AppError('Only an approved draft has a campaign whose conversion goal can be set up.', 400, 'VALIDATION_ERROR');
   if (!draft.conversionSetup?.actions?.length) throw new AppError('This draft has no conversion setup to apply.', 400, 'VALIDATION_ERROR');
   if (draft.conversionSetup.status !== 'configured') {
     const customerId = draft.adAccount.googleCustomerId;
@@ -1027,6 +1037,7 @@ const retryConversionGoal = async (organizationId, userId, draftId) => {
     const plan = await prepareConversionGoal({ draft, headers, customerId });
     await applyConversionGoal({ draft, headers, customerId, campaignResourceName: draft.googleCampaignId, plan });
   }
+  await settleStatus(draft);
   return getDraft(organizationId, userId, draft.id);
 };
 
@@ -1156,12 +1167,13 @@ const retryAssetAutomation = async (organizationId, userId, draftId) => {
   await assertMembership(organizationId, userId, OWNER_ROLE);
   const draft = await GoogleCampaignDraft.findOne({ where: { id: draftId, organizationId }, include: [{ model: GoogleAdAccount.unscoped(), as: 'adAccount' }] });
   if (!draft) throw new AppError('Draft not found.', 404, 'NOT_FOUND');
-  if (draft.advertisingChannelType !== 'PERFORMANCE_MAX' || draft.status !== 'approved' || !draft.googleCampaignId) throw new AppError("Only an approved Performance Max draft has a campaign whose asset automation can be checked.", 400, 'VALIDATION_ERROR');
+  if (draft.advertisingChannelType !== 'PERFORMANCE_MAX' || !draftStatus.isApprovedStatus(draft.status) || !draft.googleCampaignId) throw new AppError("Only an approved Performance Max draft has a campaign whose asset automation can be checked.", 400, 'VALIDATION_ERROR');
   if (draft.assetAutomation?.status !== 'configured') {
     const headers = googleHeaders(await getAccessToken(decrypt(draft.adAccount.refreshToken)));
     const wanted = pmaxExtras.wantedAutomationSettings(draft.assetAutomation?.choice || pmaxExtras.AUTOMATION_OFF, draft.urlExpansionOptOut !== false);
     await applyAssetAutomation({ draft, headers, customerId: draft.adAccount.googleCustomerId, campaignResourceName: draft.googleCampaignId, wanted });
   }
+  await settleStatus(draft);
   return getDraft(organizationId, userId, draft.id);
 };
 
@@ -1214,12 +1226,13 @@ const retryAiMax = async (organizationId, userId, draftId) => {
   await assertMembership(organizationId, userId, OWNER_ROLE);
   const draft = await GoogleCampaignDraft.findOne({ where: { id: draftId, organizationId }, include: [{ model: GoogleAdAccount.unscoped(), as: 'adAccount' }, { model: GoogleCampaignDraftAdGroup, as: 'adGroups' }] });
   if (!draft) throw new AppError('Draft not found.', 404, 'NOT_FOUND');
-  if (draft.status !== 'approved' || !draft.googleCampaignId) throw new AppError('Only an approved draft has a campaign whose AI Max setting can be applied.', 400, 'VALIDATION_ERROR');
+  if (!draftStatus.isApprovedStatus(draft.status) || !draft.googleCampaignId) throw new AppError('Only an approved draft has a campaign whose AI Max setting can be applied.', 400, 'VALIDATION_ERROR');
   if (!draft.aiMax?.choice) throw new AppError('This draft has no AI Max choice to apply.', 400, 'VALIDATION_ERROR');
   if (draft.aiMax.status !== 'configured') {
     const headers = googleHeaders(await getAccessToken(decrypt(draft.adAccount.refreshToken)));
     await applyAiMax({ draft, headers, customerId: draft.adAccount.googleCustomerId, campaignResourceName: draft.googleCampaignId });
   }
+  await settleStatus(draft);
   return getDraft(organizationId, userId, draft.id);
 };
 
@@ -1541,6 +1554,17 @@ const getConversionTrackingState = async (headers, customerId) => {
 // account. Unlike the stage-by-stage Search flow there is nothing stranded
 // to account for, so the draft is left retryable too, with the real error
 // recorded - never marked failed over objects that were never created.
+// An existing Performance Max campaign that an interrupted attempt of THIS draft created: same name, Performance Max, and the draft's own budget.
+const findExistingPerformanceMax = async ({ headers, customerId, draft }) => {
+  const q = googleLookup(headers, customerId);
+  const budget = (await q(`SELECT campaign_budget.resource_name FROM campaign_budget WHERE campaign_budget.name = '${gaqlText(pmaxBudgetName(draft))}' AND campaign_budget.status != 'REMOVED'`))[0]?.campaignBudget?.resourceName;
+  if (!budget) return null;
+  const campaign = (await q(`SELECT campaign.resource_name FROM campaign WHERE campaign.name = '${gaqlText(draft.name)}' AND campaign.advertising_channel_type = 'PERFORMANCE_MAX' AND campaign.campaign_budget = '${gaqlText(budget)}' AND campaign.status != 'REMOVED'`))[0]?.campaign?.resourceName;
+  if (!campaign) return null;
+  const assetGroup = (await q(`SELECT asset_group.resource_name FROM asset_group WHERE campaign.resource_name = '${gaqlText(campaign)}' AND asset_group.status != 'REMOVED'`))[0]?.assetGroup?.resourceName || null;
+  return { budget, campaign, assetGroup };
+};
+
 const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => {
   const assetGroup = draft.assetGroups?.[0];
   if (!assetGroup) throw new AppError('This Performance Max draft has no asset group to create. Reject it and generate a new one.', 400, 'VALIDATION_ERROR');
@@ -1619,9 +1643,18 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
   });
 
   let created;
+  let adopted = false;
   try {
-    const response = await axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/googleAds:mutate`, { mutateOperations: operations }, { headers, maxBodyLength: Infinity });
-    created = parseMutateResults(response.data);
+    // A request that succeeded but whose answer was lost (a crash, a dropped connection) leaves a real campaign the platform never recorded. Before
+    // creating, look for it - by name, channel and THIS draft's own budget - and adopt it instead of creating a second one.
+    created = draft.googleCampaignId ? null : await findExistingPerformanceMax({ headers, customerId, draft });
+    if (draft.googleCampaignId && !created) created = { budget: draft.googleBudgetId, campaign: draft.googleCampaignId, assetGroup: assetGroup.googleAssetGroupId };
+    if (created) {
+      adopted = true;
+    } else {
+      const response = await axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/googleAds:mutate`, { mutateOperations: operations }, { headers, maxBodyLength: Infinity });
+      created = parseMutateResults(response.data);
+    }
   } catch (err) {
     const message = extractGoogleAdsErrorMessage(err);
     console.error(`[googleCampaignBuilder] Performance Max creation failed for draft ${draft.id}:`, message);
@@ -1630,25 +1663,43 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
     throw new AppError(`Google rejected this Performance Max campaign: ${message.replace(/\.+$/, '')}. Google applies it as one all-or-nothing request, so nothing was created on your account - you can fix the issue and approve again, or reject this draft.`, 502, 'GOOGLE_API_ERROR');
   }
 
-  await draft.update({ googleBudgetId: created.budget, googleCampaignId: created.campaign, status: 'approved', approvedByUserId: userId, approvedAt: new Date(), errorMessage: null });
+  await draft.update({ googleBudgetId: created.budget, googleCampaignId: created.campaign, status: draftStatus.settledStatus(draft), // not 'approved' until the conversion goal and automation are confirmed
+    approvedByUserId: userId, approvedAt: new Date(), errorMessage: null });
   // Search themes go in their own request AFTER the campaign exists, with per-theme failure handling: a
   // policy rejection of one optional hint must never undo - or fail - an otherwise-valid campaign.
   const signalPost = (body) => axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/googleAds:mutate`, body, { headers }).then((r) => r.data);
-  const themesStatus = assetGroup.searchThemes?.length
+  const signalsDone = adopted && assetGroup.signalsStatus != null; // a previous attempt already applied them
+  const themesStatus = !signalsDone && assetGroup.searchThemes?.length
     ? await applySearchThemes({ post: signalPost, describeError: extractGoogleAdsErrorMessage, assetGroupResourceName: created.assetGroup, themes: assetGroup.searchThemes })
     : null;
   // Existing account audiences are attached as signals the same way: own request, per-signal failure handling, never able to undo the campaign.
-  const audiencesStatus = audiencePlan.length
+  const audiencesStatus = !signalsDone && audiencePlan.length
     ? await pmaxExtras.applyAudienceSignals({ post: signalPost, describeError: extractGoogleAdsErrorMessage, assetGroupResourceName: created.assetGroup, audiences: audiencePlan })
     : null;
   const signalsStatus = themesStatus || audiencesStatus ? { ...(themesStatus || { attempted: 0, applied: 0, failed: [], message: null }), ...(audiencesStatus ? { audiences: audiencesStatus } : {}) } : null;
-  await assetGroup.update({ googleAssetGroupId: created.assetGroup, signalsStatus });
+  await assetGroup.update({ googleAssetGroupId: created.assetGroup, ...(signalsDone ? {} : { signalsStatus }) });
 
   // Steer the (still PAUSED) campaign toward exactly the conversion action(s) the person chose. Never fails the approval.
   await applyConversionGoal({ draft, headers, customerId, campaignResourceName: created.campaign, plan: conversionGoalPlan });
   // Google's Performance Max defaults switch text, video and image automation ON. Confirm the chosen settings (sent with the campaign) really took.
   await applyAssetAutomation({ draft, headers, customerId, campaignResourceName: created.campaign, wanted: automationSettings });
+  await settleStatus(draft);
 };
+
+// Reads from Google Ads (GAQL) used to find objects that may already exist from an earlier, interrupted attempt.
+const googleLookup = (headers, customerId) => {
+  const post = gaqlPost(headers, customerId);
+  return async (query) => (await post({ query })).results || [];
+};
+const gaqlText = (value) => String(value ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+const keywordKey = (text, matchType) => `${String(text || '').trim().toLowerCase()}|${String(matchType || '').toUpperCase()}`;
+// Something this draft created was removed on Google by the person. Creation never brings back what a person deliberately deleted, so it stops and says so.
+const removedOnGoogle = (what) => new AppError(`${what} was removed on Google Ads, so this campaign will not be re-created. Reject this draft and generate a new one if you want it back. Nothing was changed on Google.`, 409, 'REMOVED_ON_GOOGLE');
+
+const AD_MARKER_KEY = 'mkt_ad';
+const adMarker = (draftId, adId) => `${draftId}-${adId}`;
+const hasAnyMarker = (e) => (e.ad?.urlCustomParameters || []).some((p) => p.key === AD_MARKER_KEY);
+const adSignature = (finalUrl, headlines) => `${String(finalUrl || '').trim()}|${[...(headlines || [])].map((h) => String(h).trim().toLowerCase()).sort().join('\u0001')}`;
 
 const approveDraftInternal = async (organizationId, userId, draftId) => {
   await assertMembership(organizationId, userId, OWNER_ROLE);
@@ -1661,7 +1712,8 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     ],
   });
   if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
-  if (draft.status !== 'draft') throw new AppError('This draft has already been processed.', 400, 'VALIDATION_ERROR');
+  // 'failed' is accepted too: drafts left that way by older versions can now be resumed safely, because whatever already exists on Google is adopted, not created again.
+  if (!['draft', 'failed'].includes(draft.status)) throw new AppError('This draft has already been processed.', 400, 'VALIDATION_ERROR');
 
   // Checked BEFORE the creation try/catch below, which marks a draft
   // permanently failed on any error - a missing declaration is something to
@@ -1721,271 +1773,249 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     const conversionGoalPlan = await prepareConversionGoal({ draft, headers, customerId });
     const biddingStrategy = await resolveCampaignBidding({ draft, headers, customerId, plan: conversionGoalPlan });
 
-    // 1. Budget, referenced by the campaign next.
-    createdOnGoogle = true; // set BEFORE the call: if it fails mid-flight the budget may still exist
-    const budgetResponse = await axios.post(
-      `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignBudgets:mutate`,
-      {
-        operations: [
-          {
-            create: {
-              name: `${draft.name} Budget ${Date.now()}`,
-              amountMicros: Math.round(Number(draft.dailyBudget) * MICROS_PER_UNIT),
-              // Budgets are shareable by default in Google Ads - without
-              // this, this dedicated, single-campaign budget would sit
-              // in the account's shared budget library and could be
-              // accidentally assigned to another campaign later,
-              // unexpectedly pooling spend between two campaigns that
-              // were never meant to share one.
-              explicitlyShared: false,
-            },
-          },
-        ],
-      },
-      { headers }
-    );
-    const budgetResourceName = budgetResponse.data.results[0].resourceName;
-    await draft.update({ googleBudgetId: budgetResourceName });
+    // Creation is RESUMABLE. Every object is saved the moment Google confirms it, and before any object is created the platform first asks Google
+    // whether it already exists (a crash or a lost response can leave one that was never saved). An object that exists is adopted, never created twice,
+    // so approving again simply continues from the first missing piece.
+    const q = googleLookup(headers, customerId);
+    const mutate = gadsMutate(headers, customerId);
+    // What this creation has already applied; saved as it goes, so a retry never re-applies what the person has since edited or removed on Google.
+    const record = { assets: {}, negatives: [], locations: false, rebuild: { campaign: false, adGroups: [] }, ...(draft.googleCreationRecord || {}) };
+    // A draft started by the previous build has no record. If it already got as far as an ad group, the places, negative keywords and assets steps are long
+    // finished, and whatever the person has since changed on Google must not be re-applied - so those steps are skipped for it.
+    if (!draft.googleCreationRecord && draft.adGroups.some((g) => g.googleAdGroupId)) record.legacy = true;
+    const mayRebuildCampaign = () => Boolean(record.rebuild?.campaign);
+    const mayRebuildGroup = (id) => (record.rebuild?.adGroups || []).includes(id);
+    const saveRecord = () => draft.update({ googleCreationRecord: JSON.parse(JSON.stringify(record)) }); // a deep copy: Sequelize would not notice a change inside a shared object
+    if (record.legacy && !draft.googleCreationRecord) await saveRecord(); // remembered, so a later attempt treats it the same way
 
-    // A real, enforced stop date - without this, a campaign runs
-    // indefinitely once approved and unpaused. Format is yyyy-mm-dd,
-    // Google's own required format for these fields; start_date is set
-    // to today, formatted the same way, so the campaign has a genuine,
-    // complete date range from the moment it's created.
+    // 1. Budget, referenced by the campaign next. The name is unique to this draft, so it can be found again.
+    createdOnGoogle = true; // set BEFORE the call: if it fails mid-flight the budget may still exist
+    const budgetName = `${draft.name} Budget #${draft.id}`.slice(0, 120);
+    let budgetResourceName = draft.googleBudgetId;
+    if (!budgetResourceName) {
+      const budgetRows = (await q(`SELECT campaign_budget.resource_name, campaign_budget.status FROM campaign_budget WHERE campaign_budget.name = '${gaqlText(budgetName)}'`)).map((r) => r.campaignBudget);
+      let foundBudget = budgetRows.find((b) => b.status !== 'REMOVED');
+      if (!foundBudget && budgetRows.length > 0 && !mayRebuildCampaign()) throw removedOnGoogle('This campaign\'s budget');
+      budgetResourceName = foundBudget?.resourceName;
+      if (!budgetResourceName) {
+        const created = await mutate('campaignBudgets', [{
+          create: {
+            name: budgetName,
+            amountMicros: Math.round(Number(draft.dailyBudget) * MICROS_PER_UNIT),
+            // Budgets are shareable by default in Google Ads; this dedicated budget must not sit in the shared library and pool spend with another campaign.
+            explicitlyShared: false,
+          },
+        }]);
+        budgetResourceName = created.results[0].resourceName;
+      }
+      await draft.update({ googleBudgetId: budgetResourceName });
+    }
+
+    // A real, enforced stop date; start date is today, in Google's own yyyy-mm-dd format.
     const toGoogleDate = (d) => new Date(d).toISOString().slice(0, 10);
     const startDate = toGoogleDate(Date.now());
     const endDate = toGoogleDate(draft.endDate);
 
-    // 2. Campaign, created PAUSED - never enabled automatically.
-    const campaignResponse = await axios.post(
-      `${GOOGLE_ADS_BASE}/customers/${customerId}/campaigns:mutate`,
-      {
-        operations: [
-          {
-            create: {
-              name: draft.name,
-              status: 'PAUSED',
-              advertisingChannelType: draft.advertisingChannelType,
-              campaignBudget: budgetResourceName,
-              ...biddingStrategy,
-              // How people are matched to the places - always sent explicitly, so what the draft shows is what runs.
-              ...(locationPlan.record ? { geoTargetTypeSetting: geoTargetTypeSetting(locationPlan.record) } : {}),
-              // Required by Google on every API-created campaign (creation
-              // fails with FieldError.REQUIRED without it). The advertiser's
-              // own answer, stored on the draft - never assumed.
-              containsEuPoliticalAdvertising: draft.containsEuPoliticalAdvertising
-                ? 'CONTAINS_EU_POLITICAL_ADVERTISING'
-                : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
-              startDate,
-              endDate,
-              // Explicit rather than left to an undocumented default.
-              // Search Partners kept on - same search intent as Google
-              // Search itself, safe additional reach. Display Expansion
-              // deliberately off - this app generates text-only
-              // Responsive Search Ad copy, not creative built for
-              // passive-browsing Display placements, so enabling it
-              // would risk diluting spend on a fundamentally different
-              // kind of traffic the ads were never designed for.
-              networkSettings: {
-                targetGoogleSearch: true,
-                targetSearchNetwork: true,
-                targetContentNetwork: false,
-                targetPartnerSearchNetwork: false,
-              },
-            },
+    // 2. Campaign, created PAUSED - never enabled automatically. Found again by name AND by this draft's own budget, so a campaign the person already
+    // had under the same name is never mistaken for it.
+    let campaignResourceName = draft.googleCampaignId;
+    if (campaignResourceName) {
+      // Saved from an earlier attempt: make sure it is still there before building on it.
+      const state = (await q(`SELECT campaign.status FROM campaign WHERE campaign.resource_name = '${gaqlText(campaignResourceName)}'`))[0]?.campaign?.status;
+      if (!state || state === 'REMOVED') throw removedOnGoogle('This campaign');
+    } else {
+      const campaignRows = (await q(`SELECT campaign.resource_name, campaign.status FROM campaign WHERE campaign.name = '${gaqlText(draft.name)}' AND campaign.campaign_budget = '${gaqlText(budgetResourceName)}'`)).map((r) => r.campaign);
+      const foundCampaign = campaignRows.find((c) => c.status !== 'REMOVED');
+      if (!foundCampaign && campaignRows.length > 0 && !mayRebuildCampaign()) throw removedOnGoogle('This campaign');
+      campaignResourceName = foundCampaign?.resourceName;
+      if (!campaignResourceName) {
+        const created = await mutate('campaigns', [{
+          create: {
+            name: draft.name,
+            status: 'PAUSED',
+            advertisingChannelType: draft.advertisingChannelType,
+            campaignBudget: budgetResourceName,
+            ...biddingStrategy,
+            // How people are matched to the places - always sent explicitly, so what the draft shows is what runs.
+            ...(locationPlan.record ? { geoTargetTypeSetting: geoTargetTypeSetting(locationPlan.record) } : {}),
+            // Required by Google on every API-created campaign. The advertiser's own answer, stored on the draft - never assumed.
+            containsEuPoliticalAdvertising: draft.containsEuPoliticalAdvertising ? 'CONTAINS_EU_POLITICAL_ADVERTISING' : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+            startDate,
+            endDate,
+            // Explicit rather than left to an undocumented default. Search Partners on (same intent as Search); Display Expansion off (text-only ads).
+            networkSettings: { targetGoogleSearch: true, targetSearchNetwork: true, targetContentNetwork: false, targetPartnerSearchNetwork: false },
           },
-        ],
-      },
-      { headers }
-    );
-    const campaignResourceName = campaignResponse.data.results[0].resourceName;
-    await draft.update({ googleCampaignId: campaignResourceName });
+        }]);
+        campaignResourceName = created.results[0].resourceName;
+      }
+      await draft.update({ googleCampaignId: campaignResourceName });
+      if (record.rebuild?.campaign) { record.rebuild.campaign = false; await saveRecord(); }
+    }
 
-    // Every place - targets, radius areas and exclusions - in ONE request, which Google applies all-or-nothing: a campaign can't end up
-    // with half its places. Worldwide has none (a campaign with no location criteria shows everywhere, which is exactly what was chosen).
-    // Drafts from before location targeting get the single country criterion they always did.
+    // Every place - targets, radius areas and exclusions - in ONE request, which Google applies all-or-nothing, so either all of them exist or none do.
+    // Worldwide has none (no location criteria shows everywhere, which is exactly what was chosen).
     const locationCriteria = locationPlan.record
       ? buildLocationCriteria({ campaignResourceName, locationTargeting: locationPlan.record })
       : [{ campaign: campaignResourceName, location: { geoTargetConstant: locationPlan.legacy } }];
     if (locationCriteria.length > 0) {
-      await axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/campaignCriteria:mutate`, { operations: locationCriteria.map((create) => ({ create })) }, { headers });
+      // Applied once. If it was applied before, the person's own changes to the places on Google are left alone.
+      if (!record.locations && !record.legacy) {
+        const placed = await q(`SELECT campaign_criterion.resource_name FROM campaign_criterion WHERE campaign.resource_name = '${gaqlText(campaignResourceName)}' AND campaign_criterion.type = 'LOCATION'`);
+        if (placed.length === 0) await mutate('campaignCriteria', locationCriteria.map((create) => ({ create })));
+        record.locations = true; await saveRecord();
+      }
     }
 
-    // Real negative keywords - closes the gap where campaigns had none
-    // at all, letting ads show for irrelevant, adjacent searches that
-    // waste real budget. Phrase match balances real coverage against
-    // the well-documented risk of broad match over-blocking legitimate
-    // traffic. Non-critical by design (unlike geo-targeting above): a
-    // campaign without negatives still reaches the right audience, it's
-    // just less budget-efficient, so a failure here shouldn't block an
-    // otherwise-successful approval.
-    // Only what the engine APPLIED (or, for an older draft, what survived re-judging) - each with the match type it was judged under.
+    // Real negative keywords. Non-critical by design: a campaign without negatives still reaches the right audience, it is just less budget-efficient.
+    // Only what the engine APPLIED (or, for an older draft, what survived re-judging) - each with the match type it was judged under. Only the missing ones are added.
     const negativePlan = await resolveNegativePlan({ draft, organizationId, headers, customerId });
-    if ((negativePlan.applied || []).length > 0) {
+    if ((negativePlan.applied || []).length > 0 && !record.legacy) {
       try {
-        await axios.post(
-          `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignCriteria:mutate`,
-          {
-            operations: negativePlan.applied.map((e) => ({
-              create: { campaign: campaignResourceName, negative: true, keyword: { text: e.term, matchType: e.matchType === 'EXACT' ? 'EXACT' : 'PHRASE' } },
-            })),
-          },
-          { headers }
-        );
+        const have = new Set((await q(`SELECT campaign_criterion.keyword.text, campaign_criterion.keyword.match_type FROM campaign_criterion WHERE campaign.resource_name = '${gaqlText(campaignResourceName)}' AND campaign_criterion.negative = TRUE AND campaign_criterion.type = 'KEYWORD'`)).map((r) => keywordKey(r.campaignCriterion?.keyword?.text, r.campaignCriterion?.keyword?.matchType)));
+        const done = new Set(record.negatives);
+        const keyOf = (e) => keywordKey(e.term, e.matchType === 'EXACT' ? 'EXACT' : 'PHRASE');
+        // Added once each: one the person has since removed on Google is not added back.
+        const missing = negativePlan.applied.filter((e) => !have.has(keyOf(e)) && !done.has(keyOf(e)));
+        if (missing.length > 0) {
+          await mutate('campaignCriteria', missing.map((e) => ({ create: { campaign: campaignResourceName, negative: true, keyword: { text: e.term, matchType: e.matchType === 'EXACT' ? 'EXACT' : 'PHRASE' } } })));
+        }
+        record.negatives = [...new Set([...record.negatives, ...negativePlan.applied.map(keyOf)])]; await saveRecord();
       } catch (err) {
         console.error(`[googleCampaignBuilder] applying negative keywords failed, continuing without them:`, extractGoogleAdsErrorMessage(err));
       }
     }
 
-    // No language criterion on Search campaigns. Google removed manual language
-    // targeting from Search and AI Max for Search in September 2026 (ads now match
-    // users by the language of the ad copy and landing page): adding
-    // CampaignCriterion.language to a Search campaign fails with
-    // ContextError.OPERATION_NOT_PERMITTED_FOR_CONTEXT. This step used to run here as
-    // a non-fatal refinement; it would now just make one doomed call per approval.
-    // Performance Max is unaffected - it still applies language to its other channels.
+    // No language criterion on Search campaigns: Google removed manual language targeting from Search and AI Max for Search in September 2026
+    // (adding CampaignCriterion.language fails with OPERATION_NOT_PERMITTED_FOR_CONTEXT). Performance Max is unaffected.
 
-    // Real ad assets (callouts, structured snippet) - closes the gap
-    // where campaigns had no extensions at all, despite them being a
-    // real Quality Score component. Two real steps per Google's own
-    // flow: create the asset, then link it to the campaign with the
-    // matching fieldType. Non-critical by design, same reasoning as
-    // negative keywords: a campaign without assets still runs and
-    // reaches the right audience, just less effectively, so a failure
-    // here shouldn't block an otherwise-successful approval.
+    // Real ad assets (callouts, structured snippet): create the asset, then link it to the campaign. Non-critical by design. Assets cannot be edited in
+    // Google Ads (an edit is a NEW asset), so text cannot identify them later; instead the platform records the asset and the link it made for each item.
+    // An item with a recorded link is finished for good: edited on Google, removed on Google, it is left exactly as the person has it. An item with no
+    // record is first looked for by its text (a crash can leave one that was never recorded), and only then created.
     try {
-      const assetOps = [];
-      if (draft.assets?.callouts?.length >= 2) {
-        for (const text of draft.assets.callouts) {
-          assetOps.push({ create: { calloutAsset: { calloutText: text } } });
+      const wantedCallouts = draft.assets?.callouts?.length >= 2 ? draft.assets.callouts : [];
+      const wantedSnippet = draft.assets?.structuredSnippet || null;
+      const items = [
+        ...wantedCallouts.map((text) => ({ key: `callout:${String(text).trim().toLowerCase()}`, fieldType: 'CALLOUT', body: { calloutAsset: { calloutText: text } }, match: (r) => String(r.asset?.calloutAsset?.calloutText || '').trim().toLowerCase() === String(text).trim().toLowerCase() })),
+        ...(wantedSnippet ? [{ key: 'snippet', fieldType: 'STRUCTURED_SNIPPET', body: { structuredSnippetAsset: { header: wantedSnippet.header, values: wantedSnippet.values } }, match: (r) => r.campaignAsset?.fieldType === 'STRUCTURED_SNIPPET' }] : []),
+      ];
+      const pending = record.legacy ? [] : items.filter((it) => !record.assets[it.key]?.link);
+      if (pending.length > 0) {
+        const linked = await q(`SELECT campaign_asset.resource_name, campaign_asset.field_type, asset.resource_name, asset.callout_asset.callout_text, asset.structured_snippet_asset.header FROM campaign_asset WHERE campaign.resource_name = '${gaqlText(campaignResourceName)}' AND campaign_asset.field_type IN ('CALLOUT', 'STRUCTURED_SNIPPET')`);
+        const toCreate = [];
+        for (const it of pending) {
+          const existing = linked.find((r) => it.match(r));
+          if (existing) { record.assets[it.key] = { asset: existing.asset?.resourceName || null, link: existing.campaignAsset.resourceName }; continue; }
+          toCreate.push(it);
         }
-      }
-      if (draft.assets?.structuredSnippet) {
-        assetOps.push({
-          create: {
-            structuredSnippetAsset: {
-              header: draft.assets.structuredSnippet.header,
-              values: draft.assets.structuredSnippet.values,
-            },
-          },
-        });
-      }
-      if (assetOps.length > 0) {
-        const assetResponse = await axios.post(
-          `${GOOGLE_ADS_BASE}/customers/${customerId}/assets:mutate`,
-          { operations: assetOps },
-          { headers }
-        );
-        const campaignAssetOps = assetResponse.data.results.map((result, i) => ({
-          create: {
-            campaign: campaignResourceName,
-            asset: result.resourceName,
-            fieldType: assetOps[i].create.calloutAsset ? 'CALLOUT' : 'STRUCTURED_SNIPPET',
-          },
-        }));
-        await axios.post(
-          `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignAssets:mutate`,
-          { operations: campaignAssetOps },
-          { headers }
-        );
+        if (toCreate.length > 0) {
+          const needAsset = toCreate.filter((it) => !record.assets[it.key]?.asset);
+          if (needAsset.length > 0) {
+            const made = await mutate('assets', needAsset.map((it) => ({ create: it.body })));
+            needAsset.forEach((it, i) => { record.assets[it.key] = { asset: made.results[i].resourceName, link: null }; });
+            await saveRecord();
+          }
+          const links = await mutate('campaignAssets', toCreate.map((it) => ({ create: { campaign: campaignResourceName, asset: record.assets[it.key].asset, fieldType: it.fieldType } })));
+          toCreate.forEach((it, i) => { record.assets[it.key] = { asset: record.assets[it.key].asset, link: links.results[i].resourceName }; });
+        }
+        await saveRecord();
       }
     } catch (err) {
       console.error(`[googleCampaignBuilder] applying ad assets failed, continuing without them:`, extractGoogleAdsErrorMessage(err));
     }
 
-    // 3-5. Ad group, keywords, and ad - per ad group, each a distinct
-    // real call. One ad group failing doesn't roll back the ones that
-    // already succeeded - the real Google IDs already created are kept,
-    // exactly like Meta's own partial-failure handling.
+    // 3-5. Ad group, keywords, and ads - per ad group. Each object is saved as soon as it exists; whatever already exists is adopted on a retry.
     for (const adGroup of draft.adGroups) {
-      const adGroupResponse = await axios.post(
-        `${GOOGLE_ADS_BASE}/customers/${customerId}/adGroups:mutate`,
-        {
-          operations: [
-            {
-              create: {
-                name: adGroup.name,
-                campaign: campaignResourceName,
-                status: 'ENABLED',
-                // Observation mode from the moment this ad group
-                // exists - the critical, correctness-defining setting
-                // for any Search audience signal. Getting this wrong
-                // (omitting it, or leaving bidOnly false) would
-                // silently narrow the ad group to only serve to this
-                // audience, defeating keyword-based Search targeting
-                // entirely rather than just adding a bidding signal.
-                targetingSetting: { targetRestrictions: [{ targetingDimension: 'AUDIENCE', bidOnly: true }] },
-              },
+      let adGroupResourceName = adGroup.googleAdGroupId;
+      if (adGroupResourceName) {
+        // Saved from an earlier attempt: if the person has since removed it on Google, it stays removed (and so do its keywords and ads).
+        const state = (await q(`SELECT ad_group.status FROM ad_group WHERE ad_group.resource_name = '${gaqlText(adGroupResourceName)}'`))[0]?.adGroup?.status;
+        if (!state || state === 'REMOVED') continue;
+      } else {
+        const groupRows = (await q(`SELECT ad_group.resource_name, ad_group.status FROM ad_group WHERE ad_group.campaign = '${gaqlText(campaignResourceName)}' AND ad_group.name = '${gaqlText(adGroup.name)}'`)).map((r) => r.adGroup);
+        const foundGroup = groupRows.find((g) => g.status !== 'REMOVED');
+        if (!foundGroup && groupRows.length > 0 && !mayRebuildGroup(adGroup.id) && !mayRebuildCampaign()) { await adGroup.update({ googleAdGroupId: groupRows[0].resourceName }); continue; }
+        adGroupResourceName = foundGroup?.resourceName;
+        if (!adGroupResourceName) {
+          const created = await mutate('adGroups', [{
+            create: {
+              name: adGroup.name,
+              campaign: campaignResourceName,
+              status: 'ENABLED',
+              // Observation mode from the moment this ad group exists - the correctness-defining setting for any Search audience signal. Without bidOnly
+              // the ad group would only serve to that audience, defeating keyword-based Search targeting.
+              targetingSetting: { targetRestrictions: [{ targetingDimension: 'AUDIENCE', bidOnly: true }] },
             },
-          ],
-        },
-        { headers }
-      );
-      const adGroupResourceName = adGroupResponse.data.results[0].resourceName;
-      await adGroup.update({ googleAdGroupId: adGroupResourceName });
-
-      if (adGroup.keywords?.length > 0) {
-        await axios.post(
-          `${GOOGLE_ADS_BASE}/customers/${customerId}/adGroupCriteria:mutate`,
-          {
-            operations: adGroup.keywords.map((k) => ({
-              create: { adGroup: adGroupResourceName, status: 'ENABLED', keyword: { text: k.text, matchType: k.matchType } },
-            })),
-          },
-          { headers }
-        );
+          }]);
+          adGroupResourceName = created.results[0].resourceName;
+        }
+        await adGroup.update({ googleAdGroupId: adGroupResourceName });
+        if (mayRebuildGroup(adGroup.id)) { record.rebuild.adGroups = record.rebuild.adGroups.filter((id) => id !== adGroup.id); await saveRecord(); }
       }
 
-      // Real audience signals - closes gap #9. Genuinely additive only:
-      // the Observation setting above guarantees these never narrow who
-      // the ad can reach, only give Smart Bidding real signal about who's
-      // more likely to convert. A resolution failure for one keyword just
-      // means one less signal for this ad group, never blocks it.
+      if (adGroup.keywords?.length > 0) {
+        const have = new Set((await q(`SELECT ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type FROM ad_group_criterion WHERE ad_group.resource_name = '${gaqlText(adGroupResourceName)}' AND ad_group_criterion.type = 'KEYWORD' AND ad_group_criterion.negative = FALSE`)).map((r) => keywordKey(r.adGroupCriterion?.keyword?.text, r.adGroupCriterion?.keyword?.matchType)));
+        // A keyword the person removed on Google still counts as present: it is not brought back.
+        const missing = adGroup.keywords.filter((k) => !have.has(keywordKey(k.text, k.matchType)));
+        if (missing.length > 0) {
+          const created = await mutate('adGroupCriteria', missing.map((k) => ({ create: { adGroup: adGroupResourceName, status: 'ENABLED', keyword: { text: k.text, matchType: k.matchType } } })));
+          await adGroup.update({ googleKeywordIds: [...(adGroup.googleKeywordIds || []), ...(created.results || []).map((r) => r.resourceName)] });
+        }
+      }
+
+      // Real audience signals: genuinely additive only (the Observation setting above guarantees they never narrow who the ad can reach). A failure
+      // for one keyword means one less signal for this ad group, never blocks it. Reconciled ONE BY ONE against the interests already on the ad group
+      // (including ones the person removed, which stay removed): only the missing ones are added.
       if (adGroup.audienceKeywords?.length > 0) {
         try {
-          const resourceNames = (
-            await Promise.all(adGroup.audienceKeywords.map((k) => resolveUserInterest(headers, customerId, k)))
-          ).filter(Boolean);
+          const resourceNames = [...new Set((await Promise.all(adGroup.audienceKeywords.map((k) => resolveUserInterest(headers, customerId, k)))).filter(Boolean))];
           if (resourceNames.length > 0) {
-            await axios.post(
-              `${GOOGLE_ADS_BASE}/customers/${customerId}/adGroupCriteria:mutate`,
-              {
-                operations: resourceNames.map((resourceName) => ({
-                  create: { adGroup: adGroupResourceName, status: 'ENABLED', userInterest: { userInterestCategory: resourceName } },
-                })),
-              },
-              { headers }
-            );
+            const present = new Set((await q(`SELECT ad_group_criterion.user_interest.user_interest_category FROM ad_group_criterion WHERE ad_group.resource_name = '${gaqlText(adGroupResourceName)}' AND ad_group_criterion.type = 'USER_INTEREST'`)).map((r) => r.adGroupCriterion?.userInterest?.userInterestCategory));
+            const missing = resourceNames.filter((rn) => !present.has(rn));
+            if (missing.length > 0) {
+              await mutate('adGroupCriteria', missing.map((resourceName) => ({ create: { adGroup: adGroupResourceName, status: 'ENABLED', userInterest: { userInterestCategory: resourceName } } })));
+            }
           }
         } catch (err) {
           console.error(`[googleCampaignBuilder] applying audience signals failed for ad group "${adGroup.name}", continuing without them:`, extractGoogleAdsErrorMessage(err));
         }
       }
 
+      // Ads have no name to look up, so each one carries a marker (a custom parameter that has no effect unless a URL template uses it) naming the draft ad it
+      // came from. An existing ad is recognised by that marker FIRST - so an ad edited on Google since is still recognised and left exactly as the person
+      // changed it, and one the person removed stays removed. Ads created before markers existed are recognised by landing page and exact headlines.
+      let existingAds = null;
+      const claimed = new Set((adGroup.ads || []).map((a) => a.googleAdId).filter(Boolean));
       for (const ad of adGroup.ads) {
-        const adResponse = await axios.post(
-          `${GOOGLE_ADS_BASE}/customers/${customerId}/adGroupAds:mutate`,
-          {
-            operations: [
-              {
-                create: {
-                  adGroup: adGroupResourceName,
-                  status: 'PAUSED',
-                  ad: {
-                    finalUrls: [ad.finalUrl],
-                    responsiveSearchAd: {
-                      headlines: ad.headlines.map((text) => ({ text })),
-                      descriptions: ad.descriptions.map((text) => ({ text })),
-                      ...(ad.path1 ? { path1: ad.path1 } : {}),
-                    },
-                  },
+        if (ad.googleAdId) continue;
+        if (existingAds === null) {
+          existingAds = (await q(`SELECT ad_group_ad.resource_name, ad_group_ad.status, ad_group_ad.ad.final_urls, ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.url_custom_parameters FROM ad_group_ad WHERE ad_group.resource_name = '${gaqlText(adGroupResourceName)}'`)).map((r) => r.adGroupAd);
+        }
+        const marker = adMarker(draft.id, ad.id);
+        const byMarker = existingAds.find((e) => !claimed.has(e.resourceName) && (e.ad?.urlCustomParameters || []).some((p) => p.key === AD_MARKER_KEY && p.value === marker));
+        const signature = adSignature(ad.finalUrl, ad.headlines);
+        const bySignature = () => existingAds.find((e) => !claimed.has(e.resourceName) && e.status !== 'REMOVED' && !hasAnyMarker(e) && adSignature((e.ad?.finalUrls || [])[0], (e.ad?.responsiveSearchAd?.headlines || []).map((h) => h.text)) === signature);
+        let adResourceName = (byMarker || bySignature())?.resourceName;
+        if (!adResourceName) {
+          const created = await mutate('adGroupAds', [{
+            create: {
+              adGroup: adGroupResourceName,
+              status: 'PAUSED',
+              ad: {
+                finalUrls: [ad.finalUrl],
+                urlCustomParameters: [{ key: AD_MARKER_KEY, value: marker }],
+                responsiveSearchAd: {
+                  headlines: ad.headlines.map((text) => ({ text })),
+                  descriptions: ad.descriptions.map((text) => ({ text })),
+                  ...(ad.path1 ? { path1: ad.path1 } : {}),
                 },
               },
-            ],
-          },
-          { headers }
-        );
-        await ad.update({ googleAdId: adResponse.data.results[0].resourceName });
+            },
+          }]);
+          adResourceName = created.results[0].resourceName;
+        }
+        claimed.add(adResourceName);
+        await ad.update({ googleAdId: adResourceName });
       }
     }
 
@@ -1994,7 +2024,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     // Make the (still PAUSED) campaign's AI Max settings exactly what was chosen, and read them back. Never fails the approval.
     await applyAiMax({ draft, headers, customerId, campaignResourceName });
 
-    await draft.update({ status: 'approved', approvedByUserId: userId, approvedAt: new Date() });
+    await draft.update({ status: draftStatus.settledStatus(draft), approvedByUserId: userId, approvedAt: new Date(), errorMessage: null }); // 'approved_needs_attention' if the conversion goal or AI Max setup did not take
     return getDraft(organizationId, userId, draft.id);
   } catch (err) {
     // Nothing exists on Google yet: this was a preparation refusal or failure. The draft stays approvable/retryable
@@ -2007,16 +2037,81 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       if (isGoogleRevokedTokenError(err)) await draft.adAccount.update({ status: 'revoked' });
       throw new AppError(`Could not prepare this campaign: ${message.replace(/\.+$/, '')}. Nothing was created on your Google Ads account - you can try again.`, 502, 'GOOGLE_API_ERROR');
     }
-    // Real Google IDs already created (budget, campaign, any completed ad
-    // groups) are kept on the draft rows exactly as they were set above -
-    // never discarded, so what actually exists on Google stays visible
-    // and accounted for even when a later step in the sequence fails.
+    if (err instanceof AppError && err.code === 'REMOVED_ON_GOOGLE') {
+      await draft.update({ status: 'draft', errorMessage: err.message });
+      throw err;
+    }
+    // Whatever was already created is saved on the draft and is adopted, never duplicated, on the next attempt. So the draft is NOT marked failed:
+    // it stays approvable, and approving again continues from the first missing piece.
     const message = extractGoogleAdsErrorMessage(err);
-    console.error(`[googleCampaignBuilder] approval failed for draft ${draft.id}:`, message);
-    await draft.update({ status: 'failed', errorMessage: message });
+    console.error(`[googleCampaignBuilder] approval stopped partway for draft ${draft.id}:`, message);
+    await draft.update({ status: 'draft', errorMessage: message });
     if (isGoogleRevokedTokenError(err)) await draft.adAccount.update({ status: 'revoked' });
-    throw new AppError(`Campaign creation failed partway through: ${message}. Any real objects already created were kept - review before retrying.`, 502, 'GOOGLE_API_ERROR');
+    throw new AppError(`Campaign creation stopped partway through: ${message}. What was already created on Google is saved and will not be created twice - approve again to continue from where it stopped.`, 502, 'GOOGLE_API_ERROR');
   }
+};
+
+// The one explicit, person-initiated way to rebuild what was removed on Google. Nothing is ever recreated silently: this first SHOWS what was removed and
+// only on confirmation resets those parts of the draft so the next approval builds them again. A removed campaign means the whole campaign is built anew
+// (new budget if needed, every ad group, keyword and ad); a removed ad group is rebuilt with its own keywords and ads. Search drafts that are not yet approved.
+const rebuildRemoved = async (organizationId, userId, draftId, { confirm = false } = {}) => {
+  await assertMembership(organizationId, userId, OWNER_ROLE);
+  const draft = await GoogleCampaignDraft.findOne({
+    where: { id: draftId, organizationId },
+    include: [
+      { model: GoogleAdAccount.unscoped(), as: 'adAccount' },
+      { model: GoogleCampaignDraftAdGroup, as: 'adGroups', include: [{ model: GoogleCampaignDraftAd, as: 'ads' }] },
+    ],
+  });
+  if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
+  if (draft.advertisingChannelType !== 'SEARCH') throw new AppError('Rebuilding removed parts is available for Search campaigns. For a Performance Max campaign, reject this draft and generate a new one.', 400, 'VALIDATION_ERROR');
+  if (!['draft', 'failed'].includes(draft.status)) throw new AppError('This campaign was already approved, so there is nothing left to finish. Generate a new draft to create it again.', 400, 'VALIDATION_ERROR');
+  if (!draft.googleCampaignId) return { removed: { campaign: false, adGroups: [] }, rebuilt: false, message: 'Nothing has been created on Google yet, so there is nothing to rebuild. Approve the draft to create it.' };
+
+  let accessToken;
+  try { accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken)); } catch (err) {
+    throw new AppError(`Could not reach Google Ads to check what was removed: ${extractGoogleAdsErrorMessage(err)}. Nothing was changed.`, 502, 'GOOGLE_API_ERROR');
+  }
+  const q = googleLookup(googleHeaders(accessToken), draft.adAccount.googleCustomerId);
+  let campaignRemoved; const removedGroups = [];
+  try {
+    const state = (await q(`SELECT campaign.status FROM campaign WHERE campaign.resource_name = '${gaqlText(draft.googleCampaignId)}'`))[0]?.campaign?.status;
+    campaignRemoved = !state || state === 'REMOVED';
+    if (!campaignRemoved) {
+      for (const g of draft.adGroups) {
+        if (!g.googleAdGroupId) continue;
+        const gs = (await q(`SELECT ad_group.status FROM ad_group WHERE ad_group.resource_name = '${gaqlText(g.googleAdGroupId)}'`))[0]?.adGroup?.status;
+        if (!gs || gs === 'REMOVED') removedGroups.push(g);
+      }
+    }
+  } catch (err) {
+    throw new AppError(`Could not check Google Ads: ${extractGoogleAdsErrorMessage(err)}. Nothing was changed.`, 502, 'GOOGLE_API_ERROR');
+  }
+  const removed = { campaign: campaignRemoved, adGroups: campaignRemoved ? [] : removedGroups.map((g) => ({ id: g.id, name: g.name })) };
+  if (!removed.campaign && removed.adGroups.length === 0) return { removed, rebuilt: false, message: 'Nothing was removed on Google, so there is nothing to rebuild.' };
+  if (!confirm) {
+    return {
+      removed, rebuilt: false, needsConfirmation: true,
+      message: removed.campaign
+        ? 'This campaign was removed on Google. Confirm to build it again from this draft: a new campaign with all its ad groups, keywords and ads, created paused.'
+        : `These ad groups were removed on Google: ${removed.adGroups.map((g) => g.name).join(', ')}. Confirm to build them again, with their keywords and ads. The rest of the campaign is not touched.`,
+    };
+  }
+
+  const record = { assets: {}, negatives: [], locations: false, ...(draft.googleCreationRecord || {}), rebuild: { campaign: false, adGroups: [], ...(draft.googleCreationRecord?.rebuild || {}) } };
+  const forget = async (g) => {
+    await g.update({ googleAdGroupId: null, googleKeywordIds: null });
+    for (const ad of g.ads || []) await ad.update({ googleAdId: null });
+  };
+  if (removed.campaign) {
+    for (const g of draft.adGroups) await forget(g);
+    await draft.update({ googleCampaignId: null, googleBudgetId: null, errorMessage: null, status: 'draft', googleCreationRecord: { assets: {}, negatives: [], locations: false, rebuild: { campaign: true, adGroups: [] } } });
+  } else {
+    for (const g of removedGroups) await forget(g);
+    record.rebuild.adGroups = [...new Set([...record.rebuild.adGroups, ...removedGroups.map((g) => g.id)])];
+    await draft.update({ errorMessage: null, status: 'draft', googleCreationRecord: JSON.parse(JSON.stringify(record)) });
+  }
+  return { removed, rebuilt: true, message: 'Ready to rebuild. Approve the draft to create the removed parts again.' };
 };
 
 // Authorization runs BEFORE the idempotency claim, with the same bar the
@@ -2043,6 +2138,9 @@ const generateDraft = async (organizationId, userId, data) => {
   return draft;
 };
 
-module.exports = { getDecisionRecord, RSA_LIMITS, cleanRsaText, cleanSearchExtensions, resolveLanguageConstant, generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, updateNegativeKeywords, updateDraftKeywords, retryAiMax, retryAssetAutomation, listAudiencesForAccount, checkVideosForPerson, createConversionActionForAccount, getConversionActionTag };
+module.exports = {
+  settleStatus,
+  rebuildRemoved,
+  findExistingPerformanceMax, getDecisionRecord, RSA_LIMITS, cleanRsaText, cleanSearchExtensions, resolveLanguageConstant, generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, updateNegativeKeywords, updateDraftKeywords, retryAiMax, retryAssetAutomation, listAudiencesForAccount, checkVideosForPerson, createConversionActionForAccount, getConversionActionTag };
 
 

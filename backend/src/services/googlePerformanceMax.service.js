@@ -332,6 +332,9 @@ const withFinalUrlExpansion = (settings, optedOut) => {
   return [...list, { assetAutomationType: FINAL_URL_EXPANSION, assetAutomationStatus: optedOut ? 'OPTED_OUT' : 'OPTED_IN' }];
 };
 
+// Unique to the draft, so an interrupted creation can be recognised on Google and adopted instead of repeated.
+const pmaxBudgetName = (draft) => `${draft.name} Budget #${draft.id}`.slice(0, 120);
+
 const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMicros, startDate, endDate, locationPlan, languageConstant, images, bidding = null, brandGuidelines = brandGuidelinesEnabled() , videos = null, assetAutomationSettings = null}) => {
   const resource = (type, id) => `customers/${customerId}/${type}/${id}`;
   const BUDGET = resource('campaignBudgets', -1);
@@ -343,7 +346,7 @@ const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMi
 
   operations.push({
     campaignBudgetOperation: {
-      create: { resourceName: BUDGET, name: `${draft.name} Budget ${stamp}`.slice(0, 120), amountMicros: budgetMicros, explicitlyShared: false },
+      create: { resourceName: BUDGET, name: pmaxBudgetName(draft), amountMicros: budgetMicros, explicitlyShared: false },
     },
   });
 
@@ -444,6 +447,7 @@ const parseMutateResults = (responseData) => {
 
 module.exports = {
   PMAX,
+  pmaxBudgetName,
   cleanAndValidateTextAssets,
   resolveBusinessName,
   prepareAllImages,

@@ -28,6 +28,7 @@ import {
   useGenerateGoogleCampaignDraftMutation,
   useRejectGoogleCampaignDraftMutation,
   useApproveGoogleCampaignDraftMutation,
+  useRebuildRemovedGoogleCampaignPartsMutation,
   useGetEligibleGoogleCreativesQuery,
   useUpdateGoogleAssetGroupMutation,
   useLazyGetGoogleLocationSearchQuery,
@@ -1364,7 +1365,7 @@ function AiMaxPanel({ draft, organizationId }) {
         <div className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-700">
           <p>The campaign was created, but its AI Max setting could not be applied: {ai.error}</p>
           <p className="mt-1 font-medium">Don&apos;t enable this campaign yet - it could run with Google&apos;s default AI Max settings instead of yours.</p>
-          {draft.status === 'approved' && (
+          {['approved', 'approved_needs_attention'].includes(draft.status) && (
             <div className="mt-2">
               <Button type="button" isLoading={isLoading} onClick={() => retry({ organizationId, draftId: draft.id })}>
                 Retry the AI Max setup
@@ -1818,7 +1819,7 @@ function ConversionGoalPanel({ draft, organizationId }) {
         <div className="mt-1 rounded-lg bg-amber-50 p-2 text-amber-700">
           <p>The campaign was created, but its conversion goal could not be set: {setup.error}</p>
           <p className="mt-1 font-medium">Don&apos;t enable this campaign yet - it would optimize toward the account&apos;s default conversion goals instead.</p>
-          {draft.status === 'approved' && (
+          {['approved', 'approved_needs_attention'].includes(draft.status) && (
             <div className="mt-2">
               <Button type="button" isLoading={isLoading} onClick={() => retry({ organizationId, draftId: draft.id })}>
                 Retry setting the conversion goal
@@ -1981,7 +1982,7 @@ function PmaxAutomationPanel({ draft, organizationId }) {
         <div className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-700">
           <p>The campaign was created, but these settings could not be confirmed: {a.error}</p>
           <p className="mt-1 font-medium">Don&apos;t enable this campaign yet - Google may generate content for it that you never reviewed.</p>
-          {draft.status === 'approved' && (
+          {['approved', 'approved_needs_attention'].includes(draft.status) && (
             <div className="mt-2">
               <Button type="button" isLoading={isLoading} onClick={() => retry({ organizationId, draftId: draft.id })}>
                 Check and fix these settings
@@ -2122,6 +2123,17 @@ function PmaxAssetGroupExtras({ draft, group, organizationId }) {
 function GoogleDraftCard({ draft, organizationId }) {
   const [reject, { isLoading: rejecting }] = useRejectGoogleCampaignDraftMutation();
   const [approve, { isLoading: approving, error: approveError }] = useApproveGoogleCampaignDraftMutation();
+  const [rebuild, { isLoading: rebuilding, error: rebuildError }] = useRebuildRemovedGoogleCampaignPartsMutation();
+  const [rebuildPreview, setRebuildPreview] = useState(null);
+  const removedOnGoogle = draft.status === 'draft' && /removed on Google/i.test(draft.errorMessage || '');
+  const showRebuild = async () => {
+    const r = await rebuild({ organizationId, draftId: draft.id, confirm: false });
+    if (!r.error) setRebuildPreview(r.data?.data || r.data);
+  };
+  const confirmRebuild = async () => {
+    const r = await rebuild({ organizationId, draftId: draft.id, confirm: true });
+    if (!r.error) setRebuildPreview(null);
+  };
 
   const LANGUAGE_NAMES = { en: 'English', hi: 'Hindi', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian' };
 
@@ -2147,9 +2159,18 @@ function GoogleDraftCard({ draft, organizationId }) {
             draft.status === 'approved' ? 'bg-emerald-50 text-emerald-700' : draft.status === 'failed' ? 'bg-danger-50 text-danger-600' : 'bg-amber-50 text-amber-700'
           }`}
         >
-          {draft.status}
+          {draft.status === 'approved_needs_attention' ? 'created - needs attention' : draft.status}
         </span>
       </div>
+      {draft.attention && (
+        <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <p className="font-medium">⚠ {draft.attention.headline}</p>
+          <ul className="mt-1 list-disc pl-4">
+            {draft.attention.items.map((i) => (<li key={i.key}>{i.title}. {i.consequence}</li>))}
+          </ul>
+          <p className="mt-1 font-medium">{draft.attention.paused}</p>
+        </div>
+      )}
       <VersionChips draft={draft} />
       <DecisionRecordPanel organizationId={organizationId} draftId={draft.id} platform="google" />
 
@@ -2236,6 +2257,27 @@ function GoogleDraftCard({ draft, organizationId }) {
       )}
 
       {draft.errorMessage && <p className="mt-3 text-xs text-danger-500">{draft.errorMessage}</p>}
+      {removedOnGoogle && (
+        <div className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+          {!rebuildPreview ? (
+            <>
+              <p>Something this draft created was removed on Google. Nothing is brought back automatically. You can check what was removed and rebuild it from this draft.</p>
+              <button type="button" disabled={rebuilding} onClick={showRebuild} className="mt-2 rounded-lg bg-white px-3 py-1.5 font-medium text-amber-800 shadow-sm hover:bg-amber-100 disabled:opacity-50">{rebuilding ? 'Checking…' : 'Check what was removed'}</button>
+            </>
+          ) : (
+            <>
+              <p>{rebuildPreview.message}</p>
+              {rebuildPreview.needsConfirmation && (
+                <div className="mt-2 flex gap-2">
+                  <button type="button" disabled={rebuilding} onClick={confirmRebuild} className="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-700 disabled:opacity-50">{rebuilding ? 'Preparing…' : 'Yes, rebuild it'}</button>
+                  <button type="button" onClick={() => setRebuildPreview(null)} className="rounded-lg px-3 py-1.5 font-medium text-amber-800 hover:bg-amber-100">Cancel</button>
+                </div>
+              )}
+            </>
+          )}
+          <FormError message={rebuildError?.data?.message} />
+        </div>
+      )}
       <FormError message={approveError?.data?.message} />
 
       {draft.status === 'draft' && (

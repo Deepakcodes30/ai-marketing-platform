@@ -110,6 +110,15 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['GoogleCampaignDraft'],
     }),
+    // Shows what was removed on Google (confirm: false), or after confirmation resets those parts so the next approval builds them again.
+    rebuildRemovedGoogleCampaignParts: builder.mutation({
+      query: ({ organizationId, draftId, confirm }) => ({
+        url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/rebuild-removed`,
+        method: 'POST',
+        body: { confirm: Boolean(confirm) },
+      }),
+      invalidatesTags: ['GoogleCampaignDraft'],
+    }),
     approveGoogleCampaignDraft: builder.mutation({
       query: ({ organizationId, draftId }) => ({
         url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/approve`,
@@ -121,6 +130,7 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
 });
 
 export const {
+  useRebuildRemovedGoogleCampaignPartsMutation,
   useGetGoogleCampaignDraftsQuery,
   useGenerateGoogleCampaignDraftMutation,
   useRejectGoogleCampaignDraftMutation,

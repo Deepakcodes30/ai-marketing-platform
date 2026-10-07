@@ -2,11 +2,144 @@
 // over a date range, and what the platform asked is recorded so a test can check the exact query.
 const axios = require('axios');
 
+
+// ---- A stateful Google Ads account for campaign CREATION: it remembers everything created through the mutate endpoints, answers the lookups the platform
+// uses to find what already exists, and can fail a write the way real networks fail ('rejected', 'never-landed', or 'lost-response' = it happened but the answer is lost).
+const gaql = (q, re) => (q.match(re) || [])[1];
+const unq = (v) => (v == null ? v : v.replace(/\\'/g, "'").replace(/\\\\/g, '\\'));
+const makeAccount = () => {
+  const acct = { objects: [], mutations: [], seq: 0, plan: [], searches: [] };
+  const add = (path, body, extra = {}) => { const o = { path, body, resourceName: `customers/1234567890/${path}/${++acct.seq}`, ...extra }; acct.objects.push(o); return o; };
+  const live = (path) => acct.objects.filter((o) => o.path === path && !o.removed);
+  const nth = (path) => acct.mutations.filter((m) => m.path === path).length;
+  const fault = (path) => { const i = acct.plan.findIndex((f) => f.path === path && f.at === nth(path)); return i >= 0 ? acct.plan[i] : null; };
+  const err = (msg) => { const e = new Error(msg); e.response = { data: { error: { message: msg } } }; return e; };
+
+  acct.mutate = (path, body) => {
+    const ops = (body.operations || []).map((o) => o.create).filter(Boolean);
+    acct.mutations.push({ path, ops });
+    const f = fault(path);
+    if (f?.mode === 'rejected') throw err(`Google rejected ${path}`);
+    if (f?.mode === 'never-landed') throw new Error('socket hang up');
+    const results = ops.map((c) => {
+      // Google refuses a second campaign or ad group with a name already in use.
+      if (path === 'campaigns' && live('campaigns').some((x) => x.body.name === c.name)) throw err('DUPLICATE_CAMPAIGN_NAME');
+      if (path === 'adGroups' && live('adGroups').some((x) => x.body.name === c.name && x.body.campaign === c.campaign)) throw err('DUPLICATE_ADGROUP_NAME');
+      if (path === 'campaignBudgets' && live('campaignBudgets').some((x) => x.body.name === c.name)) throw err('DUPLICATE_NAME');
+      return { resourceName: add(path, c).resourceName };
+    });
+    if (f?.mode === 'lost-response') throw new Error('socket hang up');
+    return { results };
+  };
+
+  const vis = (path, query) => acct.objects.filter((o) => o.path === path && (!o.removed || !/status != 'REMOVED'/.test(query)));
+  const stat = (o) => (o.removed ? 'REMOVED' : 'ENABLED');
+  acct.search = (query) => {
+    acct.searches.push(query);
+    const rn = (v) => unq(v);
+    if (/FROM campaign_budget WHERE/.test(query)) {
+      const name = rn(gaql(query, /campaign_budget\.name = '((?:[^'\\]|\\.)*)'/));
+      return vis('campaignBudgets', query).filter((o) => o.body.name === name).map((o) => ({ campaignBudget: { resourceName: o.resourceName, status: stat(o) } }));
+    }
+    if (/FROM campaign WHERE campaign\.resource_name/.test(query)) {
+      const rnv = rn(gaql(query, /campaign\.resource_name = '((?:[^'\\]|\\.)*)'/));
+      return acct.objects.filter((o) => o.path === 'campaigns' && o.resourceName === rnv).map((o) => ({ campaign: { resourceName: o.resourceName, status: stat(o) } }));
+    }
+    if (/FROM campaign WHERE campaign\.name/.test(query)) {
+      const name = rn(gaql(query, /campaign\.name = '((?:[^'\\]|\\.)*)'/)); const budget = rn(gaql(query, /campaign\.campaign_budget = '((?:[^'\\]|\\.)*)'/));
+      const pmaxOnly = /advertising_channel_type = 'PERFORMANCE_MAX'/.test(query);
+      return vis('campaigns', query).filter((o) => o.body.name === name && (!budget || o.body.campaignBudget === budget) && (!pmaxOnly || o.body.advertisingChannelType === 'PERFORMANCE_MAX')).map((o) => ({ campaign: { resourceName: o.resourceName, status: stat(o) } }));
+    }
+    if (/FROM campaign_criterion WHERE/.test(query)) {
+      const camp = rn(gaql(query, /campaign\.resource_name = '((?:[^'\\]|\\.)*)'/));
+      const all = live('campaignCriteria').filter((o) => o.body.campaign === camp);
+      if (/type = 'LOCATION'/.test(query)) return all.filter((o) => o.body.location).map((o) => ({ campaignCriterion: { resourceName: o.resourceName } }));
+      return all.filter((o) => o.body.negative && o.body.keyword).map((o) => ({ campaignCriterion: { keyword: { text: o.body.keyword.text, matchType: o.body.keyword.matchType } } }));
+    }
+    if (/FROM campaign_asset WHERE/.test(query)) {
+      const camp = rn(gaql(query, /campaign\.resource_name = '((?:[^'\\]|\\.)*)'/));
+      return acct.objects.filter((o) => o.path === 'campaignAssets' && o.body.campaign === camp && (!o.removed || !/status != 'REMOVED'/.test(query))).map((o) => {
+        const asset = acct.objects.find((x) => x.resourceName === o.body.asset)?.body || {};
+        return { campaignAsset: { resourceName: o.resourceName, fieldType: o.body.fieldType, status: o.removed ? 'REMOVED' : 'ENABLED' }, asset: { ...asset, resourceName: o.body.asset } };
+      });
+    }
+    if (/FROM ad_group WHERE ad_group\.resource_name/.test(query)) {
+      const rnv = rn(gaql(query, /ad_group\.resource_name = '((?:[^'\\]|\\.)*)'/));
+      return acct.objects.filter((o) => o.path === 'adGroups' && o.resourceName === rnv).map((o) => ({ adGroup: { resourceName: o.resourceName, status: stat(o) } }));
+    }
+    if (/FROM ad_group WHERE/.test(query)) {
+      const camp = rn(gaql(query, /ad_group\.campaign = '((?:[^'\\]|\\.)*)'/)); const name = rn(gaql(query, /ad_group\.name = '((?:[^'\\]|\\.)*)'/));
+      return vis('adGroups', query).filter((o) => o.body.campaign === camp && o.body.name === name).map((o) => ({ adGroup: { resourceName: o.resourceName, status: stat(o) } }));
+    }
+    if (/FROM ad_group_criterion WHERE/.test(query)) {
+      const group = rn(gaql(query, /ad_group\.resource_name = '((?:[^'\\]|\\.)*)'/));
+      const all = vis('adGroupCriteria', query).filter((o) => o.body.adGroup === group);
+      if (/type = 'USER_INTEREST'/.test(query)) {
+        const all2 = acct.objects.filter((o) => o.path === 'adGroupCriteria' && o.body.adGroup === group && o.body.userInterest && (!o.removed || !/status != 'REMOVED'/.test(query)));
+        return all2.map((o) => ({ adGroupCriterion: { resourceName: o.resourceName, userInterest: { userInterestCategory: o.body.userInterest.userInterestCategory } } }));
+      }
+      return all.filter((o) => o.body.keyword).map((o) => ({ adGroupCriterion: { keyword: { text: o.body.keyword.text, matchType: o.body.keyword.matchType } } }));
+    }
+    if (/FROM ad_group_ad WHERE/.test(query) && /ad_group\.resource_name/.test(query)) {
+      const group = rn(gaql(query, /ad_group\.resource_name = '((?:[^'\\]|\\.)*)'/));
+      return acct.objects.filter((o) => o.path === 'adGroupAds' && o.body.adGroup === group && (!o.removed || !/status != 'REMOVED'/.test(query)))
+        .map((o) => ({ adGroupAd: { resourceName: o.resourceName, status: o.removed ? 'REMOVED' : (o.body.status || 'PAUSED'), ad: { finalUrls: o.body.ad.finalUrls, urlCustomParameters: o.body.ad.urlCustomParameters || [], responsiveSearchAd: { headlines: o.body.ad.responsiveSearchAd.headlines } } } }));
+    }
+    if (/FROM asset_group WHERE/.test(query)) {
+      const camp = rn(gaql(query, /campaign\.resource_name = '((?:[^'\\]|\\.)*)'/));
+      return live('assetGroups').filter((o) => o.campaign === camp).map((o) => ({ assetGroup: { resourceName: o.resourceName } }));
+    }
+    return [];
+  };
+  // Performance Max is one all-or-nothing request: a campaign, its budget and asset group exist together or not at all.
+  acct.mutateAll = (body) => {
+    acct.mutations.push({ path: 'googleAds', ops: body.mutateOperations || [] });
+    const f = fault('googleAds');
+    if (f?.mode === 'rejected') throw err('Google rejected the Performance Max request');
+    if (f?.mode === 'never-landed') throw new Error('socket hang up');
+    const out = [];
+    let campaignRn = null; const budget = (body.mutateOperations || []).find((o) => o.campaignBudgetOperation)?.campaignBudgetOperation.create;
+    const campaign = (body.mutateOperations || []).find((o) => o.campaignOperation)?.campaignOperation.create;
+    if (campaign && live('campaigns').some((x) => x.body.name === campaign.name)) throw err('DUPLICATE_CAMPAIGN_NAME');
+    const b = add('campaignBudgets', budget); out.push({ campaignBudgetResult: { resourceName: b.resourceName } });
+    const c = add('campaigns', { ...campaign, campaignBudget: b.resourceName }); campaignRn = c.resourceName; out.push({ campaignResult: { resourceName: c.resourceName } });
+    const g = add('assetGroups', {}, { campaign: campaignRn }); out.push({ assetGroupResult: { resourceName: g.resourceName } });
+    if (f?.mode === 'lost-response') throw new Error('socket hang up');
+    return { mutateOperationResponses: out };
+  };
+  // What a person does directly in Google Ads between two attempts.
+  acct.find = (resourceName) => acct.objects.find((o) => o.resourceName === resourceName);
+  // Removing a campaign or ad group removes what is inside it, as Google does.
+  acct.remove = (resourceName) => {
+    acct.find(resourceName).removed = true;
+    for (const o of acct.objects) {
+      if ((o.body?.campaign === resourceName) || (o.body?.adGroup === resourceName)) acct.remove(o.resourceName);
+    }
+  };
+  acct.failAt = (path, at, mode) => { acct.plan.push({ path, at, mode }); };
+  acct.clearFaults = () => { acct.plan = []; };
+  acct.count = (path) => live(path).length;
+  acct.creates = (path) => acct.mutations.filter((m) => m.path === path).reduce((n, m) => n + m.ops.length, 0);
+  return acct;
+};
+
 const create = () => {
+  const account = makeAccount();
   const state = { queries: [], ads: {}, failFor: new Set(), campaignDaily: [], failDaily: false };
   const origPost = axios.post;
   axios.post = async (url, body, opts = {}) => {
     if (String(url).includes('oauth2.googleapis.com/token')) return { data: { access_token: 'fake-google-token' } };
+    const mm = String(url).match(/\/customers\/[^/]+\/(\w+):mutate$/);
+    if (mm && mm[1] === 'googleAds') return { data: account.mutateAll(body) };
+    if (mm && ['campaignBudgets', 'campaigns', 'campaignCriteria', 'assets', 'campaignAssets', 'adGroups', 'adGroupCriteria', 'adGroupAds'].includes(mm[1])) return { data: account.mutate(mm[1], body) };
+    if (String(url).endsWith('geoTargetConstants:suggest')) return { data: { geoTargetConstantSuggestions: [{ geoTargetConstant: { resourceName: 'geoTargetConstants/2356', targetType: 'Country', status: 'ENABLED' } }] } };
+    if (String(url).endsWith('googleAds:search') && /FROM user_interest WHERE/.test(body?.query || '')) {
+      const name = (body.query.match(/LIKE '%((?:[^'\\]|\\.)*)%'/) || [])[1] || '';
+      return { data: { results: [{ userInterest: { resourceName: `customers/1234567890/userInterests/${name.replace(/[^a-z0-9]/gi, '').toLowerCase()}`, name } }] } };
+    }
+    if (String(url).endsWith('googleAds:search') && /FROM (campaign_budget|campaign|campaign_criterion|campaign_asset|ad_group|ad_group_criterion|ad_group_ad|asset_group) WHERE/.test(body?.query || '') && !/segments\.date/.test(body?.query || '') && !/ad_group_ad\.ad\.id IN/.test(body?.query || '')) {
+      return { data: { results: account.search(body.query) } };
+    }
     if (String(url).endsWith('googleAds:search')) {
       const query = body?.query || '';
       state.queries.push(query);
@@ -28,7 +161,7 @@ const create = () => {
     }
     return origPost(url, body, opts);
   };
-  return { state, restore: () => { axios.post = origPost; }, daily: (rows) => { state.campaignDaily = rows; }, report: (googleAdId, d) => { state.ads[String(googleAdId)] = d; }, fail: (googleAdId) => state.failFor.add(String(googleAdId)) };
+  return { account, state, restore: () => { axios.post = origPost; }, daily: (rows) => { state.campaignDaily = rows; }, report: (googleAdId, d) => { state.ads[String(googleAdId)] = d; }, fail: (googleAdId) => state.failFor.add(String(googleAdId)) };
 };
 
 module.exports = { create };

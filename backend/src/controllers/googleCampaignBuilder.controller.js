@@ -106,4 +106,9 @@ const retryAssetAutomation = catchAsync(async (req, res) => {
   return success(res, { draft });
 });
 
-module.exports = { getDecisionRecord, audiences, checkVideos, retryAssetAutomation, retryAiMax, updateDraftKeywords, updateNegativeKeywords, locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };
+const rebuildRemoved = catchAsync(async (req, res) => {
+  const result = await service.rebuildRemoved(req.params.organizationId, req.user.id, req.params.draftId, { confirm: req.body?.confirm === true });
+  return success(res, result);
+});
+
+module.exports = { rebuildRemoved, getDecisionRecord, audiences, checkVideos, retryAssetAutomation, retryAiMax, updateDraftKeywords, updateNegativeKeywords, locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };
