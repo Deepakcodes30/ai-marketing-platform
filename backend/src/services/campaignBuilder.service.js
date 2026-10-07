@@ -21,10 +21,17 @@ const { HOOK_TYPES } = require('../validators/adCopy.validator');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { getLatestDnaContext } = require('./creativeDna.service');
+const brainVersions = require('./businessBrainVersion.service');
+const decisionRecords = require('./aiDecisionRecord.service');
+const audienceEvidence = require('./audienceEvidence.service');
+const recEvidence = require('./recommendationEvidence.service');
+const { buildMetaDecisionRecord, changesSinceProposal, REASONING_KEYS: DECISION_REASONING_KEYS } = require('./decisionRecord/meta');
+const { sanitizeReasoning } = require('./decisionRecord/shared');
 const learningLoop = require('./learning.service');
 const { generateCreative } = require('./creativeGeneration.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const { allocateBudget, rebalance } = require('../utils/budgetAllocation.util');
 const env = require('../config/env');
 const AppError = require('../errors/AppError');
 
@@ -645,14 +652,14 @@ const SYSTEM_PROMPT = `You are building a concrete, launch-ready Meta Ads campai
 
 Rules:
 - "objective" MUST be exactly one of: ${VALID_OBJECTIVES.join(', ')}
-- "budgetStrategy" MUST be exactly one of: ABO, CBO. ABO (Ad Set Budget Optimization - a fixed daily_budget per ad set, guaranteed spend on each) fits best when the ad sets test genuinely distinct, hard-to-compare audiences and each deserves a fair, guaranteed shot. CBO (Campaign Budget Optimization / Advantage Campaign Budget - one pooled budget Meta shifts toward whichever ad set is winning) fits best when the ad sets are more like variations Meta can fairly compare against each other and you want the algorithm to find and scale the best one automatically. Default to ABO when genuinely unsure.
-- "budgetType" MUST be exactly one of: DAILY, LIFETIME. DAILY paces an ongoing average spend per day with no inherent concept of a total cap - fits a campaign that just runs until its end date arrives. LIFETIME paces one fixed total spend across the campaign's whole, genuinely time-boxed run (a flash sale, a launch countdown, a promotion with a hard stop the business actually cares about as a total) - Meta will vary daily spend to hit that total by the end date rather than a steady daily pace. Default to DAILY when genuinely unsure - LIFETIME should reflect a real, deliberate "spend exactly this much, total, by this date" intent, not just the fact that an end date exists (every campaign has one now).
+- "budgetStrategy" MUST be exactly one of: ABO, CBO. ABO (Ad Set Budget Optimization - a fixed budget per ad set, guaranteed spend on each) fits best when the ad sets test genuinely distinct, hard-to-compare audiences and each deserves a fair, guaranteed shot. CBO (Campaign Budget Optimization / Advantage Campaign Budget - one pooled budget Meta shifts toward whichever ad set is winning) fits best when the ad sets are more like variations Meta can fairly compare against each other and you want the algorithm to find and scale the best one automatically. Default to ABO when genuinely unsure.
+- You do NOT choose the budget type or any money amount. The person already chose both (given below as "Budget"): a DAILY budget is an amount spent per day across all ad sets, a LIFETIME budget is one total for the whole run. Your only budget job is to decide how that budget is SHARED between the ad sets, as percentages.
 - Create 2-3 ad sets, each testing a genuinely different audience angle (not near-duplicates)
 - Each ad set's targeting must be a real, valid Meta targeting object shape, e.g. {"geo_locations":{"countries":["IN"]},"age_min":25,"age_max":45,"interests":[{"id":"...", "name":"..."}],"custom_audiences":[{"id":"...", "name":"..."}]} - if a list of real interest options is provided below, use the exact id/name pairs from that list where relevant to broaden and sharpen targeting; if a real retargeting audience is provided below, use its exact id/name pair in custom_audiences for at most one ad set where it genuinely fits the goal; a lookalike option, when available, is set with targeting.use_lookalike: true instead (an internal marker, not a real Meta field) since its real audience id depends on that ad set's own geo_locations and is resolved later; if none are provided or none genuinely fit, omit that field and rely on geo/age/gender only - never invent an interest id or custom audience id that wasn't given to you
 - Each ad set gets exactly 1 ad for this version
 - Each ad MUST reference one of the provided existing creative asset IDs by sourceType and sourceId - never invent a creative
 - "ctaType" MUST be exactly one of: ${VALID_CTA_TYPES.join(', ')}
-- Budget across ad sets must sum to no more than the total given budget - true regardless of budgetStrategy, since even under CBO each ad set's dailyBudget here still represents its intended share of that same total, used as an informational reference and, for ABO, as its real enforced spend
+- Every ad set has an "allocationPercent": its share of the budget as a percentage (e.g. 60 and 40). The percentages should add up to 100. Never write a currency amount anywhere - the platform converts your percentages into exact money itself. Under CBO the percentages are an informational guide; under ABO they decide each ad set's guaranteed spend. Give an ad set a meaningful share (not a token few percent) because Meta enforces a minimum spend per ad set.
 - Do NOT decide optimization_goal, billing_event, or promoted_object - those are Meta-specific technical syntax fully determined by the objective you choose, and are filled in deterministically after this response, not by you
 - ONLY if you choose "OUTCOME_LEADS" as the objective, also set "leadEventType" to EXACTLY ONE of these real Meta conversion events - pick whichever genuinely matches what this business means by "a lead" from its real context, not a default guess:
 ${Object.entries(LEAD_EVENT_OPTIONS).map(([key, desc]) => `  - "${key}": ${desc}`).join('\n')}
@@ -663,17 +670,26 @@ ${Object.entries(LEAD_EVENT_OPTIONS).map(([key, desc]) => `  - "${key}": ${desc}
 - Tag every ad with "hookType" (one of: ${AD_HOOK_TYPES.join(', ')}), "angle" (one of: ${Object.keys(AD_ANGLES).join(', ')}) and "offer" (one of: ${Object.keys(AD_OFFERS).join(', ')}). The tags must truthfully describe that ad's actual copy. Angles: ${Object.entries(AD_ANGLES).map(([k, v]) => `${k} = ${v}`).join('; ')}.
 - "offer" must be "none" unless the business context above actually states that exact offer. NEVER invent a discount, free shipping, guarantee, trial, or deadline the business has not stated - a made-up offer is a false claim in a real ad.
 
+- Also explain your decisions in "decisionReasoning": one or two plain sentences each for the objective, the audience, the creative and the budget split, and up to 3 real risks. Base every reason ONLY on facts present in the context you were given (the business context, the Creative DNA / lessons, the real audience options, the person's goal and budget). Never cite a number, result or fact that was not given to you, and say plainly when something was a judgement call with little evidence behind it.
+
 Respond with ONLY a JSON object matching exactly this shape:
 {
   "name": "string - campaign name",
   "objective": "<one of the objectives above>",
   "leadEventType": "<ONLY if objective is OUTCOME_LEADS - one of the real events listed above; omit this field entirely for every other objective>",
   "budgetStrategy": "ABO or CBO",
-  "budgetType": "DAILY or LIFETIME",
+  "decisionReasoning": {
+    "objectiveWhy": "string - why this objective fits the goal",
+    "audienceWhy": "string - why these audiences",
+    "creativeWhy": "string - why these creatives, hooks and angles",
+    "budgetWhy": "string - why the budget is split this way, and why ABO or CBO",
+    "risks": ["string - a real risk of this campaign", "..."]
+  },
   "adSets": [
     {
       "name": "string",
-      "dailyBudget": number,
+      "allocationPercent": number,
+      "why": "string - one or two sentences on why THIS audience for this goal, using only facts you were given",
       "targeting": { ...real targeting object... },
       "placement": "AUTOMATIC or REELS or STORY",
       "ads": [
@@ -1028,6 +1044,40 @@ const minimumForBillingEvent = (minimums, billingEvent) => {
   );
 };
 
+// The same minimum-budget rules the draft generator applies, as one pure function so approval can re-apply them: a person can edit an ad set's budget after generation, and a budget
+// below Meta's minimum would otherwise only be discovered AFTER the campaign had been created on Meta, leaving it half built. Returns a message, or null if the budgets are fine.
+// `minimums` is Meta's minimum_budgets row (smallest currency unit); null means "couldn't be read" and the check is skipped, exactly as at generation time.
+const findBudgetProblem = ({ minimums, adSets, budgetStrategy, budgetType, budgetAmount, endDate, currency, now = Date.now() }) => {
+  if (!minimums || !adSets.length) return null;
+  const scheduledDays = Math.max(1, Math.ceil((new Date(endDate) - now) / (24 * 60 * 60 * 1000)));
+  if (budgetStrategy === 'CBO') {
+    const minDaily = minimumForBillingEvent(minimums, adSets[0].billingEvent);
+    if (!minDaily) return null;
+    const required = budgetType === 'LIFETIME' ? minDaily * scheduledDays : minDaily;
+    const total = Math.round(Number(budgetAmount ?? adSets.reduce((sum, a) => sum + Number(a.budgetAmount), 0)) * 100);
+    return total < required ? `This campaign's total budget of ${(total / 100).toFixed(2)} ${currency} is below Meta's minimum of ${(required / 100).toFixed(2)} ${currency}. Raise the budget, then approve again. Nothing was created on Meta.` : null;
+  }
+  for (const adSet of adSets) {
+    const minDaily = minimumForBillingEvent(minimums, adSet.billingEvent);
+    if (!minDaily) continue;
+    const required = budgetType === 'LIFETIME' ? minDaily * scheduledDays : minDaily;
+    const actual = Math.round(Number(adSet.budgetAmount) * 100);
+    if (!(actual >= required)) return `Ad set "${adSet.name}" has a budget of ${Number(adSet.budgetAmount).toFixed(2)} ${currency}, below Meta's minimum of ${(required / 100).toFixed(2)} ${currency}. Raise it, then approve again. Nothing was created on Meta.`;
+  }
+  return null;
+};
+
+// The ad sets' money must never add up to more than the budget the person set (per day for DAILY, in total for LIFETIME). Under CBO the pool is the
+// campaign budget itself and the ad-set amounts are only a guide, so nothing is spent from them. Returns a message, or null.
+const findAllocationProblem = ({ budgetStrategy, budgetAmount, adSets, currency }) => {
+  if (budgetStrategy === 'CBO' || budgetAmount == null) return null;
+  const total = Math.round(Number(budgetAmount) * 100);
+  const allocated = Math.round(adSets.reduce((sum, a) => sum + Number(a.budgetAmount), 0) * 100);
+  return allocated > total
+    ? `The ad sets add up to ${(allocated / 100).toFixed(2)} ${currency}, more than the campaign budget of ${(total / 100).toFixed(2)} ${currency}. Nothing was created on Meta. Re-save the budget to recalculate the shares.`
+    : null;
+};
+
 const generateCreativesForCampaign = async (organizationId, userId, { goalDescription, productName }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const resolvedProductName = productName || (await resolveBestProductForCampaign(organizationId, goalDescription));
@@ -1112,6 +1162,10 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     learning?.text ? Promise.resolve(learning.text) : getLatestDnaContext(organizationId).catch(() => null),
   ]);
 
+  // The exact Business Brain text the AI is about to read is saved as a version (a new one only if it changed), together with the Creative DNA report and strategy in play.
+  // This is what lets "why did the AI do this?" be answered later, so a failure here stops the draft rather than leaving a campaign with no provenance.
+  const decisionInputs = await brainVersions.snapshotInputs({ organizationId, platform: 'meta', context: businessContext, text: formatContextAsText(businessContext) });
+
   // Real, valid Meta interest options for this specific campaign goal -
   // genuinely non-critical, so any failure here (a transient AI or
   // network issue) degrades to an empty list rather than blocking the
@@ -1119,6 +1173,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   // (geo/age/gender), just less precisely targeted.
   let realInterests = [];
   let retargetingAudience = null;
+  let interestLookupFailed = false;
   try {
     const accessToken = decrypt(adAccount.accessToken);
     const keywords = await generateInterestKeywords(data.goalDescription, businessContext);
@@ -1135,6 +1190,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
       retargetingAudience = await getOrCreateSourceAudience(adAccount, accessToken, 'WEBSITE_VISITORS');
     }
   } catch (err) {
+    interestLookupFailed = true;
     console.error('[campaignBuilder] interest/audience lookup failed, continuing without detailed targeting:', err.message);
   }
 
@@ -1153,7 +1209,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
 
   const promptParts = [
     `Business context:\n${formatContextAsText(businessContext)}\n`,
-    `Budget: ${data.budgetAmount} ${adAccount.currency}`,
+    `Budget (set by the person - do not change it): ${data.budgetAmount} ${adAccount.currency} ${data.budgetType === 'LIFETIME' ? `TOTAL over the whole run until ${data.endDate}` : 'PER DAY, shared across all ad sets'}`,
     `Goal: "${data.goalDescription}"`,
     `\nExisting, real, already-generated creative assets you MUST choose from:\n${assetList.join('\n')}`,
   ];
@@ -1216,7 +1272,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 3000 });
+    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 3600 });
   } catch (err) {
     console.error('[campaignBuilder] AI call failed:', err.message);
     throw new AppError('Could not generate a campaign draft right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
@@ -1237,7 +1293,12 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   };
   const validInterestIds = new Set(realInterests.map((i) => i.id));
   const budgetStrategy = ['ABO', 'CBO'].includes(parsed.budgetStrategy) ? parsed.budgetStrategy : 'ABO';
-  const budgetType = ['DAILY', 'LIFETIME'].includes(parsed.budgetType) ? parsed.budgetType : 'DAILY';
+  // The person's choice, validated at the API. Whatever the AI wrote for budgetType (it is no longer asked) is ignored.
+  const budgetType = data.budgetType;
+  // The AI proposes only relative shares; the backend turns them into exact money. Percentages add to exactly 100.00 and the amounts add to
+  // exactly the person's budget, so the AI can neither exceed the budget nor reinterpret it.
+  const allocation = allocateBudget({ total: data.budgetAmount, percents: parsed.adSets.map((a) => a?.allocationPercent) });
+  if (allocation.usedEqualSplit) console.error('[campaignBuilder] AI gave no usable allocation percentages; split the budget equally instead.');
   // The one and only source of optimization_goal/billing_event for this
   // entire campaign - computed from the AI's chosen objective, not from
   // anything else the AI returned. Every ad set below uses this same
@@ -1271,7 +1332,8 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   // in the draft shares the same campaign-level endDate.
   const scheduledDays = Math.max(1, Math.ceil((new Date(data.endDate) - Date.now()) / (24 * 60 * 60 * 1000)));
 
-  for (const adSet of parsed.adSets) {
+  for (const [adSetIndex, adSet] of parsed.adSets.entries()) {
+    const adSetAmount = allocation.amounts[adSetIndex];
     // Every ad variant is validated, not just the first - each one
     // becomes a real ad on Meta, so each must reference a real asset and
     // a real CTA type. (Zero usable ads fails with the same message the
@@ -1297,7 +1359,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
       throw new AppError('The AI referenced a retargeting audience that does not exist. Please try again.', 502, 'AI_PARSE_ERROR');
     }
     // Only checked per ad set under ABO - under CBO, an ad set's
-    // dailyBudget here is just its intended share of one pooled
+    // budgetAmount here is just its intended share of one pooled
     // campaign-level budget, not a real, separately-enforced Meta field,
     // so checking each share against the per-ad-set minimum would
     // incorrectly reject a perfectly valid CBO campaign split across
@@ -1306,10 +1368,10 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
       const minDaily = minimumForBillingEvent(minimumBudgets, metaConfig.billingEvent);
       if (minDaily) {
         const requiredMinimum = budgetType === 'LIFETIME' ? minDaily * scheduledDays : minDaily;
-        const actual = Math.round(Number(adSet.dailyBudget) * 100);
+        const actual = Math.round(adSetAmount * 100);
         if (actual < requiredMinimum) {
           throw new AppError(
-            `Ad set "${adSet.name}" has a budget of ${adSet.dailyBudget} ${adAccount.currency}, below Meta's real minimum of ${(requiredMinimum / 100).toFixed(2)} ${adAccount.currency} for this billing event${budgetType === 'LIFETIME' ? ` over ${scheduledDays} days` : ''}. Increase this ad set's budget or the total campaign budget.`,
+            `Ad set "${adSet.name}" gets ${allocation.percents[adSetIndex]}% = ${adSetAmount} ${adAccount.currency}, below Meta's real minimum of ${(requiredMinimum / 100).toFixed(2)} ${adAccount.currency} for this billing event${budgetType === 'LIFETIME' ? ` over ${scheduledDays} days` : ''}. Increase this ad set's budget or the total campaign budget.`,
             400,
             'VALIDATION_ERROR'
           );
@@ -1326,7 +1388,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     const minDaily = minimumForBillingEvent(minimumBudgets, metaConfig.billingEvent);
     if (minDaily) {
       const requiredMinimum = budgetType === 'LIFETIME' ? minDaily * scheduledDays : minDaily;
-      const totalBudget = Math.round(parsed.adSets.reduce((sum, adSet) => sum + Number(adSet.dailyBudget), 0) * 100);
+      const totalBudget = Math.round(Number(data.budgetAmount) * 100);
       if (totalBudget < requiredMinimum) {
         throw new AppError(
           `This campaign's total budget of ${(totalBudget / 100).toFixed(2)} ${adAccount.currency} is below Meta's real minimum of ${(requiredMinimum / 100).toFixed(2)} ${adAccount.currency} for a pooled CBO budget${budgetType === 'LIFETIME' ? ` over ${scheduledDays} days` : ''}. Increase the total campaign budget.`,
@@ -1351,10 +1413,15 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     leadEventType,
     budgetStrategy,
     budgetType,
+    budgetAmount: data.budgetAmount,
+    businessBrainVersion: decisionInputs.brain.version,
+    creativeDnaVersion: decisionInputs.dna?.version ?? null,
+    strategyVersion: decisionInputs.strategy?.version ?? null,
     status: 'draft',
   });
+  const createdAdSets = [];
 
-  for (const adSetData of parsed.adSets) {
+  for (const [adSetDataIndex, adSetData] of parsed.adSets.entries()) {
     // Enforced here, not just left to the prompt above: an LLM can
     // include a field it was never told about (a learned pattern from
     // what Meta targeting objects generally look like, not something
@@ -1402,14 +1469,16 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     const adSet = await CampaignDraftAdSet.create({
       campaignDraftId: draft.id,
       name: adSetData.name,
-      dailyBudget: adSetData.dailyBudget,
+      budgetAmount: allocation.amounts[adSetDataIndex],
+      allocationPercent: allocation.percents[adSetDataIndex],
       targeting: sanitizedTargeting,
       placement,
       optimizationGoal: metaConfig.optimizationGoal,
       billingEvent: metaConfig.billingEvent,
     });
+    const createdAds = [];
     for (const variant of normalizeAdVariants(adSetData, maxAdsPerAdSet)) {
-      await CampaignDraftAd.create({
+      createdAds.push(await CampaignDraftAd.create({
         campaignDraftAdSetId: adSet.id,
         name: variant.name,
         headline: variant.headline,
@@ -1423,8 +1492,47 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
         hookType: cleanTag(variant.hookType, AD_HOOK_TYPES),
         angle: cleanTag(variant.angle, Object.keys(AD_ANGLES)),
         offer: cleanTag(variant.offer, Object.keys(AD_OFFERS)),
-      });
+      }));
     }
+    createdAdSets.push({ row: adSet, ads: createdAds });
+  }
+
+  // The AI Decision Record: facts written by the platform from what was actually built, plus the AI's own stated reasons. Best-effort - a campaign the person is
+  // about to review is never lost because its explanation could not be saved.
+  try {
+    // Every audience is a full recommendation: what, how confident, the evidence from THIS account, the risk, and the AI's reason. Numbers come from the account's own
+    // synced data; if there is none the evidence says so and confidence drops.
+    const history = await audienceEvidence.getAudienceHistory(organizationId, adAccount.id).catch(() => ({ byKind: {}, subtypeById: {}, sizeById: {} }));
+    const interestSizes = Object.fromEntries(realInterests.map((i) => [String(i.id), i.audienceSize]));
+    const audienceRecommendations = createdAdSets.map(({ row }, i) => {
+      const targeting = row.targeting || {};
+      const kind = recEvidence.classifyAudience(targeting, history.subtypeById);
+      const size = kind === 'retargeting' ? (targeting.custom_audiences || []).map((a) => history.sizeById[String(a.id)]).find((n) => n != null) ?? null : null;
+      const interestLines = kind === 'interest' ? [`Real Meta interest sizes: ${(targeting.interests || []).map((it) => `${it.name} (~${recEvidence.fmt(interestSizes[String(it.id)] || 0)})`).join(', ')}.`] : [];
+      return recEvidence.buildAudienceRecommendation({ targeting, kind, size, history: history.byKind[kind] || null, currency: adAccount.currency, why: parsed.adSets[i]?.why, extraEvidence: interestLines });
+    });
+    const built = buildMetaDecisionRecord({
+      audienceRecommendations,
+      data,
+      currency: adAccount.currency,
+      draft,
+      adSets: createdAdSets.map(({ row, ads }) => ({ ...row.toJSON(), ads: ads.map((a) => a.toJSON()) })),
+      reasoning: sanitizeReasoning(parsed.decisionReasoning, DECISION_REASONING_KEYS),
+      allocation,
+      inputs: decisionInputs,
+      learning: learning || { selections: [] },
+      interests: { count: realInterests.length, lookupFailed: interestLookupFailed },
+      retargeting: retargetingAudience && createdAdSets.some(({ row }) => (row.targeting?.custom_audiences || []).length) ? retargetingAudience : null,
+      plan,
+      assetCounts: { creatives: creatives.length, carousels: carousels.length, videos: videos.length },
+      hasPixel: Boolean(adAccount.primaryPixelId),
+      minimums: minimumBudgets ? { perDay: minimumForBillingEvent(minimumBudgets, metaConfig.billingEvent) } : null,
+      scheduledDays,
+      categoryRules,
+    });
+    await decisionRecords.saveRecord({ organizationId, platform: 'meta', subjectId: draft.id, userId, inputs: decisionInputs, confidence: built.confidence, record: built.record });
+  } catch (err) {
+    console.error('[campaignBuilder] could not save the AI Decision Record:', err.message);
   }
 
   return getDraft(organizationId, userId, draft.id);
@@ -1474,6 +1582,45 @@ const getDraft = async (organizationId, userId, draftId) => {
   return withResolvedCreativeImages(draft);
 };
 
+// The AI Decision Record of a Meta draft, plus what the person has changed since the AI proposed it.
+const getDecisionRecord = async (organizationId, userId, draftId) => {
+  const row = await decisionRecords.requireRecord(organizationId, userId, 'meta', draftId);
+  const draft = await CampaignDraft.findOne({ where: { id: draftId, organizationId }, include: [{ model: CampaignDraftAdSet, as: 'adSets', include: [{ model: CampaignDraftAd, as: 'ads' }] }] });
+  if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
+  const plain = draft.toJSON();
+  return decisionRecords.presentRecord(row, { editedSinceProposal: changesSinceProposal(row.record, plain) });
+};
+
+// The campaign's budget as the person set it. Drafts from before the explicit budget model fall back to what their ad sets add up to.
+const campaignBudgetAmount = (draft, adSets) =>
+  draft.budgetAmount != null ? Number(draft.budgetAmount) : Math.round((adSets || draft.adSets || []).reduce((sum, a) => sum + Number(a.budgetAmount), 0) * 100) / 100;
+
+// Changes the campaign's budget type and/or amount (the person's decision) and re-splits it across the ad sets using the shares they already have.
+const updateBudget = async (organizationId, userId, draftId, data) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const draft = await CampaignDraft.findOne({ where: { id: draftId, organizationId }, include: [{ model: CampaignDraftAdSet, as: 'adSets' }] });
+  if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
+  if (draft.status !== 'draft') throw new AppError('This campaign has already been approved and can no longer be edited.', 400, 'VALIDATION_ERROR');
+  const adSets = [...draft.adSets].sort((a, b) => a.id - b.id);
+  if (!adSets.length) throw new AppError('This campaign has no ad sets.', 400, 'VALIDATION_ERROR');
+  const budgetType = data.budgetType || draft.budgetType;
+  const budgetAmount = data.budgetAmount != null ? Number(data.budgetAmount) : campaignBudgetAmount(draft, adSets);
+  const result = allocateBudget({ total: budgetAmount, percents: adSets.map((a) => Number(a.allocationPercent ?? 0) || 1) });
+
+  let minimums = null;
+  try { const account = await MetaAdAccount.unscoped().findByPk(draft.adAccountId); minimums = await fetchMinimumDailyBudgets(account, decrypt(account.accessToken)); } catch (err) { console.error('[campaignBuilder] minimum budget lookup failed while editing the budget, skipping early check:', err.message); }
+  const problem = findBudgetProblem({
+    minimums,
+    adSets: adSets.map((a, i) => ({ name: a.name, billingEvent: a.billingEvent, budgetAmount: result.amounts[i] })),
+    budgetStrategy: draft.budgetStrategy, budgetType, budgetAmount, endDate: draft.endDate, currency: draft.currency,
+  });
+  if (problem) throw new AppError(problem.replace(' Nothing was created on Meta.', '').replace('then approve again.', 'then save again.'), 400, 'VALIDATION_ERROR');
+
+  await draft.update({ budgetType, budgetAmount });
+  for (const [i, adSet] of adSets.entries()) await adSet.update({ allocationPercent: result.percents[i], budgetAmount: result.amounts[i] });
+  return getDraft(organizationId, userId, draftId);
+};
+
 // Editing is deliberately scoped to budget + targeting only, and only
 // while the draft hasn't been approved yet - once approval starts real
 // Meta object creation, the draft is locked.
@@ -1491,7 +1638,22 @@ const updateAdSet = async (organizationId, userId, adSetId, data) => {
     throw new AppError('This campaign has already been approved and can no longer be edited.', 400, 'VALIDATION_ERROR');
   }
   const updates = {};
-  if (data.dailyBudget != null) updates.dailyBudget = data.dailyBudget;
+  // The person edits an ad set's SHARE (a percentage). The other ad sets give up or take in proportion so the shares still add up to 100,
+  // and every money amount is recalculated from the campaign's budget - the budget itself (type and amount) is never changed by this.
+  if (data.allocationPercent != null) {
+    const draft = adSet.campaignDraft;
+    const siblings = await CampaignDraftAdSet.findAll({ where: { campaignDraftId: draft.id }, order: [['id', 'ASC']] });
+    const index = siblings.findIndex((x) => x.id === adSet.id);
+    const current = siblings.map((x) => Number(x.allocationPercent ?? 0) || 1);
+    const next = rebalance({ percents: current, index, newPercent: data.allocationPercent });
+    const result = allocateBudget({ total: campaignBudgetAmount(draft, siblings), percents: next });
+    for (const [i, sibling] of siblings.entries()) {
+      if (sibling.id === adSet.id) continue;
+      await sibling.update({ allocationPercent: result.percents[i], budgetAmount: result.amounts[i] });
+    }
+    updates.allocationPercent = result.percents[index];
+    updates.budgetAmount = result.amounts[index];
+  }
   // A real, separate write path this app has for editing an ad set's
   // targeting after generation - closing the same real gap a manual edit
   // could otherwise use to reintroduce demographic targeting a Special Ad
@@ -1770,6 +1932,37 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   // Meta's API, unrelated to targeting compliance at all. Resolved from
   // this organization's own real country, the same one already used for
   // Google Ads geo-targeting, so it isn't guessed or defaulted separately.
+  // Pre-flight: everything that can be known WITHOUT calling Meta is checked before the first write, so a campaign that can't succeed never leaves a half-built campaign behind.
+  // (Before this, the pixel and objective/optimization checks ran inside the ad set loop - after the campaign already existed on Meta.)
+  {
+    const preConfig = getMetaConfigForObjective(draft.objective);
+    if (preConfig.needsPixel && !account.primaryPixelId) {
+      throw new AppError(
+        'This campaign is set to optimize for website conversions, but this ad account has no primary Pixel chosen. Select one under Meta Ads settings, then approve again. Nothing was created on Meta.',
+        400,
+        'VALIDATION_ERROR'
+      );
+    }
+    for (const adSet of draft.adSets) {
+      validateMetaCampaignConfig(
+        draft.objective,
+        adSet.optimizationGoal,
+        adSet.billingEvent,
+        preConfig.needsPixel ? { pixel_id: account.primaryPixelId, custom_event_type: preConfig.pixelEventType } : { page_id: page.platformAccountId }
+      );
+    }
+  }
+
+  // Re-checked here because the budget may have been edited since generation (see findBudgetProblem). A failed lookup skips the check - Meta's own validation remains the last line.
+  if (!draft.metaCampaignId) {
+    let minimums = null;
+    try { minimums = await fetchMinimumDailyBudgets(account, accessToken); } catch (err) { console.error('[campaignBuilder] minimum budget lookup failed at approval, skipping early check:', err.message); }
+    const budgetProblem = findBudgetProblem({ minimums, adSets: draft.adSets, budgetStrategy: draft.budgetStrategy, budgetType: draft.budgetType, budgetAmount: draft.budgetAmount, endDate: draft.endDate, currency: draft.currency });
+    if (budgetProblem) throw new AppError(budgetProblem, 400, 'VALIDATION_ERROR');
+    const allocationProblem = findAllocationProblem({ budgetStrategy: draft.budgetStrategy, budgetAmount: draft.budgetAmount, adSets: draft.adSets, currency: draft.currency });
+    if (allocationProblem) throw new AppError(allocationProblem, 400, 'VALIDATION_ERROR');
+  }
+
   let specialAdCategoryCountryCode = null;
   if (draft.specialAdCategory !== 'NONE') {
     const organization = await Organization.findByPk(organizationId);
@@ -1876,9 +2069,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
               // as an informational reference, not an enforced spend).
               // daily_budget and lifetime_budget are mutually exclusive
               // on Meta's side - only ever one is sent, never both.
-              [isLifetime ? 'lifetime_budget' : 'daily_budget']: Math.round(
-                draft.adSets.reduce((sum, adSet) => sum + Number(adSet.dailyBudget), 0) * 100
-              ),
+              [isLifetime ? 'lifetime_budget' : 'daily_budget']: Math.round(Number(draft.budgetAmount) * 100),
             }
           : {
               // ABO: no campaign-level budget - each ad set enforces its
@@ -2047,7 +2238,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
           // the pooled budget (set above), and an ad set here doesn't
           // need or want its own independent budget. daily_budget and
           // lifetime_budget are mutually exclusive on Meta's side.
-          ...(isCbo ? {} : { [isLifetime ? 'lifetime_budget' : 'daily_budget']: Math.round(Number(adSet.dailyBudget) * 100) }), // real currency -> smallest unit
+          ...(isCbo ? {} : { [isLifetime ? 'lifetime_budget' : 'daily_budget']: Math.round(Number(adSet.budgetAmount) * 100) }), // real currency -> smallest unit
           targeting: JSON.stringify(finalTargeting),
           optimization_goal: adSet.optimizationGoal,
           billing_event: adSet.billingEvent,
@@ -2233,10 +2424,13 @@ const generateDraft = async (organizationId, userId, data) => {
 
 module.exports = {
   generateDraft,
+  getDecisionRecord,
   generateCreativesForCampaign,
   listDrafts,
   getDraft,
   updateAdSet,
+  updateBudget,
+  campaignBudgetAmount,
   updateDraftAdCreative,
   listAvailableCreatives,
   listEligiblePages,
@@ -2262,4 +2456,7 @@ module.exports = {
   PLACEMENT_TARGETING,
   checkPlacementCompatibility,
   applyPlacementTargeting,
+  findBudgetProblem,
+  findAllocationProblem,
+  minimumForBillingEvent,
 };

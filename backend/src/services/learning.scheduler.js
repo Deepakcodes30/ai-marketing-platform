@@ -2,6 +2,8 @@ const { Op } = require('sequelize');
 const { GoogleAdAccount, MetaAdAccount, MarketingLearning, OrganizationMember } = require('../models');
 const learning = require('./learning.service');
 const outcomes = require('./actionOutcome.service');
+const experiments = require('./experiment.service');
+const cmo = require('./cmo.service');
 const { startScheduler } = require('./schedulerRunner.service');
 
 const POLL_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily: the ledger itself only counts one observation per 30 days, and assessments only change as conversions mature
@@ -31,10 +33,14 @@ const runLearningRefresh = async (ctx) => {
         const userId = await ownerOf(organizationId);
         if (!userId) continue;
         // each step is isolated: a failed refresh must not stop campaigns being assessed, and vice versa
+        // running experiments first: a concluded one writes its learnings into the ledger the refresh below then builds on
+        await experiments.evaluateRunning(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] experiments failed for org ${organizationId}:`, err.message); });
         await learning.refreshLedger(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] refresh failed for org ${organizationId}:`, err.message); });
         await outcomes.measureOutcomes(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] outcome measurement failed for org ${organizationId}:`, err.message); });
         await learning.assessMetaCampaigns(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] meta assessment failed for org ${organizationId}:`, err.message); });
         await learning.assessGoogleCampaigns(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] assessment failed for org ${organizationId}:`, err.message); });
+        // last: the CMO's plan reads everything the steps above just updated
+        await cmo.generatePlan(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] CMO plan failed for org ${organizationId}:`, err.message); });
         summary.organizations += 1;
       } catch (err) {
         summary.failed += 1;

@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { useSelector } from 'react-redux';
 import {
   useGetOptimizationSettingsQuery,
+  useGetOptimizationThresholdsQuery,
   useUpdateOptimizationSettingMutation,
   useGetOptimizationActionsQuery,
   useApproveOptimizationActionMutation,
@@ -8,6 +10,8 @@ import {
   useGetActionOutcomesQuery,
   useMeasureActionOutcomesMutation,
 } from '../../store/api/optimizationApi';
+import { useGetOptimizationReviewsQuery } from '../../store/api/anomalyDetectionApi';
+import RecommendationCard from '../../components/common/RecommendationCard';
 import AppLayout from '../../components/layout/AppLayout';
 import Notice from '../../components/common/Notice';
 import FormError from '../../components/common/FormError';
@@ -159,6 +163,153 @@ function OutcomesSection({ organizationId }) {
   );
 }
 
+const OUTCOME_STYLES = {
+  no_action: { badge: 'bg-green-100 text-green-700', label: 'No action needed' },
+  action_recommended: { badge: 'bg-amber-100 text-amber-700', label: 'Action recommended' },
+  observing: { badge: 'bg-blue-100 text-blue-700', label: 'Observing' },
+  insufficient_data: { badge: 'bg-gray-100 text-gray-600', label: 'Not enough data yet' },
+};
+const CHECK_MARK = { ok: '✓', attention: '!', watch: '•', unknown: '?' };
+const CHECK_STYLE = { ok: 'text-green-600', attention: 'text-red-600', watch: 'text-amber-600', unknown: 'text-gray-400' };
+
+// "Do nothing" is a result, not silence: every reviewed campaign shows its outcome and the checks behind it.
+function ReviewRow({ review }) {
+  const [open, setOpen] = useState(review.outcome !== 'no_action');
+  const gate = review.stats?.gate;
+  const style = OUTCOME_STYLES[review.outcome] || OUTCOME_STYLES.insufficient_data;
+  return (
+    <div className="rounded-xl bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-sm font-medium text-ink-900">
+            {review.campaignName} <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500">{review.platform === 'google' ? 'Google' : 'Meta'}</span>
+          </p>
+          <p className="text-xs text-gray-500">
+            {style.label} since {new Date(review.outcomeSince).toLocaleDateString()} · last checked {new Date(review.reviewedAt).toLocaleString()}
+          </p>
+        </div>
+        <span className={`rounded-full px-3 py-1 text-xs font-medium ${style.badge}`}>{style.label}</span>
+      </div>
+      <p className="mt-2 text-sm text-ink-900">{review.headline}</p>
+      <button type="button" onClick={() => setOpen((v) => !v)} className="mt-1 text-xs font-medium text-primary-600 hover:text-primary-700">
+        {open ? 'Hide details' : 'Show the checks'}
+      </button>
+      {open && (
+        <div className="mt-2 flex flex-col gap-3">
+          <p className="text-xs text-gray-600">{review.reason}</p>
+          {gate && gate.state !== 'allowed' && gate.checks?.length > 0 && (
+            <div className="rounded-lg bg-gray-50 p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Evidence collected since the last change{gate.stableSince ? ` (${new Date(gate.stableSince).toLocaleDateString()})` : ''}</p>
+              <ul className="mt-1 flex flex-col gap-1 text-xs text-gray-700">
+                {gate.checks.map((c) => (
+                  <li key={c.key}>
+                    <span className={`mr-1.5 font-bold ${c.met === false ? 'text-amber-600' : c.met ? 'text-green-600' : 'text-gray-400'}`}>{c.met === false ? '…' : c.met ? '✓' : '?'}</span>
+                    {c.label}: {Number(c.have).toLocaleString()}{c.need != null ? ` of ${Number(c.need).toLocaleString()} needed` : ' (budget unknown)'}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <ul className="flex flex-col gap-1 text-xs text-gray-700">
+            {(review.checks || []).map((c) => (
+              <li key={c.key}>
+                <span className={`mr-1.5 font-bold ${CHECK_STYLE[c.status]}`}>{CHECK_MARK[c.status]}</span>
+                {c.detail}
+              </li>
+            ))}
+          </ul>
+          {(review.issues || []).map((issue) => (
+            <div key={issue.id}>
+              <p className="text-xs font-medium text-ink-900">{issue.recommendationText || issue.explanation}</p>
+              {issue.recommendationDetail && (
+                <div className="mt-1">
+                  <RecommendationCard confidence={issue.recommendationDetail.confidence} risk={issue.recommendationDetail.risk} evidence={issue.recommendationDetail.evidence} reason={issue.recommendationDetail.reason} compact />
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The rules, as enforced: how long the optimizer waits and how much evidence it needs before it may change anything.
+function ThresholdsPanel({ organizationId }) {
+  const [open, setOpen] = useState(false);
+  const { data } = useGetOptimizationThresholdsQuery(organizationId, { skip: !organizationId || !open });
+  return (
+    <div className="mt-8">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="text-sm font-medium text-primary-600 hover:text-primary-700">
+        {open ? 'Hide' : 'When is the optimizer allowed to change something?'}
+      </button>
+      {open && data && (
+        <div className="mt-3 rounded-2xl bg-white p-5 shadow-sm">
+          <p className="text-sm text-gray-700">
+            A new campaign is only observed for its first {data.learningPeriodDays} days. After any change the optimizer makes, the campaign is left alone again, and only data collected
+            after that change counts. A change made because a number moved must also be statistically real (p &lt; {data.significanceAlpha}), not chance. Budget changes are capped at {data.maxBudgetStepPercent}% a step.
+          </p>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-xs text-gray-700">
+              <thead>
+                <tr className="text-gray-400">
+                  <th className="py-1 pr-3 font-medium">Change</th>
+                  <th className="py-1 pr-3 font-medium">Wait after last change</th>
+                  <th className="py-1 pr-3 font-medium">Days of data</th>
+                  <th className="py-1 pr-3 font-medium">Impressions</th>
+                  <th className="py-1 pr-3 font-medium">Clicks</th>
+                  <th className="py-1 pr-3 font-medium">Spend</th>
+                  <th className="py-1 pr-3 font-medium">Conversions</th>
+                  <th className="py-1 font-medium">Must be significant</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.actions.map((a) => (
+                  <tr key={a.key} className="border-t border-gray-100">
+                    <td className="py-1.5 pr-3 font-medium text-ink-900">{a.label}</td>
+                    <td className="py-1.5 pr-3">{a.cooldownDays} days</td>
+                    <td className="py-1.5 pr-3">{a.minDays}</td>
+                    <td className="py-1.5 pr-3">{a.minImpressions.toLocaleString()}</td>
+                    <td className="py-1.5 pr-3">{a.minClicks}</td>
+                    <td className="py-1.5 pr-3">{a.minSpendBudgets}x daily budget</td>
+                    <td className="py-1.5 pr-3">{a.minConversions || '-'}</td>
+                    <td className="py-1.5">{a.requiresSignificance ? 'Yes' : 'No'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CampaignReviews({ organizationId }) {
+  const { data, isLoading } = useGetOptimizationReviewsQuery(organizationId, { skip: !organizationId });
+  if (isLoading) return null;
+  const reviews = data?.reviews || [];
+  const summary = data?.summary || {};
+  return (
+    <div className="mt-8">
+      <h2 className="mb-1 font-display text-lg font-semibold text-ink-900">Campaign reviews</h2>
+      <p className="mb-3 text-xs text-gray-500">
+        Changing nothing is a valid result. Each campaign is checked and shows its outcome with the numbers behind it
+        {reviews.length > 0 && <> · {summary.no_action || 0} need no action, {summary.action_recommended || 0} need a decision, {summary.observing || 0} being observed, {summary.insufficient_data || 0} have too little data</>}.
+      </p>
+      {reviews.length === 0 ? (
+        <p className="text-sm text-gray-400">No campaign has been reviewed yet. Reviews appear after the next detection run.</p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {reviews.map((r) => (
+            <ReviewRow key={r.id} review={r} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function OptimizationPage() {
   const { isLoading: authLoading } = useAuthGuard();
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
@@ -194,6 +345,9 @@ export default function OptimizationPage() {
           ))}
         </div>
       </div>
+
+      <CampaignReviews organizationId={activeOrganizationId} />
+      <ThresholdsPanel organizationId={activeOrganizationId} />
 
       {proposedActions.length > 0 && (
         <div className="mt-8">

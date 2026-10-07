@@ -2,6 +2,10 @@ import { baseApi } from './baseApi';
 
 export const optimizationApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    // When the optimizer is allowed to change something: observation windows and minimum evidence, exactly as enforced.
+    getOptimizationThresholds: builder.query({
+      query: (organizationId) => `/organizations/${organizationId}/optimization/thresholds`,
+    }),
     getOptimizationSettings: builder.query({
       query: (organizationId) => `/organizations/${organizationId}/optimization/settings`,
       providesTags: ['OptimizationSetting'],
@@ -47,6 +51,7 @@ export const {
   useGetActionOutcomesQuery,
   useMeasureActionOutcomesMutation,
   useGetOptimizationSettingsQuery,
+  useGetOptimizationThresholdsQuery,
   useUpdateOptimizationSettingMutation,
   useGetOptimizationActionsQuery,
   useApproveOptimizationActionMutation,

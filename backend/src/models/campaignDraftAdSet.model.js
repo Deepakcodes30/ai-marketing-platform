@@ -5,7 +5,10 @@ module.exports = (sequelize, DataTypes) => {
       id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
       campaignDraftId: { type: DataTypes.INTEGER, allowNull: false, field: 'campaign_draft_id' },
       name: { type: DataTypes.STRING, allowNull: false },
-      dailyBudget: { type: DataTypes.DECIMAL(12, 2), allowNull: false, field: 'daily_budget' },
+      // This ad set's share of the campaign budget, in the campaign's own terms: per day when the campaign's budgetType is DAILY, in total when LIFETIME.
+      // Always calculated by the backend from allocationPercent; never an AI-supplied amount.
+      budgetAmount: { type: DataTypes.DECIMAL(12, 2), allowNull: false, field: 'budget_amount' },
+      allocationPercent: { type: DataTypes.DECIMAL(6, 2), allowNull: true, field: 'allocation_percent' },
       targeting: { type: DataTypes.JSON, allowNull: false },
       optimizationGoal: { type: DataTypes.STRING, allowNull: false, field: 'optimization_goal' },
       billingEvent: { type: DataTypes.STRING, allowNull: false, field: 'billing_event' },

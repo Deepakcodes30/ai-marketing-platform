@@ -1,3 +1,4 @@
+const { Op } = require('sequelize');
 const {
   CampaignAnomaly,
   MetaCampaign,
@@ -13,6 +14,12 @@ const {
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { getGuidanceText } = require('./learning.service');
+const optimizationReview = require('./optimizationReview.service');
+const { buildRecommendationDetail } = require('./recommendationEvidence.service');
+const { CampaignOptimizationReview } = require('../models');
+const gates = require('./optimizationGate.service');
+const { evaluateCampaign } = require('./anomalyDetection.service');
+const { RECOMMENDATION_TO_ACTION } = require('./optimization.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
@@ -36,12 +43,16 @@ const CREATIVE_RELEVANT_TYPES = ['ctr_drop', 'creative_fatigue', 'cpa_spike', 'c
 
 const SYSTEM_PROMPT = `You are an ads optimization advisor. Given a real, already-detected anomaly with its real supporting numbers, and (where relevant) the specific worst-performing ad in that campaign and this business's own proven Creative DNA patterns, write ONE clear, specific, actionable recommendation - the way a sharp media buyer would flag it, not vague generic advice.
 
+DOING NOTHING IS A VALID, OFTEN CORRECT ANSWER. A good media buyer does not change a campaign just because a number moved. Choose "no_action_needed" when the numbers do not justify a change: the sample is small, the move is within ordinary day-to-day variation, or the campaign is still in its learning phase. Do not invent a change to look useful. When you choose it, say plainly in "recommendationText" why leaving it alone is right.
+
 If a specific underperforming ad is given, name it directly in your recommendation (matching a style like "We recommend replacing Creative 'X'"). If Creative DNA patterns are given, ground your suggestion for what a replacement should look like in those real, proven patterns rather than generic creative advice.
 
 You MUST choose "recommendedAction" from EXACTLY these values: ${VALID_ACTIONS.join(', ')}
 
+"reason" is one or two sentences on WHY this action (or no action) fits these numbers. Use ONLY the numbers you were given; never cite a figure that was not provided.
+
 Respond with ONLY a JSON object:
-{"recommendationText": "string - one or two sentences, specific and actionable", "recommendedAction": "<one of the values above>"}`;
+{"recommendationText": "string - one or two sentences, specific and actionable", "recommendedAction": "<one of the values above>", "reason": "string - why, based only on the given numbers"}`;
 
 // Finds the real, specific worst-performing ad in a Meta campaign (by
 // ROAS, falling back to CTR).
@@ -103,6 +114,20 @@ const generateRecommendationInternal = async (anomaly) => {
     : anomaly.campaign || (await MetaCampaign.findByPk(anomaly.campaignId));
   if (!campaign) throw new AppError('The campaign behind this anomaly no longer exists.', 400, 'VALIDATION_ERROR');
 
+  // Observation window and minimum evidence. The campaign is read fresh; if it is still in its learning period, was changed too recently, or has too little
+  // undisturbed data, NOTHING is recommended and the AI is not even asked (no AI cost either). The signal stays active and is looked at again on the next run.
+  const platform = isGoogle ? 'google' : 'meta';
+  const evaluated = await evaluateCampaign(campaign, platform);
+  const significance = gates.significanceFor(anomaly.type, evaluated.evaluation.series);
+  if (anomaly.type !== 'tracking_problem') {
+    const before = await gates.gateForCampaign({ campaign, platform, action: 'any_change', evaluation: evaluated.evaluation });
+    if (!before.allowed) {
+      await anomaly.update({ recommendationDetail: { held: { stage: 'before_ai', action: 'any_change', gate: gates.summariseGate(before), heldAt: new Date() } } });
+      await optimizationReview.refreshOutcome(anomaly).catch(() => null);
+      return anomaly;
+    }
+  }
+
   let worstAd = null;
   let worstAdCreativeInfo = null;
   if (CREATIVE_RELEVANT_TYPES.includes(anomaly.type)) {
@@ -147,7 +172,7 @@ const generateRecommendationInternal = async (anomaly) => {
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 400 });
+    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 600 });
   } catch (err) {
     console.error('[anomalyRecommendation] AI call failed:', err.message);
     throw new AppError('Could not generate a recommendation right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
@@ -159,13 +184,39 @@ const generateRecommendationInternal = async (anomaly) => {
     throw new AppError('Could not generate a valid recommendation. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
+  // The AI chose a specific change. THAT kind of change has its own cooldown and evidence requirements (a budget change needs far more than a creative refresh).
+  // If they are not met, the recommendation becomes an explicit, recorded "holding off" - a first-class no-action - and is reconsidered automatically later.
+  const chosenAction = RECOMMENDATION_TO_ACTION[parsed.recommendedAction] || parsed.recommendedAction;
+  const specific = await gates.gateForCampaign({ campaign, platform, action: chosenAction, anomalyType: anomaly.type, evaluation: evaluated.evaluation });
+  const held = !specific.allowed && !gates.UNGATED.includes(chosenAction);
+  if (held) {
+    parsed.aiRecommendation = { action: parsed.recommendedAction, text: parsed.recommendationText };
+    parsed.recommendationText = `Holding off on "${specific.label.toLowerCase()}": ${specific.summary} This is re-checked automatically as data comes in.`;
+    parsed.recommendedAction = 'no_action_needed';
+  }
+
+  // Confidence, evidence and risk are computed from the real numbers; the AI only supplied the reason. The stats come from the campaign's latest review.
+  const review = await CampaignOptimizationReview.findOne({ where: { organizationId: anomaly.organizationId, campaignKey: `${anomaly.platform}:${isGoogle ? anomaly.googleCampaignId : anomaly.campaignId}` } });
+  const recommendationDetail = buildRecommendationDetail({
+    anomaly,
+    action: parsed.recommendedAction,
+    stats: { ...(review?.stats || {}), significance },
+    reason: parsed.reason,
+    extraEvidence: worstAd ? [`Weakest ad in this campaign: "${worstAd.name || `#${worstAd.id}`}"${worstAdCreativeInfo ? ` (${worstAdCreativeInfo})` : ''}.`] : [],
+  });
+
+  if (held) recommendationDetail.held = { stage: 'after_ai', action: chosenAction, gate: gates.summariseGate(specific), aiRecommendation: parsed.aiRecommendation, heldAt: new Date() };
+
   await anomaly.update({
+    recommendationDetail,
     recommendationText: parsed.recommendationText,
     recommendedAction: parsed.recommendedAction,
     targetAdId: !isGoogle ? worstAd?.id || null : null,
     targetGoogleAdId: isGoogle ? worstAd?.id || null : null,
     recommendationGeneratedAt: new Date(),
   });
+  // A "no action needed" answer settles the campaign's review as no_action; any other answer keeps it as action_recommended.
+  await optimizationReview.refreshOutcome(anomaly).catch((err) => console.error('[anomalyRecommendation] could not refresh the review:', err.message));
   return anomaly;
 };
 
@@ -183,12 +234,38 @@ const generateRecommendation = async (organizationId, userId, anomalyId) => {
   return generateRecommendationInternal(anomaly);
 };
 
+// A change that was held back for lack of evidence is looked at again: when the gate for THAT change now passes, the hold is cleared so a fresh recommendation is made
+// from the current data. (The old text is dropped, never executed late: it was written about data that has since moved on.)
+const reconsiderHeld = async ({ organizationId }) => {
+  const rows = await CampaignAnomaly.findAll({ where: { status: 'active', recommendationText: { [Op.ne]: null }, ...(organizationId ? { organizationId } : {}) }, include: includeBothCampaigns });
+  let cleared = 0;
+  for (const anomaly of rows) {
+    const held = anomaly.recommendationDetail?.held;
+    if (!held || held.stage !== 'after_ai') continue;
+    try {
+      const isGoogle = anomaly.platform === 'google';
+      const campaign = isGoogle ? anomaly.googleCampaign : anomaly.campaign;
+      if (!campaign) continue;
+      const evaluated = await evaluateCampaign(campaign, anomaly.platform);
+      const gate = await gates.gateForCampaign({ campaign, platform: anomaly.platform, action: held.action, anomalyType: anomaly.type, evaluation: evaluated.evaluation });
+      if (gate.allowed) {
+        await anomaly.update({ recommendationText: null, recommendedAction: null, recommendationDetail: null, recommendationGeneratedAt: null });
+        cleared += 1;
+      }
+    } catch (err) {
+      console.error(`[anomalyRecommendation] could not reconsider held anomaly ${anomaly.id}:`, err.message);
+    }
+  }
+  return cleared;
+};
+
 // Generates recommendations for every active anomaly that doesn't have
 // one yet, on either platform - so recommendations appear automatically
 // after detection finds something new, without requiring a manual
 // trigger per anomaly.
 const generateMissingRecommendations = async (organizationId, userId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
+  await reconsiderHeld({ organizationId });
   const anomalies = await CampaignAnomaly.findAll({
     where: { organizationId, status: 'active', recommendationText: null },
     include: includeBothCampaigns,
@@ -209,6 +286,7 @@ const generateMissingRecommendations = async (organizationId, userId) => {
 // scheduler to call after each detection run across every platform in
 // the entire system.
 const generateMissingRecommendationsForAll = async () => {
+  await reconsiderHeld({});
   const anomalies = await CampaignAnomaly.findAll({
     where: { status: 'active', recommendationText: null },
     include: includeBothCampaigns,

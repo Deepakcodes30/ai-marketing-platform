@@ -29,7 +29,11 @@ const generateDraftSchema = Joi.object({
   pageId: Joi.number().integer().required(),
   campaignPlanId: Joi.number().integer().allow(null, ''),
   goalDescription: Joi.string().min(5).max(1000).required(),
-  budgetAmount: Joi.number().positive().required(),
+  // The person's budget decision. Both are required and neither is ever changed by the AI.
+  // DAILY: budgetAmount is spent per day, shared across all ad sets. LIFETIME: budgetAmount is the total for the whole run.
+  budgetType: Joi.string().valid('DAILY', 'LIFETIME').required()
+    .messages({ 'any.only': 'Choose a budget type: DAILY or LIFETIME.', 'any.required': 'Choose a budget type: DAILY or LIFETIME.' }),
+  budgetAmount: Joi.number().positive().precision(2).required(),
   // A legal/compliance declaration, not a creative choice - Meta requires
   // every campaign to declare this, and under-declaring (e.g. a housing
   // or credit ad marked NONE) is a real policy violation risk. Requiring
@@ -72,7 +76,8 @@ const generateDraftSchema = Joi.object({
 });
 
 const updateAdSetSchema = Joi.object({
-  dailyBudget: Joi.number().positive(),
+  // This ad set's share of the campaign budget, as a percentage. Money is recalculated from it; the other ad sets adjust to keep the total at 100%.
+  allocationPercent: Joi.number().greater(0).max(100).precision(2),
   targeting: Joi.object(),
   // Where this ad set may be shown. Validated against the ad's actual
   // creative in the service - Reels and Stories need vertical creative.
@@ -84,4 +89,9 @@ const updateAdCreativeSchema = Joi.object({
   creativeSourceId: Joi.number().integer().required(),
 });
 
-module.exports = { generateDraftSchema, updateAdSetSchema, updateAdCreativeSchema, SPECIAL_AD_CATEGORIES };
+const updateBudgetSchema = Joi.object({
+  budgetType: Joi.string().valid('DAILY', 'LIFETIME'),
+  budgetAmount: Joi.number().positive().precision(2),
+}).min(1);
+
+module.exports = { generateDraftSchema, updateAdSetSchema, updateBudgetSchema, updateAdCreativeSchema, SPECIAL_AD_CATEGORIES };

@@ -43,7 +43,7 @@ function Provenance({ organizationId, targetType, targetId }) {
   if (!apps.length) return <p className="text-xs text-gray-500">This campaign was built without any learnings (the ledger had nothing it could stand behind yet).</p>;
   return (
     <ul className="list-disc pl-5 text-xs text-ink-900">
-      {apps.map((a, i) => <li key={i}><b>{MODE[a.mode]}</b> - {a.learning.claim} <span className="text-gray-400">({STATUS[a.statusAtTime]?.[0] || a.statusAtTime} at the time)</span></li>)}
+      {apps.map((a, i) => <li key={i}><b>{MODE[a.mode]}</b> - {a.learning.source === 'experiment' && <span className="mr-1 rounded bg-indigo-50 px-1.5 text-[11px] text-indigo-700">controlled test</span>}{a.learning.claim} <span className="text-gray-400">({STATUS[a.statusAtTime]?.[0] || a.statusAtTime} at the time)</span></li>)}
     </ul>
   );
 }
@@ -78,6 +78,7 @@ function LearningCard({ l }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge cls={cls} title={hint}>{label}</Badge>
         <span className="text-xs text-gray-500">{l.platform === 'google' ? 'Google' : 'Meta'}</span>
+        {l.source === 'experiment' && <Badge cls="bg-indigo-50 text-indigo-700" title="Measured in a controlled A/B test: same audience, same budget, one change">Controlled test</Badge>}
       </div>
       <p className="mt-1 text-sm text-ink-900">{l.claim}</p>
       <p className="mt-1 text-xs text-gray-500">

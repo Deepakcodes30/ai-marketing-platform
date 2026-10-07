@@ -16,6 +16,8 @@ module.exports = (sequelize, DataTypes) => {
       adCopyStrategy: { type: DataTypes.TEXT, allowNull: true, field: 'ad_copy_strategy' },
       testingStrategy: { type: DataTypes.TEXT, allowNull: true, field: 'testing_strategy' },
       reasoning: { type: DataTypes.TEXT, allowNull: true },
+      businessBrainVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'business_brain_version' },
+      strategyVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'strategy_version' },
     },
     { tableName: 'google_campaign_plans', underscored: true, timestamps: true }
   );

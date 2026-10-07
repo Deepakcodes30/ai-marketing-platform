@@ -8,6 +8,7 @@ module.exports = (sequelize, DataTypes) => {
       createdByUserId: { type: DataTypes.INTEGER, allowNull: false, field: 'created_by_user_id' },
       goalDescription: { type: DataTypes.TEXT, allowNull: false, field: 'goal_description' },
       budgetAmount: { type: DataTypes.DECIMAL(12, 2), allowNull: false, field: 'budget_amount' },
+      budgetType: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'DAILY', field: 'budget_type' },
       budgetCurrency: { type: DataTypes.STRING, allowNull: false, field: 'budget_currency' },
       recommendedObjective: {
         type: DataTypes.ENUM(
@@ -28,6 +29,8 @@ module.exports = (sequelize, DataTypes) => {
       creativeStrategy: { type: DataTypes.TEXT, allowNull: true, field: 'creative_strategy' },
       testingStrategy: { type: DataTypes.TEXT, allowNull: true, field: 'testing_strategy' },
       reasoning: { type: DataTypes.TEXT, allowNull: true },
+      businessBrainVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'business_brain_version' },
+      strategyVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'strategy_version' },
     },
     { tableName: 'campaign_plans', underscored: true, timestamps: true }
   );

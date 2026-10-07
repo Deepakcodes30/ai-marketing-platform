@@ -16,6 +16,7 @@ import { useGetCreativeDnaReportsQuery } from '../../store/api/creativeDnaApi';
 import AppLayout from '../../components/layout/AppLayout';
 import PlatformTabs from '../../components/common/PlatformTabs';
 import TextField from '../../components/common/TextField';
+import BudgetFields, { describeBudget } from '../../components/common/BudgetFields';
 import TextArea from '../../components/common/TextArea';
 import SelectField from '../../components/common/SelectField';
 import Button from '../../components/common/Button';
@@ -45,7 +46,7 @@ function MetaPlanCard({ plan, organizationId }) {
         <div>
           <p className="text-sm text-gray-500">&ldquo;{plan.goalDescription}&rdquo;</p>
           <p className="mt-1 text-xs text-gray-400">
-            Budget: {plan.budgetAmount} {plan.budgetCurrency}
+            Budget: {describeBudget(plan.budgetAmount, plan.budgetType, plan.budgetCurrency)}
             {plan.adAccount && ` · ${plan.adAccount.name}`}
           </p>
         </div>
@@ -64,7 +65,7 @@ function MetaPlanCard({ plan, organizationId }) {
         {plan.budgetAllocation && (
           <div>
             <p className="text-xs font-medium text-gray-400">Budget allocation</p>
-            <p className="text-sm text-gray-700">{plan.budgetAllocation}</p>
+            <p className="whitespace-pre-line text-sm text-gray-700">{plan.budgetAllocation}</p>
           </div>
         )}
         {plan.placements && (
@@ -118,7 +119,7 @@ function GooglePlanCard({ plan, organizationId }) {
         <div>
           <p className="text-sm text-gray-500">&ldquo;{plan.goalDescription}&rdquo;</p>
           <p className="mt-1 text-xs text-gray-400">
-            Budget: {plan.budgetAmount} {plan.budgetCurrency}
+            Budget: {plan.budgetAmount} {plan.budgetCurrency} per day
             {plan.adAccount && ` · ${plan.adAccount.name}`}
           </p>
         </div>
@@ -137,7 +138,7 @@ function GooglePlanCard({ plan, organizationId }) {
         {plan.budgetAllocation && (
           <div>
             <p className="text-xs font-medium text-gray-400">Budget allocation</p>
-            <p className="text-sm text-gray-700">{plan.budgetAllocation}</p>
+            <p className="whitespace-pre-line text-sm text-gray-700">{plan.budgetAllocation}</p>
           </div>
         )}
         {plan.adCopyStrategy && (
@@ -183,6 +184,7 @@ export default function CampaignPlannerPage() {
   const [platform, setPlatform] = useState('meta');
 
   const [goalDescription, setGoalDescription] = useState('');
+  const [budgetType, setBudgetType] = useState(''); // Meta plans only; deliberately empty so the person chooses
   const [budgetAmount, setBudgetAmount] = useState('');
   const [budgetCurrency, setBudgetCurrency] = useState('INR');
   const [adAccountId, setAdAccountId] = useState('');
@@ -220,6 +222,7 @@ export default function CampaignPlannerPage() {
     const payload = {
       organizationId: activeOrganizationId,
       goalDescription,
+      ...(platform === 'meta' ? { budgetType } : {}),
       budgetAmount: Number(budgetAmount),
       budgetCurrency,
       adAccountId: adAccountId || undefined,
@@ -227,6 +230,7 @@ export default function CampaignPlannerPage() {
     const result = platform === 'meta' ? await generateMeta(payload) : await generateGoogle(payload);
     if (result.data) {
       setGoalDescription('');
+      setBudgetType('');
       setBudgetAmount('');
     }
   };
@@ -255,16 +259,15 @@ export default function CampaignPlannerPage() {
           required
         />
         <div className="flex flex-wrap gap-4">
-          <div className="w-40">
-            <TextField
-              id="budgetAmount"
-              label="Budget amount"
-              type="number"
-              value={budgetAmount}
-              onChange={(e) => setBudgetAmount(e.target.value)}
-              required
-            />
-          </div>
+          {platform === 'meta' ? (
+            <div className="w-full">
+              <BudgetFields idPrefix="planBudget" budgetType={budgetType} onTypeChange={setBudgetType} budgetAmount={budgetAmount} onAmountChange={setBudgetAmount} currency={budgetCurrency} />
+            </div>
+          ) : (
+            <div className="w-40">
+              <TextField id="budgetAmount" label="Daily budget" type="number" value={budgetAmount} onChange={(e) => setBudgetAmount(e.target.value)} required />
+            </div>
+          )}
           <div className="w-32">
             <TextField
               id="budgetCurrency"

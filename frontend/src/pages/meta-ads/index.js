@@ -19,6 +19,7 @@ import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
 import FormError from '../../components/common/FormError';
 import Spinner from '../../components/common/Spinner';
+import RecommendationCard from '../../components/common/RecommendationCard';
 import SelectField from '../../components/common/SelectField';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
@@ -248,6 +249,7 @@ const ACTION_LABELS = {
   investigate_tracking: 'Investigate tracking',
   no_action_needed: 'No action needed',
 };
+// "Holding off" is a no-action decision made by the evidence gate, not by the AI's judgement of the numbers.
 
 function AnomaliesPanel({ organizationId }) {
   const { data, isLoading } = useGetAnomaliesQuery(organizationId, { skip: !organizationId });
@@ -323,6 +325,23 @@ function AnomaliesPanel({ organizationId }) {
                     {ACTION_LABELS[a.recommendedAction] || a.recommendedAction}
                   </span>
                   <p className="text-sm text-ink-900">{a.recommendationText}</p>
+                  {a.recommendationDetail && (
+                    <div className="mt-2">
+                      <RecommendationCard
+                        confidence={a.recommendationDetail.confidence}
+                        risk={a.recommendationDetail.risk}
+                        evidence={a.recommendationDetail.evidence}
+                        reason={a.recommendationDetail.reason}
+                        compact
+                      />
+                    </div>
+                  )}
+                </div>
+              ) : a.recommendationDetail?.held ? (
+                <div className="mt-3 rounded-lg bg-blue-50 p-3">
+                  <span className="mb-1 inline-block rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-medium text-blue-700">Observing - no change yet</span>
+                  <p className="text-sm text-ink-900">{a.recommendationDetail.held.gate?.summary}</p>
+                  <p className="mt-1 text-xs text-gray-500">The signal is kept. It is looked at again automatically, and a recommendation is made then if it still holds.</p>
                 </div>
               ) : (
                 <button

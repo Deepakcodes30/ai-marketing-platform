@@ -23,6 +23,10 @@ export const googleAdsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['GoogleCampaign', 'GoogleAdAccount'],
     }),
+    getGoogleCampaignAdGroups: builder.query({
+      query: ({ organizationId, campaignId }) => `/organizations/${organizationId}/google-ads/campaigns/${campaignId}/ad-groups`,
+      providesTags: ['GoogleCampaign'],
+    }),
     getGoogleCampaigns: builder.query({
       query: (organizationId) => `/organizations/${organizationId}/google-ads/campaigns`,
       providesTags: ['GoogleCampaign'],
@@ -36,4 +40,5 @@ export const {
   useDisconnectGoogleAdAccountMutation,
   useSyncGoogleAdsNowMutation,
   useGetGoogleCampaignsQuery,
+  useGetGoogleCampaignAdGroupsQuery,
 } = googleAdsApi;

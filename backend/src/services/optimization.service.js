@@ -83,7 +83,20 @@ const hasReachedDailyActionCap = async (targetType, targetId) => {
   return count >= MAX_AUTONOMOUS_ACTIONS_PER_TARGET_PER_DAY;
 };
 
+// The rules that decide WHEN the optimizer may change a campaign, shown to people as they are enforced (see optimizationGate.service).
+const getThresholds = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  const gates = require('./optimizationGate.service');
+  return {
+    learningPeriodDays: gates.LEARNING_PERIOD_DAYS,
+    significanceAlpha: gates.SIGNIFICANCE_ALPHA,
+    maxBudgetStepPercent: 15,
+    actions: Object.entries(gates.THRESHOLDS).filter(([key]) => key !== 'any_change').map(([key, t]) => ({ key, ...t })),
+  };
+};
+
 module.exports = {
+  getThresholds,
   ACTION_TYPES,
   NEVER_AUTO_EXECUTABLE,
   RECOMMENDATION_TO_ACTION,

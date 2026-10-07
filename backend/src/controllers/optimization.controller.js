@@ -4,6 +4,8 @@ const optimizationService = require('../services/optimization.service');
 const executionService = require('../services/optimizationExecution.service');
 const outcomeService = require('../services/actionOutcome.service');
 
+const getThresholds = catchAsync(async (req, res) => success(res, await optimizationService.getThresholds(req.params.organizationId, req.user.id)));
+
 const getSettings = catchAsync(async (req, res) => {
   const settings = await optimizationService.getSettings(req.params.organizationId, req.user.id);
   return success(res, { settings });
@@ -37,4 +39,4 @@ const rejectAction = catchAsync(async (req, res) => {
 const listOutcomes = catchAsync(async (req, res) => success(res, await outcomeService.listOutcomes(req.params.organizationId, req.user.id)));
 const measureOutcomes = catchAsync(async (req, res) => success(res, await outcomeService.measureOutcomes(req.params.organizationId, req.user.id)));
 
-module.exports = { getSettings, updateSetting, listActions, approveAndExecute, rejectAction, listOutcomes, measureOutcomes };
+module.exports = { getThresholds, getSettings, updateSetting, listActions, approveAndExecute, rejectAction, listOutcomes, measureOutcomes };

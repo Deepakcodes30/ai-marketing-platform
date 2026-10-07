@@ -12,6 +12,11 @@ const list = catchAsync(async (req, res) => {
   return success(res, { drafts });
 });
 
+const getDecisionRecord = catchAsync(async (req, res) => {
+  const decisionRecord = await campaignBuilderService.getDecisionRecord(req.params.organizationId, req.user.id, req.params.draftId);
+  return success(res, { decisionRecord });
+});
+
 const getOne = catchAsync(async (req, res) => {
   const draft = await campaignBuilderService.getDraft(req.params.organizationId, req.user.id, req.params.draftId);
   return success(res, { draft });
@@ -20,6 +25,11 @@ const getOne = catchAsync(async (req, res) => {
 const updateAdSet = catchAsync(async (req, res) => {
   const adSet = await campaignBuilderService.updateAdSet(req.params.organizationId, req.user.id, req.params.adSetId, req.body);
   return success(res, { adSet });
+});
+
+const updateBudget = catchAsync(async (req, res) => {
+  const draft = await campaignBuilderService.updateBudget(req.params.organizationId, req.user.id, req.params.draftId, req.body);
+  return success(res, { draft });
 });
 
 const updateAdCreative = catchAsync(async (req, res) => {
@@ -47,4 +57,4 @@ const approve = catchAsync(async (req, res) => {
   return success(res, { draft });
 });
 
-module.exports = { generate, list, getOne, updateAdSet, updateAdCreative, listAvailableCreatives, listEligiblePages, reject, approve };
+module.exports = { generate, list, getOne, getDecisionRecord, updateAdSet, updateBudget, updateAdCreative, listAvailableCreatives, listEligiblePages, reject, approve };

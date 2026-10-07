@@ -1,4 +1,5 @@
 const { GoogleCampaignPlan, GoogleAdAccount } = require('../models');
+const brainVersions = require('./businessBrainVersion.service');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { listPersonas } = require('./persona.service');
@@ -120,8 +121,13 @@ const generatePlan = async (organizationId, userId, data) => {
     goalDescription: data.goalDescription,
   }).groups.map((g) => ({ adGroupName: g.adGroupName, ...(g.intent ? { intent: g.intent } : {}), keywords: g.keywords.map(({ text, matchType }) => ({ text, matchType })) }));
 
+  // Which Business Brain and strategy this plan was written against (best-effort: a plan is never lost because its stamp could not be read).
+  const stamp = await brainVersions.stampFor(organizationId, 'google').catch((err) => { console.error('[planner] could not stamp the Business Brain version:', err.message); return {}; });
+
   return GoogleCampaignPlan.create({
     organizationId,
+    businessBrainVersion: stamp.businessBrainVersion ?? null,
+    strategyVersion: stamp.strategyVersion ?? null,
     adAccountId: adAccount?.id || null,
     createdByUserId: userId,
     goalDescription: data.goalDescription,

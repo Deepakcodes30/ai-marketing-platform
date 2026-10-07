@@ -5,6 +5,7 @@ import {
   useGetCampaignDraftsQuery,
   useGenerateCampaignDraftMutation,
   useUpdateDraftAdSetMutation,
+  useUpdateDraftBudgetMutation,
   useRejectCampaignDraftMutation,
   useApproveCampaignDraftMutation,
   useGetAvailableCreativesQuery,
@@ -44,12 +45,14 @@ import {
 import AppLayout from '../../components/layout/AppLayout';
 import PlatformTabs from '../../components/common/PlatformTabs';
 import TextField from '../../components/common/TextField';
+import BudgetFields, { describeBudget, budgetAmountHint } from '../../components/common/BudgetFields';
 import TextArea from '../../components/common/TextArea';
 import SelectField from '../../components/common/SelectField';
 import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
 import FormError from '../../components/common/FormError';
 import Spinner from '../../components/common/Spinner';
+import DecisionRecordPanel, { VersionChips } from '../../components/common/DecisionRecordPanel';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
 
@@ -231,9 +234,9 @@ function TestMatrixPanel({ adSetId, organizationId, onClose }) {
   );
 }
 
-function AdSetEditor({ adSet, organizationId, editable }) {
+function AdSetEditor({ adSet, draft, organizationId, editable }) {
   const [updateAdSet, { isLoading, error }] = useUpdateDraftAdSetMutation();
-  const [budget, setBudget] = useState(adSet.dailyBudget);
+  const [share, setShare] = useState(adSet.allocationPercent != null ? String(Number(adSet.allocationPercent)) : '');
   const [targetingText, setTargetingText] = useState(JSON.stringify(adSet.targeting, null, 2));
   const [targetingError, setTargetingError] = useState(null);
   const [showTestMatrix, setShowTestMatrix] = useState(false);
@@ -247,22 +250,30 @@ function AdSetEditor({ adSet, organizationId, editable }) {
       setTargetingError('Targeting must be valid JSON.');
       return;
     }
-    await updateAdSet({ organizationId, adSetId: adSet.id, dailyBudget: Number(budget), targeting });
+    const changedShare = share !== '' && Number(share) !== Number(adSet.allocationPercent);
+    await updateAdSet({ organizationId, adSetId: adSet.id, ...(changedShare ? { allocationPercent: Number(share) } : {}), targeting });
   };
 
   return (
     <div className="rounded-xl bg-gray-50 p-4">
       <p className="text-sm font-medium text-ink-900">{adSet.name}</p>
       <div className="mt-2 flex flex-wrap gap-4">
-        <div className="w-32">
+        <div className="w-44">
           <TextField
-            id={`budget-${adSet.id}`}
-            label="Daily budget"
+            id={`share-${adSet.id}`}
+            label="Share of budget (%)"
             type="number"
-            value={budget}
-            onChange={(e) => setBudget(e.target.value)}
-            disabled={!editable}
+            min="0.01"
+            max="100"
+            step="0.01"
+            value={share}
+            onChange={(e) => setShare(e.target.value)}
+            disabled={!editable || adSet.allocationPercent == null}
           />
+          <p className="mt-1 text-xs text-gray-500">
+            = {describeBudget(adSet.budgetAmount, draft.budgetType, draft.currency)}
+            {draft.budgetStrategy === 'CBO' && <span className="block text-gray-400">Under CBO this is a guide; Meta moves the pooled budget toward what works.</span>}
+          </p>
         </div>
         <div className="flex-1 min-w-[240px]">
           <p className="mb-1 text-xs font-medium text-gray-500">Targeting (JSON)</p>
@@ -377,13 +388,55 @@ function CreativePicker({ ad, organizationId }) {
   );
 }
 
+// The budget is the person's: they chose its type and amount, and can change either here. The AI only proposed how it is shared between
+// ad sets (the percentages below); changing the budget re-splits it using those same shares.
+function DraftBudgetEditor({ draft, organizationId, totalBudget }) {
+  const [updateBudget, { isLoading, error }] = useUpdateDraftBudgetMutation();
+  const [open, setOpen] = useState(false);
+  const [type, setType] = useState(draft.budgetType);
+  const [amount, setAmount] = useState(String(totalBudget));
+  const dirty = type !== draft.budgetType || Number(amount) !== Number(totalBudget);
+
+  return (
+    <div className="mt-2 rounded-xl border border-gray-100 p-3">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-ink-900">
+          Budget: <span className="font-medium">{describeBudget(totalBudget, draft.budgetType, draft.currency)}</span>
+          <span className="ml-2 text-xs text-gray-400">set by you. The AI only decides how it is shared.</span>
+        </p>
+        <button type="button" onClick={() => setOpen((v) => !v)} className="text-xs font-medium text-primary-600 hover:underline">
+          {open ? 'Close' : 'Change budget'}
+        </button>
+      </div>
+      {open && (
+        <div className="mt-3">
+          <BudgetFields idPrefix={`draft-${draft.id}`} budgetType={type} onTypeChange={setType} budgetAmount={amount} onAmountChange={setAmount} currency={draft.currency} />
+          <FormError message={error?.data?.message} />
+          <Button
+            type="button"
+            className="mt-3 w-fit"
+            isLoading={isLoading}
+            disabled={!dirty || !(Number(amount) > 0)}
+            onClick={async () => {
+              const result = await updateBudget({ organizationId, draftId: draft.id, budgetType: type, budgetAmount: Number(amount) });
+              if (result.data) setOpen(false);
+            }}
+          >
+            Save budget
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DraftCard({ draft, organizationId }) {
   const [reject, { isLoading: rejecting }] = useRejectCampaignDraftMutation();
   const [approve, { isLoading: approving, error: approveError }] = useApproveCampaignDraftMutation();
   const [confirming, setConfirming] = useState(false);
 
   const isEditable = draft.status === 'draft';
-  const totalBudget = draft.adSets.reduce((sum, as) => sum + Number(as.dailyBudget), 0);
+  const totalBudget = draft.budgetAmount != null ? Number(draft.budgetAmount) : draft.adSets.reduce((sum, as) => sum + Number(as.budgetAmount), 0);
   const totalObjects = 1 + draft.adSets.length * 2; // campaign + (adset + ad) per ad set
   // Matches Meta's real, current special_ad_categories enum exactly
   // (campaignBuilder.service.js's VALID_SPECIAL_AD_CATEGORIES) - this used
@@ -409,8 +462,7 @@ function DraftCard({ draft, organizationId }) {
             {draft.objective} · {draft.adAccount?.name}
             {draft.page?.accountName && <> · Page: {draft.page.accountName}</>}
             {draft.leadEventType && <> · Optimizing for: {draft.leadEventType}</>}
-            {' '}· {totalBudget} {draft.currency}{' '}
-            {draft.budgetType === 'LIFETIME' ? 'total (lifetime)' : '/day total'} · {draft.budgetStrategy === 'CBO' ? 'CBO' : 'ABO'} ·
+            {' '}· {draft.budgetType === 'LIFETIME' ? 'Lifetime' : 'Daily'} budget {describeBudget(totalBudget, draft.budgetType, draft.currency)} · {draft.budgetStrategy === 'CBO' ? 'CBO' : 'ABO'} ·
             runs until {draft.endDate}
             {draft.specialAdCategory && draft.specialAdCategory !== 'NONE' && (
               <> · Special category: {SPECIAL_AD_CATEGORY_LABELS[draft.specialAdCategory] || draft.specialAdCategory}</>
@@ -421,6 +473,8 @@ function DraftCard({ draft, organizationId }) {
           {STATUS_LABELS[draft.status]}
         </span>
       </div>
+      <VersionChips draft={draft} />
+      <DecisionRecordPanel organizationId={organizationId} draftId={draft.id} platform="meta" />
 
       {draft.status === 'failed' && (
         <div className="mt-2">
@@ -440,9 +494,11 @@ function DraftCard({ draft, organizationId }) {
         <Notice message={`Real Meta campaign ID: ${draft.metaCampaignId} — created PAUSED. Activate it directly in Meta Ads Manager when you're ready to spend.`} />
       )}
 
+      {isEditable && <DraftBudgetEditor draft={draft} organizationId={organizationId} totalBudget={totalBudget} />}
+
       <div className="mt-3 flex flex-col gap-3">
         {draft.adSets.map((adSet) => (
-          <AdSetEditor key={adSet.id} adSet={adSet} organizationId={organizationId} editable={isEditable} />
+          <AdSetEditor key={adSet.id} adSet={adSet} draft={draft} organizationId={organizationId} editable={isEditable} />
         ))}
       </div>
 
@@ -502,6 +558,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const [pageId, setPageId] = useState('');
   const [campaignPlanId, setCampaignPlanId] = useState('');
   const [goalDescription, setGoalDescription] = useState('');
+  const [budgetType, setBudgetType] = useState(''); // deliberately empty: the person must choose
   const [budgetAmount, setBudgetAmount] = useState('');
   const [generateFreshCreatives, setGenerateFreshCreatives] = useState(false);
   const [productName, setProductName] = useState('');
@@ -578,6 +635,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
       pageId: Number(pageId),
       campaignPlanId: campaignPlanId || undefined,
       goalDescription,
+      budgetType,
       budgetAmount: Number(budgetAmount),
       endDate: new Date(endDate).toISOString(),
       specialAdCategory,
@@ -589,6 +647,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
     });
     if (result.data) {
       setGoalDescription('');
+      setBudgetType('');
       setBudgetAmount('');
       setEndDate(defaultEndDate);
       setSpecialAdCategory('NONE');
@@ -664,18 +723,20 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
                   }
                   const match = plans.find((p) => p.goalDescription.slice(0, 40) === e.target.value);
                   setCampaignPlanId(match ? String(match.id) : '');
+                  // The plan already states the person's budget (type and amount): carry it over rather than asking again.
+                  if (match) { setBudgetType(match.budgetType || ''); setBudgetAmount(String(match.budgetAmount)); }
                 }}
               />
             </div>
           )}
-          <div className="w-40">
-            <TextField
-              id="budgetAmount"
-              label="Daily budget"
-              type="number"
-              value={budgetAmount}
-              onChange={(e) => setBudgetAmount(e.target.value)}
-              required
+          <div className="w-full">
+            <BudgetFields
+              idPrefix="metaBudget"
+              budgetType={budgetType}
+              onTypeChange={setBudgetType}
+              budgetAmount={budgetAmount}
+              onAmountChange={setBudgetAmount}
+              currency={selectedAccount?.currency}
             />
           </div>
           <div className="w-48">
@@ -2089,6 +2150,8 @@ function GoogleDraftCard({ draft, organizationId }) {
           {draft.status}
         </span>
       </div>
+      <VersionChips draft={draft} />
+      <DecisionRecordPanel organizationId={organizationId} draftId={draft.id} platform="google" />
 
       <BiddingPanel bidding={draft.bidding} currency={draft.currency} />
       <ConversionGoalPanel draft={draft} organizationId={organizationId} />

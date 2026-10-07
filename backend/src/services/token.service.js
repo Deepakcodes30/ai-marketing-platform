@@ -1,5 +1,6 @@
 const crypto = require('crypto');
-const { RefreshToken, sequelize } = require('../models');
+const { Op } = require('sequelize');
+const { RefreshToken } = require('../models');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../utils/jwt.util');
 const env = require('../config/env');
 
@@ -36,25 +37,15 @@ const rotateRefreshToken = async (rawRefreshToken) => {
   const payload = verifyRefreshToken(rawRefreshToken); // throws if invalid/expired
   const tokenHash = hashRefreshToken(rawRefreshToken);
 
-  return sequelize.transaction(async (transaction) => {
-    // Row-level lock: a second concurrent call for the same token
-    // genuinely blocks here until this transaction commits, rather than
-    // both reading "not yet revoked" and both succeeding.
-    const existing = await RefreshToken.findOne({
-      where: { userId: payload.sub, tokenHash, revokedAt: null },
-      lock: transaction.LOCK.UPDATE,
-      transaction,
-    });
+  // One atomic UPDATE that only succeeds for a token that is still unrevoked and unexpired: simultaneous requests carrying the same
+  // (stolen) token cannot each pass a check and each mint a new session, and no connection is held while waiting.
+  const [consumed] = await RefreshToken.update(
+    { revokedAt: new Date() },
+    { where: { userId: payload.sub, tokenHash, revokedAt: null, expiresAt: { [Op.gt]: new Date() } } }
+  );
+  if (consumed !== 1) throw new Error('INVALID_REFRESH_TOKEN');
 
-    if (!existing || existing.expiresAt < new Date()) {
-      throw new Error('INVALID_REFRESH_TOKEN');
-    }
-
-    existing.revokedAt = new Date();
-    await existing.save({ transaction });
-
-    return payload.sub;
-  });
+  return payload.sub;
 };
 
 const revokeRefreshToken = async (rawRefreshToken) => {

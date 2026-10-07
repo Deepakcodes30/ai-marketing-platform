@@ -77,6 +77,14 @@ db.GoogleLandingPagePerformance = require('./googleLandingPagePerformance.model'
 db.GoogleSearchTermProposal = require('./googleSearchTermProposal.model')(sequelize, DataTypes);
 db.MarketingLearning = require('./marketingLearning.model')(sequelize, DataTypes);
 db.LearningApplication = require('./learningApplication.model')(sequelize, DataTypes);
+db.BusinessBrainVersion = require('./businessBrainVersion.model')(sequelize, DataTypes);
+db.AiDecisionRecord = require('./aiDecisionRecord.model')(sequelize, DataTypes);
+db.GoogleCampaignDailyInsight = require('./googleCampaignDailyInsight.model')(sequelize, DataTypes);
+db.CmoPlan = require('./cmoPlan.model')(sequelize, DataTypes);
+db.Experiment = require('./experiment.model')(sequelize, DataTypes);
+db.ExperimentVariant = require('./experimentVariant.model')(sequelize, DataTypes);
+db.ExperimentMeasurement = require('./experimentMeasurement.model')(sequelize, DataTypes);
+db.CampaignOptimizationReview = require('./campaignOptimizationReview.model')(sequelize, DataTypes);
 db.CampaignAssessment = require('./campaignAssessment.model')(sequelize, DataTypes);
 db.GoogleAdInsight = require('./googleAdInsight.model')(sequelize, DataTypes);
 db.GoogleAdAnalysis = require('./googleAdAnalysis.model')(sequelize, DataTypes);
@@ -325,6 +333,16 @@ db.CampaignPlan.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'ad
 
 db.Organization.hasMany(db.CampaignDraft, { foreignKey: 'organizationId', as: 'campaignDrafts' });
 db.CampaignDraft.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.Organization.hasMany(db.BusinessBrainVersion, { foreignKey: 'organizationId', as: 'businessBrainVersions' });
+db.BusinessBrainVersion.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.Organization.hasMany(db.CampaignOptimizationReview, { foreignKey: 'organizationId', as: 'optimizationReviews' });
+db.CampaignOptimizationReview.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.Organization.hasMany(db.AiDecisionRecord, { foreignKey: 'organizationId', as: 'aiDecisionRecords' });
+db.AiDecisionRecord.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.Experiment.hasMany(db.ExperimentVariant, { foreignKey: 'experimentId', as: 'variants' });
+db.ExperimentVariant.belongsTo(db.Experiment, { foreignKey: 'experimentId', as: 'experiment' });
+db.ExperimentVariant.hasMany(db.ExperimentMeasurement, { foreignKey: 'variantId', as: 'measurements' });
+db.Experiment.hasMany(db.ExperimentMeasurement, { foreignKey: 'experimentId', as: 'measurements' });
 db.CampaignDraft.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'adAccount' });
 db.CampaignDraft.belongsTo(db.SocialAccount, { foreignKey: 'pageId', as: 'page' });
 db.CampaignDraft.belongsTo(db.CampaignPlan, { foreignKey: 'campaignPlanId', as: 'campaignPlan' });

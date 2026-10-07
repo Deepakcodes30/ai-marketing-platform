@@ -31,7 +31,7 @@ const PRIMARY_GROUPS = [
     key: 'dashboard',
     label: null,
     icon: LayoutDashboard,
-    items: [{ href: '/dashboard', label: 'Dashboard' }],
+    items: [{ href: '/dashboard', label: 'Dashboard' }, { href: '/cmo', label: 'AI CMO' }],
   },
   {
     key: 'brand-setup',
@@ -64,6 +64,7 @@ const PRIMARY_GROUPS = [
       { href: '/campaign-builder', label: 'AI Campaign Builder' },
       { href: '/creative-intelligence', label: 'Creative Intelligence' },
       { href: '/creative-dna', label: 'Creative DNA' },
+      { href: '/experiments', label: 'Experiments' },
       { href: '/optimization', label: 'Automated Optimization' },
     ],
   },

@@ -16,6 +16,7 @@ const { isGoogleRevokedTokenError } = require('../utils/googleErrors.util');
 const { encrypt, decrypt } = require('../utils/tokenEncryption.util');
 const { signState, verifyState } = require('../utils/oauthState.util'); // shared with Meta - genuinely provider-agnostic
 const env = require('../config/env');
+const { syncGoogleDailyInsights } = require('./googleDailySync.service');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -30,6 +31,8 @@ const MICROS_PER_UNIT = 1_000_000;
 const microsToUnits = (micros) => (micros != null ? Number(micros) / MICROS_PER_UNIT : null);
 
 const buildAuthUrl = async (organizationId, userId) => {
+  // Without this a stranger could start a connection that attaches THEIR ad account to someone else's workspace.
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
   const state = await signState({ organizationId, userId });
   const params = new URLSearchParams({
     client_id: env.google.adsClientId,
@@ -78,6 +81,8 @@ const authHeaders = googleAdsHeaders;
 
 const handleCallback = async (code, state) => {
   const { organizationId, userId } = await verifyState(state);
+  // The person may have been removed (or demoted) since they started; the link must not outlive their access.
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const tokens = await exchangeCodeForTokens(code);
   if (!tokens.refresh_token) {
@@ -281,6 +286,9 @@ const syncAdAccount = async (account) => {
     }
   }
 
+  // true day-by-day campaign results (never throws)
+  await syncGoogleDailyInsights({ post: (body) => axios.post(`${ADS_API_BASE}/customers/${account.googleCustomerId}/googleAds:search`, body, { headers }).then((r) => r.data), account });
+
   // Per-ad, per-asset, search-term and landing-page performance for the account - the granular data the intelligence is built on. Daily-throttled, and it
   // never throws: a failure here must not stop the account from being marked synced.
   try {
@@ -324,6 +332,20 @@ const syncAllAdAccounts = async () => {
     }
   }
   return synced;
+};
+
+// Ad groups and their ads for one campaign, so an experiment can pick ads that share an ad group.
+const listCampaignAdGroups = async (organizationId, userId, campaignId) => {
+  await assertMembership(organizationId, userId);
+  const campaign = await GoogleCampaign.findOne({ where: { id: campaignId, organizationId } });
+  if (!campaign) throw new AppError('Campaign not found.', 404, 'NOT_FOUND');
+  const groups = await GoogleAdGroup.findAll({ where: { campaignId: campaign.id }, order: [['id', 'ASC']] });
+  const ads = groups.length ? await GoogleAd.findAll({ where: { adGroupId: groups.map((g) => g.id), organizationId }, order: [['id', 'ASC']] }) : [];
+  return groups.map((g) => ({
+    id: g.id,
+    name: g.name,
+    ads: ads.filter((a) => a.adGroupId === g.id).map((a) => ({ id: a.id, name: a.name || (Array.isArray(a.headlines) && a.headlines[0]) || `Ad ${a.googleAdId}`, status: a.status })),
+  }));
 };
 
 const listCampaigns = async (organizationId, userId) => {
@@ -398,6 +420,9 @@ const getGoogleCampaignMonitoringInternal = async (campaign, days = 30) => {
 
   const withDerived = (row) => ({
     date: row.syncedAt.toISOString().slice(0, 10),
+    at: row.syncedAt.toISOString(),
+    clicks: Number(row.clicks || 0),
+    impressions: Number(row.impressions || 0),
     spend: Number(row.spend || 0),
     ctr: row.ctr != null ? Number(row.ctr) : null,
     cpm: row.impressions > 0 ? (Number(row.spend) / Number(row.impressions)) * 1000 : null,
@@ -437,6 +462,7 @@ const getGoogleCampaignMonitoringInternal = async (campaign, days = 30) => {
 };
 
 module.exports = {
+  listCampaignAdGroups,
   buildAuthUrl,
   handleCallback,
   listAdAccounts,

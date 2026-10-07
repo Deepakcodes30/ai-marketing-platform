@@ -1,28 +1,59 @@
 const dns = require('dns').promises;
 const { URL } = require('url');
 
-// Covers loopback, RFC1918 private ranges, link-local, and common IPv6
-// private/loopback prefixes. Not an exhaustive CIDR parser, but blocks
-// every realistic path to an internal service or cloud metadata endpoint.
-const PRIVATE_IP_PATTERNS = [
-  /^127\./,
-  /^10\./,
-  /^172\.(1[6-9]|2\d|3[0-1])\./,
-  /^192\.168\./,
-  /^169\.254\./,
-  /^0\./,
-  /^::1$/,
-  /^fc00:/i,
-  /^fe80:/i,
-];
+const net = require('net');
+
+// Parses an IPv4 string into 4 octets, or null.
+const v4Octets = (addr) => {
+  if (net.isIPv4(addr)) return addr.split('.').map(Number);
+  return null;
+};
+
+const isPrivateV4 = ([a, b]) =>
+  a === 0 || a === 10 || a === 127 ||
+  (a === 100 && b >= 64 && b <= 127) || // carrier-grade NAT
+  (a === 169 && b === 254) ||
+  (a === 172 && b >= 16 && b <= 31) ||
+  (a === 192 && b === 168) ||
+  (a === 192 && b === 0) ||
+  (a === 198 && (b === 18 || b === 19)) ||
+  a >= 224; // multicast + reserved + broadcast
+
+// Expands any IPv6 text form to 8 16-bit groups, or null.
+const v6Groups = (addr) => {
+  if (!net.isIPv6(addr)) return null;
+  let a = addr.split('%')[0].toLowerCase();
+  // embedded dotted IPv4 tail
+  const tail = a.match(/(\d+\.\d+\.\d+\.\d+)$/);
+  if (tail) {
+    const o = tail[1].split('.').map(Number);
+    a = a.slice(0, -tail[1].length) + ((o[0] << 8) | o[1]).toString(16) + ':' + ((o[2] << 8) | o[3]).toString(16);
+  }
+  const [head, rest] = a.split('::');
+  const h = head ? head.split(':') : [];
+  const r = rest !== undefined ? (rest ? rest.split(':') : []) : [];
+  const fill = rest !== undefined ? new Array(8 - h.length - r.length).fill('0') : [];
+  return [...h, ...fill, ...r].map((g) => parseInt(g || '0', 16));
+};
 
 const isPrivateAddress = (address) => {
-  // IPv6-mapped IPv4 addresses (::ffff:127.0.0.1) would otherwise bypass
-  // every IPv4 pattern below, since none of them account for that
-  // prefix - normalizing first means the same IPv4 patterns correctly
-  // catch the mapped form too, rather than needing every pattern twice.
-  const normalized = address.replace(/^::ffff:/i, '');
-  return PRIVATE_IP_PATTERNS.some((pattern) => pattern.test(normalized));
+  const o = v4Octets(address);
+  if (o) return isPrivateV4(o);
+  const g = v6Groups(address);
+  if (!g) return true; // unparseable: refuse
+  const allZeroTo = (n) => g.slice(0, n).every((x) => x === 0);
+  if (allZeroTo(7) && (g[7] === 0 || g[7] === 1)) return true; // :: and ::1
+  // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d): judge the IPv4 part
+  if ((allZeroTo(5) && g[5] === 0xffff) || allZeroTo(6)) {
+    return isPrivateV4([g[6] >> 8, g[6] & 255]);
+  }
+  if (g[0] === 0x64 && g[1] === 0xff9b) return isPrivateV4([g[6] >> 8, g[6] & 255]); // NAT64
+  if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
+  if ((g[0] & 0xffc0) === 0xfe80) return true; // link-local
+  if ((g[0] & 0xffc0) === 0xfec0) return true; // site-local (deprecated)
+  if ((g[0] & 0xff00) === 0xff00) return true; // multicast
+  if (g[0] === 0x2002) return isPrivateV4([g[1] >> 8, g[1] & 255]); // 6to4 embeds an IPv4
+  return false;
 };
 
 const assertPublicHttpUrl = async (rawUrl) => {
@@ -42,9 +73,10 @@ const assertPublicHttpUrl = async (rawUrl) => {
     throw new Error('This website address is not allowed.');
   }
 
+  const literal = hostname.replace(/^\[|\]$/g, '');
   let addresses;
   try {
-    addresses = await dns.lookup(hostname, { all: true });
+    addresses = net.isIP(literal) ? [{ address: literal }] : await dns.lookup(hostname, { all: true });
   } catch {
     throw new Error('Could not resolve this website — check the address and try again.');
   }
@@ -57,4 +89,4 @@ const assertPublicHttpUrl = async (rawUrl) => {
   return parsed;
 };
 
-module.exports = { assertPublicHttpUrl };
+module.exports = { assertPublicHttpUrl, isPrivateAddress };

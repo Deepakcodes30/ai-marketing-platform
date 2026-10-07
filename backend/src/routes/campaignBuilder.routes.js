@@ -4,7 +4,7 @@ const authenticate = require('../middlewares/authenticate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
-const { generateDraftSchema, updateAdSetSchema, updateAdCreativeSchema } = require('../validators/campaignBuilder.validator');
+const { generateDraftSchema, updateAdSetSchema, updateBudgetSchema, updateAdCreativeSchema } = require('../validators/campaignBuilder.validator');
 
 const router = express.Router();
 
@@ -13,6 +13,7 @@ router.use(authenticate); // every route below this line is a protected route
 router.get('/:organizationId/campaign-drafts', requireFeature('ai_campaign_builder'), controller.list);
 router.get('/:organizationId/campaign-drafts/available-creatives', requireFeature('ai_campaign_builder'), controller.listAvailableCreatives);
 router.get('/:organizationId/campaign-drafts/eligible-pages', requireFeature('ai_campaign_builder'), controller.listEligiblePages);
+router.get('/:organizationId/campaign-drafts/:draftId/decision-record', requireFeature('ai_campaign_builder'), controller.getDecisionRecord);
 router.get('/:organizationId/campaign-drafts/:draftId', requireFeature('ai_campaign_builder'), controller.getOne);
 router.post(
   '/:organizationId/campaign-drafts/generate',
@@ -26,6 +27,12 @@ router.patch(
   requireFeature('ai_campaign_builder'),
   validate(updateAdSetSchema),
   controller.updateAdSet
+);
+router.patch(
+  '/:organizationId/campaign-drafts/:draftId/budget',
+  requireFeature('ai_campaign_builder'),
+  validate(updateBudgetSchema),
+  controller.updateBudget
 );
 router.patch(
   '/:organizationId/campaign-drafts/ads/:adId/creative',

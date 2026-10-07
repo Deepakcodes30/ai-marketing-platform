@@ -6,6 +6,11 @@ export const anomalyDetectionApi = baseApi.injectEndpoints({
       query: (organizationId) => `/organizations/${organizationId}/anomalies`,
       providesTags: ['Anomaly'],
     }),
+    // Every reviewed campaign's latest outcome: no action, action recommended, or not enough data - with the checks behind it.
+    getOptimizationReviews: builder.query({
+      query: (organizationId) => `/organizations/${organizationId}/optimization-reviews`,
+      providesTags: ['Anomaly'],
+    }),
     detectAnomalies: builder.mutation({
       query: (organizationId) => ({
         url: `/organizations/${organizationId}/anomalies/detect`,
@@ -39,6 +44,7 @@ export const anomalyDetectionApi = baseApi.injectEndpoints({
 
 export const {
   useGetAnomaliesQuery,
+  useGetOptimizationReviewsQuery,
   useDetectAnomaliesMutation,
   useDismissAnomalyMutation,
   useGenerateAnomalyRecommendationMutation,

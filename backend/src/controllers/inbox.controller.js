@@ -37,7 +37,7 @@ const importToLanguageIntel = catchAsync(async (req, res) => {
 });
 
 const syncNow = catchAsync(async (req, res) => {
-  const count = await inboxService.syncAllAccounts();
+  const count = await inboxService.syncNow(req.params.organizationId, req.user.id);
   return success(res, { newItemsCount: count });
 });
 

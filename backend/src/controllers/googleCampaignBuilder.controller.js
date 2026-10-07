@@ -12,6 +12,11 @@ const list = catchAsync(async (req, res) => {
   return success(res, { drafts });
 });
 
+const getDecisionRecord = catchAsync(async (req, res) => {
+  const decisionRecord = await service.getDecisionRecord(req.params.organizationId, req.user.id, req.params.draftId);
+  return success(res, { decisionRecord });
+});
+
 const getOne = catchAsync(async (req, res) => {
   const draft = await service.getDraft(req.params.organizationId, req.user.id, req.params.draftId);
   return success(res, { draft });
@@ -101,4 +106,4 @@ const retryAssetAutomation = catchAsync(async (req, res) => {
   return success(res, { draft });
 });
 
-module.exports = { audiences, checkVideos, retryAssetAutomation, retryAiMax, updateDraftKeywords, updateNegativeKeywords, locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };
+module.exports = { getDecisionRecord, audiences, checkVideos, retryAssetAutomation, retryAiMax, updateDraftKeywords, updateNegativeKeywords, locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };

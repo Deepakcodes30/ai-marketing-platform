@@ -208,8 +208,8 @@ const classifyItem = async (item) => {
 // connected, active account, then classifies whatever's new. Real Graph
 // API shapes throughout, but untested from this environment - no network
 // route to Meta's servers, same situation as every Graph call in this app.
-const syncAllAccounts = async () => {
-  const accounts = await SocialAccount.unscoped().findAll({ where: { status: 'connected' } });
+const syncAllAccounts = async (organizationId = null) => {
+  const accounts = await SocialAccount.unscoped().findAll({ where: { status: 'connected', ...(organizationId ? { organizationId } : {}) } });
   let totalNew = 0;
 
   for (const account of accounts) {
@@ -242,6 +242,12 @@ const syncAllAccounts = async () => {
   }
 
   return totalNew;
+};
+
+// A person pressing "sync now" syncs THEIR organization - never everyone's accounts.
+const syncNow = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId, ['owner', 'admin', 'editor']);
+  return syncAllAccounts(organizationId);
 };
 
 const listItems = async (organizationId, userId, filters = {}) => {
@@ -408,6 +414,7 @@ const sendReply = async (organizationId, userId, itemId, replyText) => {
 
 module.exports = {
   syncAllAccounts,
+  syncNow,
   listItems,
   updateStatus,
   escalateItem,

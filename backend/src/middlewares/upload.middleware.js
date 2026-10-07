@@ -22,6 +22,8 @@ const assertRealImage = async (file) => {
   try {
     const metadata = await sharp(file.buffer).metadata();
     if (!metadata.width || !metadata.height) throw new Error('not a real image');
+    // sharp also reads SVG (which can carry script) and GIF/TIFF/etc. The real format, not the claimed one, must be on the allowlist.
+    if (!['png', 'jpeg', 'webp'].includes(metadata.format)) throw new Error('format not allowed');
   } catch {
     throw new AppError('This file is not a valid image - it may be corrupted or a different file type than it claims.', 400, 'VALIDATION_ERROR');
   }

@@ -9,6 +9,16 @@ module.exports = {
     port: process.env.DB_PORT,
     dialect: 'mysql',
   },
+  // Used only by the automated tests (NODE_ENV=test). Refuses any database whose name doesn't contain "test", so the suite can never run against real data.
+  test: {
+    username: process.env.DB_USER,
+    password: process.env.DB_PASSWORD || null,
+    database: /test/i.test(process.env.DB_NAME || '') ? process.env.DB_NAME : (() => { throw new Error('Refusing to run tests: DB_NAME must contain "test" (got "' + process.env.DB_NAME + '"). Set TEST_DB_NAME.'); })(),
+    host: process.env.DB_HOST,
+    port: process.env.DB_PORT,
+    dialect: 'mysql',
+    logging: false,
+  },
   staging: {
     username: process.env.DB_USER,
     password: process.env.DB_PASSWORD,

@@ -26,6 +26,15 @@ export const campaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['CampaignDraft'],
     }),
+    // The person's budget decision (type and/or amount). The ad-set shares are re-split from it; the AI is not involved.
+    updateDraftBudget: builder.mutation({
+      query: ({ organizationId, draftId, ...body }) => ({
+        url: `/organizations/${organizationId}/campaign-drafts/${draftId}/budget`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['CampaignDraft'],
+    }),
     rejectCampaignDraft: builder.mutation({
       query: ({ organizationId, draftId }) => ({
         url: `/organizations/${organizationId}/campaign-drafts/${draftId}/reject`,
@@ -68,6 +77,7 @@ export const {
   useGetCampaignDraftQuery,
   useGenerateCampaignDraftMutation,
   useUpdateDraftAdSetMutation,
+  useUpdateDraftBudgetMutation,
   useRejectCampaignDraftMutation,
   useApproveCampaignDraftMutation,
   useGetAvailableCreativesQuery,

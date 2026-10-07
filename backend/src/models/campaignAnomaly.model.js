@@ -32,6 +32,8 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: true,
         field: 'recommended_action',
       },
+      // { confidence, risk, evidence[], reason } - see recommendationEvidence.service
+      recommendationDetail: { type: DataTypes.JSON, allowNull: true, field: 'recommendation_detail' },
       targetAdId: { type: DataTypes.INTEGER, allowNull: true, field: 'target_ad_id' },
       targetGoogleAdId: { type: DataTypes.INTEGER, allowNull: true, field: 'target_google_ad_id' },
       recommendationGeneratedAt: { type: DataTypes.DATE, allowNull: true, field: 'recommendation_generated_at' },

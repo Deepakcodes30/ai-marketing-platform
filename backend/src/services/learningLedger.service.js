@@ -189,25 +189,56 @@ const applyAssessment = (row, verdict, now = new Date()) => {
 
 // ------------------------------------------------------------------ guidance
 
-const strengthRank = (l) => (l.status === 'confirmed' ? 2 : 1) * 10 + (l.evidence?.strength === 'strong' ? 5 : 0) + Math.min(num(l.observations), 4);
+const isTest = (l) => l.source === 'experiment';
+// A controlled test is the strongest evidence this business has: it ranks above anything merely observed, whatever the sample.
+const strengthRank = (l) => (isTest(l) ? 100 : 0) + (l.status === 'confirmed' ? 2 : 1) * 10 + (l.evidence?.strength === 'strong' ? 5 : 0) + Math.min(num(l.observations), 4);
+
+const groupKey = (l) => [l.platform, String(l.dimension).toLowerCase(), String(l.value).toLowerCase()].join('|');
+
+// Evidence is not equal. When a controlled test has settled a question (a usable test result for the same thing), anything merely OBSERVED about it is dropped from the guidance:
+// if it disagreed with the test it would be wrong to offer, and if it agreed it is a duplicate. Unsettled questions are left to the observations as before.
+const settledByTests = (learnings) => {
+  const usable = (l) => l.status === 'supported' || l.status === 'confirmed';
+  const settled = new Set(learnings.filter((l) => isTest(l) && usable(l)).map(groupKey));
+  return (l) => isTest(l) || !settled.has(groupKey(l));
+};
+
+const provenance = (l) => (isTest(l) ? { source: 'experiment', experimentId: l.evidence?.experimentId || l.scope?.experimentId || null, claim: l.claim } : { source: l.source, claim: l.claim });
 
 // Turns the ledger into the guidance a generator is given - and the exact list of what was used, so the campaign can record it. Contradicted and retired learnings are never used,
 // and a hypothesis is offered only as "worth testing", never as guidance.
 const buildLearningContext = (learnings, platform) => {
   const mine = learnings.filter((l) => l.platform === platform);
-  const pick = (fn, cap) => mine.filter(fn).sort((a, b) => strengthRank(b) - strengthRank(a)).slice(0, cap);
+  const keep = settledByTests(mine);
+  const pick = (fn, cap) => mine.filter((l) => keep(l) && fn(l)).sort((a, b) => strengthRank(b) - strengthRank(a)).slice(0, cap);
   const usable = (l) => l.status === 'supported' || l.status === 'confirmed';
   const steer = pick((l) => usable(l) && l.kind === 'WORKED', THRESHOLDS.CONTEXT_MAX.steer);
   const avoid = pick((l) => usable(l) && l.kind === 'FAILED', THRESHOLDS.CONTEXT_MAX.avoid);
-  const experiment = pick((l) => l.status === 'hypothesis' && l.kind === 'WORKED', THRESHOLDS.CONTEXT_MAX.experiment);
+  const experiment = pick((l) => l.status === 'hypothesis' && l.kind === 'WORKED' && !isTest(l), THRESHOLDS.CONTEXT_MAX.experiment);
   const selections = [...steer.map((l) => ({ learning: l, mode: 'steer' })), ...avoid.map((l) => ({ learning: l, mode: 'avoid' })), ...experiment.map((l) => ({ learning: l, mode: 'experiment' }))];
   if (!selections.length) return { text: null, selections: [] };
-  const line = (l) => `- ${l.claim}${l.status === 'confirmed' ? ' (seen again in later periods)' : ''}`;
-  const parts = ["What this business's own past campaigns show. These are associations measured on its real ads and searches - not proven causes. Use them as reference points, not rules, and never invent claims to fit them:"];
+  const line = (l) => `- ${isTest(l) ? '[controlled test] ' : ''}${l.claim}${l.status === 'confirmed' ? ' (seen again in later periods)' : ''}`;
+  const anyTest = selections.some((s) => isTest(s.learning));
+  const parts = ["What this business's own past campaigns show. Observed patterns are associations measured on its real ads and searches - not proven causes. Use them as reference points, not rules, and never invent claims to fit them:"];
+  if (anyTest) parts.push('Items marked [controlled test] were measured in a controlled A/B test on this account (same audience, same budget, one change). That is the strongest evidence available here - give those the most weight, and never contradict them.');
   if (steer.length) parts.push(`Lean toward:\n${steer.map(line).join('\n')}`);
   if (avoid.length) parts.push(`Avoid or downplay (these underperformed):\n${avoid.map(line).join('\n')}`);
   if (experiment.length) parts.push(`Worth testing in one variation (seen only once, unproven):\n${experiment.map(line).join('\n')}`);
-  return { text: parts.join('\n\n'), selections: selections.map((s) => ({ learningId: s.learning.id, mode: s.mode, status: s.learning.status })) };
+  return { text: parts.join('\n\n'), selections: selections.map((s) => ({ learningId: s.learning.id, mode: s.mode, status: s.learning.status, ...provenance(s.learning) })) };
 };
 
-module.exports = { THRESHOLDS, dedupeKey, fromGoogleDna, fromMetaDna, fromAssetPatterns, fromSearchWords, deriveStatus, mergeObservation, applyAssessment, buildLearningContext };
+// What is worth putting to a real test next: things seen once in the observed data that no controlled test has yet settled. A hypothesis from the ledger becomes an experiment
+// idea; it is never presented as a finding.
+const suggestExperiments = (learnings, platform, { limit = 5 } = {}) => {
+  const mine = learnings.filter((l) => l.platform === platform);
+  const tested = new Set(mine.filter(isTest).map(groupKey));
+  const seen = new Set();
+  return mine
+    .filter((l) => !isTest(l) && l.kind === 'WORKED' && l.status === 'hypothesis' && !tested.has(groupKey(l)))
+    .sort((a, b) => strengthRank(b) - strengthRank(a))
+    .filter((l) => { const k = groupKey(l); if (seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, limit)
+    .map((l) => ({ learningId: l.id, dimension: l.dimension, value: l.value, claim: l.claim, evidence: l.evidence || null, why: 'Seen once in this account\'s own results, so it is only a hypothesis. A controlled test would settle it.' }));
+};
+
+module.exports = { THRESHOLDS, dedupeKey, fromGoogleDna, fromMetaDna, fromAssetPatterns, fromSearchWords, deriveStatus, mergeObservation, applyAssessment, buildLearningContext, suggestExperiments };

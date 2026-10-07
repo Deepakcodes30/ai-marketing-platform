@@ -34,6 +34,8 @@ const TOKEN_BASE = `https://graph.facebook.com/${env.meta.marketingApiVersion}/o
 // connections made before this change only have ads_read - they need to
 // disconnect and reconnect to pick up the new scope.
 const buildAuthUrl = async (organizationId, userId) => {
+  // Without this a stranger could start a connection that attaches THEIR ad account to someone else's workspace.
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
   const state = await signState({ organizationId, userId });
   const params = new URLSearchParams({
     client_id: env.meta.appId,
@@ -48,6 +50,8 @@ const buildAuthUrl = async (organizationId, userId) => {
 
 const handleCallback = async (code, state) => {
   const { organizationId, userId } = await verifyState(state);
+  // The person may have been removed (or demoted) since they started; the link must not outlive their access.
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const tokenResponse = await axios.get(TOKEN_BASE, {
     params: {
@@ -547,6 +551,9 @@ const getCampaignMonitoringInternal = async (campaign, days = 30) => {
 
   const withDerived = (row) => ({
     date: row.syncedAt.toISOString().slice(0, 10),
+    at: row.syncedAt.toISOString(),
+    clicks: Number(row.clicks || 0),
+    impressions: Number(row.impressions || 0),
     spend: Number(row.spend || 0),
     ctr: row.ctr != null ? Number(row.ctr) : null,
     cpm: row.cpm != null ? Number(row.cpm) : null,

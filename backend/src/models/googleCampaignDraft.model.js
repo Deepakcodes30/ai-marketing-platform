@@ -30,6 +30,10 @@ module.exports = (sequelize, DataTypes) => {
       biddingFocus: { type: DataTypes.STRING(30), allowNull: false, defaultValue: 'CONVERSIONS', field: 'bidding_focus' },
       budgetAdvisory: { type: DataTypes.JSON, allowNull: true, field: 'budget_advisory' },
       urlExpansionOptOut: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true, field: 'url_expansion_opt_out' },
+      // Which versions of the business's knowledge this was built from - see ai_decision_records for the full why.
+      businessBrainVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'business_brain_version' },
+      creativeDnaVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_dna_version' },
+      strategyVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'strategy_version' },
       status: { type: DataTypes.ENUM('draft', 'approved', 'failed'), allowNull: false, defaultValue: 'draft' },
       approvedByUserId: { type: DataTypes.INTEGER, allowNull: true, field: 'approved_by_user_id' },
       approvedAt: { type: DataTypes.DATE, allowNull: true, field: 'approved_at' },

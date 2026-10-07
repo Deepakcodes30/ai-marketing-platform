@@ -14,6 +14,8 @@ const {
   GoogleAdInsight,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
+const gates = require('./optimizationGate.service');
+const { evaluateCampaign } = require('./anomalyDetection.service');
 const { runIdempotent } = require('./idempotency.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const {
@@ -260,8 +262,9 @@ const executeAction = async (action) => {
       result = await executeBudgetChangeGoogle(campaign, customerId, accessToken, action.actionType === 'increase_budget' ? 'increase' : 'decrease');
       await action.update({ platform: 'google', targetType: 'google_campaign', targetId: campaign.id });
     } else if (action.actionType === 'shift_budget') {
+      if (await hasReachedDailyActionCap('google_campaign', campaign.id)) throw new AppError('Daily autonomous action limit reached for this campaign.', 400, 'VALIDATION_ERROR');
       result = await executeShiftBudgetGoogle(campaign, customerId, accessToken);
-      await action.update({ platform: 'google' });
+      await action.update({ platform: 'google', targetType: 'google_campaign', targetId: campaign.id });
     } else if (action.actionType === 'refresh_creative') {
       result = await executeRefreshCreative();
       await action.update({ platform: 'google' });
@@ -286,7 +289,12 @@ const executeAction = async (action) => {
       result = await executeBudgetChange(adSet, accessToken, action.actionType === 'increase_budget' ? 'increase' : 'decrease');
       await action.update({ targetType: 'meta_ad_set', targetId: adSet.id });
     } else if (action.actionType === 'shift_budget') {
+      // A shift moves money, so it shares the daily cap with budget changes on
+      // the campaign's first ad set (the same budget the other branch moves).
+      const shiftAdSet = await MetaAdSet.findOne({ where: { campaignId: campaign.id }, order: [['id', 'ASC']] });
+      if (shiftAdSet && await hasReachedDailyActionCap('meta_ad_set', shiftAdSet.id)) throw new AppError('Daily autonomous action limit reached for this campaign.', 400, 'VALIDATION_ERROR');
       result = await executeShiftBudget(campaign, accessToken);
+      if (shiftAdSet) await action.update({ targetType: 'meta_ad_set', targetId: shiftAdSet.id });
     } else if (action.actionType === 'refresh_creative') {
       result = await executeRefreshCreative();
     } else {
@@ -318,7 +326,24 @@ const processRecommendationForAutomationInternal = async (anomaly) => {
   if (existingAction) return null;
 
   const approvalLevel = await getApprovalLevel(anomaly.organizationId, actionType);
-  const shouldAutoExecute = approvalLevel === 'ai_executes' && !NEVER_AUTO_EXECUTABLE.includes(actionType);
+  // The optimizer never acts on its own when the evidence behind a recommendation is thin: it is proposed for a person to decide, whatever the approval setting says.
+  const lowEvidence = anomaly.recommendationDetail?.confidence?.level === 'low';
+  const shouldAutoExecute = approvalLevel === 'ai_executes' && !NEVER_AUTO_EXECUTABLE.includes(actionType) && !lowEvidence;
+
+  // Defense in depth against the "changed on day 2, day 3, day 4" failure: right before acting on its own, the optimizer re-checks the observation window and the
+  // evidence for THIS kind of change against the campaign as it is NOW. Another change made since the recommendation was written (even in this same run) starts a new
+  // window. A blocked recommendation is never executed late: it was written about data that has moved on, so it is cleared and made again from fresh data.
+  if (shouldAutoExecute) {
+    const campaign = anomaly.platform === 'google' ? await GoogleCampaign.findByPk(anomaly.googleCampaignId) : await MetaCampaign.findByPk(anomaly.campaignId);
+    if (campaign) {
+      const evaluated = await evaluateCampaign(campaign, anomaly.platform);
+      const gate = await gates.gateForCampaign({ campaign, platform: anomaly.platform, action: actionType, anomalyType: anomaly.type, evaluation: evaluated.evaluation });
+      if (!gate.allowed) {
+        await anomaly.update({ recommendationText: null, recommendedAction: null, recommendationGeneratedAt: null, recommendationDetail: { held: { stage: 'before_execute', action: actionType, gate: gates.summariseGate(gate), heldAt: new Date() } } });
+        return null;
+      }
+    }
+  }
 
   const action = await OptimizationAction.create({
     organizationId: anomaly.organizationId,

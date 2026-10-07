@@ -1,0 +1,61 @@
+// A small, stateful stand-in for Meta's Marketing API. It remembers everything "created" on it, can be told to fail the Nth write in the three ways real networks fail,
+// and records every request, so a test can state exactly what must and must not have been sent.
+const axios = require('axios');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const create = ({ eligiblePages = null, latencyMs = 0 } = {}) => {
+  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages };
+  const origGet = axios.get;
+  const origPost = axios.post;
+
+  axios.get = async (url, opts = {}) => {
+    state.gets.push({ url, params: opts.params });
+    if (url.endsWith('/promote_pages')) return { data: { data: (state.eligiblePages || []).map((id) => ({ id })) } };
+    const m = url.match(/\/([^/]+)\/(campaigns|adsets|ads|adcreatives)$/);
+    if (m) {
+      const kind = m[2];
+      const wanted = opts.params?.filtering ? JSON.parse(opts.params.filtering)[0].value : null;
+      return { data: { data: state.objects.filter((o) => o.kind === kind && (!wanted || o.name === wanted) && (kind === 'adcreatives' || kind === 'campaigns' || o.parent === m[1])).map((o) => ({ id: o.id, name: o.name, created_time: o.created_time })) } };
+    }
+    if (url.endsWith('/minimum_budgets')) return { data: { data: [{ min_daily_budget_imp: 100, min_daily_budget_high_freq: 100, min_daily_budget_low_freq: 100, min_daily_budget_video_views: 100 }] } };
+    return { data: { data: [] } };
+  };
+
+  axios.post = async (url, body, opts = {}) => {
+    if (latencyMs) await sleep(latencyMs);
+    const params = opts.params || {};
+    const m = url.match(/\/([^/]+)\/(campaigns|adsets|ads|adcreatives)$/);
+    if (!m) {
+      const n0 = state.posts.length + 1;
+      state.posts.push({ kind: 'other', n: n0, url, params });
+      const plan0 = state.plan && state.plan.at === n0 ? state.plan : null;
+      if (plan0?.mode === 'rejected') { const err = new Error('Meta rejected'); err.response = { data: { error: { message: 'Meta rejected' } } }; throw err; }
+      return { data: { success: true, id: 'misc' } };
+    }
+    const kind = m[2];
+    const n = state.posts.length + 1;
+    state.posts.push({ kind, n, params, url });
+    const plan = state.plan && state.plan.at === n ? state.plan : null;
+    if (plan?.mode === 'rejected') { const err = new Error('Meta rejected'); err.response = { data: { error: { message: 'Meta rejected' } } }; throw err; }
+    if (plan?.mode === 'never-landed') throw new Error('socket hang up');
+    const parent = kind === 'adsets' ? String(params.campaign_id) : kind === 'ads' ? String(params.adset_id) : null;
+    const obj = { kind, id: `${kind}-${++state.seq}`, name: params.name, parent, status: params.status, created_time: new Date().toISOString(), params };
+    state.objects.push(obj);
+    if (plan?.mode === 'lost-response') throw new Error('socket hang up');
+    return { data: { id: obj.id } };
+  };
+
+  return {
+    state,
+    failAt: (at, mode) => { state.plan = { at, mode }; },
+    clearFailure: () => { state.plan = null; },
+    count: (kind) => state.objects.filter((o) => o.kind === kind).length,
+    counts: () => Object.fromEntries(['campaigns', 'adsets', 'adcreatives', 'ads'].map((k) => [k, state.objects.filter((o) => o.kind === k).length])),
+    // pretend time has passed for what already exists (so adoption's "created since the attempt began" logic sees it)
+    ageObjects: (ms) => { for (const o of state.objects) o.created_time = new Date(Date.now() - ms).toISOString(); },
+    restore: () => { axios.get = origGet; axios.post = origPost; },
+  };
+};
+
+module.exports = { create };

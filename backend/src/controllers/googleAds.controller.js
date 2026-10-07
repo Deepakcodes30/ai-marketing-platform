@@ -43,4 +43,9 @@ const listCampaigns = catchAsync(async (req, res) => {
   return success(res, { campaigns });
 });
 
-module.exports = { getConnectUrl, callback, list, disconnect, syncNow, listCampaigns };
+const listCampaignAdGroups = catchAsync(async (req, res) => {
+  const adGroups = await googleAdsService.listCampaignAdGroups(req.params.organizationId, req.user.id, req.params.campaignId);
+  return success(res, { adGroups });
+});
+
+module.exports = { listCampaignAdGroups, getConnectUrl, callback, list, disconnect, syncNow, listCampaigns };

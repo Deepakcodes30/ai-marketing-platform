@@ -12,5 +12,6 @@ router.get('/:organizationId/google-ads/ad-accounts', requireFeature('google_ads
 router.delete('/:organizationId/google-ads/ad-accounts/:adAccountId', requireFeature('google_ads'), controller.disconnect);
 router.post('/:organizationId/google-ads/sync-now', requireFeature('google_ads'), controller.syncNow);
 router.get('/:organizationId/google-ads/campaigns', requireFeature('google_ads'), controller.listCampaigns);
+router.get('/:organizationId/google-ads/campaigns/:campaignId/ad-groups', requireFeature('google_ads'), controller.listCampaignAdGroups);
 
 module.exports = router;

@@ -16,6 +16,10 @@ const { assertMembership } = require('./organizationAccess.service');
 const { runIdempotent } = require('./idempotency.service');
 const { isGoogleRevokedTokenError } = require('../utils/googleErrors.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const brainVersions = require('./businessBrainVersion.service');
+const decisionRecords = require('./aiDecisionRecord.service');
+const { buildGoogleDecisionRecord, REASONING_KEYS: DECISION_REASONING_KEYS } = require('./decisionRecord/google');
+const { sanitizeReasoning } = require('./decisionRecord/shared');
 const { getLatestDnaContext } = require('./googleCreativeIntelligence.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { buildDisplayUrl } = require('./privateAsset.service');
@@ -122,9 +126,13 @@ Also write a real display path for EACH ad group: 15 characters or fewer, lowerc
 
 Also suggest 1-3 real audience interest keywords for EACH ad group - genuine in-market or affinity interests someone likely to want this specific ad group's offering would have (e.g. "yoga" and "fitness" for a Yoga Classes ad group, not generic terms). These only ever ADD signal for Smart Bidding to use - they never narrow who the ad can reach, so it's fine to suggest a real, honest interest even if not every person with that interest would convert.
 
+
+- Also explain your creative choices in "decisionReasoning": one or two plain sentences on why this copy suits this business and these searchers, and up to 3 real risks of the campaign. Base it ONLY on facts present in the context you were given; never cite a number or result that was not given to you.
+
 Respond with ONLY a JSON object matching exactly this shape:
 {
   "campaignName": "string",
+  "decisionReasoning": {"creativeWhy": "string", "risks": ["string"]},
   "negativeKeywordCandidates": [{"term": "string", "intent": "JOB_SEEKER|LEARNER|INFORMATIONAL|FREE_SEEKER|USED_OR_REPAIR|COMPETITOR|OTHER", "reason": "string"}],
   "callouts": ["string", ...],
   "structuredSnippet": {"header": "Service Catalog" or "Types", "values": ["string", ...]},
@@ -137,6 +145,50 @@ Respond with ONLY a JSON object matching exactly this shape:
 // Everything is persisted to our own database and reviewed before any
 // real object is created on Google, mirroring Meta's exact safety
 // pattern in campaignBuilder.service.js.
+// Google's real Responsive Search Ad limits, enforced in code rather than trusted from the prompt:
+// headlines 30 characters (max 15), descriptions 90 characters (max 4). Anything that isn't a string is dropped.
+const RSA_LIMITS = { HEADLINE_CHARS: 30, MAX_HEADLINES: 15, DESCRIPTION_CHARS: 90, MAX_DESCRIPTIONS: 4, MIN_HEADLINES: 3, MIN_DESCRIPTIONS: 2 };
+const cleanRsaText = ({ headlines, descriptions }) => {
+  const ok = (t, max) => typeof t === 'string' && t.trim().length > 0 && t.length <= max;
+  const dedupe = (list) => { const seen = new Set(); return list.filter((t) => { const k = t.trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }); };
+  return {
+    headlines: dedupe((Array.isArray(headlines) ? headlines : []).filter((h) => ok(h, RSA_LIMITS.HEADLINE_CHARS))).slice(0, RSA_LIMITS.MAX_HEADLINES),
+    descriptions: dedupe((Array.isArray(descriptions) ? descriptions : []).filter((d) => ok(d, RSA_LIMITS.DESCRIPTION_CHARS))).slice(0, RSA_LIMITS.MAX_DESCRIPTIONS),
+  };
+};
+
+// Callouts and structured snippet values: 25 characters or fewer; the snippet header is only ever "Service Catalog" or "Types".
+const cleanSearchExtensions = (parsed) => {
+  const callouts = (Array.isArray(parsed?.callouts) ? parsed.callouts : [])
+    .filter((c) => typeof c === 'string' && c.trim().length > 0 && c.length <= 25)
+    .map((c) => c.trim());
+  const SAFE_SNIPPET_HEADERS = ['Service Catalog', 'Types'];
+  let structuredSnippet = null;
+  if (parsed?.structuredSnippet && SAFE_SNIPPET_HEADERS.includes(parsed.structuredSnippet.header)) {
+    const values = (Array.isArray(parsed.structuredSnippet.values) ? parsed.structuredSnippet.values : [])
+      .filter((v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 25)
+      .map((v) => v.trim());
+    if (values.length >= 3) structuredSnippet = { header: parsed.structuredSnippet.header, values: values.slice(0, 10) };
+  }
+  return { callouts, structuredSnippet };
+};
+
+// The AI Decision Record for a Google draft. Best-effort: a campaign the person is about to review is never lost because its explanation could not be saved.
+const saveGoogleDecisionRecord = async ({ organizationId, userId, draft, data, adAccount, plan, decisionInputs, learning, parsed, bidding, location, keywordReport, negativeKeywords, channelType, keywordGroups, creative }) => {
+  try {
+    const built = buildGoogleDecisionRecord({
+      data, currency: adAccount.currencyCode || 'USD', channelType, bidding, location, keywordGroups, keywordReport, negativeKeywords, creative,
+      reasoning: sanitizeReasoning(parsed.decisionReasoning, DECISION_REASONING_KEYS),
+      inputs: decisionInputs, learning: learning || { selections: [] }, plan, conversionBased: isSmartBidding(bidding?.strategy),
+    });
+    await decisionRecords.saveRecord({ organizationId, platform: 'google', subjectId: draft.id, userId, inputs: decisionInputs, confidence: built.confidence, record: built.record });
+  } catch (err) {
+    console.error('[googleCampaignBuilder] could not save the AI Decision Record:', err.message);
+  }
+};
+
+const getDecisionRecord = async (organizationId, userId, draftId) => decisionRecords.presentRecord(await decisionRecords.requireRecord(organizationId, userId, 'google', draftId), {});
+
 const generateDraftCore = async (organizationId, userId, data, learning = null) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
@@ -198,8 +250,11 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     learning?.text ? Promise.resolve(learning.text) : getLatestDnaContext(organizationId).catch(() => null),
   ]);
 
+  // The exact Business Brain text the AI reads is saved as a version (new only if it changed) along with the Ad DNA report and strategy in play.
+  const decisionInputs = await brainVersions.snapshotInputs({ organizationId, platform: 'google', context: businessContext, text: formatContextAsText(businessContext) });
+
   if (channelType === 'PERFORMANCE_MAX') {
-    return generatePerformanceMaxDraft({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding, conversionSetup: conversionSetupRecord, locationTargeting: locationRecord });
+    return generatePerformanceMaxDraft({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, decisionInputs, learning, bidding, conversionSetup: conversionSetupRecord, locationTargeting: locationRecord });
   }
 
   // The keyword list. There is NO fallback that invents one: this used to become a single BROAD keyword made of the first three words of the
@@ -236,7 +291,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 2500 });
+    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 3000 });
   } catch (err) {
     console.error('[googleCampaignBuilder] AI call failed:', err.message);
     throw new AppError('Could not generate a campaign draft right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
@@ -274,19 +329,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   // snippet header is only ever "Service Catalog" or "Types" - the
   // allowlist from the prompt, enforced again in code so a header
   // Google would flag as a mismatch can never reach the API.
-  const callouts = (Array.isArray(parsed.callouts) ? parsed.callouts : [])
-    .filter((c) => typeof c === 'string' && c.trim().length > 0 && c.length <= 25)
-    .map((c) => c.trim());
-  const SAFE_SNIPPET_HEADERS = ['Service Catalog', 'Types'];
-  let structuredSnippet = null;
-  if (parsed.structuredSnippet && SAFE_SNIPPET_HEADERS.includes(parsed.structuredSnippet.header)) {
-    const values = (Array.isArray(parsed.structuredSnippet.values) ? parsed.structuredSnippet.values : [])
-      .filter((v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 25)
-      .map((v) => v.trim());
-    if (values.length >= 3) {
-      structuredSnippet = { header: parsed.structuredSnippet.header, values: values.slice(0, 10) };
-    }
-  }
+  const { callouts, structuredSnippet } = cleanSearchExtensions(parsed);
   const assets = { callouts, structuredSnippet };
 
   // Every ad group is validated BEFORE the draft exists. An ad group must (a) have enough valid headlines and descriptions and (b) match a vetted keyword
@@ -299,8 +342,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   for (const aiAdGroup of parsed.adGroups) {
     // Ads never name a competitor (Google restricts another brand's name in ad text) - any headline or description that does is dropped here.
     const stripped = stripCompetitorMentions({
-      headlines: (aiAdGroup.headlines || []).filter((h) => h && h.length <= 30).slice(0, 15),
-      descriptions: (aiAdGroup.descriptions || []).filter((d) => d && d.length <= 90).slice(0, 4),
+      ...cleanRsaText(aiAdGroup),
       competitorNames: intentCtx.competitorNames,
     });
     const { headlines, descriptions } = stripped;
@@ -358,6 +400,9 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     // Search: not stored. Google no longer supports language targeting there (Sept 2026), so a stored
     // value would show on the draft as a setting that is never applied.
     language: null,
+    businessBrainVersion: decisionInputs.brain.version,
+    creativeDnaVersion: decisionInputs.dna?.version ?? null,
+    strategyVersion: decisionInputs.strategy?.version ?? null,
     status: 'draft',
   });
 
@@ -379,6 +424,12 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     });
   }
 
+  await saveGoogleDecisionRecord({
+    organizationId, userId, draft, data, adAccount, plan, decisionInputs, learning, parsed, bidding, location: locationRecord, keywordReport, negativeKeywords, channelType: 'SEARCH',
+    keywordGroups: adGroupSpecs,
+    creative: { items: adGroupSpecs.map((g) => ({ adSet: g.name, headline: g.headlines[0], detail: `${g.headlines.length} headlines, ${g.descriptions.length} descriptions, sends people to ${g.finalUrl}` })) },
+  });
+
   return getDraft(organizationId, userId, draft.id);
 };
 
@@ -393,9 +444,12 @@ Rules:
 - "searchThemes": 5 to 15 short phrases, each 5 words or fewer, plain words only (no punctuation, no URLs), describing what real customers would type when they want what this business sells. They are hints to Google about likely buyers, not targeting - ground them in the real business, never in a competitor's brand name.
 - Do NOT write a business name, keywords, URLs, or image instructions - those are supplied separately.
 
+- Also explain your creative choices in "decisionReasoning": one or two plain sentences on why this copy suits this business, and up to 3 real risks. Base it ONLY on facts present in the context you were given; never cite a number or result that was not given to you.
+
 Respond with ONLY a JSON object:
 {
   "campaignName": "string - short, specific campaign name",
+  "decisionReasoning": {"creativeWhy": "string", "risks": ["string"]},
   "headlines": ["string"],
   "longHeadlines": ["string"],
   "descriptions": ["string"],
@@ -740,7 +794,7 @@ const fetchBudgetAdvisory = async ({ adAccount, dailyBudget, currency }) => {
   }
 };
 
-const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, bidding, conversionSetup, locationTargeting }) => {
+const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, decisionInputs, learning, bidding, conversionSetup, locationTargeting }) => {
   const [organization, brandProfile] = await Promise.all([
     Organization.findByPk(organizationId),
     BrandProfile.findOne({ where: { organizationId } }),
@@ -818,6 +872,9 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
     currency: adAccount.currencyCode || 'USD',
     endDate: data.endDate,
     language: data.language,
+    businessBrainVersion: decisionInputs.brain.version,
+    creativeDnaVersion: decisionInputs.dna?.version ?? null,
+    strategyVersion: decisionInputs.strategy?.version ?? null,
     status: 'draft',
   });
   await GoogleCampaignDraftAssetGroup.create({
@@ -837,6 +894,15 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
     // Snapshotted now, so a later logo change can't silently alter a draft
     // someone has already reviewed.
     logoUrl: brandProfile.logoUrl,
+  });
+
+  await saveGoogleDecisionRecord({
+    organizationId, userId, draft, data, adAccount, plan, decisionInputs, learning, parsed, bidding, location: locationTargeting, keywordReport: null, negativeKeywords: [], channelType: 'PERFORMANCE_MAX', keywordGroups: [],
+    creative: {
+      searchThemes,
+      audienceSignalCount: audienceRecords.length,
+      items: [{ adSet: 'Asset group 1', headline: text.headlines[0], detail: `${text.headlines.length} headlines, ${text.longHeadlines.length} long headlines, ${text.descriptions.length} descriptions, ${landscape.length + square.length} images, ${videoRecords.length} videos` }],
+    },
   });
 
   return getDraft(organizationId, userId, draft.id);
@@ -1977,6 +2043,6 @@ const generateDraft = async (organizationId, userId, data) => {
   return draft;
 };
 
-module.exports = { generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, updateNegativeKeywords, updateDraftKeywords, retryAiMax, retryAssetAutomation, listAudiencesForAccount, checkVideosForPerson, createConversionActionForAccount, getConversionActionTag };
+module.exports = { getDecisionRecord, RSA_LIMITS, cleanRsaText, cleanSearchExtensions, resolveLanguageConstant, generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, updateNegativeKeywords, updateDraftKeywords, retryAiMax, retryAssetAutomation, listAudiencesForAccount, checkVideosForPerson, createConversionActionForAccount, getConversionActionTag };
 
 

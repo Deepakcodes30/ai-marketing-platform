@@ -64,6 +64,7 @@ const buildAuthUrl = async (organizationId, userId) => {
 // environment.
 const handleCallback = async (code, state) => {
   const { organizationId, userId } = await verifyState(state);
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   // 1. Exchange the authorization code for a short-lived user access token.
   const tokenResponse = await axios.get(`${GRAPH_BASE}/oauth/access_token`, {

@@ -38,6 +38,34 @@ const pickFields = (row) => Object.fromEntries(LEDGER_FIELDS.map((k) => [k, row[
 
 // ------------------------------------------------------------------ the ledger
 
+// Folds observations into the ledger. An observation counts once per independent 30-day window; a learning nobody re-observed for long enough is retired.
+const foldObservations = async (organizationId, observations, now = new Date()) => {
+  const existing = await MarketingLearning.findAll({ where: { organizationId } });
+  const byKey = new Map(existing.map((e) => [e.dedupeKey, e]));
+  const counts = { created: 0, replicated: 0, contradicted: 0, refreshed: 0, retired: 0 };
+  const touched = new Set();
+  for (const obs of observations) {
+    const key = ledger.dedupeKey(obs);
+    if (touched.has(key)) continue; // the same learning twice in one run is one observation
+    touched.add(key);
+    const row = byKey.get(key);
+    const merged = ledger.mergeObservation(row ? plain(row) : null, obs, { now });
+    counts[merged.change] += 1;
+    if (row) await row.update(pickFields(merged));
+    else byKey.set(key, await MarketingLearning.create({ organizationId, platform: merged.platform, source: merged.source, dimension: merged.dimension, value: merged.value, dedupeKey: merged.dedupeKey, firstObservedAt: merged.firstObservedAt, ...pickFields(merged) }));
+  }
+  // a learning nobody has re-observed for long enough is retired - evidence goes stale
+  for (const row of byKey.values()) {
+    if (touched.has(row.dedupeKey)) continue;
+    const status = ledger.deriveStatus(plain(row), now);
+    if (status !== row.status) {
+      if (status === 'retired') counts.retired += 1;
+      await row.update({ status });
+    }
+  }
+  return { ...counts, total: byKey.size };
+};
+
 // Re-reads what the real campaigns show and folds it into the ledger. Safe to run as often as you like: an observation counts once per independent 30-day window.
 const refreshLedger = async (organizationId, userId, { now = new Date() } = {}) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
@@ -83,30 +111,7 @@ const refreshLedger = async (organizationId, userId, { now = new Date() } = {}) 
     return { observations: ledger.fromMetaDna(computed), note: computed.sufficientData ? 'ok' : 'not enough per-ad data yet' };
   });
 
-  const existing = await MarketingLearning.findAll({ where: { organizationId } });
-  const byKey = new Map(existing.map((e) => [e.dedupeKey, e]));
-  const counts = { created: 0, replicated: 0, contradicted: 0, refreshed: 0, retired: 0 };
-  const touched = new Set();
-  for (const obs of observations) {
-    const key = ledger.dedupeKey(obs);
-    if (touched.has(key)) continue; // the same learning twice in one run is one observation
-    touched.add(key);
-    const row = byKey.get(key);
-    const merged = ledger.mergeObservation(row ? plain(row) : null, obs, { now });
-    counts[merged.change] += 1;
-    if (row) await row.update(pickFields(merged));
-    else byKey.set(key, await MarketingLearning.create({ organizationId, platform: merged.platform, source: merged.source, dimension: merged.dimension, value: merged.value, dedupeKey: merged.dedupeKey, firstObservedAt: merged.firstObservedAt, ...pickFields(merged) }));
-  }
-  // a learning nobody has re-observed for long enough is retired - evidence goes stale
-  for (const row of byKey.values()) {
-    if (touched.has(row.dedupeKey)) continue;
-    const status = ledger.deriveStatus(plain(row), now);
-    if (status !== row.status) {
-      if (status === 'retired') counts.retired += 1;
-      await row.update({ status });
-    }
-  }
-  return { ...counts, total: byKey.size, sources };
+  return { ...(await foldObservations(organizationId, observations, now)), sources };
 };
 
 const STATUS_ORDER = { confirmed: 0, supported: 1, hypothesis: 2, contradicted: 3, retired: 4 };
@@ -148,7 +153,7 @@ const recordApplications = async ({ organizationId, platform, targetType, target
 const getApplications = async (organizationId, userId, { targetType, targetId }) => {
   await assertMembership(organizationId, userId);
   const rows = await LearningApplication.findAll({ where: { organizationId, targetType, targetId }, include: [{ model: MarketingLearning, as: 'learning' }], order: [['id', 'ASC']] });
-  return { applications: rows.map((a) => ({ mode: a.mode, statusAtTime: a.statusAtTime, learning: { id: a.learning.id, claim: a.learning.claim, status: a.learning.status, kind: a.learning.kind } })) };
+  return { applications: rows.map((a) => ({ mode: a.mode, statusAtTime: a.statusAtTime, learning: { id: a.learning.id, claim: a.learning.claim, status: a.learning.status, kind: a.learning.kind, source: a.learning.source, experimentId: a.learning.source === 'experiment' ? a.learning.evidence?.experimentId || null : null } })) };
 };
 
 // -------------------------------------------------------------------- measuring
@@ -318,4 +323,4 @@ const getScorecard = async (organizationId, userId) => {
   };
 };
 
-module.exports = { refreshLedger, listLearnings, getLearningContext, getGuidanceText, recordApplications, getApplications, assessGoogleCampaigns, assessMetaCampaigns, getScorecard, GOOGLE_DRAFT, META_DRAFT };
+module.exports = { foldObservations, refreshLedger, listLearnings, getLearningContext, getGuidanceText, recordApplications, getApplications, assessGoogleCampaigns, assessMetaCampaigns, getScorecard, GOOGLE_DRAFT, META_DRAFT };

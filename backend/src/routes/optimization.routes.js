@@ -9,6 +9,7 @@ const router = express.Router();
 
 router.use(authenticate); // every route below this line is a protected route
 
+router.get('/:organizationId/optimization/thresholds', requireFeature('automated_optimization'), controller.getThresholds);
 router.get('/:organizationId/optimization/settings', requireFeature('automated_optimization'), controller.getSettings);
 router.patch(
   '/:organizationId/optimization/settings/:actionType',

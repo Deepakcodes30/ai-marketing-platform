@@ -12,6 +12,7 @@ const {
 const { assertMembership } = require('./organizationAccess.service');
 const { getCampaignMonitoringInternal } = require('./metaAds.service');
 const { getGoogleCampaignMonitoringInternal } = require('./googleAds.service');
+const optimizationReview = require('./optimizationReview.service');
 const AppError = require('../errors/AppError');
 
 // Thresholds confirmed via research against current (2026) industry
@@ -72,6 +73,7 @@ const getConfiguredBudgetGoogle = async (campaign) => Number(campaign.dailyBudge
 // Takes a real campaign row (Meta or Google) directly - no membership
 // check, usable by both the public per-org function below and the
 // system-level scheduler.
+const { loadDailySeries } = require('./dailySeries.service');
 const detectAnomaliesInternal = async (campaign, platform) => {
   const monitoring =
     platform === 'google' ? await getGoogleCampaignMonitoringInternal(campaign, 30) : await getCampaignMonitoringInternal(campaign, 30);
@@ -159,7 +161,11 @@ const detectAnomaliesInternal = async (campaign, platform) => {
     }
   }
 
-  return { campaignId: monitoring.campaign.id, campaignName: monitoring.campaign.name, platform, anomalies: found };
+  // What the checks were run on - kept so a campaign with NOTHING wrong can show its numbers ("no action needed, because...") instead of silence.
+  // `series` is the monitoring snapshots (each a trailing-30-day window - fine for comparing rates, wrong to add up); `daily` is one row per real day, which is what evidence is counted on
+  const daily = await loadDailySeries(platform, campaign, { days: 30 });
+  const evaluation = { days: series.length, comparison, clicks: clicksSum, conversions: conversionsSum, avgDailySpend, configuredBudget: totalConfiguredBudget, series, daily };
+  return { campaignId: monitoring.campaign.id, campaignName: monitoring.campaign.name, platform, anomalies: found, evaluation };
 };
 
 // Public, user-facing version - checks membership, looks up the real
@@ -215,6 +221,13 @@ const detectAndPersistInternal = async (campaign, platform) => {
       detectedAt: new Date(),
     });
     created.push(row);
+  }
+
+  // The outcome is recorded whether or not anything was found: "no action needed" is a result, with the checks behind it.
+  try {
+    await optimizationReview.recordReview({ campaign, platform, evaluation: result.evaluation, foundTypes: [...detectedTypes] });
+  } catch (err) {
+    console.error(`[anomalyDetection] could not record the review for ${platform} campaign ${campaign.id}:`, err.message);
   }
 
   const stillActiveCount = activeExisting.filter((e) => detectedTypes.has(e.type)).length;
@@ -299,4 +312,4 @@ const dismissAnomaly = async (organizationId, userId, anomalyId) => {
   return anomaly;
 };
 
-module.exports = { detectAnomalies, detectAndPersist, detectAllForOrganization, detectAndPersistAllCampaigns, listActiveAnomalies, dismissAnomaly };
+module.exports = { evaluateCampaign: detectAnomaliesInternal, detectAnomalies, detectAndPersist, detectAllForOrganization, detectAndPersistAllCampaigns, listActiveAnomalies, dismissAnomaly };

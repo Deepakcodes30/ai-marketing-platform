@@ -27,7 +27,13 @@ module.exports = (sequelize, DataTypes) => {
       // real pixel history before being trusted.
       leadEventType: { type: DataTypes.STRING, allowNull: true, field: 'lead_event_type' },
       budgetStrategy: { type: DataTypes.STRING, allowNull: false, defaultValue: 'ABO', field: 'budget_strategy' },
+      // Chosen by the person, never by the AI. DAILY: budgetAmount is spent per day across all ad sets. LIFETIME: budgetAmount is the total for the whole run.
       budgetType: { type: DataTypes.STRING, allowNull: false, defaultValue: 'DAILY', field: 'budget_type' },
+      budgetAmount: { type: DataTypes.DECIMAL(14, 2), allowNull: true, field: 'budget_amount' },
+      // Which versions of the business's knowledge this was built from - see ai_decision_records for the full why.
+      businessBrainVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'business_brain_version' },
+      creativeDnaVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_dna_version' },
+      strategyVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'strategy_version' },
       status: { type: DataTypes.ENUM('draft', 'approved', 'created', 'rejected', 'failed'), allowNull: false, defaultValue: 'draft' },
       approvedByUserId: { type: DataTypes.INTEGER, allowNull: true, field: 'approved_by_user_id' },
       approvedAt: { type: DataTypes.DATE, allowNull: true, field: 'approved_at' },
