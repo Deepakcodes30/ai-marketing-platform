@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -41,7 +42,7 @@ const generatePillarSuggestions = async (organizationId, userId) => {
 
   const parsed = parseAiJson(raw);
   if (!parsed?.pillars) {
-    console.error('[contentPillarGeneration] could not parse AI response. Raw:', raw);
+    aiLog.failure({ operation: 'contentPillarGeneration', kind: 'parse_failure', raw });
     throw new AppError('Could not parse the generated pillars. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

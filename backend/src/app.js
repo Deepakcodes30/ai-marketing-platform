@@ -1,4 +1,5 @@
 const express = require('express');
+require('./utils/httpErrorLog.util'); // makes any logged axios error print as a summary, never the request or response body
 const helmet = require('helmet');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
@@ -12,6 +13,7 @@ const app = express();
 // Must be set before any middleware that reads req.ip (rate limiting).
 app.set('trust proxy', env.trustProxy);
 
+app.use(require('./middlewares/requestId.middleware'));
 app.use(helmet());
 app.use(cors({ origin: env.clientUrl, credentials: true }));
 app.use(express.json());

@@ -1,3 +1,4 @@
+const { logHttpError } = require('../utils/httpErrorLog.util');
 const axios = require('axios');
 const { Op } = require('sequelize');
 const {
@@ -345,7 +346,7 @@ const syncAdAccount = async (account) => {
           // Same reasoning as campaign insights - a brand-new ad with no
           // delivery yet can fail here independently of the structural
           // sync succeeding, so log and continue rather than aborting.
-          console.error(`[metaAds] ad-level insights fetch failed for ad ${ad.id}:`, err.response?.data || err.message);
+          logHttpError(`[metaAds] ad-level insights fetch failed for ad ${ad.id}:`, err);
         }
       }
     }
@@ -390,7 +391,7 @@ const syncAdAccount = async (account) => {
       // Insights can fail independently of the structural sync (e.g. a
       // brand-new campaign with no delivery yet) - log and continue
       // rather than aborting the whole account sync over it.
-      console.error(`[metaAds] insights fetch failed for campaign ${c.id}:`, err.response?.data || err.message);
+      logHttpError(`[metaAds] insights fetch failed for campaign ${c.id}:`, err);
     }
   }
 
@@ -421,7 +422,7 @@ const syncNow = async (organizationId, userId) => {
     try {
       totalCampaigns += await syncAdAccount(account);
     } catch (err) {
-      console.error(`[metaAds] sync failed for ad account ${account.id}:`, err.response?.data || err.message);
+      logHttpError(`[metaAds] sync failed for ad account ${account.id}:`, err);
       if (isMetaRevokedTokenError(err)) await account.update({ status: 'revoked' });
     }
   }
@@ -437,7 +438,7 @@ const syncAllAdAccounts = async () => {
       await syncAdAccount(account);
       synced++;
     } catch (err) {
-      console.error(`[metaAds] scheduled sync failed for ad account ${account.id}:`, err.response?.data || err.message);
+      logHttpError(`[metaAds] scheduled sync failed for ad account ${account.id}:`, err);
       if (isMetaRevokedTokenError(err)) await account.update({ status: 'revoked' });
     }
   }

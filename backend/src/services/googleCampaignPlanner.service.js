@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { GoogleCampaignPlan, GoogleAdAccount } = require('../models');
 const brainVersions = require('./businessBrainVersion.service');
 const { assertMembership } = require('./organizationAccess.service');
@@ -107,7 +108,7 @@ const generatePlan = async (organizationId, userId, data) => {
 
   const parsed = parseAiJson(raw);
   if (!parsed?.recommendedChannelType || !VALID_CHANNEL_TYPES.includes(parsed.recommendedChannelType)) {
-    console.error('[googleCampaignPlanner] invalid or missing channel type in AI response:', raw);
+    aiLog.failure({ operation: 'googleCampaignPlanner', kind: 'invalid_shape', raw, detail: 'missing or invalid channel type' });
     throw new AppError('Could not generate a valid campaign plan. Please try again.', 502, 'AI_PARSE_ERROR');
   }
   // Validate every keyword's match type too - never trust the AI's

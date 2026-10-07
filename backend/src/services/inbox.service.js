@@ -1,3 +1,4 @@
+const { logHttpError } = require('../utils/httpErrorLog.util');
 const crypto = require('crypto');
 const axios = require('axios');
 const { Op } = require('sequelize');
@@ -236,7 +237,7 @@ const syncAllAccounts = async (organizationId = null) => {
       }
       totalNew += newItems.length;
     } catch (err) {
-      console.error(`[inbox] sync failed for account ${account.id} (${account.platform}):`, err.response?.data || err.message);
+      logHttpError(`[inbox] sync failed for account ${account.id} (${account.platform}):`, err);
       if (isMetaRevokedTokenError(err) && account.status !== 'revoked') await account.update({ status: 'revoked' });
     }
   }
@@ -355,7 +356,7 @@ const sendReplyInternal = async (organizationId, userId, itemId, replyText) => {
     return item;
   } catch (err) {
     const message = err.response?.data?.error?.message || err.message || 'Unknown error';
-    console.error('[inbox] reply failed:', err.response?.data || err.message);
+    logHttpError('[inbox] reply failed:', err);
     throw new AppError(`Sending the reply failed: ${message}`, 502, 'REPLY_ERROR');
   }
 };

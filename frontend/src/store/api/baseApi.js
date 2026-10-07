@@ -74,6 +74,12 @@ const baseQueryWithReauth = async (args, api, extraOptions) => {
     }
   }
 
+  // An open session whose account turned out to be unverified (verification became mandatory, or the account was changed): end it here so the person lands
+  // on the login screen, which explains what to do, instead of staring at pages that all fail.
+  if (result.error && result.error.status === 403 && result.error.data && result.error.data.code === 'EMAIL_NOT_VERIFIED' && args?.url !== '/auth/login') {
+    endSession(api.dispatch);
+  }
+
   return result;
 };
 

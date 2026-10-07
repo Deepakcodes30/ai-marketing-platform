@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
@@ -70,7 +71,7 @@ const generateCaptions = async (organizationId, userId, { topic, pillarName, hoo
 
   const parsed = parseAiJson(raw);
   if (!parsed?.captions) {
-    console.error('[captionGeneration] could not parse AI response. Raw:', raw);
+    aiLog.failure({ operation: 'captionGeneration', kind: 'parse_failure', raw });
     throw new AppError('Could not parse the generated captions. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

@@ -1,3 +1,4 @@
+const { logHttpError } = require('../utils/httpErrorLog.util');
 const catchAsync = require('../utils/catchAsync.util');
 const { success } = require('../utils/apiResponse.util');
 const socialAccountService = require('../services/socialAccount.service');
@@ -31,7 +32,7 @@ const callback = catchAsync(async (req, res) => {
     const { organizationId } = await socialAccountService.handleCallback(code, state);
     return res.redirect(`${env.clientUrl}/social-accounts?connected=1&org=${organizationId}`);
   } catch (err) {
-    console.error('[socialAccount] callback failed:', err.response?.data || err.message);
+    logHttpError('[socialAccount] callback failed:', err);
     return res.redirect(`${env.clientUrl}/social-accounts?error=${encodeURIComponent(err.message)}`);
   }
 });

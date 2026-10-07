@@ -20,6 +20,11 @@ const authenticate = async (req, res, next) => {
       return failure(res, 'User no longer exists.', 401, 'UNAUTHORIZED');
     }
 
+    // Covers sessions that were already open when verification became mandatory: they stop working at once, not when the access token expires.
+    if (!user.isEmailVerified) {
+      return failure(res, 'Please verify your email address to continue.', 403, 'EMAIL_NOT_VERIFIED');
+    }
+
     req.user = user;
     next();
   } catch (err) {

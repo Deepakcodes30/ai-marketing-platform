@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const cheerio = require('cheerio');
 const { URL } = require('url');
 const { assertPublicHttpUrl } = require('../utils/ssrfGuard.util');
@@ -82,14 +83,14 @@ const parseExtractionResponse = (raw) => parseAiJson(raw); // one bad page shoul
 const extractProductFromPage = async (url) => {
   const html = await fetchHtml(url);
   if (!html) {
-    console.error('[productImport] could not fetch page:', url);
+    console.error('[productImport] could not fetch page on', aiLog.hostOf(url));
     return null;
   }
 
   const $ = cheerio.load(html);
   const text = extractReadableText(html);
   if (text.length < 50) {
-    console.error('[productImport] page had too little text to be a product page:', url, `(${text.length} chars)`);
+    console.error('[productImport] page had too little text to be a product page:', aiLog.hostOf(url), `(${text.length} chars)`);
     return null;
   }
 
@@ -103,17 +104,17 @@ const extractProductFromPage = async (url) => {
       maxTokens: 3000,
     });
   } catch (err) {
-    console.error('[productImport] AI extraction failed for', url, err);
+    console.error('[productImport] AI extraction failed for', aiLog.hostOf(url), err);
     return null;
   }
 
   const extracted = parseExtractionResponse(raw);
   if (!extracted) {
-    console.error('[productImport] could not parse AI response as JSON for', url, '\nRaw response was:', raw);
+    aiLog.failure({ operation: 'productImport', kind: 'parse_failure', raw, extra: { urlHost: aiLog.hostOf(url) } });
     return null;
   }
   if (!extracted.name) {
-    console.error('[productImport] AI response had no product name for', url, '\nParsed response was:', extracted);
+    aiLog.failure({ operation: 'productImport', kind: 'invalid_shape', detail: 'no product name', extra: { urlHost: aiLog.hostOf(url) } });
     return null;
   }
 

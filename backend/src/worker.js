@@ -1,6 +1,7 @@
 // A background-jobs process with no web server. Run one (or several - the leases make that safe) and set RUN_SCHEDULERS=false on the API instances:
 //   API instances:  RUN_SCHEDULERS=false node src/server.js
 //   worker:         node src/worker.js
+require('./utils/httpErrorLog.util'); // logged axios errors print as a summary, never the request or response body
 const { sequelize } = require('./models');
 const { startAllSchedulers } = require('./services/schedulers');
 const { shutdown, HOLDER } = require('./services/schedulerRunner.service');

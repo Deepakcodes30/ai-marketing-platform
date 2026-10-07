@@ -6,6 +6,14 @@ const tokenService = require('./token.service');
 const emailService = require('./email.service');
 const env = require('../config/env');
 
+// Email verification is mandatory: an account that has not proven it controls its address cannot sign in, refresh a session or call the API. The same
+// answer is used everywhere so the frontend can offer "resend the verification email".
+const unverifiedError = () => new AppError(
+  'Please verify your email address before logging in. Check your inbox for the verification link, or request a new one.',
+  403,
+  'EMAIL_NOT_VERIFIED'
+);
+
 const signup = async ({ name, email, password }) => {
   const existing = await User.findOne({ where: { email } });
   if (existing) {
@@ -27,7 +35,12 @@ const signup = async ({ name, email, password }) => {
     ),
   });
 
-  await emailService.sendVerificationEmail(user, rawVerifyToken);
+  try {
+    await emailService.sendVerificationEmail(user, rawVerifyToken);
+  } catch (err) {
+    // The account exists; only the email failed. Say so, so the person can ask for a new one instead of waiting for a message that is not coming.
+    throw new AppError('Your account was created, but we could not send the verification email. Please use "resend verification email" in a minute.', 502, 'EMAIL_SEND_FAILED');
+  }
 
   return User.findByPk(user.id); // default scope strips secrets before returning
 };
@@ -42,6 +55,10 @@ const login = async ({ email, password }, meta) => {
   if (!isMatch) {
     throw new AppError('Invalid email or password.', 401, 'INVALID_CREDENTIALS');
   }
+
+  // Checked AFTER the password, so this answer is only ever given to someone who knows it: a stranger cannot use it to learn which emails are
+  // registered or unverified. Nothing is issued and no login is recorded.
+  if (!user.isEmailVerified) throw unverifiedError();
 
   user.lastLoginAt = new Date();
   await user.save();
@@ -73,6 +90,11 @@ const refreshSession = async (rawRefreshToken, meta) => {
   const user = await User.findByPk(userId);
   if (!user) {
     throw new AppError('User no longer exists.', 401, 'UNAUTHORIZED');
+  }
+
+  if (!user.isEmailVerified) {
+    await tokenService.revokeAllUserTokens(user.id); // an unverified account keeps no session at all
+    throw unverifiedError();
   }
 
   const tokens = await tokenService.issueTokenPair(user, meta);
@@ -110,7 +132,9 @@ const resendVerificationEmail = async (email) => {
   );
   await user.save();
 
-  await emailService.sendVerificationEmail(user, rawVerifyToken);
+  // A delivery failure must not change the answer: this endpoint only does something for accounts that exist, so a visible error would reveal which
+  // emails are registered. The failure is already logged (without the message) by the email service.
+  await emailService.sendVerificationEmail(user, rawVerifyToken).catch(() => {});
 };
 
 const forgotPassword = async (email) => {
@@ -126,7 +150,7 @@ const forgotPassword = async (email) => {
   );
   await user.save();
 
-  await emailService.sendPasswordResetEmail(user, rawResetToken);
+  await emailService.sendPasswordResetEmail(user, rawResetToken).catch(() => {}); // same reason as above: never reveal which emails exist
 };
 
 const resetPassword = async (rawToken, newPassword) => {
@@ -142,6 +166,13 @@ const resetPassword = async (rawToken, newPassword) => {
   user.passwordHash = await hashPassword(newPassword);
   user.passwordResetTokenHash = null;
   user.passwordResetExpiresAt = null;
+  // The reset link went to the mailbox and was used from it, which proves the person controls the address. Without this, someone who lost their
+  // verification email could reset their password and still be locked out.
+  if (!user.isEmailVerified) {
+    user.isEmailVerified = true;
+    user.emailVerificationTokenHash = null;
+    user.emailVerificationExpiresAt = null;
+  }
   await user.save();
 
   // Security best practice: force every existing session to log in again.

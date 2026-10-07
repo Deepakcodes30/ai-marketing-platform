@@ -1,5 +1,6 @@
 // Day-by-day Meta campaign results. One account-level read (level=campaign, time_increment=1) covers every campaign, paged.
 // First run backfills BACKFILL_DAYS; later runs re-read the last OVERLAP_DAYS, because Meta revises recent days as conversions are attributed late.
+const { logHttpError } = require('../utils/httpErrorLog.util');
 const axios = require('axios');
 const { Op } = require('sequelize');
 const env = require('../config/env');
@@ -69,7 +70,7 @@ const syncDailyInsights = async (account, accessToken, { now = new Date() } = {}
     if (rows.length) await MetaCampaignDailyInsight.bulkCreate(rows, { updateOnDuplicate: ['spend', 'impressions', 'clicks', 'purchases', 'leads', 'revenue', 'updatedAt'] });
     return { saved: rows.length, since, until };
   } catch (err) {
-    console.error(`[metaDailySync] failed for ad account ${account.id}:`, err.response?.data || err.message);
+    logHttpError(`[metaDailySync] failed for ad account ${account.id}:`, err);
     return { error: err.message };
   }
 };

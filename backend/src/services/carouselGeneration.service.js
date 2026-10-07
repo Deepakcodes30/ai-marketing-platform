@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const sharp = require('sharp');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { buildDisplayUrl } = require('./privateAsset.service');
@@ -140,7 +141,7 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
 
   const parsed = parseAiJson(raw);
   if (!parsed?.slides?.length) {
-    console.error('[carouselGeneration] could not parse AI response. Raw:', raw);
+    aiLog.failure({ operation: 'carouselGeneration', kind: 'parse_failure', raw });
     throw new AppError('Could not parse the generated carousel. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

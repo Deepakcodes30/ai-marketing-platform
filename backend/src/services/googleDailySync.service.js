@@ -1,5 +1,6 @@
 // Day-by-day Google campaign results, one account-level read for every campaign (paged). Mirrors metaDailySync: the first run backfills BACKFILL_DAYS, later runs re-read the last
 // OVERLAP_DAYS because Google revises recent days as conversions are attributed late. These are the real days the optimizer's evidence rules and the CMO compare campaigns on.
+const { logHttpError } = require('../utils/httpErrorLog.util');
 const { Op } = require('sequelize');
 const { GoogleCampaign, GoogleCampaignDailyInsight } = require('../models');
 const { searchAll } = require('./googleReportingSync.service');
@@ -38,7 +39,7 @@ const syncGoogleDailyInsights = async ({ post, account, now = new Date() }) => {
     if (rows.length) await GoogleCampaignDailyInsight.bulkCreate(rows, { updateOnDuplicate: ['spend', 'impressions', 'clicks', 'conversions', 'revenue', 'updatedAt'] });
     return { saved: rows.length, since, until };
   } catch (err) {
-    console.error(`[googleDailySync] failed for ad account ${account.id}:`, err.response?.data || err.message);
+    logHttpError(`[googleDailySync] failed for ad account ${account.id}:`, err);
     return { error: err.message };
   }
 };

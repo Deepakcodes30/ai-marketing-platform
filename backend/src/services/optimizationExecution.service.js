@@ -1,3 +1,4 @@
+const { logHttpError } = require('../utils/httpErrorLog.util');
 const axios = require('axios');
 const {
   OptimizationAction,
@@ -359,7 +360,7 @@ const processRecommendationForAutomationInternal = async (anomaly) => {
     try {
       await executeAction(action);
     } catch (err) {
-      console.error(`[optimization] autonomous execution failed for action ${action.id}:`, err.response?.data || err.message);
+      logHttpError(`[optimization] autonomous execution failed for action ${action.id}:`, err);
       await action.update({ status: 'failed', errorMessage: err.message });
     }
   }

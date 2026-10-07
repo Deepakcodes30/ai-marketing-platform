@@ -10,4 +10,13 @@ const providers = {
 // file here and one line to this map, not touching any calling code.
 const activeProvider = providers[env.image.provider] || providers.gemini;
 
-module.exports = activeProvider;
+const { guardProviderCall } = require('../../utils/aiLog.util');
+
+// Same guard as the text provider: a failure is logged as shape only and rethrown without the provider's request/response text (which can include the
+// prompt and the reference photos' data).
+const generateImage = (options) => guardProviderCall(
+  { kind: 'image', provider: env.image.provider, model: env.image.model, operation: options && options.operation, promptChars: String((options && options.prompt) || '').length },
+  () => activeProvider.generateImage(options)
+);
+
+module.exports = { generateImage };

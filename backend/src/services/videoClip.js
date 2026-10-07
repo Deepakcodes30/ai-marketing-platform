@@ -1,6 +1,7 @@
 const { fal } = require('@fal-ai/client');
 const axios = require('axios');
 const env = require('../config/env');
+const { guardProviderCall } = require('../utils/aiLog.util');
 
 fal.config({ credentials: env.fal.apiKey });
 
@@ -21,7 +22,7 @@ const generateReelClip = async ({ prompt, style, imageUrl }) => {
   }
   const styledPrompt = `${STYLE_PROMPT_FRAMING[style] || STYLE_PROMPT_FRAMING.cinematic} ${prompt}`;
 
-  const result = await fal.subscribe(env.fal.videoModel, {
+  const result = await guardProviderCall({ kind: 'video', provider: 'fal', model: env.fal.videoModel, promptChars: styledPrompt.length }, () => fal.subscribe(env.fal.videoModel, {
     input: {
       prompt: styledPrompt,
       image_url: imageUrl,
@@ -39,7 +40,7 @@ const generateReelClip = async ({ prompt, style, imageUrl }) => {
       // conflicting with voiceover's own narration track.
       generate_audio: true,
     },
-  });
+  }));
 
   const videoUrl = result?.data?.video?.url;
   if (!videoUrl) {

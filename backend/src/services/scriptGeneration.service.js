@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
@@ -67,7 +68,7 @@ const generateScript = async (organizationId, userId, { scriptType, topic, pilla
 
   const parsed = parseAiJson(raw);
   if (!parsed) {
-    console.error('[scriptGeneration] could not parse AI response. Raw:', raw);
+    aiLog.failure({ operation: 'scriptGeneration', kind: 'parse_failure', raw });
     throw new AppError('Could not parse the generated script. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

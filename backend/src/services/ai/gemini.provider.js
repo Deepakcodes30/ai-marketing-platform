@@ -28,7 +28,10 @@ const generateText = async ({ system, prompt, maxTokens = 4096 }) => {
   // these as if generation succeeded is exactly what let a truncated,
   // unparseable response pass through undetected.
   if (finishReason && finishReason !== 'STOP') {
-    throw new Error(`Gemini generation did not complete normally (finishReason: ${finishReason}) - the response is likely incomplete or was blocked, not a genuine result.`);
+    const incomplete = new Error(`Gemini generation did not complete normally (finishReason: ${finishReason}) - the response is likely incomplete or was blocked, not a genuine result.`);
+    incomplete.aiSafeMessage = true; // written here, contains no model output
+    incomplete.code = `FINISH_${String(finishReason).toUpperCase()}`;
+    throw incomplete;
   }
 
   return response.text || '';

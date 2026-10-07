@@ -1,18 +1,22 @@
+require('./utils/httpErrorLog.util');
 const app = require('./app');
 const env = require('./config/env');
 const { sequelize } = require('./models');
 const { startAllSchedulers } = require('./services/schedulers');
 const { shutdown: shutdownSchedulers } = require('./services/schedulerRunner.service');
 const { describeSandbox } = require('./services/mediaSandbox.service');
+const { assertEmailReady, describeEmail } = require('./services/email.service');
 
 const start = async () => {
   try {
+    assertEmailReady(); // a server that could not send a verification or reset email should not start (and never prints links in production)
     await sequelize.authenticate();
     console.log('Database connection established.');
 
     app.listen(env.port, () => {
       console.log(`Server running on port ${env.port} [${env.nodeEnv}]`);
       console.log(describeSandbox());
+      console.log(describeEmail());
       console.log(`Google Ads API: ${env.google.adsApiVersion}${env.google.adsDeveloperToken ? ' (developer-token header configured - optional since 2026-09-09)' : ''}`);
     });
 

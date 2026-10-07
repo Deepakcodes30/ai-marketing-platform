@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { Op } = require('sequelize');
 const {
   CampaignAnomaly,
@@ -180,7 +181,7 @@ const generateRecommendationInternal = async (anomaly) => {
 
   const parsed = parseAiJson(raw);
   if (!parsed?.recommendationText || !VALID_ACTIONS.includes(parsed.recommendedAction)) {
-    console.error('[anomalyRecommendation] invalid AI response:', raw);
+    aiLog.failure({ operation: 'anomalyRecommendation', kind: 'invalid_shape', raw, detail: 'invalid response' });
     throw new AppError('Could not generate a valid recommendation. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

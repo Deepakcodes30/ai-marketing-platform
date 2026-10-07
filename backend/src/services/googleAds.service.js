@@ -1,3 +1,4 @@
+const { logHttpError } = require('../utils/httpErrorLog.util');
 const axios = require('axios');
 const { Op } = require('sequelize');
 const {
@@ -120,7 +121,7 @@ const handleCallback = async (code, state) => {
       // this lookup independently of the account being genuinely
       // connectable - log and continue with null metadata rather than
       // aborting the whole connection.
-      console.error(`[googleAds] could not fetch account info for ${customerId}:`, err.response?.data || err.message);
+      logHttpError(`[googleAds] could not fetch account info for ${customerId}:`, err);
     }
 
     const [account] = await GoogleAdAccount.findOrCreate({
@@ -216,7 +217,7 @@ const syncAdAccount = async (account) => {
           campaign,
         });
       } catch (err) {
-        console.error(`[googleAds] asset group sync failed for campaign ${c.id}:`, err.response?.data || err.message);
+        logHttpError(`[googleAds] asset group sync failed for campaign ${c.id}:`, err);
       }
     }
 
@@ -282,7 +283,7 @@ const syncAdAccount = async (account) => {
         }
       }
     } catch (err) {
-      console.error(`[googleAds] insights fetch failed for campaign ${c.id}:`, err.response?.data || err.message);
+      logHttpError(`[googleAds] insights fetch failed for campaign ${c.id}:`, err);
     }
   }
 
@@ -297,7 +298,7 @@ const syncAdAccount = async (account) => {
       account,
     });
   } catch (err) {
-    console.error(`[googleAds] granular reporting failed for ad account ${account.id}:`, err.response?.data || err.message);
+    logHttpError(`[googleAds] granular reporting failed for ad account ${account.id}:`, err);
   }
 
   await account.update({ lastSyncedAt: new Date() });
@@ -312,7 +313,7 @@ const syncNow = async (organizationId, userId) => {
     try {
       totalCampaigns += await syncAdAccount(account);
     } catch (err) {
-      console.error(`[googleAds] sync failed for ad account ${account.id}:`, err.response?.data || err.message);
+      logHttpError(`[googleAds] sync failed for ad account ${account.id}:`, err);
       if (isGoogleRevokedTokenError(err)) await account.update({ status: 'revoked' });
     }
   }
@@ -327,7 +328,7 @@ const syncAllAdAccounts = async () => {
       await syncAdAccount(account);
       synced++;
     } catch (err) {
-      console.error(`[googleAds] scheduled sync failed for ad account ${account.id}:`, err.response?.data || err.message);
+      logHttpError(`[googleAds] scheduled sync failed for ad account ${account.id}:`, err);
       if (isGoogleRevokedTokenError(err)) await account.update({ status: 'revoked' });
     }
   }

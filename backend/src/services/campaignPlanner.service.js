@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { CampaignPlan, MetaAdAccount, MetaAudience } = require('../models');
 const brainVersions = require('./businessBrainVersion.service');
 const { assertMembership } = require('./organizationAccess.service');
@@ -122,7 +123,7 @@ const generatePlan = async (organizationId, userId, data) => {
 
   const parsed = parseAiJson(raw);
   if (!parsed?.recommendedObjective || !VALID_OBJECTIVES.includes(parsed.recommendedObjective)) {
-    console.error('[campaignPlanner] invalid or missing objective in AI response:', raw);
+    aiLog.failure({ operation: 'campaignPlanner', kind: 'invalid_shape', raw, detail: 'missing or invalid objective' });
     throw new AppError('Could not generate a valid campaign plan. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

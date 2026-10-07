@@ -1,4 +1,20 @@
 const AppError = require('../errors/AppError');
+const { redactMessage, summarizeHttpError } = require('../utils/httpErrorLog.util');
+const { getRequestId } = require('../utils/requestContext.util');
+
+// An unexpected error, described without dumping the error object: database errors carry the SQL and its parameter values (emails, hashes), axios errors
+// carry request headers with access tokens. The message is redacted and the stack (frames only) is kept so the failure can still be found.
+const logUnexpected = (err, req) => {
+  const stack = String((err && err.stack) || '').split('\n').filter((l) => /^\s+at /.test(l)).slice(0, 8).map((l) => l.trim());
+  console.error(JSON.stringify({
+    event: 'unhandled_error',
+    requestId: (req && req.id) || getRequestId(),
+    method: req && req.method,
+    path: req && req.originalUrl ? req.originalUrl.split('?')[0] : undefined,
+    ...(err && (err.isAxiosError || err.response) ? summarizeHttpError(err) : { errorType: (err && err.name) || 'Error', code: typeof (err && err.code) === 'string' ? err.code : undefined, message: redactMessage(err && err.message) }),
+    stack,
+  }));
+};
 
 const errorHandler = (err, req, res, next) => {
   if (err instanceof AppError) {
@@ -10,7 +26,7 @@ const errorHandler = (err, req, res, next) => {
     });
   }
 
-  console.error(err);
+  logUnexpected(err, req);
 
   return res.status(500).json({
     success: false,

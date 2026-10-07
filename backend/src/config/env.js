@@ -91,6 +91,14 @@ module.exports = {
   email: {
     provider: process.env.EMAIL_PROVIDER || 'console',
     from: process.env.EMAIL_FROM || 'no-reply@example.com',
+    smtp: {
+      host: process.env.SMTP_HOST,
+      port: Number(process.env.SMTP_PORT) || 587,
+      secure: process.env.SMTP_SECURE === 'true', // true for port 465; false uses STARTTLS on 587
+      user: process.env.SMTP_USER,
+      password: process.env.SMTP_PASSWORD,
+    },
+    resendApiKey: process.env.RESEND_API_KEY,
   },
 
   tokens: {
@@ -112,6 +120,11 @@ module.exports = {
     model: process.env.AI_MODEL || 'claude-sonnet-5',
     anthropicApiKey: process.env.ANTHROPIC_API_KEY,
     geminiApiKey: process.env.GEMINI_API_KEY,
+    // Raw AI responses are NEVER logged. When this is true, a response that fails to parse is kept in an encrypted table that expires on its own (see
+    // services/aiDebugCapture.service.js). Off unless you set it explicitly; meant for a short debugging session, not to be left on.
+    debugCapture: process.env.AI_DEBUG_CAPTURE === 'true',
+    debugCaptureTtlHours: Number(process.env.AI_DEBUG_CAPTURE_TTL_HOURS) || 24,
+    debugCaptureMaxChars: Number(process.env.AI_DEBUG_CAPTURE_MAX_CHARS) || 64 * 1024,
   },
 
   image: {

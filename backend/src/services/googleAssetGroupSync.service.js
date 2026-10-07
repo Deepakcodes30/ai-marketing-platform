@@ -1,3 +1,4 @@
+const { logHttpError } = require('../utils/httpErrorLog.util');
 const { GoogleAssetGroup } = require('../models');
 
 const MICROS = 1_000_000;
@@ -33,7 +34,7 @@ const syncAssetGroupsForCampaign = async ({ post, organizationId, campaign }) =>
     });
     for (const row of metrics.results || []) groupMetrics[String(row.assetGroup.id)] = row.metrics || {};
   } catch (err) {
-    console.error(`[googleAssetGroupSync] asset group metrics unavailable for campaign ${campaignId}:`, err.response?.data?.error?.message || err.response?.data?.message || err.message);
+    logHttpError(`[googleAssetGroupSync] asset group metrics unavailable for campaign ${campaignId}:`, err);
   }
 
   const assetsByGroup = {};
@@ -61,7 +62,7 @@ const syncAssetGroupsForCampaign = async ({ post, organizationId, campaign }) =>
       Object.assign(entry, { impressions: num(m.impressions), clicks: num(m.clicks), spend: num(m.costMicros) / MICROS, conversions: num(m.conversions), conversionsValue: num(m.conversionsValue) });
     }
   } catch (err) {
-    console.error(`[googleAssetGroupSync] asset stats unavailable for campaign ${campaignId}:`, err.response?.data?.error?.message || err.response?.data?.message || err.message);
+    logHttpError(`[googleAssetGroupSync] asset stats unavailable for campaign ${campaignId}:`, err);
   }
 
   const seen = [];

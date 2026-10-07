@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { ContentStrategy } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
@@ -42,7 +43,7 @@ const generateContentStrategy = async (organizationId, userId) => {
 
   const parsed = parseAiJson(raw);
   if (!parsed) {
-    console.error('[contentStrategy] could not parse AI response. Raw:', raw);
+    aiLog.failure({ operation: 'contentStrategy', kind: 'parse_failure', raw });
     throw new AppError('Could not parse the generated strategy. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

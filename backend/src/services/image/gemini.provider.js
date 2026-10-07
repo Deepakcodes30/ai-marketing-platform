@@ -38,7 +38,9 @@ const generateImage = async ({ prompt, aspectRatio, referenceImages = [] }) => {
   const responseParts = response.candidates?.[0]?.content?.parts || [];
   const imagePart = responseParts.find((p) => p.inlineData?.data);
   if (!imagePart) {
-    throw new Error('Image generation returned no image data.');
+    const none = new Error('Image generation returned no image data.');
+    none.aiSafeMessage = true; // our own words, no model output
+    throw none;
   }
 
   return Buffer.from(imagePart.inlineData.data, 'base64');

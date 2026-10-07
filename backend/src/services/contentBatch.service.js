@@ -76,7 +76,7 @@ const requestVideoPlan = async (topic, format, contentConcept, availableProducts
   });
   const parsed = parseAiJson(raw) || {};
   if (!Object.keys(parsed).length) {
-    throw new Error(`Response could not be parsed as JSON (raw: ${raw.slice(0, 200)})`);
+    throw new Error(`Response could not be parsed as JSON (${raw.length} characters).`);
   }
   const normalize = (s) => (typeof s === 'string' ? s.trim().toLowerCase() : '');
   const matchedProduct = availableProducts.find((p) => normalize(p.name) === normalize(parsed.bestProductName));

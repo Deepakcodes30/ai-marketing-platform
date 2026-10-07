@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const crypto = require('crypto');
 const { Product, Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
@@ -82,7 +83,7 @@ const generateAdCopy = async (organizationId, userId, { topic, productName, hook
 
   const parsed = parseAiJson(raw);
   if (!parsed?.variations) {
-    console.error('[adCopyGeneration] could not parse AI response. Raw:', raw);
+    aiLog.failure({ operation: 'adCopyGeneration', kind: 'parse_failure', raw });
     throw new AppError('Could not parse the generated ad copy. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

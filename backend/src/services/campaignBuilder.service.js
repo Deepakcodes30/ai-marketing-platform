@@ -1,3 +1,5 @@
+const { logHttpError } = require('../utils/httpErrorLog.util');
+const aiLog = require('../utils/aiLog.util');
 const axios = require('axios');
 const {
   CampaignDraft,
@@ -764,7 +766,7 @@ const requestCampaignProductMatch = async (goalDescription, products, maxTokens)
   });
   const parsed = parseAiJson(raw) || {};
   if (!Object.keys(parsed).length) {
-    throw new Error(`Response could not be parsed as JSON (raw: ${raw.slice(0, 200)})`);
+    throw new Error(`Response could not be parsed as JSON (${raw.length} characters).`);
   }
   const normalize = (s) => (typeof s === 'string' ? s.trim().toLowerCase() : '');
   const matchedProduct = products.find((p) => normalize(p.name) === normalize(parsed.bestProductName));
@@ -838,7 +840,7 @@ const searchMetaInterests = async (metaAdAccountId, accessToken, keywords) => {
         }
       }
     } catch (err) {
-      console.error(`[campaignBuilder] interest search failed for "${keyword}":`, err.response?.data?.error?.message || err.message);
+      logHttpError(`[campaignBuilder] interest search failed for "${keyword}":`, err);
     }
   }
   return Array.from(seen.values())
@@ -1282,7 +1284,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
 
   const parsed = parseAiJson(raw);
   if (!parsed?.objective || !VALID_OBJECTIVES.includes(parsed.objective) || !Array.isArray(parsed.adSets) || parsed.adSets.length === 0) {
-    console.error('[campaignBuilder] invalid AI response shape:', raw);
+    aiLog.failure({ operation: 'campaignBuilder', kind: 'invalid_shape', raw, detail: 'invalid response shape' });
     throw new AppError('Could not generate a valid campaign draft. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
@@ -2341,7 +2343,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
           const rejectedInstagramIdentity =
             instagramUserId && (rejectionMessage.includes('instagram_user_id') || rejectionMessage.includes('instagram_actor_id'));
           if (!rejectedInstagramIdentity) throw err;
-          console.error('[campaignBuilder] Meta rejected this Instagram identity, retrying with the Page alone:', err.response.data.error.message);
+          logHttpError('[campaignBuilder] Meta rejected this Instagram identity, retrying with the Page alone', err);
           creativeResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adcreatives`, null, {
             params: buildCreativeParams(false),
           });
@@ -2378,7 +2380,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     return getDraft(organizationId, userId, draftId);
   } catch (err) {
     const message = err.response?.data?.error?.message || err.message || 'Unknown error';
-    console.error('[campaignBuilder] approval/creation failed:', err.response?.data || err.message);
+    logHttpError('[campaignBuilder] approval/creation failed:', err);
     // Whatever WAS successfully created (e.g. the campaign, before an ad
     // set failed) keeps its real Meta ID on the relevant row - nothing is
     // silently lost, so the person can see exactly how far it got and

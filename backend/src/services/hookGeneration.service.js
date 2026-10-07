@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { getGuidanceText } = require('./learning.service');
@@ -56,7 +57,7 @@ const generateHooks = async (organizationId, userId, topic, pillarName) => {
 
   const parsed = parseAiJson(raw);
   if (!parsed?.hooks) {
-    console.error('[hookGeneration] could not parse AI response. Raw:', raw);
+    aiLog.failure({ operation: 'hookGeneration', kind: 'parse_failure', raw });
     throw new AppError('Could not parse the generated hooks. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

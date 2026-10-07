@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { CustomerLanguageEntry, CustomerLanguageReport } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -83,7 +84,7 @@ const analyzeLanguage = async (organizationId, userId) => {
 
   const analyzed = parseAiJson(raw);
   if (!analyzed) {
-    console.error('[customerLanguage] could not parse AI response. Raw:', raw);
+    aiLog.failure({ operation: 'customerLanguage', kind: 'parse_failure', raw });
     throw new AppError('Could not parse the analysis. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

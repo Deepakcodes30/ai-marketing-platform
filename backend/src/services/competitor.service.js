@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { Competitor, CompetitorReport } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const AppError = require('../errors/AppError');
@@ -101,7 +102,7 @@ const analyzeCompetitor = async (organizationId, userId, competitorId) => {
 
   const analyzed = parseAiJson(raw);
   if (!analyzed) {
-    console.error('[competitorAnalysis] could not parse AI response. Raw:', raw);
+    aiLog.failure({ operation: 'competitorAnalysis', kind: 'parse_failure', raw });
     throw new AppError('Could not parse the analysis. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

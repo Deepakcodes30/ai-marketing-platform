@@ -1,3 +1,4 @@
+const { logHttpError } = require('../utils/httpErrorLog.util');
 const { Op } = require('sequelize');
 const axios = require('axios');
 const { SocialPost, SocialAccount, CalendarEntry, Creative, Carousel, Video, Caption } = require('../models');
@@ -409,7 +410,7 @@ const publishNow = async (organizationId, userId, postId) => {
     // other attempt may be about to succeed.
     if (err.code === 'OPERATION_IN_PROGRESS') throw err;
     const message = err.response?.data?.error?.message || err.message || 'Unknown error';
-    console.error('[socialPost] publish failed:', err.response?.data || err.message);
+    logHttpError('[socialPost] publish failed:', err);
     await post.update({ status: 'failed', errorMessage: message });
     await markAccountRevokedIfNeeded(post, err);
     throw new AppError(`Publishing failed: ${message}`, 502, 'PUBLISH_ERROR');
@@ -441,7 +442,7 @@ const autoPublishDuePost = async (post) => {
     // and definitely not a failure to record against the post.
     if (err.code === 'OPERATION_IN_PROGRESS') return;
     const message = err.response?.data?.error?.message || err.message || 'Unknown error';
-    console.error(`[socialPost] auto-publish failed for post ${post.id}:`, err.response?.data || err.message);
+    logHttpError(`[socialPost] auto-publish failed for post ${post.id}:`, err);
     await post.update({ status: 'failed', errorMessage: message });
     await markAccountRevokedIfNeeded(post, err);
   }

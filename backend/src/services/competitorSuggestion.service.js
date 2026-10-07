@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -32,7 +33,7 @@ const suggestCompetitors = async (organizationId, userId) => {
 
   const parsed = parseAiJson(raw);
   if (!parsed?.suggestions) {
-    console.error('[competitorSuggestion] could not parse AI response. Raw:', raw);
+    aiLog.failure({ operation: 'competitorSuggestion', kind: 'parse_failure', raw });
     throw new AppError('Could not parse suggestions. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

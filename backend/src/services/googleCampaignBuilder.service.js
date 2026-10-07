@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const axios = require('axios');
 const {
   GoogleCampaignDraft,
@@ -301,7 +302,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
 
   const parsed = parseAiJson(raw);
   if (!parsed?.campaignName || !Array.isArray(parsed.adGroups) || parsed.adGroups.length === 0) {
-    console.error('[googleCampaignBuilder] invalid draft structure from AI:', raw);
+    aiLog.failure({ operation: 'googleCampaignBuilder', kind: 'invalid_shape', raw, detail: 'invalid search draft structure' });
     throw new AppError('Could not generate a valid campaign draft. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
@@ -839,7 +840,7 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
   }
   const parsed = parseAiJson(raw);
   if (!parsed || typeof parsed.campaignName !== 'string' || !parsed.campaignName.trim()) {
-    console.error('[googleCampaignBuilder] invalid Performance Max draft structure from AI:', raw);
+    aiLog.failure({ operation: 'googleCampaignBuilder', kind: 'invalid_shape', raw, detail: 'invalid Performance Max draft structure' });
     throw new AppError('Could not generate a valid campaign draft. Please try again.', 502, 'AI_PARSE_ERROR');
   }
   // Google's real limits, enforced here (not just requested in the prompt)

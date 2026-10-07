@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { ContentPillar, ContentStrategy, CalendarEntry } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
@@ -88,7 +89,7 @@ const generateCalendarEntries = async (organizationId, userId, startDate, days) 
 
   const parsed = parseAiJson(raw);
   if (!parsed?.entries) {
-    console.error('[calendarGeneration] could not parse AI response. Raw:', raw);
+    aiLog.failure({ operation: 'calendarGeneration', kind: 'parse_failure', raw });
     throw new AppError('Could not parse the generated calendar. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
@@ -128,7 +129,7 @@ const regenerateEntry = async (organizationId, userId, entryId) => {
 
   const parsed = parseAiJson(raw);
   if (!parsed) {
-    console.error('[calendarGeneration] could not parse regenerate response. Raw:', raw);
+    aiLog.failure({ operation: 'calendarGeneration.regenerate', kind: 'parse_failure', raw });
     throw new AppError('Could not parse the regenerated content. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

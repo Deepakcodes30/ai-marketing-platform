@@ -24,6 +24,7 @@ db.Persona = require('./persona.model')(sequelize, DataTypes);
 db.CustomerLanguageEntry = require('./customerLanguageEntry.model')(sequelize, DataTypes);
 db.CustomerLanguageReport = require('./customerLanguageReport.model')(sequelize, DataTypes);
 db.MarketingAudit = require('./marketingAudit.model')(sequelize, DataTypes);
+db.AiDebugCapture = require('./aiDebugCapture.model')(sequelize, DataTypes);
 db.MarketingGoal = require('./marketingGoal.model')(sequelize, DataTypes);
 db.MarketingGoalCheckin = require('./marketingGoalCheckin.model')(sequelize, DataTypes);
 db.ContentPillar = require('./contentPillar.model')(sequelize, DataTypes);

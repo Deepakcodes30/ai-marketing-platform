@@ -1,3 +1,4 @@
+const aiLog = require('../utils/aiLog.util');
 const { BrandVoiceProfile } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
@@ -64,7 +65,7 @@ const generateBrandVoice = async (organizationId, userId) => {
 
   const parsed = parseAiJson(raw);
   if (!parsed) {
-    console.error('[brandVoice] could not parse AI response. Raw:', raw);
+    aiLog.failure({ operation: 'brandVoice', kind: 'parse_failure', raw });
     throw new AppError('Could not parse the generated brand voice. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 

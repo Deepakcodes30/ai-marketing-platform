@@ -1,3 +1,4 @@
+const { logHttpError } = require('../utils/httpErrorLog.util');
 const axios = require('axios');
 const { Op } = require('sequelize');
 const { SocialAccount, SocialAccountSnapshot } = require('../models');
@@ -48,7 +49,7 @@ const captureSnapshotsForAllAccounts = async () => {
       });
       captured++;
     } catch (err) {
-      console.error(`[socialGrowth] snapshot failed for account ${account.id} (${account.platform}):`, err.response?.data || err.message);
+      logHttpError(`[socialGrowth] snapshot failed for account ${account.id} (${account.platform}):`, err);
     }
   }
 
@@ -73,7 +74,7 @@ const captureSnapshotsNow = async (organizationId, userId) => {
       });
       captured++;
     } catch (err) {
-      console.error(`[socialGrowth] manual snapshot failed for account ${account.id}:`, err.response?.data || err.message);
+      logHttpError(`[socialGrowth] manual snapshot failed for account ${account.id}:`, err);
     }
   }
 

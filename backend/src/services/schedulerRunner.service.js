@@ -6,6 +6,7 @@
 const os = require('os');
 const crypto = require('crypto');
 const lease = require('./schedulerLease.service');
+const { runWithRequestId, newId } = require('../utils/requestContext.util');
 
 const HOLDER = `${os.hostname()}:${process.pid}:${crypto.randomBytes(3).toString('hex')}`;
 const DEFAULT_TTL_MS = 2 * 60 * 1000; // short on purpose: a heartbeat keeps a healthy long job alive, a dead process is replaced within ~2 minutes
@@ -45,7 +46,7 @@ const runExclusive = async (name, run, { ttlMs = DEFAULT_TTL_MS, minGapMs = 0, h
   const started = Date.now();
   const promise = (async () => {
     try {
-      const result = await run(ctx);
+      const result = await runWithRequestId(newId('job'), () => run(ctx)); // one id for everything this run logs
       await lease.release(name, holder, got.token, { status: held ? 'ok' : 'failed', error: held ? null : 'lease was lost during the run', durationMs: Date.now() - started });
       return { ran: true, result, leaseLost: !held };
     } catch (err) {

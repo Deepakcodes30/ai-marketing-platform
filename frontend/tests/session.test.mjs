@@ -137,3 +137,21 @@ describe('in-flight work and sign-in', () => {
     assert.equal(store.getState().auth.status, 'authenticated');
   });
 });
+
+describe('verification became mandatory while a session was open', () => {
+  test('a 403 EMAIL_NOT_VERIFIED from the API ends the session and clears the cache and workspace', async () => {
+    installFetch((p) => (p === '/organizations' ? ok({ organizations: [] }) : new Response(JSON.stringify({ success: false, error: { code: 'EMAIL_NOT_VERIFIED', message: 'verify' } }), { status: 403, headers: { 'content-type': 'application/json' } })));
+    signIn();
+    await store.dispatch(baseApi.endpoints.getOrganizations.initiate());
+    await store.dispatch(baseApi.endpoints.getMe.initiate());
+    assert.equal(store.getState().auth.status, 'unauthenticated');
+    assert.equal(store.getState().workspace.activeOrganizationId, null);
+    assert.deepEqual(cachedKeys(), []);
+  });
+  test('an ordinary 403 (no permission) does not sign the person out', async () => {
+    installFetch(() => new Response(JSON.stringify({ success: false, error: { code: 'FORBIDDEN', message: 'no' } }), { status: 403, headers: { 'content-type': 'application/json' } }));
+    signIn();
+    await store.dispatch(baseApi.endpoints.getMe.initiate());
+    assert.equal(store.getState().auth.status, 'authenticated');
+  });
+});
