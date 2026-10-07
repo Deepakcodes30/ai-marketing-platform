@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test:security": "node --test tests/security-headers.test.js"
+    "test:security": "node --test tests/security-headers.test.js",
+    "test:session": "node --import ./tests/helpers/register.mjs --test tests/session.test.mjs",
+    "test": "npm run test:security && npm run test:session"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.2.7",

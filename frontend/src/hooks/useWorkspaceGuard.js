@@ -26,6 +26,9 @@ export function useWorkspaceGuard() {
   const [persistActiveOrganization] = useSetActiveOrganizationMutation();
 
   useEffect(() => {
+    // No session, no workspace. Without this, the guard of a page that is still mounted while the person logs out can run once more with the
+    // data it already had and write the old workspace straight back into localStorage after it was cleared.
+    if (authStatus !== 'authenticated') return;
     // Wait for both calls to settle (or the user-fetch to fail) before
     // deciding, so we don't briefly pick the wrong workspace on load.
     if (!orgsLoaded || (!meLoaded && !meErrored)) return;
@@ -51,6 +54,7 @@ export function useWorkspaceGuard() {
       persistActiveOrganization({ organizationId: nextId }).catch(() => {});
     }
   }, [
+    authStatus,
     orgsLoaded,
     orgsData,
     meLoaded,

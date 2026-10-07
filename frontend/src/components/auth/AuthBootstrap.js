@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { setCredentials, setAuthStatus } from '../../store/slices/authSlice';
+import { endSession } from '../../store/api/baseApi';
 import { useRefreshTokenMutation } from '../../store/api/authApi';
 import Spinner from '../common/Spinner';
 
@@ -19,7 +20,8 @@ export default function AuthBootstrap({ children }) {
         if (isMounted) dispatch(setCredentials(data));
       })
       .catch(() => {
-        if (isMounted) dispatch(setAuthStatus('unauthenticated'));
+        // No valid session: also drop the remembered workspace left behind by whoever used this browser last.
+        if (isMounted) endSession(dispatch);
       });
 
     return () => {

@@ -13,8 +13,7 @@ import {
   User,
   ChevronDown,
 } from 'lucide-react';
-import { logout as logoutAction } from '../../store/slices/authSlice';
-import { clearActiveOrganization } from '../../store/slices/workspaceSlice';
+import { endSession } from '../../store/api/baseApi';
 import { useLogoutMutation } from '../../store/api/authApi';
 import { useGetHomeSummaryQuery } from '../../store/api/homeDashboardApi';
 import WorkspaceSwitcher from './WorkspaceSwitcher';
@@ -216,9 +215,9 @@ export default function AppLayout({ children, user }) {
   const toggleGroup = (key) => setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const handleLogout = async () => {
-    await logoutRequest();
-    dispatch(logoutAction());
-    dispatch(clearActiveOrganization());
+    // Tell the server first (it revokes the refresh token and clears the cookie), but a failed request must not leave the browser signed in.
+    try { await logoutRequest().unwrap(); } catch { /* the local session is ended regardless */ }
+    endSession(dispatch);
     router.push('/login');
   };
 

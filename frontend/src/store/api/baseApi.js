@@ -24,22 +24,53 @@ const shapeResult = (result) => {
   return result;
 };
 
+// Everything that must stop existing the moment a session ends, in one place so no exit path can forget a piece. The order matters: auth and
+// the active workspace are cleared FIRST, so any mounted component that re-subscribes after the cache reset sees "no session / no workspace" and
+// skips its query, instead of refetching with the old token and org. The cache goes last. In a multi-tenant app a surviving cache entry is
+// another workspace's data sitting in the browser, and the next person to sign in on this machine could briefly be shown it.
+// Used for: manual logout, a failed silent refresh, and a failed refresh on page load. (`dispatch` is passed in so this works from a
+// component, from baseQuery, and from tests.)
+export const endSession = (dispatch) => {
+  dispatch(logout());
+  dispatch(clearActiveOrganization());
+  dispatch(baseApi.util.resetApiState());
+};
+
+// The mirror image, run when a person signs in: drop anything left over from a previous session before the new credentials are stored, so a
+// different user can never inherit the last user's cached data or remembered workspace.
+export const beginSession = (dispatch, credentials) => {
+  dispatch(clearActiveOrganization());
+  dispatch(baseApi.util.resetApiState());
+  dispatch(setCredentials(credentials));
+};
+
+// Several requests often fail with 401 at once (a page fires many queries). Refresh tokens rotate, so if each of them refreshed on its own the
+// second refresh would present an already-used token, fail, and sign the person out for no reason. One refresh runs at a time and every waiting
+// request shares its outcome.
+let refreshInFlight = null;
+const refreshOnce = (api, extraOptions) => {
+  if (!refreshInFlight) {
+    refreshInFlight = rawBaseQuery({ url: '/auth/refresh-token', method: 'POST' }, api, extraOptions)
+      .then(shapeResult)
+      .finally(() => { refreshInFlight = null; });
+  }
+  return refreshInFlight;
+};
+
 // If a request comes back 401, try one silent refresh (using the httpOnly
-// cookie) and retry the original request once before giving up.
+// cookie) and retry the original request once before giving up. If the
+// refresh fails the session is over: see endSession.
 const baseQueryWithReauth = async (args, api, extraOptions) => {
   let result = shapeResult(await rawBaseQuery(args, api, extraOptions));
 
   if (result.error && result.error.status === 401 && args?.url !== '/auth/refresh-token') {
-    const refreshResult = shapeResult(
-      await rawBaseQuery({ url: '/auth/refresh-token', method: 'POST' }, api, extraOptions)
-    );
+    const refreshResult = await refreshOnce(api, extraOptions);
 
     if (refreshResult.data) {
       api.dispatch(setCredentials(refreshResult.data));
       result = shapeResult(await rawBaseQuery(args, api, extraOptions));
     } else {
-      api.dispatch(logout());
-      api.dispatch(clearActiveOrganization());
+      endSession(api.dispatch);
     }
   }
 

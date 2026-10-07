@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useDispatch } from 'react-redux';
 import { useLoginMutation } from '../store/api/authApi';
-import { setCredentials } from '../store/slices/authSlice';
+import { beginSession } from '../store/api/baseApi';
 import AuthLayout from '../components/layout/AuthLayout';
 import TextField from '../components/common/TextField';
 import Button from '../components/common/Button';
@@ -21,7 +21,7 @@ export default function LoginPage() {
     e.preventDefault();
     try {
       const data = await login(form).unwrap();
-      dispatch(setCredentials(data));
+      beginSession(dispatch, data);
       router.push('/dashboard');
     } catch {
       // surfaced via `error` below
