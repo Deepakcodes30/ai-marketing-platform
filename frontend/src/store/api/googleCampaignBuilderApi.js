@@ -34,6 +34,25 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['GoogleCampaignDraft'],
     }),
+    // Performance Max: the account's own audiences (to attach as signals), a check of pasted YouTube videos, and a retry of the asset automation check.
+    getGoogleAudiences: builder.query({
+      query: ({ organizationId, adAccountId }) => ({ url: `/organizations/${organizationId}/google-campaign-drafts/audiences`, params: { adAccountId } }),
+    }),
+    checkGoogleYoutubeVideos: builder.mutation({
+      query: ({ organizationId, videos }) => ({ url: `/organizations/${organizationId}/google-campaign-drafts/youtube-videos/check`, method: 'POST', body: { videos } }),
+    }),
+    retryGoogleAssetAutomation: builder.mutation({
+      query: ({ organizationId, draftId }) => ({ url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/retry-asset-automation`, method: 'POST' }),
+      invalidatesTags: ['GoogleCampaignDraft'],
+    }),
+    // Re-run the AI Max setup for an approved draft whose setup failed.
+    retryGoogleAiMax: builder.mutation({
+      query: ({ organizationId, draftId }) => ({
+        url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/retry-ai-max`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['GoogleCampaignDraft'],
+    }),
     // Add a keyword to a saved draft's ad group, or take one out. Additions are vetted like generated keywords.
     updateGoogleDraftKeywords: builder.mutation({
       query: ({ organizationId, draftId, ...body }) => ({
@@ -111,6 +130,10 @@ export const {
   useLazyGetGoogleLocationSearchQuery,
   useUpdateGoogleNegativeKeywordsMutation,
   useUpdateGoogleDraftKeywordsMutation,
+  useRetryGoogleAiMaxMutation,
+  useGetGoogleAudiencesQuery,
+  useCheckGoogleYoutubeVideosMutation,
+  useRetryGoogleAssetAutomationMutation,
   useGetGoogleConversionSetupQuery,
   useCreateGoogleConversionActionMutation,
   useLazyGetGoogleConversionActionTagQuery,

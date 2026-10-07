@@ -36,6 +36,9 @@ const { microsToUnits } = require('./googleAds.service');
 const { countryNameToIsoCode } = require('../utils/countryIsoCode.util');
 const { BASELINE_NEGATIVE_ENGINE, businessSelfText, urlText, fetchSearchTerms } = require('./googleNegativeKeywords.service');
 const { resolveKeywordGroups, isSmartBidding, applyKeywordEdits, fetchKeywordMetrics, LIMITS: KEYWORD_LIMITS } = require('./googleKeywords.service');
+const { buildIntentContext, buildLandingPageCandidates, chooseLandingPage, intentGuidance, stripCompetitorMentions } = require('./googleIntent.service');
+const aiMaxArch = require('./googleAiMax.service');
+const pmaxExtras = require('./googlePmaxExtras.service');
 const { searchLocations, validateLocationTargeting, buildLocationCriteria, geoTargetTypeSetting, positiveGeoResourceNames } = require('./googleLocation.service');
 const { VALID_MATCH_TYPES } = require('./googleCampaignPlanner.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -166,6 +169,14 @@ const generateDraft = async (organizationId, userId, data) => {
   }
 
   // Where it runs - checked against Google first (cheap, and a bad place is the quickest thing to refuse).
+  // AI Max is a Search feature. Refused up front for anything else - before any Google call or AI spend.
+  if (channelType !== 'SEARCH' && data.aiMax && (data.aiMax.enabled || data.aiMax.textCustomization || data.aiMax.finalUrlExpansion)) {
+    throw new AppError('AI Max is an option for Search campaigns only.', 400, 'VALIDATION_ERROR');
+  }
+  // Video, audience signals and asset automation are Performance Max asset-group features. Refused up front for Search.
+  if (channelType === 'SEARCH' && ((data.youtubeVideos || []).length || (data.audienceSignalIds || []).length || (data.assetAutomation && Object.values(data.assetAutomation).some(Boolean)))) {
+    throw new AppError('Videos, audience signals and asset automation are options for Performance Max campaigns only.', 400, 'VALIDATION_ERROR');
+  }
   const locationRecord = await decideLocation({ adAccount, input: data.locationTargeting });
 
   // Chosen before the AI call so a goal that can't be pursued is refused without spending a generation on it.
@@ -192,6 +203,12 @@ const generateDraft = async (organizationId, userId, data) => {
   // The keyword list. There is NO fallback that invents one: this used to become a single BROAD keyword made of the first three words of the
   // goal sentence - "I want to" - on the default path (a plan is optional). Every keyword, from the plan, the AI, the person or Google's Keyword
   // Planner, is checked; with nothing valid this throws NO_VALID_KEYWORDS and nothing is created or paid for (the ad copy is never requested).
+  // AI Max: an EXPLICIT choice, default OFF (Google's own UI defaults new campaigns to on). It is assessed against the bidding strategy just decided - Google
+  // says AI Max needs conversion-based Smart Bidding - and refused here, before any AI spend, if it can't work. Applied and read back at approval.
+  const aiMaxAssessment = aiMaxArch.assessAiMax({ strategy: bidding.strategy, conversionsLast30Days: bidding.signals?.conversionsLast30Days });
+  const aiMaxRecord = aiMaxArch.buildRecord({ choice: aiMaxArch.validateChoice({ choice: data.aiMax, assessment: aiMaxAssessment }), assessment: aiMaxAssessment });
+
+  const intentCtx = buildIntentContext(businessContext);
   const { groups: keywordGroups, report: keywordReport } = await resolveKeywordGroups({
     plan,
     userKeywords: data.seedKeywords || [],
@@ -201,6 +218,8 @@ const generateDraft = async (organizationId, userId, data) => {
     finalUrl,
     geoTargetConstants: positiveGeoResourceNames(locationRecord),
     smartBidding: isSmartBidding(bidding.strategy),
+    intentCtx,
+    goal: data.businessGoal,
     io: { generateText: aiProvider.generateText, ...(await googleKeywordIo(adAccount.id)) },
   });
 
@@ -208,7 +227,7 @@ const generateDraft = async (organizationId, userId, data) => {
     `Business context:\n${formatContextAsText(businessContext)}\n`,
     `Budget: ${data.budgetAmount} ${adAccount.currencyCode || 'USD'}`,
     `Goal: "${data.goalDescription}"`,
-    `Real ad group themes and keywords to write ads for:\n${keywordGroups.map((g) => `- ${g.adGroupName}: ${g.keywords.map((k) => k.text).join(', ')}`).join('\n')}\nWrite exactly one ad group in your response for EACH theme above, and use each theme's name EXACTLY as written above for that ad group's "name".`,
+    `Real ad group themes and keywords to write ads for:\n${keywordGroups.map((g) => `- ${g.adGroupName}: ${g.keywords.map((k) => k.text).join(', ')}`).join('\n')}\n\nSEARCH INTENT - each ad group has ONE intent; write its ads for ITS searchers, not generic copy:\n${keywordGroups.map(intentGuidance).join('\n')}\n\nWrite exactly one ad group in your response for EACH theme above, and use each theme's name EXACTLY as written above for that ad group's "name".`,
   ];
   if (plan?.adCopyStrategy) promptParts.push(`\nAd copy strategy: ${plan.adCopyStrategy}`);
   if (dnaContext) promptParts.push(`\n${dnaContext}`);
@@ -271,12 +290,19 @@ const generateDraft = async (organizationId, userId, data) => {
   // Every ad group is validated BEFORE the draft exists. An ad group must (a) have enough valid headlines and descriptions and (b) match a vetted keyword
   // group BY NAME. The old code gave an ad group whose name didn't match the FIRST group's keywords (two renamed groups got identical keywords), and
   // saved the draft even if every ad group was skipped - leaving a draft with no ad groups at all.
+  const landingCandidates = buildLandingPageCandidates({ context: businessContext, defaultUrl: finalUrl });
   const adGroupSpecs = [];
   const usedKeywordGroups = new Set();
   const skippedAdGroups = [];
   for (const aiAdGroup of parsed.adGroups) {
-    const headlines = (aiAdGroup.headlines || []).filter((h) => h && h.length <= 30).slice(0, 15);
-    const descriptions = (aiAdGroup.descriptions || []).filter((d) => d && d.length <= 90).slice(0, 4);
+    // Ads never name a competitor (Google restricts another brand's name in ad text) - any headline or description that does is dropped here.
+    const stripped = stripCompetitorMentions({
+      headlines: (aiAdGroup.headlines || []).filter((h) => h && h.length <= 30).slice(0, 15),
+      descriptions: (aiAdGroup.descriptions || []).filter((d) => d && d.length <= 90).slice(0, 4),
+      competitorNames: intentCtx.competitorNames,
+    });
+    const { headlines, descriptions } = stripped;
+    if (stripped.removed > 0) keywordReport.warnings.push(`${stripped.removed} headline/description line${stripped.removed === 1 ? '' : 's'} in "${aiAdGroup.name}" named a competitor and ${stripped.removed === 1 ? 'was' : 'were'} removed.`);
     if (headlines.length < 3 || descriptions.length < 2) {
       skippedAdGroups.push(`"${aiAdGroup.name}" had too few valid headlines or descriptions`);
       continue;
@@ -295,7 +321,9 @@ const generateDraft = async (organizationId, userId, data) => {
         .filter((k) => typeof k === 'string' && k.trim().length > 0 && k.length <= 80)
         .map((k) => k.trim())
     )].slice(0, 3);
-    adGroupSpecs.push({ name: matchingKeywordGroup.adGroupName, keywords: matchingKeywordGroup.keywords, headlines, descriptions, path1, audienceKeywords });
+    // Ad group -> intent -> keywords -> LANDING PAGE: chosen from pages that really exist on the business's site (never a URL the AI wrote).
+    const landing = chooseLandingPage({ group: matchingKeywordGroup, candidates: landingCandidates, defaultUrl: finalUrl });
+    adGroupSpecs.push({ name: matchingKeywordGroup.adGroupName, intent: matchingKeywordGroup.intent, keywords: matchingKeywordGroup.keywords, headlines, descriptions, path1, audienceKeywords, finalUrl: landing.url, landingPageReason: landing.reason });
   }
   const leftOut = keywordGroups.filter((g) => !usedKeywordGroups.has(g.adGroupName)).map((g) => g.adGroupName);
   if (adGroupSpecs.length === 0) {
@@ -317,6 +345,7 @@ const generateDraft = async (organizationId, userId, data) => {
     currency: adAccount.currencyCode || 'USD',
     endDate: data.endDate,
     keywordReport,
+    aiMax: aiMaxRecord,
     negativeKeywords,
     negativeKeywordPlan: negativePlan,
     assets,
@@ -335,13 +364,15 @@ const generateDraft = async (organizationId, userId, data) => {
       campaignDraftId: draft.id,
       name: spec.name,
       keywords: spec.keywords,
+      intent: spec.intent || null,
+      landingPageReason: spec.landingPageReason || null,
       audienceKeywords: spec.audienceKeywords,
     });
     await GoogleCampaignDraftAd.create({
       campaignDraftAdGroupId: adGroup.id,
       headlines: spec.headlines,
       descriptions: spec.descriptions,
-      finalUrl,
+      finalUrl: spec.finalUrl,
       path1: spec.path1,
     });
   }
@@ -715,6 +746,11 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
   const businessName = resolveBusinessName(brandProfile?.name, organization?.name);
 
   const { landscape, square, autoSelected } = await pickAssetGroupCreatives(organizationId, data);
+  // The parts of the asset group beyond text and images. Checked BEFORE any AI spend: a video that can't be found, or an audience that isn't in the account,
+  // is refused here. Automation is an explicit choice, OFF unless chosen (Google's own defaults switch text, video and image automation ON).
+  const { videos: videoRecords } = await prepareVideos(data.youtubeVideos);
+  const audienceRecords = await prepareAudiences({ adAccountId: adAccount.id, ids: data.audienceSignalIds });
+  const automationRecord = { choice: pmaxExtras.validateAutomationChoice(data.assetAutomation), status: 'pending', verified: null, corrected: false, error: null, configuredAt: null };
   const missing = [];
   if (landscape.length === 0) missing.push('a 16:9 image in Creative Studio (Google needs a 1.91:1 landscape image, which is cropped from 16:9)');
   if (square.length === 0) missing.push('a 1:1 square image in Creative Studio');
@@ -774,6 +810,7 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
     bidding,
     conversionSetup,
     locationTargeting,
+    assetAutomation: automationRecord,
     budgetAdvisory,
     dailyBudget: data.budgetAmount,
     currency: adAccount.currencyCode || 'USD',
@@ -792,6 +829,8 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
     landscapeCreativeIds: landscape.map((c) => c.id),
     squareCreativeIds: square.map((c) => c.id),
     searchThemes,
+    youtubeVideos: videoRecords,
+    audienceSignals: audienceRecords,
     imagesAutoSelected: autoSelected,
     // Snapshotted now, so a later logo change can't silently alter a draft
     // someone has already reviewed.
@@ -866,6 +905,8 @@ const updateAssetGroup = async (organizationId, userId, assetGroupId, data) => {
     }
   }
   if (data.searchThemes) updates.searchThemes = cleanSearchThemes(data.searchThemes);
+  if (data.youtubeVideos) updates.youtubeVideos = (await prepareVideos(data.youtubeVideos)).videos;
+  if (data.audienceSignalIds) updates.audienceSignals = await prepareAudiences({ adAccountId: group.campaignDraft.adAccountId, ids: data.audienceSignalIds });
 
   await group.update(updates);
   return getDraft(organizationId, userId, group.campaignDraftId);
@@ -980,6 +1021,140 @@ const getConversionActionTag = async (organizationId, userId, { adAccountId, act
   }
 };
 
+// ---- Performance Max: video, audience signals, asset automation ----
+
+// A Google Ads account's headers + a GAQL caller + a mutate caller, for one connected ad account.
+const accountCalls = async (adAccountId) => {
+  const account = await GoogleAdAccount.unscoped().findByPk(adAccountId);
+  const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+  return { headers, customerId: account.googleCustomerId, post: gaqlPost(headers, account.googleCustomerId), mutate: gadsMutate(headers, account.googleCustomerId) };
+};
+
+const youtubeFetcher = (url) => axios.get(url, { timeout: pmaxExtras.LIMITS.OEMBED_TIMEOUT_MS, validateStatus: () => true }).then((r) => ({ status: r.status, data: r.data }));
+
+// What a person typed -> videos Google can use: parsed from any YouTube link form, de-duplicated, at most 5, and checked against YouTube. A video YouTube
+// says doesn't exist (or is private) is refused; one that merely couldn't be confirmed is kept and says so. The length (over 10 seconds) can't be checked
+// without a YouTube API key - Google's own validation at creation is the last word on that.
+const prepareVideos = async (list) => {
+  const { ids, rejected } = pmaxExtras.normalizeVideos(list);
+  if (rejected.length) throw new AppError(`These can't be used as videos: ${rejected.map((r) => `"${r.input}" - ${r.reason}`).join(' ')}`, 400, 'VALIDATION_ERROR');
+  if (!ids.length) return { videos: [] };
+  const checks = await pmaxExtras.checkYoutubeVideos({ ids, fetcher: youtubeFetcher });
+  const gone = checks.filter((c) => c.status === 'not_found');
+  if (gone.length) throw new AppError(gone.map((c) => `Video ${c.id}: ${c.note}`).join(' '), 400, 'VALIDATION_ERROR');
+  return { videos: checks.map((c) => ({ id: c.id, title: c.title, status: c.status, note: c.note })) };
+};
+
+// The audiences chosen, verified against the account's real audiences.
+const prepareAudiences = async ({ adAccountId, ids }) => {
+  if (!ids?.length) return [];
+  let audiences;
+  try {
+    audiences = await pmaxExtras.listAccountAudiences({ post: (await accountCalls(adAccountId)).post });
+  } catch (err) {
+    console.error("[googleCampaignBuilder] could not read the account's audiences:", extractGoogleAdsErrorMessage(err));
+    throw new AppError("Couldn't read this Google Ads account's audiences just now. Try again in a moment.", 502, 'GOOGLE_API_ERROR');
+  }
+  return pmaxExtras.validateAudienceSelection({ ids, audiences });
+};
+
+// APPROVAL, preparation phase: the saved audiences must still exist. Refusing here creates nothing.
+const reverifyAudiences = async ({ assetGroup, post }) => {
+  const saved = assetGroup.audienceSignals || [];
+  if (!saved.length) return [];
+  try {
+    return pmaxExtras.validateAudienceSelection({ ids: saved.map((a) => a.id), audiences: await pmaxExtras.listAccountAudiences({ post }) });
+  } catch (err) {
+    if (!(err instanceof AppError)) throw err;
+    throw new AppError(`The audiences chosen for this draft no longer hold: ${err.message} Nothing was created on your Google Ads account - edit the audiences and approve again.`, err.statusCode, err.code);
+  }
+};
+
+// APPROVAL, after the campaign exists: confirm Google holds the asset automation settings that were chosen (they are sent with the campaign) and correct them
+// if not. The campaign is PAUSED, so a failure is recorded on the draft (and retryable) rather than failing the approval.
+const applyAssetAutomation = async ({ draft, headers, customerId, campaignResourceName, wanted }) => {
+  const record = draft.assetAutomation || { choice: pmaxExtras.AUTOMATION_OFF };
+  try {
+    const result = await pmaxExtras.verifyAutomation({ post: gaqlPost(headers, customerId), mutate: gadsMutate(headers, customerId), customerId, campaignResourceName, wanted });
+    await draft.update({ assetAutomation: { ...record, status: 'configured', verified: result.verified, corrected: result.corrected, error: null, configuredAt: new Date().toISOString() } });
+  } catch (err) {
+    const message = err instanceof AppError ? err.message : extractGoogleAdsErrorMessage(err);
+    console.error(`[googleCampaignBuilder] asset automation check failed for draft ${draft.id}:`, message);
+    await draft.update({ assetAutomation: { ...record, status: 'failed', error: message } });
+  }
+};
+
+const retryAssetAutomation = async (organizationId, userId, draftId) => {
+  await assertMembership(organizationId, userId, OWNER_ROLE);
+  const draft = await GoogleCampaignDraft.findOne({ where: { id: draftId, organizationId }, include: [{ model: GoogleAdAccount.unscoped(), as: 'adAccount' }] });
+  if (!draft) throw new AppError('Draft not found.', 404, 'NOT_FOUND');
+  if (draft.advertisingChannelType !== 'PERFORMANCE_MAX' || draft.status !== 'approved' || !draft.googleCampaignId) throw new AppError("Only an approved Performance Max draft has a campaign whose asset automation can be checked.", 400, 'VALIDATION_ERROR');
+  if (draft.assetAutomation?.status !== 'configured') {
+    const headers = googleHeaders(await getAccessToken(decrypt(draft.adAccount.refreshToken)));
+    const wanted = pmaxExtras.wantedAutomationSettings(draft.assetAutomation?.choice || pmaxExtras.AUTOMATION_OFF, draft.urlExpansionOptOut !== false);
+    await applyAssetAutomation({ draft, headers, customerId: draft.adAccount.googleCustomerId, campaignResourceName: draft.googleCampaignId, wanted });
+  }
+  return getDraft(organizationId, userId, draft.id);
+};
+
+// The account's own audiences, for choosing audience signals.
+const listAudiencesForAccount = async (organizationId, userId, { adAccountId }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const account = await GoogleAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
+  if (!account) throw new AppError('Google Ads account not found.', 404, 'NOT_FOUND');
+  try {
+    return { audiences: await pmaxExtras.listAccountAudiences({ post: (await accountCalls(account.id)).post }) };
+  } catch (err) {
+    console.error("[googleCampaignBuilder] could not read the account's audiences:", extractGoogleAdsErrorMessage(err));
+    throw new AppError("Couldn't read this Google Ads account's audiences just now. Try again in a moment.", 502, 'GOOGLE_API_ERROR');
+  }
+};
+
+// Lets the form show what each pasted video is, before anything is generated.
+const checkVideosForPerson = async (organizationId, userId, { videos }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const { ids, rejected } = pmaxExtras.normalizeVideos(videos);
+  const checks = ids.length ? await pmaxExtras.checkYoutubeVideos({ ids, fetcher: youtubeFetcher }) : [];
+  return { videos: checks, rejected, requirement: 'Videos must be public or unlisted on YouTube and longer than 10 seconds (up to 5). This check cannot tell how long a video is - Google checks that when the campaign is created.' };
+};
+
+// APPROVAL, after the campaign and its ad groups exist: set AI Max exactly as chosen (on or off) and READ IT BACK. The campaign is PAUSED, so a failure here
+// does not fail the approval - it is recorded on the draft (status 'failed', with the reason) and can be retried. Until it succeeds the campaign could run
+// with Google's defaults, so the draft says so.
+const applyAiMax = async ({ draft, headers, customerId, campaignResourceName }) => {
+  const record = draft.aiMax;
+  if (!record?.choice) return;
+  try {
+    const result = await aiMaxArch.configureAiMax({
+      post: gaqlPost(headers, customerId),
+      mutate: gadsMutate(headers, customerId),
+      customerId,
+      campaignResourceName,
+      adGroups: (draft.adGroups || []).map((g) => ({ resourceName: g.googleAdGroupId, intent: g.intent, name: g.name })),
+      choice: record.choice,
+    });
+    await draft.update({ aiMax: { ...record, status: 'configured', verified: result.verified, changes: result.changes, configuredAt: new Date().toISOString(), error: null } });
+  } catch (err) {
+    const message = err instanceof AppError ? err.message : extractGoogleAdsErrorMessage(err);
+    console.error(`[googleCampaignBuilder] AI Max setup failed for draft ${draft.id}:`, message);
+    await draft.update({ aiMax: { ...record, status: 'failed', error: message } });
+  }
+};
+
+// Re-runs the AI Max setup for an approved draft whose setup failed (or never ran). Safe to repeat: every write sets an ABSOLUTE value (never a toggle), so repeating it changes nothing that is already right. Owner only.
+const retryAiMax = async (organizationId, userId, draftId) => {
+  await assertMembership(organizationId, userId, OWNER_ROLE);
+  const draft = await GoogleCampaignDraft.findOne({ where: { id: draftId, organizationId }, include: [{ model: GoogleAdAccount.unscoped(), as: 'adAccount' }, { model: GoogleCampaignDraftAdGroup, as: 'adGroups' }] });
+  if (!draft) throw new AppError('Draft not found.', 404, 'NOT_FOUND');
+  if (draft.status !== 'approved' || !draft.googleCampaignId) throw new AppError('Only an approved draft has a campaign whose AI Max setting can be applied.', 400, 'VALIDATION_ERROR');
+  if (!draft.aiMax?.choice) throw new AppError('This draft has no AI Max choice to apply.', 400, 'VALIDATION_ERROR');
+  if (draft.aiMax.status !== 'configured') {
+    const headers = googleHeaders(await getAccessToken(decrypt(draft.adAccount.refreshToken)));
+    await applyAiMax({ draft, headers, customerId: draft.adAccount.googleCustomerId, campaignResourceName: draft.googleCampaignId });
+  }
+  return getDraft(organizationId, userId, draft.id);
+};
+
 // A person's edits to a Search draft's KEYWORDS: add one to an ad group, or take one out. Every addition is vetted exactly as a generated keyword is and
 // can't be one an applied negative would block; removing the last keyword of an ad group removes the ad group; a draft can't be left with none.
 // Everything is saved together or not at all. Volume for a new keyword is looked up when Google is reachable - a keyword the person chose on purpose is
@@ -994,14 +1169,16 @@ const updateDraftKeywords = async (organizationId, userId, draftId, { remove = [
   if (draft.advertisingChannelType !== 'SEARCH') throw new AppError('Keywords apply to Search campaigns.', 400, 'VALIDATION_ERROR');
   if (draft.status !== 'draft') throw new AppError('Only a draft that has not been approved can be edited.', 400, 'VALIDATION_ERROR');
 
+  const editContext = await buildContext(organizationId).catch(() => null);
   const negatives = draft.negativeKeywordPlan?.applied
     ? draft.negativeKeywordPlan.applied.map((e) => ({ term: e.term, matchType: e.matchType }))
     : (draft.negativeKeywords || []).filter((t) => typeof t === 'string').map((term) => ({ term, matchType: 'PHRASE' }));
   const result = applyKeywordEdits({
-    groups: draft.adGroups.map((g) => ({ id: g.id, name: g.name, keywords: g.keywords || [] })),
+    groups: draft.adGroups.map((g) => ({ id: g.id, name: g.name, intent: g.intent || null, keywords: g.keywords || [] })),
     remove,
     add,
-    businessText: businessSelfText(await buildContext(organizationId).catch(() => null)),
+    businessText: businessSelfText(editContext),
+    intentCtx: buildIntentContext(editContext),
     smartBidding: isSmartBidding(draft.bidding?.strategy),
     appliedNegatives: negatives,
   });
@@ -1303,6 +1480,9 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
 
   let headers;
   let locationPlan;
+  let audiencePlan = [];
+  let videoPlan = null;
+  let automationSettings = null;
   let languageConstant = null;
   let biddingFields = null;
   let conversionGoalPlan = null;
@@ -1321,6 +1501,12 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
     // Re-checks the reviewed strategy's prerequisites before anything is created (see resolveCampaignBidding).
     conversionGoalPlan = await prepareConversionGoal({ draft, headers, customerId });
     biddingFields = await resolveCampaignBidding({ draft, headers, customerId, plan: conversionGoalPlan });
+    // The audiences and videos chosen at review must still be there: re-checked BEFORE anything is created. A video the account already holds as an asset
+    // is linked instead of created (creating it again can be refused, which would fail the whole all-or-nothing request).
+    audiencePlan = await reverifyAudiences({ assetGroup, post: gaqlPost(headers, customerId) });
+    const videoIds = (assetGroup.youtubeVideos || []).map((v) => v.id);
+    videoPlan = { ids: videoIds, existing: await pmaxExtras.resolveVideoAssets({ post: gaqlPost(headers, customerId), ids: videoIds }) };
+    automationSettings = pmaxExtras.wantedAutomationSettings(draft.assetAutomation?.choice || pmaxExtras.AUTOMATION_OFF, draft.urlExpansionOptOut !== false);
 
     try {
       languageConstant = await resolveLanguageConstant(headers, customerId, draft.language || 'en');
@@ -1360,6 +1546,8 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
     languageConstant,
     images,
     bidding: biddingFields,
+    videos: videoPlan,
+    assetAutomationSettings: automationSettings,
   });
 
   let created;
@@ -1377,18 +1565,21 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
   await draft.update({ googleBudgetId: created.budget, googleCampaignId: created.campaign, status: 'approved', approvedByUserId: userId, approvedAt: new Date(), errorMessage: null });
   // Search themes go in their own request AFTER the campaign exists, with per-theme failure handling: a
   // policy rejection of one optional hint must never undo - or fail - an otherwise-valid campaign.
-  const signalsStatus = assetGroup.searchThemes?.length
-    ? await applySearchThemes({
-        post: (body) => axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/googleAds:mutate`, body, { headers }).then((r) => r.data),
-        describeError: extractGoogleAdsErrorMessage,
-        assetGroupResourceName: created.assetGroup,
-        themes: assetGroup.searchThemes,
-      })
+  const signalPost = (body) => axios.post(`${GOOGLE_ADS_BASE}/customers/${customerId}/googleAds:mutate`, body, { headers }).then((r) => r.data);
+  const themesStatus = assetGroup.searchThemes?.length
+    ? await applySearchThemes({ post: signalPost, describeError: extractGoogleAdsErrorMessage, assetGroupResourceName: created.assetGroup, themes: assetGroup.searchThemes })
     : null;
+  // Existing account audiences are attached as signals the same way: own request, per-signal failure handling, never able to undo the campaign.
+  const audiencesStatus = audiencePlan.length
+    ? await pmaxExtras.applyAudienceSignals({ post: signalPost, describeError: extractGoogleAdsErrorMessage, assetGroupResourceName: created.assetGroup, audiences: audiencePlan })
+    : null;
+  const signalsStatus = themesStatus || audiencesStatus ? { ...(themesStatus || { attempted: 0, applied: 0, failed: [], message: null }), ...(audiencesStatus ? { audiences: audiencesStatus } : {}) } : null;
   await assetGroup.update({ googleAssetGroupId: created.assetGroup, signalsStatus });
 
   // Steer the (still PAUSED) campaign toward exactly the conversion action(s) the person chose. Never fails the approval.
   await applyConversionGoal({ draft, headers, customerId, campaignResourceName: created.campaign, plan: conversionGoalPlan });
+  // Google's Performance Max defaults switch text, video and image automation ON. Confirm the chosen settings (sent with the campaign) really took.
+  await applyAssetAutomation({ draft, headers, customerId, campaignResourceName: created.campaign, wanted: automationSettings });
 };
 
 const approveDraftInternal = async (organizationId, userId, draftId) => {
@@ -1732,6 +1923,8 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
 
     // Steer the (still PAUSED) campaign toward exactly the conversion action(s) the person chose. Never fails the approval.
     await applyConversionGoal({ draft, headers, customerId, campaignResourceName, plan: conversionGoalPlan });
+    // Make the (still PAUSED) campaign's AI Max settings exactly what was chosen, and read them back. Never fails the approval.
+    await applyAiMax({ draft, headers, customerId, campaignResourceName });
 
     await draft.update({ status: 'approved', approvedByUserId: userId, approvedAt: new Date() });
     return getDraft(organizationId, userId, draft.id);
@@ -1769,6 +1962,6 @@ const approveDraft = async (organizationId, userId, draftId) => {
   return runIdempotent(`google-campaign-approve-${organizationId}-${draftId}`, () => approveDraftInternal(organizationId, userId, draftId));
 };
 
-module.exports = { generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, updateNegativeKeywords, updateDraftKeywords, createConversionActionForAccount, getConversionActionTag };
+module.exports = { generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, updateNegativeKeywords, updateDraftKeywords, retryAiMax, retryAssetAutomation, listAudiencesForAccount, checkVideosForPerson, createConversionActionForAccount, getConversionActionTag };
 
 

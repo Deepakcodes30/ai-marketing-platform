@@ -12,6 +12,7 @@ module.exports = (sequelize, DataTypes) => {
       narrative: { type: DataTypes.TEXT, allowNull: true },
       supportingStats: { type: DataTypes.JSON, allowNull: true, field: 'supporting_stats' },
       adsAnalyzedCount: { type: DataTypes.INTEGER, allowNull: false, field: 'ads_analyzed_count' },
+      basis: { type: DataTypes.STRING(16), allowNull: true },
       createdByUserId: { type: DataTypes.INTEGER, allowNull: false, field: 'created_by_user_id' },
     },
     { tableName: 'google_ad_dna_reports', underscored: true, timestamps: true }

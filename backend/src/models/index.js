@@ -68,6 +68,11 @@ db.GoogleAdAccount = require('./googleAdAccount.model')(sequelize, DataTypes);
 db.GoogleCampaign = require('./googleCampaign.model')(sequelize, DataTypes);
 db.GoogleAdGroup = require('./googleAdGroup.model')(sequelize, DataTypes);
 db.GoogleAd = require('./googleAd.model')(sequelize, DataTypes);
+db.GoogleAdPerformance = require('./googleAdPerformance.model')(sequelize, DataTypes);
+db.GoogleAssetPerformance = require('./googleAssetPerformance.model')(sequelize, DataTypes);
+db.GoogleSearchTerm = require('./googleSearchTerm.model')(sequelize, DataTypes);
+db.GoogleLandingPagePerformance = require('./googleLandingPagePerformance.model')(sequelize, DataTypes);
+db.GoogleSearchTermProposal = require('./googleSearchTermProposal.model')(sequelize, DataTypes);
 db.GoogleAdInsight = require('./googleAdInsight.model')(sequelize, DataTypes);
 db.GoogleAdAnalysis = require('./googleAdAnalysis.model')(sequelize, DataTypes);
 db.GoogleAdDnaReport = require('./googleAdDnaReport.model')(sequelize, DataTypes);
@@ -255,6 +260,16 @@ db.GoogleAssetGroup.belongsTo(db.GoogleCampaign, { foreignKey: 'campaignId', as:
 db.GoogleAdGroup.belongsTo(db.GoogleCampaign, { foreignKey: 'campaignId', as: 'campaign' });
 
 db.GoogleAdGroup.hasMany(db.GoogleAd, { foreignKey: 'adGroupId', as: 'ads' });
+db.GoogleAd.hasMany(db.GoogleAdPerformance, { foreignKey: 'googleAdRef', as: 'performance' });
+db.GoogleAdPerformance.belongsTo(db.GoogleAd, { foreignKey: 'googleAdRef', as: 'ad' });
+db.GoogleAd.hasMany(db.GoogleAssetPerformance, { foreignKey: 'googleAdRef', as: 'assets' });
+db.GoogleAssetPerformance.belongsTo(db.GoogleAd, { foreignKey: 'googleAdRef', as: 'ad' });
+db.GoogleAdGroup.hasMany(db.GoogleSearchTerm, { foreignKey: 'googleAdGroupRef', as: 'searchTerms' });
+db.GoogleSearchTerm.belongsTo(db.GoogleAdGroup, { foreignKey: 'googleAdGroupRef', as: 'adGroup' });
+db.GoogleSearchTerm.belongsTo(db.GoogleCampaign, { foreignKey: 'googleCampaignRef', as: 'campaign' });
+db.GoogleLandingPagePerformance.belongsTo(db.GoogleAdGroup, { foreignKey: 'googleAdGroupRef', as: 'adGroup' });
+db.GoogleSearchTermProposal.belongsTo(db.GoogleAdGroup, { foreignKey: 'googleAdGroupRef', as: 'adGroup' });
+db.GoogleSearchTermProposal.belongsTo(db.GoogleCampaign, { foreignKey: 'googleCampaignRef', as: 'campaign' });
 db.GoogleAd.belongsTo(db.GoogleAdGroup, { foreignKey: 'adGroupId', as: 'adGroup' });
 
 db.GoogleCampaign.hasMany(db.GoogleAdInsight, { foreignKey: 'campaignId', as: 'insights' });

@@ -21,6 +21,10 @@ router.post(
   controller.createConversionAction
 );
 router.get('/:organizationId/google-campaign-drafts/conversion-actions/:actionId/tag', requireFeature('google_campaign_builder'), controller.conversionActionTag);
+router.get('/:organizationId/google-campaign-drafts/audiences', requireFeature('google_campaign_builder'), controller.audiences);
+router.post('/:organizationId/google-campaign-drafts/youtube-videos/check', requireFeature('google_campaign_builder'), controller.checkVideos);
+router.post('/:organizationId/google-campaign-drafts/:draftId/retry-asset-automation', requireFeature('google_campaign_builder'), controller.retryAssetAutomation);
+router.post('/:organizationId/google-campaign-drafts/:draftId/retry-ai-max', requireFeature('google_campaign_builder'), controller.retryAiMax);
 router.patch('/:organizationId/google-campaign-drafts/:draftId/keywords', requireFeature('google_campaign_builder'), validate(updateDraftKeywordsSchema), controller.updateDraftKeywords);
 router.patch('/:organizationId/google-campaign-drafts/:draftId/negative-keywords', requireFeature('google_campaign_builder'), validate(updateNegativeKeywordsSchema), controller.updateNegativeKeywords);
 router.post('/:organizationId/google-campaign-drafts/:draftId/retry-conversion-goal', requireFeature('google_campaign_builder'), controller.retryConversionGoal);

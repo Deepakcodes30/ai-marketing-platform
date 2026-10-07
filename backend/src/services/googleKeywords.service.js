@@ -12,6 +12,7 @@
 const AppError = require('../errors/AppError');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const { tokens, STOPWORDS, INTENTS, classify, buildCorpus, matchedSignal, wouldBlock } = require('./googleNegativeKeywords.service');
+const intentArch = require('./googleIntent.service');
 
 const LIMITS = {
   // Google's keyword limits: 80 characters, no more than 10 words, only letters, digits and a small set of symbols.
@@ -137,7 +138,7 @@ const vetGroups = ({ groups, userKeywords = [], businessText = '', goalDescripti
       if (verdict.notes.length) changed.push({ text: verdict.text, group: name, notes: verdict.notes });
       if (verdict.warnings.length) warnings.push(...verdict.warnings.map((w) => `"${verdict.text}": ${w}`));
     }
-    if (groupKeywords.length > 0) kept.push({ adGroupName: uniqueName(name, kept), keywords: groupKeywords, source: g.source });
+    if (groupKeywords.length > 0) kept.push({ adGroupName: uniqueName(name, kept), keywords: groupKeywords, source: g.source, intent: g.intent });
   }
   return { groups: kept, dropped, changed, warnings };
 };
@@ -257,7 +258,18 @@ A keyword is what a customer would TYPE into Google when they want what this bus
 
 Use 2-6 ad groups, each a specific theme, each with 3-10 keywords. For each keyword choose a matchType (BROAD, PHRASE or EXACT); prefer PHRASE and EXACT.
 
-Respond with ONLY JSON: {"keywordGroups": [{"adGroupName": "string", "keywords": [{"text": "string", "matchType": "PHRASE"}]}]}`;
+SEARCH INTENT: every ad group must have exactly ONE intent, and all of its keywords must share it. Label each group with "intent" - one of:
+- TRANSACTIONAL: ready to buy or act ("buy leather backpack", "leather backpack price", "order ...")
+- HIGH_INTENT: urgent or very specific need ("emergency plumber", "... near me", a size or model)
+- COMMERCIAL: choosing what to buy ("best leather backpack", "leather backpack reviews", a bare product term)
+- COMPARISON: weighing alternatives ("x vs y", "alternatives to ...")
+- PROBLEM_AWARE: has a problem and is looking for a fix ("leaking tap", "backpack zipper broke")
+- BRAND: searching for this business by name
+- COMPETITOR: searching for a competitor by name
+- INFORMATIONAL: learning, not buying ("how to choose a backpack", "what is full grain leather")
+Never mix intents in one group: "buy leather backpack" and "how to choose a backpack" belong in DIFFERENT ad groups, because they need different ads and different landing pages. Do not propose competitor names unless they appear in the business context.
+
+Respond with ONLY JSON: {"keywordGroups": [{"adGroupName": "string", "intent": "TRANSACTIONAL", "keywords": [{"text": "string", "matchType": "PHRASE"}]}]}`;
 
 // A focused AI call for keywords alone - used when there is no plan (or the plan had none). Returns raw groups; nothing here is trusted until vetted.
 const proposeKeywordGroups = async ({ generateText, businessContextText, goalDescription, finalUrl }) => {
@@ -294,25 +306,39 @@ const summarizeReasons = (dropped) => {
 //   4. if still thinner than THIN_BELOW: real ideas from Keyword Planner seeded by the landing page and the valid keywords
 // With nothing valid at the end it throws NO_VALID_KEYWORDS - the caller must not invent anything.
 //   io: { generateText, metricsPost, ideasPost } - each optional; missing/unreachable simply means that step is skipped.
-const resolveKeywordGroups = async ({ plan, userKeywords = [], goalDescription, businessText, businessContextText, finalUrl, geoTargetConstants, smartBidding, io = {} }) => {
-  const report = { steps: [], dropped: [], changed: [], warnings: [], addedFromIdeas: 0, demandChecked: false, thin: false };
+const resolveKeywordGroups = async ({ plan, userKeywords = [], goalDescription, businessText, businessContextText, finalUrl, geoTargetConstants, smartBidding, intentCtx = {}, goal, io = {} }) => {
+  const report = { steps: [], dropped: [], changed: [], warnings: [], addedFromIdeas: 0, demandChecked: false, thin: false, intents: { split: [], droppedByPolicy: 0, counts: {} } };
   const vet = (groups, users = []) => vetGroups({ groups, userKeywords: users, businessText, goalDescription, smartBidding });
   const absorb = (v) => { report.dropped.push(...v.dropped); report.changed.push(...v.changed); report.warnings.push(...v.warnings); };
+
+  // Search intent: after vetting, every group is split so it has exactly ONE intent, and the intents that don't belong in a conversion campaign are
+  // dropped (see googleIntent.service). Done at each stage so the counts below - and the decision to ask the AI for more - reflect what will really run.
+  const shape = (groups) => {
+    const s = intentArch.splitByIntent({ groups, ctx: intentCtx });
+    const p = intentArch.applyIntentPolicy({ groups: s.groups, goal });
+    report.intents.split.push(...s.split);
+    report.intents.droppedByPolicy += p.dropped.length;
+    report.dropped.push(...p.dropped);
+    return p.groups;
+  };
 
   let planGroups = Array.isArray(plan?.keywordRecommendations) ? plan.keywordRecommendations.map((g) => ({ ...g, source: 'plan' })) : [];
   let vetted = vet(planGroups, userKeywords);
   absorb(vetted);
+  let shaped = shape(vetted.groups);
   report.steps.push(planGroups.length ? 'checked the plan\'s keywords' : 'no plan keywords');
 
   // Keywords the person typed don't count as "the plan had keywords": with none from the plan, the AI still proposes a proper list around them.
-  if (countKeywords(vetted.groups.filter((g) => g.source !== 'user')) === 0 && io.generateText) {
+  if (countKeywords(shaped.filter((g) => g.source !== 'user')) === 0 && io.generateText) {
     const proposed = await proposeKeywordGroups({ generateText: io.generateText, businessContextText, goalDescription, finalUrl });
     report.steps.push('asked the AI to propose keywords');
     vetted = vet(proposed, userKeywords);
     absorb(vetted);
+    report.intents.split = [];
+    shaped = shape(vetted.groups);
   }
 
-  let groups = vetted.groups;
+  let groups = shaped;
   if (groups.length > 0 && io.metricsPost) {
     const metrics = await fetchKeywordMetrics({ post: io.metricsPost, keywords: groups.flatMap((g) => g.keywords.map((k) => k.text)), geoTargetConstants });
     const demand = applyDemand({ groups, metrics });
@@ -329,8 +355,11 @@ const resolveKeywordGroups = async ({ plan, userKeywords = [], goalDescription, 
     report.steps.push(`asked Google Keyword Planner for ideas (${ideas.length} returned)`);
     const added = ideasToGroup({ ideas, existing: groups, businessText, goalDescription, smartBidding });
     if (added) {
-      groups = [...groups, { ...added, adGroupName: uniqueName(added.adGroupName, groups) }];
-      report.addedFromIdeas = added.keywords.length;
+      // real ideas are judged by intent too ("how to..." ideas are plentiful): split, policy, and unique names against what is already there
+      for (const g of shape([added])) {
+        groups = [...groups, { ...g, adGroupName: uniqueName(g.adGroupName, groups) }];
+        report.addedFromIdeas += g.keywords.length;
+      }
     }
   }
 
@@ -348,6 +377,7 @@ const resolveKeywordGroups = async ({ plan, userKeywords = [], goalDescription, 
     report.thin = true;
     report.warnings.push(`Only ${total} valid keyword${total === 1 ? '' : 's'} could be found - this campaign will reach a narrow set of searches.`);
   }
+  report.intents.counts = intentArch.summarizeIntents(groups);
   return { groups, report: { ...report, kept: total } };
 };
 
@@ -356,7 +386,7 @@ const resolveKeywordGroups = async ({ plan, userKeywords = [], goalDescription, 
 // contradict the rest of the draft: it may not be one that an applied negative keyword would block (the mirror of the check that stops a negative
 // from blocking a keyword). Removing the last keyword of an ad group removes that ad group; removing every keyword is refused - a campaign must keep
 // at least one. Pure: nothing is saved here. `groups`: [{ id, name, keywords:[{text, matchType}] }]; `appliedNegatives`: [{ term, matchType }].
-const applyKeywordEdits = ({ groups, remove = [], add = [], businessText = '', smartBidding = false, appliedNegatives = [] }) => {
+const applyKeywordEdits = ({ groups, remove = [], add = [], businessText = '', smartBidding = false, appliedNegatives = [], intentCtx = {} }) => {
   const work = groups.map((g) => ({ ...g, keywords: (g.keywords || []).map((k) => ({ ...k })) }));
   const find = (id) => work.find((g) => String(g.id) === String(id));
   const fail = (m) => { throw new AppError(m, 400, 'VALIDATION_ERROR'); };
@@ -380,12 +410,22 @@ const applyKeywordEdits = ({ groups, remove = [], add = [], businessText = '', s
     const g = find(a.adGroupId) || fail('That ad group was not found on this draft.');
     const v = vetKeyword({ text: a.text, matchType: a.matchType, source: 'user' }, ctx);
     if (!v.keep) fail(`"${clean(a.text)}" can't be added: ${v.reasons.join(' ')}`);
+    // One ad group, one intent: a keyword can only join an ad group whose searchers are in the same frame of mind. (A keyword with no signal of its own
+    // - a bare product term - simply takes its ad group's intent, exactly as at generation.)
+    if (g.intent) {
+      const c = intentArch.classifyIntent(v.text, intentCtx);
+      if (c.basis !== 'default' && c.intent !== g.intent) {
+        const homes = work.filter((x) => x.intent === c.intent).map((x) => `"${x.name}"`);
+        fail(`"${v.text}" is a "${intentArch.INTENTS[c.intent].label}" search, but "${g.name}" is for people who are "${intentArch.INTENTS[g.intent].label}". Mixing them would give two kinds of searcher the same ad and the same page. ${homes.length ? `Add it to ${homes.join(' or ')} instead.` : 'This campaign has no ad group for that kind of search yet - type it before generating, or regenerate.'}`);
+      }
+    }
     if (existing.has(`${v.text}|${v.matchType}`)) fail(`"${v.text}" (${v.matchType.toLowerCase()} match) is already a keyword in this campaign.`);
     if (g.keywords.length >= LIMITS.MAX_PER_GROUP) fail(`"${g.name}" already has the maximum of ${LIMITS.MAX_PER_GROUP} keywords.`);
     if (total >= LIMITS.MAX_TOTAL) fail(`This campaign already has the maximum of ${LIMITS.MAX_TOTAL} keywords.`);
     const blocker = appliedNegatives.find((n) => wouldBlock({ tokens: tokens(n.term), matchType: n.matchType === 'EXACT' ? 'EXACT' : 'PHRASE' }, tokens(v.text)));
     if (blocker) fail(`"${v.text}" would be blocked by your negative keyword "${blocker.term}", so it could never show. Take that negative keyword out first, or choose a different keyword.`);
-    g.keywords.push({ text: v.text, matchType: v.matchType, source: 'user' });
+    const ci = g.intent ? intentArch.classifyIntent(v.text, intentCtx) : null;
+    g.keywords.push({ text: v.text, matchType: v.matchType, source: 'user', ...(ci ? { intent: ci.basis === 'default' ? g.intent : ci.intent, intentBasis: ci.basis === 'default' ? 'group' : ci.basis } : {}) });
     existing.add(`${v.text}|${v.matchType}`);
     total += 1;
     added.push({ text: v.text, matchType: v.matchType, group: g.name });

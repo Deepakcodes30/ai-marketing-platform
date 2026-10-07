@@ -18,6 +18,8 @@ module.exports = (sequelize, DataTypes) => {
       logoUrl: { type: DataTypes.TEXT, allowNull: false, field: 'logo_url' },
       // Optional search themes (signals - hints to Google about likely converters, never restrictions).
       searchThemes: { type: DataTypes.JSON, allowNull: true, field: 'search_themes' },
+      youtubeVideos: { type: DataTypes.JSON, allowNull: true, field: 'youtube_videos' },
+      audienceSignals: { type: DataTypes.JSON, allowNull: true, field: 'audience_signals' },
       // What happened when they were applied after creation: {attempted, applied, failed, message}.
       signalsStatus: { type: DataTypes.JSON, allowNull: true, field: 'signals_status' },
       // True when nobody chose the images and the newest creatives were used by default.

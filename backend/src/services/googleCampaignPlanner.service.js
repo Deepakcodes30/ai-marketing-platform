@@ -35,7 +35,7 @@ Respond with ONLY a JSON object, no other text, matching exactly this shape:
   "adGroupStructure": "string - how many ad groups and why, or why Performance Max needs none",
   "budgetAllocation": "string - how the given budget should be split, with real numbers in the given currency",
   "keywordGroups": [
-    {"adGroupName": "string - a real, specific theme", "keywords": [{"text": "string", "matchType": "<BROAD|PHRASE|EXACT>"}]}
+    {"adGroupName": "string - a real, specific theme", "intent": "<TRANSACTIONAL|HIGH_INTENT|COMMERCIAL|COMPARISON|PROBLEM_AWARE|BRAND|COMPETITOR|INFORMATIONAL - exactly ONE intent per group; never put a 'buy ...' keyword and a 'how to choose ...' keyword in the same group>", "keywords": [{"text": "string", "matchType": "<BROAD|PHRASE|EXACT>"}]}
   ],
   "adCopyStrategy": "string - what headlines/descriptions should emphasize, referencing real proven patterns where given",
   "testingStrategy": "string - what to test before scaling",
@@ -118,7 +118,7 @@ const generatePlan = async (organizationId, userId, data) => {
     keywordGroups: Array.isArray(parsed.keywordGroups) ? parsed.keywordGroups : [],
     businessText: businessSelfText(businessContext),
     goalDescription: data.goalDescription,
-  }).groups.map((g) => ({ adGroupName: g.adGroupName, keywords: g.keywords.map(({ text, matchType }) => ({ text, matchType })) }));
+  }).groups.map((g) => ({ adGroupName: g.adGroupName, ...(g.intent ? { intent: g.intent } : {}), keywords: g.keywords.map(({ text, matchType }) => ({ text, matchType })) }));
 
   return GoogleCampaignPlan.create({
     organizationId,

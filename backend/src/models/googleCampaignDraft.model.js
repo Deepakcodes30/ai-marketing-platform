@@ -12,6 +12,8 @@ module.exports = (sequelize, DataTypes) => {
       dailyBudget: { type: DataTypes.DECIMAL(12, 2), allowNull: false, field: 'daily_budget' },
       currency: { type: DataTypes.STRING, allowNull: false },
       endDate: { type: DataTypes.DATEONLY, allowNull: true, field: 'end_date' },
+      aiMax: { type: DataTypes.JSON, allowNull: true, field: 'ai_max' },
+      assetAutomation: { type: DataTypes.JSON, allowNull: true, field: 'asset_automation' },
       keywordReport: { type: DataTypes.JSON, allowNull: true, field: 'keyword_report' },
       negativeKeywordPlan: { type: DataTypes.JSON, allowNull: true, field: 'negative_keyword_plan' },
       negativeKeywords: { type: DataTypes.JSON, allowNull: true, field: 'negative_keywords' },

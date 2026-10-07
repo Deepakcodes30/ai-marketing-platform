@@ -81,4 +81,24 @@ const updateDraftKeywords = catchAsync(async (req, res) => {
   return success(res, { draft });
 });
 
-module.exports = { updateDraftKeywords, updateNegativeKeywords, locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };
+const retryAiMax = catchAsync(async (req, res) => {
+  const draft = await service.retryAiMax(req.params.organizationId, req.user.id, req.params.draftId);
+  return success(res, { draft });
+});
+
+const audiences = catchAsync(async (req, res) => {
+  const result = await service.listAudiencesForAccount(req.params.organizationId, req.user.id, { adAccountId: Number(req.query.adAccountId) });
+  return success(res, result);
+});
+
+const checkVideos = catchAsync(async (req, res) => {
+  const result = await service.checkVideosForPerson(req.params.organizationId, req.user.id, { videos: req.body.videos });
+  return success(res, result);
+});
+
+const retryAssetAutomation = catchAsync(async (req, res) => {
+  const draft = await service.retryAssetAutomation(req.params.organizationId, req.user.id, req.params.draftId);
+  return success(res, { draft });
+});
+
+module.exports = { audiences, checkVideos, retryAssetAutomation, retryAiMax, updateDraftKeywords, updateNegativeKeywords, locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };

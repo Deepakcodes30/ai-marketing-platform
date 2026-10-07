@@ -324,7 +324,7 @@ const prepareAllImages = async ({ landscapeUrls, squareUrls, logoKey }, fetcher 
 // brandGuidelinesEnabled follows Google's default (on): the business name and
 // logo link to the CAMPAIGN (campaignAssetOperation, below). With it off
 // (GOOGLE_PMAX_BRAND_GUIDELINES=false) they link to the ASSET GROUP instead.
-const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMicros, startDate, endDate, locationPlan, languageConstant, images, bidding = null, brandGuidelines = brandGuidelinesEnabled() }) => {
+const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMicros, startDate, endDate, locationPlan, languageConstant, images, bidding = null, brandGuidelines = brandGuidelinesEnabled() , videos = null, assetAutomationSettings = null}) => {
   const resource = (type, id) => `customers/${customerId}/${type}/${id}`;
   const BUDGET = resource('campaignBudgets', -1);
   const CAMPAIGN = resource('campaigns', -2);
@@ -354,6 +354,8 @@ const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMi
         // How people are matched to the places - always sent explicitly, so what the draft shows is what runs.
         ...(locationPlan?.record ? { geoTargetTypeSetting: geoTargetTypeSetting(locationPlan.record) } : {}),
         urlExpansionOptOut: draft.urlExpansionOptOut !== false,
+        // Google's Performance Max defaults switch text, video and image automation ON. They are always stated, so nothing is left to a default.
+        ...(assetAutomationSettings ? { assetAutomationSettings } : {}),
         brandGuidelinesEnabled: brandGuidelines,
         containsEuPoliticalAdvertising: draft.containsEuPoliticalAdvertising ? 'CONTAINS_EU_POLITICAL_ADVERTISING' : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
         startDate,
@@ -397,6 +399,19 @@ const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMi
   images.landscape.forEach((b64, i) => links.push({ asset: imageAsset(b64, `landscape ${i + 1}`), fieldType: 'MARKETING_IMAGE' }));
   images.square.forEach((b64, i) => links.push({ asset: imageAsset(b64, `square ${i + 1}`), fieldType: 'SQUARE_MARKETING_IMAGE' }));
   (brandGuidelines ? brandLinks : links).push({ asset: imageAsset(images.logo, 'logo'), fieldType: 'LOGO' });
+
+  // YouTube videos (optional, at most 5, public or unlisted, over 10 seconds). A video the account already holds as an asset is LINKED - creating the
+  // same video asset again can be refused, which would fail this whole all-or-nothing request. Otherwise the asset is created from its video ID.
+  for (const id of videos?.ids || []) {
+    const existing = videos.existing?.[id];
+    if (existing) {
+      links.push({ asset: existing, fieldType: 'YOUTUBE_VIDEO' });
+      continue;
+    }
+    const name = resource('assets', nextAssetId--);
+    operations.push({ assetOperation: { create: { resourceName: name, youtubeVideoAsset: { youtubeVideoId: id } } } });
+    links.push({ asset: name, fieldType: 'YOUTUBE_VIDEO' });
+  }
 
   operations.push({
     assetGroupOperation: { create: { resourceName: GROUP, name: assetGroup.name, campaign: CAMPAIGN, finalUrls: [assetGroup.finalUrl] } },

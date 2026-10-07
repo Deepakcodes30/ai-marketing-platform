@@ -68,6 +68,14 @@ const generateDraftSchema = Joi.object({
     // Worldwide spends in every country, so it needs an explicit yes.
     acknowledgeWorldwide: Joi.boolean().when('mode', { is: 'WORLDWIDE', then: Joi.boolean().valid(true).required(), otherwise: Joi.optional() }),
   }).required(),
+  // Performance Max asset-group extras. YouTube videos (links or IDs, up to 5), the account's existing audiences as signals, and the asset automations Google turns
+  // ON by default for Performance Max (all OFF unless chosen). Refused for Search by the server.
+  youtubeVideos: Joi.array().items(Joi.string().trim().max(300)).max(5),
+  audienceSignalIds: Joi.array().items(Joi.alternatives().try(Joi.string().pattern(/^\d+$/), Joi.number().integer().positive())).max(10),
+  assetAutomation: Joi.object({ textAssetAutomation: Joi.boolean(), enhancedVideoGeneration: Joi.boolean(), imageEnhancement: Joi.boolean() }),
+  // AI Max for Search: an explicit choice (default OFF when omitted). Only for Search, and only where the bidding strategy is conversion-based Smart
+  // Bidding - the server checks both. Final URL expansion needs text customization.
+  aiMax: Joi.object({ enabled: Joi.boolean(), textCustomization: Joi.boolean(), finalUrlExpansion: Joi.boolean() }),
   // Keywords the person wants to target (Search only), one per entry. Optional. They are checked like every other keyword - never trusted -
   // and the AI still proposes a proper list around them.
   seedKeywords: Joi.array().items(Joi.string().trim().max(80)).max(30),
@@ -102,6 +110,9 @@ const updateAssetGroupSchema = Joi.object({
   longHeadlines: Joi.array().items(Joi.string().max(300)).max(15),
   descriptions: Joi.array().items(Joi.string().max(300)).max(15),
   searchThemes: Joi.array().items(Joi.string().max(160)).max(50),
+  // Replaces the asset group's videos / audience signals. An empty list clears them. Both are re-checked server-side.
+  youtubeVideos: Joi.array().items(Joi.string().trim().max(300)).max(5),
+  audienceSignalIds: Joi.array().items(Joi.alternatives().try(Joi.string().pattern(/^\d+$/), Joi.number().integer().positive())).max(10),
 }).min(1);
 
 // Creating a conversion action changes the person's Google Ads ACCOUNT (not just a draft), so the request must carry an explicit

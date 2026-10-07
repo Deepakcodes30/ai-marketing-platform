@@ -32,6 +32,10 @@ import {
   useLazyGetGoogleLocationSearchQuery,
   useUpdateGoogleNegativeKeywordsMutation,
   useUpdateGoogleDraftKeywordsMutation,
+  useRetryGoogleAiMaxMutation,
+  useGetGoogleAudiencesQuery,
+  useCheckGoogleYoutubeVideosMutation,
+  useRetryGoogleAssetAutomationMutation,
   useGetGoogleConversionSetupQuery,
   useCreateGoogleConversionActionMutation,
   useLazyGetGoogleConversionActionTagQuery,
@@ -1237,6 +1241,69 @@ function NegativeKeywordPanel({ draft, organizationId }) {
   );
 }
 
+const INTENT_LABELS = {
+  TRANSACTIONAL: 'Ready to buy',
+  HIGH_INTENT: 'Urgent or specific need',
+  COMMERCIAL: 'Comparing options to buy',
+  COMPARISON: 'Comparing alternatives',
+  PROBLEM_AWARE: 'Has a problem to solve',
+  BRAND: 'Looking for this business',
+  COMPETITOR: 'Looking for a competitor',
+  INFORMATIONAL: 'Learning, not buying yet',
+};
+
+// AI Max for Search: lets Google match searches beyond your keywords, write ad text from your landing page, and send people to a different page. It is an
+// explicit choice - OFF unless you turn it on (Google's own screen turns it on by default) - and the platform reads the result back from Google.
+function AiMaxPanel({ draft, organizationId }) {
+  const [retry, { isLoading, error }] = useRetryGoogleAiMaxMutation();
+  const ai = draft.aiMax;
+  if (draft.advertisingChannelType !== 'SEARCH' || !ai?.choice) return null;
+  const c = ai.choice;
+  const matchingOff = (draft.adGroups || []).filter((g) => ['BRAND', 'COMPETITOR', 'INFORMATIONAL'].includes(g.intent));
+  return (
+    <div className="mb-3 rounded-lg bg-gray-50 p-3 text-xs">
+      <p className="font-medium text-ink-900">
+        AI Max for Search: {c.enabled ? 'on' : 'off'}
+        {c.enabled && ` · text customization ${c.textCustomization ? 'on' : 'off'} · Final URL expansion ${c.finalUrlExpansion ? 'on' : 'off'}`}
+      </p>
+      {ai.assessment?.reasons?.[0] && (
+        <p className="mt-1 text-gray-600">
+          {c.enabled || !ai.assessment.eligible ? ai.assessment.reasons[0] : 'This campaign uses conversion-based Smart Bidding, so AI Max could be used - it is off because you did not turn it on.'}
+        </p>
+      )}
+      {c.enabled && matchingOff.length > 0 && (
+        <p className="mt-1 text-gray-600">Search term matching is switched OFF for {matchingOff.map((g) => `"${g.name}"`).join(', ')} so AI Max can&apos;t dilute brand, competitor or learning searches.</p>
+      )}
+      {c.enabled && ai.assessment?.notes?.length > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-gray-500">What AI Max changes</summary>
+          <ul className="mt-1 list-disc pl-5 text-gray-600">
+            {ai.assessment.notes.map((n, i) => (
+              <li key={i}>{n}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {ai.status === 'pending' && <p className="mt-2 text-gray-500">Applied to Google, and read back, when you approve.</p>}
+      {ai.status === 'configured' && <p className="mt-2 text-emerald-700">Set on Google and read back{ai.verified ? ' - confirmed' : ''}: AI Max is {c.enabled ? 'on' : 'off'} as chosen.</p>}
+      {ai.status === 'failed' && (
+        <div className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-700">
+          <p>The campaign was created, but its AI Max setting could not be applied: {ai.error}</p>
+          <p className="mt-1 font-medium">Don&apos;t enable this campaign yet - it could run with Google&apos;s default AI Max settings instead of yours.</p>
+          {draft.status === 'approved' && (
+            <div className="mt-2">
+              <Button type="button" isLoading={isLoading} onClick={() => retry({ organizationId, draftId: draft.id })}>
+                Retry the AI Max setup
+              </Button>
+              <FormError message={error?.data?.message} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // How a Search draft's keyword list was built and checked. Every keyword - from a plan, the AI, you, or Google's Keyword Planner - is checked:
 // sentences about your goal ("I want to"), over-long or illegal text, job-seeker phrases your business doesn't serve, duplicates, and (where Google
 // can tell) keywords nobody searches. What was removed is shown with the reason; nothing is invented to fill a gap.
@@ -1269,9 +1336,24 @@ function KeywordPanel({ draft, organizationId }) {
       <p className="mt-1 text-[11px] text-gray-500">
         {r.demandChecked ? 'Monthly search volume (an average) comes from Google Keyword Planner.' : 'Search volume could not be checked for these keywords.'}
       </p>
+      {r.intents?.split?.length > 0 && (
+        <p className="mt-1 text-[11px] text-gray-500">
+          Each ad group has ONE search intent, because each needs its own ad and landing page. Mixed keywords were separated:{' '}
+          {r.intents.split.map((s) => `"${s.from}" → ${s.into.map((i) => i.label.toLowerCase()).join(' / ')}`).join('; ')}.
+        </p>
+      )}
       {(draft.adGroups || []).map((g) => (
         <div key={g.id || g.name} className="mt-2">
-          <p className="font-medium text-gray-600">{g.name}</p>
+          <p className="font-medium text-gray-600">
+            {g.name}
+            {g.intent && <span className="ml-2 rounded-full bg-primary-50 px-2 py-0.5 text-[10px] font-normal text-primary-700">{INTENT_LABELS[g.intent] || g.intent}</span>}
+          </p>
+          {g.ads?.[0]?.finalUrl && (
+            <p className="mt-0.5 text-[11px] text-gray-500">
+              Lands on <span className="text-ink-900">{g.ads[0].finalUrl.replace(/^https:\/\//, '')}</span>
+              {g.landingPageReason ? ` - ${g.landingPageReason}` : ''}
+            </p>
+          )}
           <ul className="mt-1 flex flex-wrap gap-1">
             {(g.keywords || []).map((k) => (
               <li key={`${k.text}-${k.matchType}`} className="rounded-full bg-white px-2 py-1 text-[11px] text-ink-900">
@@ -1303,6 +1385,7 @@ function KeywordPanel({ draft, organizationId }) {
               {(draft.adGroups || []).map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.name}
+                  {g.intent ? ` (${INTENT_LABELS[g.intent] || g.intent})` : ''}
                 </option>
               ))}
             </select>
@@ -1721,7 +1804,124 @@ function ImageChoiceGrid({ label, options, selected, onToggle, max = 5 }) {
 
 // Editing a Performance Max draft before it is approved: images, copy, search themes. Every save is
 // re-checked against Google's real limits by the server, so a rejected edit explains exactly why.
-function PmaxAssetEditor({ group, organizationId, onDone }) {
+// Google switches several automations ON by default for Performance Max: writing text, generating video, and editing images. Left alone, ads go out with
+// content nobody here reviewed. They are OFF unless you turn them on, and the platform reads the result back from Google.
+const AUTOMATION_OPTIONS = [
+  ['textAssetAutomation', 'Let Google write headlines and descriptions', "Google creates extra text from your landing page and assets. You won't have reviewed those lines."],
+  ['enhancedVideoGeneration', 'Let Google generate videos', 'Google makes videos from your images and other assets if you add none (or to adapt the ones you add).'],
+  ['imageEnhancement', 'Let Google edit and enhance my images', 'Google may crop, restyle or otherwise alter the images you chose.'],
+];
+
+// An asset group's audience signals: the account's EXISTING audiences (remarketing and customer-match lists, built in Google Ads). They are hints to Google about
+// who is most likely to convert - not targeting.
+function AudiencePicker({ organizationId, adAccountId, selected, onChange }) {
+  const { data, isFetching, error } = useGetGoogleAudiencesQuery({ organizationId, adAccountId }, { skip: !organizationId || !adAccountId });
+  const list = data?.audiences || [];
+  const toggle = (id) => onChange(selected.includes(id) ? selected.filter((x) => x !== id) : selected.length >= 10 ? selected : [...selected, id]);
+  return (
+    <div className="mt-3">
+      <p className="text-xs font-medium text-gray-500">Audience signals (optional) - hints to Google about who is most likely to convert, not targeting</p>
+      {!adAccountId && <p className="mt-1 text-xs text-gray-400">Choose an ad account to see its audiences.</p>}
+      {isFetching && <p className="mt-1 text-xs text-gray-500">Reading this account&apos;s audiences…</p>}
+      <FormError message={error?.data?.message} />
+      {adAccountId && !isFetching && !error && list.length === 0 && (
+        <p className="mt-1 text-xs text-gray-500">
+          This account has no reusable audiences yet. Audiences (for example a customer list or website visitors) are created in Google Ads; once they exist they appear here. Search themes below are
+          the other kind of signal.
+        </p>
+      )}
+      <ul className="mt-1 flex flex-col gap-1">
+        {list.map((a) => (
+          <li key={a.id}>
+            <label className="flex cursor-pointer items-start gap-2 text-xs text-ink-900">
+              <input type="checkbox" className="mt-0.5" checked={selected.includes(a.id)} onChange={() => toggle(a.id)} />
+              <span>
+                <b>{a.name}</b>
+                {a.description && <span className="block text-gray-500">{a.description}</span>}
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// Pasted YouTube links: checked against YouTube so a mistyped, deleted or private video is caught before anything is generated.
+function VideoField({ organizationId, value, onChange }) {
+  const [check, { data, isLoading, error }] = useCheckGoogleYoutubeVideosMutation();
+  const lines = value.split('\n').map((l) => l.trim()).filter(Boolean);
+  const mark = { ok: 'text-emerald-600', not_found: 'text-danger-600', unverified: 'text-amber-700' };
+  return (
+    <div className="mt-3">
+      <label className="block text-xs font-medium text-gray-500">
+        YouTube videos (optional, up to 5) - one link per line. They must be public or unlisted on YouTube and longer than 10 seconds.
+        <textarea className="mt-1 w-full rounded-lg border border-gray-200 p-2 text-sm text-ink-900" rows={2} value={value} onChange={(e) => onChange(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
+      </label>
+      <p className="text-[11px] text-gray-400">With no video, Google may generate one from your other assets - unless you leave that switched off below.</p>
+      {lines.length > 0 && (
+        <button type="button" className="mt-1 text-xs font-medium text-primary-600" disabled={isLoading} onClick={() => check({ organizationId, videos: lines })}>
+          {isLoading ? 'Checking…' : 'Check these videos'}
+        </button>
+      )}
+      <FormError message={error?.data?.message} />
+      {data && (
+        <ul className="mt-1 text-xs">
+          {data.videos.map((v) => (
+            <li key={v.id} className={mark[v.status]}>
+              {v.id}: {v.status === 'ok' ? `found - ${v.title || 'public video'}` : v.note}
+            </li>
+          ))}
+          {data.rejected.map((r, i) => (
+            <li key={i} className="text-danger-600">
+              &ldquo;{r.input}&rdquo;: {r.reason}
+            </li>
+          ))}
+          <li className="text-gray-400">{data.requirement}</li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// What Google is and isn't allowed to generate for this campaign, and whether Google really holds it.
+function PmaxAutomationPanel({ draft, organizationId }) {
+  const [retry, { isLoading, error }] = useRetryGoogleAssetAutomationMutation();
+  if (draft.advertisingChannelType !== 'PERFORMANCE_MAX') return null;
+  const a = draft.assetAutomation;
+  const choice = a?.choice || { textAssetAutomation: false, enhancedVideoGeneration: false, imageEnhancement: false };
+  const onOff = (v) => (v ? 'on' : 'off');
+  return (
+    <div className="mb-3 rounded-lg bg-gray-50 p-3 text-xs">
+      <p className="font-medium text-ink-900">
+        Google-generated content: text {onOff(choice.textAssetAutomation)} · video {onOff(choice.enhancedVideoGeneration)} · image editing {onOff(choice.imageEnhancement)}
+      </p>
+      <p className="mt-1 text-gray-500">
+        Google switches these ON by default for Performance Max. They are off here unless you allowed them, so nothing is written, generated or edited that you did not review. Text Google writes
+        for pages it picks follows the &ldquo;send traffic to other pages&rdquo; choice
+        {draft.urlExpansionOptOut ? ' (off).' : ' (on - so that text is on too).'}
+      </p>
+      {a?.status === 'pending' && <p className="mt-1 text-gray-500">Sent with the campaign and read back from Google when you approve.</p>}
+      {a?.status === 'configured' && <p className="mt-1 text-emerald-700">Read back from Google and confirmed{a.corrected ? ' (Google had to be corrected)' : ''}.</p>}
+      {a?.status === 'failed' && (
+        <div className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-700">
+          <p>The campaign was created, but these settings could not be confirmed: {a.error}</p>
+          <p className="mt-1 font-medium">Don&apos;t enable this campaign yet - Google may generate content for it that you never reviewed.</p>
+          {draft.status === 'approved' && (
+            <div className="mt-2">
+              <Button type="button" isLoading={isLoading} onClick={() => retry({ organizationId, draftId: draft.id })}>
+                Check and fix these settings
+              </Button>
+              <FormError message={error?.data?.message} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PmaxAssetEditor({ group, organizationId, adAccountId, onDone }) {
   const { data } = useGetEligibleGoogleCreativesQuery(organizationId, { skip: !organizationId });
   const [save, { isLoading, error }] = useUpdateGoogleAssetGroupMutation();
   const [landscape, setLandscape] = useState(group.landscapeCreativeIds || []);
@@ -1730,6 +1930,8 @@ function PmaxAssetEditor({ group, organizationId, onDone }) {
   const [longHeadlines, setLongHeadlines] = useState((group.longHeadlines || []).join('\n'));
   const [descriptions, setDescriptions] = useState((group.descriptions || []).join('\n'));
   const [themes, setThemes] = useState((group.searchThemes || []).join('\n'));
+  const [videos, setVideos] = useState((group.youtubeVideos || []).map((v) => `https://www.youtube.com/watch?v=${v.id}`).join('\n'));
+  const [audienceIds, setAudienceIds] = useState((group.audienceSignals || []).map((a) => a.id));
   const lines = (text) => text.split('\n').map((l) => l.trim()).filter(Boolean);
   const toggle = (setter) => (id) => setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= 5 ? prev : [...prev, id]));
   const handleSave = async () => {
@@ -1742,6 +1944,8 @@ function PmaxAssetEditor({ group, organizationId, onDone }) {
       longHeadlines: lines(longHeadlines),
       descriptions: lines(descriptions),
       searchThemes: lines(themes),
+      youtubeVideos: lines(videos),
+      audienceSignalIds: audienceIds,
     });
     if (result.data) onDone();
   };
@@ -1766,6 +1970,8 @@ function PmaxAssetEditor({ group, organizationId, onDone }) {
         Search themes - one per line (hints about likely buyers, not targeting)
         <textarea className={area} rows={3} value={themes} onChange={(e) => setThemes(e.target.value)} />
       </label>
+      <VideoField organizationId={organizationId} value={videos} onChange={setVideos} />
+      <AudiencePicker organizationId={organizationId} adAccountId={adAccountId} selected={audienceIds} onChange={setAudienceIds} />
       <FormError message={error?.data?.message} />
       <div className="mt-2 flex gap-2">
         <Button type="button" isLoading={isLoading} disabled={landscape.length === 0 || square.length === 0} onClick={handleSave}>
@@ -1792,6 +1998,30 @@ function PmaxAssetGroupExtras({ draft, group, organizationId }) {
         </p>
       )}
       {themes.length > 0 && <p className="text-xs text-gray-500">Search themes (hints to Google, not targeting): {themes.join(', ')}</p>}
+      {(group.audienceSignals || []).length > 0 && (
+        <p className="text-xs text-gray-500">Audience signals (hints to Google, not targeting): {group.audienceSignals.map((a) => a.name).join(', ')}</p>
+      )}
+      {(group.youtubeVideos || []).length > 0 && (
+        <ul className="text-xs text-gray-500">
+          {group.youtubeVideos.map((v) => (
+            <li key={v.id}>
+              Video: {v.title || v.id}
+              {v.status === 'unverified' ? ` - ${v.note}` : ''}
+            </li>
+          ))}
+        </ul>
+      )}
+      {signals?.audiences && (
+        <div className={`text-xs ${signals.audiences.message ? 'text-amber-700' : 'text-emerald-600'}`}>
+          <p>{signals.audiences.message || `All ${signals.audiences.applied} audiences were accepted by Google.`}</p>
+          {signals.audiences.failed?.map((f, i) => (
+            <p key={i}>
+              Not accepted: {f.name ? `"${f.name}" - ` : ''}
+              {f.reason}
+            </p>
+          ))}
+        </div>
+      )}
       {signals && (
         <div className={`text-xs ${signals.message ? 'text-amber-700' : 'text-emerald-600'}`}>
           <p>{signals.message || `All ${signals.applied} search themes were accepted by Google.`}</p>
@@ -1805,7 +2035,7 @@ function PmaxAssetGroupExtras({ draft, group, organizationId }) {
       )}
       {editable &&
         (editing ? (
-          <PmaxAssetEditor group={group} organizationId={organizationId} onDone={() => setEditing(false)} />
+          <PmaxAssetEditor group={group} organizationId={organizationId} adAccountId={draft.adAccountId} onDone={() => setEditing(false)} />
         ) : (
           <button type="button" className="w-fit text-xs font-medium text-primary-600" onClick={() => setEditing(true)}>
             Edit assets
@@ -1852,6 +2082,8 @@ function GoogleDraftCard({ draft, organizationId }) {
       <LocationPanel draft={draft} />
       <NegativeKeywordPanel draft={draft} organizationId={organizationId} />
       <KeywordPanel draft={draft} organizationId={organizationId} />
+      <AiMaxPanel draft={draft} organizationId={organizationId} />
+      <PmaxAutomationPanel draft={draft} organizationId={organizationId} />
       {draft.budgetAdvisory && (
         <p className={`mb-3 rounded-lg p-3 text-xs ${draft.budgetAdvisory.status === 'low' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
           {draft.budgetAdvisory.status === 'low'
@@ -1989,6 +2221,8 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   const [location, setLocation] = useState(EMPTY_LOCATION);
   // Keywords the person wants to target (Search). Optional - but when no valid keywords can be found they are the way forward.
   const [seedKeywordsText, setSeedKeywordsText] = useState('');
+  // AI Max for Search: an explicit choice, OFF by default. It needs conversion-based Smart Bidding, so it is unavailable for a Traffic goal.
+  const [aiMax, setAiMax] = useState({ enabled: false, textCustomization: false, finalUrlExpansion: false });
   const [conversionGoalType, setConversionGoalType] = useState('');
   const [pick, setPick] = useState({ key: '', id: '' });
   const [confirmKey, setConfirmKey] = useState('');
@@ -2009,6 +2243,10 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
     !needsConversionSetup ||
     (!!conversionGoalType && !!setupView && !setupView.crossAccount && setupView.candidates.some((a) => a.id === chosenActionId) && conversionConfirmed);
   const [landscapeIds, setLandscapeIds] = useState([]);
+  // Performance Max extras: YouTube videos, existing audiences as signals, and the automations Google turns ON by default (all OFF unless chosen).
+  const [youtubeText, setYoutubeText] = useState('');
+  const [audienceIds, setAudienceIds] = useState([]);
+  const [pmaxAutomation, setPmaxAutomation] = useState({ textAssetAutomation: false, enhancedVideoGeneration: false, imageEnhancement: false });
   const [squareIds, setSquareIds] = useState([]);
   const [themesText, setThemesText] = useState('');
   const toggleId = (setter) => (id) => setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= 5 ? prev : [...prev, id]));
@@ -2086,11 +2324,15 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
       businessGoal,
       biddingStrategy: biddingStrategy || undefined,
       locationTargeting: locationPayload(location),
+      aiMax: effectiveType === 'SEARCH' ? (businessGoal && businessGoal !== 'TRAFFIC' ? aiMax : { enabled: false, textCustomization: false, finalUrlExpansion: false }) : undefined,
       seedKeywords: effectiveType === 'SEARCH' ? seedKeywordsText.split('\n').map((k) => k.trim()).filter(Boolean) : undefined,
       conversionGoalType: needsConversionSetup ? conversionGoalType : undefined,
       conversionActionIds: needsConversionSetup ? [chosenActionId] : undefined,
       landscapeCreativeIds: effectiveType === 'PERFORMANCE_MAX' ? landscapeIds : undefined,
       squareCreativeIds: effectiveType === 'PERFORMANCE_MAX' ? squareIds : undefined,
+      youtubeVideos: effectiveType === 'PERFORMANCE_MAX' ? youtubeText.split('\n').map((l) => l.trim()).filter(Boolean) : undefined,
+      audienceSignalIds: effectiveType === 'PERFORMANCE_MAX' ? audienceIds : undefined,
+      assetAutomation: effectiveType === 'PERFORMANCE_MAX' ? pmaxAutomation : undefined,
       searchThemes:
         effectiveType === 'PERFORMANCE_MAX' && themesText.trim() ? themesText.split('\n').map((t) => t.trim()).filter(Boolean) : undefined,
     });
@@ -2105,6 +2347,10 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
       setConversionGoalType('');
       setLocation(EMPTY_LOCATION);
       setSeedKeywordsText('');
+      setYoutubeText('');
+      setAudienceIds([]);
+      setPmaxAutomation({ textAssetAutomation: false, enhancedVideoGeneration: false, imageEnhancement: false });
+      setAiMax({ enabled: false, textCustomization: false, finalUrlExpansion: false });
       setPick({ key: '', id: '' });
       setConfirmKey('');
       setBiddingStrategy('');
@@ -2246,6 +2492,21 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
                 placeholder={'e.g. handmade leather wallet\ncustom engraved gifts'}
               />
             </label>
+            <VideoField organizationId={activeOrganizationId} value={youtubeText} onChange={setYoutubeText} />
+            <AudiencePicker organizationId={activeOrganizationId} adAccountId={adAccountId} selected={audienceIds} onChange={setAudienceIds} />
+            <p className="mt-3 text-sm font-medium text-ink-900">What Google may generate for this campaign</p>
+            <p className="text-xs text-gray-500">
+              For Performance Max, Google turns all of these ON unless told otherwise - so ads can go out with text, video or edited images you never reviewed. Here they are off unless you tick them.
+            </p>
+            {AUTOMATION_OPTIONS.map(([key, label, help]) => (
+              <label key={key} className="mt-2 flex cursor-pointer items-start gap-2 text-xs text-ink-900">
+                <input type="checkbox" className="mt-0.5" checked={pmaxAutomation[key]} onChange={(e) => setPmaxAutomation({ ...pmaxAutomation, [key]: e.target.checked })} />
+                <span>
+                  <b>{label}</b>
+                  <span className="block text-gray-500">{help}</span>
+                </span>
+              </label>
+            ))}
           </div>
         )}
         {effectiveType === 'SEARCH' && (
@@ -2269,6 +2530,45 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
               <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
                 No valid keywords could be built, so nothing was created. Type the keywords you want to target above, or add more detail about what you sell to your business profile, then try again.
               </p>
+            )}
+          </div>
+        )}
+        {effectiveType === 'SEARCH' && (
+          <div className="w-full max-w-md rounded-xl bg-gray-50 p-3">
+            <p className="text-sm font-medium text-ink-900">AI Max for Search</p>
+            <p className="mt-1 text-xs text-gray-500">
+              Lets Google match searches beyond your keywords. Off unless you turn it on. It needs a conversion goal, because it only works with conversion-based Smart Bidding.
+            </p>
+            {(!businessGoal || businessGoal === 'TRAFFIC') && (
+              <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">Not available for a Traffic goal (Maximize Clicks isn&apos;t conversion-based Smart Bidding). Choose a conversion goal to use it.</p>
+            )}
+            <label className="mt-2 flex cursor-pointer items-start gap-2 text-xs text-ink-900">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                disabled={!businessGoal || businessGoal === 'TRAFFIC'}
+                checked={aiMax.enabled && !!businessGoal && businessGoal !== 'TRAFFIC'}
+                onChange={(e) => setAiMax({ enabled: e.target.checked, textCustomization: false, finalUrlExpansion: false })}
+              />
+              <span>
+                <b>Turn on AI Max</b> - keywords become signals rather than limits. Negative keywords still apply; brand, competitor and learning ad groups keep search term matching off.
+              </span>
+            </label>
+            {aiMax.enabled && businessGoal && businessGoal !== 'TRAFFIC' && (
+              <div className="ml-6 mt-2 flex flex-col gap-2 text-xs text-ink-900">
+                <label className="flex cursor-pointer items-start gap-2">
+                  <input type="checkbox" className="mt-0.5" checked={aiMax.textCustomization} onChange={(e) => setAiMax({ ...aiMax, textCustomization: e.target.checked, finalUrlExpansion: e.target.checked ? aiMax.finalUrlExpansion : false })} />
+                  <span>
+                    <b>Text customization</b> - Google writes headlines and descriptions from your landing page. Those lines aren&apos;t ones you reviewed.
+                  </span>
+                </label>
+                <label className={`flex items-start gap-2 ${aiMax.textCustomization ? 'cursor-pointer' : 'opacity-50'}`}>
+                  <input type="checkbox" className="mt-0.5" disabled={!aiMax.textCustomization} checked={aiMax.finalUrlExpansion} onChange={(e) => setAiMax({ ...aiMax, finalUrlExpansion: e.target.checked })} />
+                  <span>
+                    <b>Final URL expansion</b> - Google can send a search to a different page on your site. This <b>overrides the landing page chosen for each ad group</b>. Requires text customization.
+                  </span>
+                </label>
+              </div>
             )}
           </div>
         )}

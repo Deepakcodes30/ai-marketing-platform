@@ -9,6 +9,7 @@ const {
   GoogleAssetGroup,
 } = require('../models');
 const { syncAssetGroupsForCampaign } = require('./googleAssetGroupSync.service');
+const { syncGranularReporting } = require('./googleReportingSync.service');
 const { assertMembership } = require('./organizationAccess.service');
 const { googleAdsHeaders } = require('../utils/googleAdsHeaders.util');
 const { isGoogleRevokedTokenError } = require('../utils/googleErrors.util');
@@ -278,6 +279,17 @@ const syncAdAccount = async (account) => {
     } catch (err) {
       console.error(`[googleAds] insights fetch failed for campaign ${c.id}:`, err.response?.data || err.message);
     }
+  }
+
+  // Per-ad, per-asset, search-term and landing-page performance for the account - the granular data the intelligence is built on. Daily-throttled, and it
+  // never throws: a failure here must not stop the account from being marked synced.
+  try {
+    await syncGranularReporting({
+      post: (body) => axios.post(`${ADS_API_BASE}/customers/${account.googleCustomerId}/googleAds:search`, body, { headers }).then((r) => r.data),
+      account,
+    });
+  } catch (err) {
+    console.error(`[googleAds] granular reporting failed for ad account ${account.id}:`, err.response?.data || err.message);
   }
 
   await account.update({ lastSyncedAt: new Date() });

@@ -6,6 +6,8 @@ module.exports = (sequelize, DataTypes) => {
       campaignDraftId: { type: DataTypes.INTEGER, allowNull: false, field: 'campaign_draft_id' },
       name: { type: DataTypes.STRING, allowNull: false },
       keywords: { type: DataTypes.JSON, allowNull: true },
+      intent: { type: DataTypes.STRING(32), allowNull: true },
+      landingPageReason: { type: DataTypes.STRING(300), allowNull: true, field: 'landing_page_reason' },
       audienceKeywords: { type: DataTypes.JSON, allowNull: true, field: 'audience_keywords' },
       googleAdGroupId: { type: DataTypes.STRING, allowNull: true, field: 'google_ad_group_id' },
     },
