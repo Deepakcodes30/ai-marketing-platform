@@ -1,6 +1,9 @@
 const multer = require('multer');
 const sharp = require('sharp');
 const AppError = require('../errors/AppError');
+const env = require('../config/env');
+const { sniffVideo } = require('../utils/videoSniff.util');
+const { probeVideo } = require('../services/videoValidation.service');
 
 const ALLOWED_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
@@ -24,6 +27,7 @@ const assertRealImage = async (file) => {
     if (!metadata.width || !metadata.height) throw new Error('not a real image');
     // sharp also reads SVG (which can carry script) and GIF/TIFF/etc. The real format, not the claimed one, must be on the allowlist.
     if (!['png', 'jpeg', 'webp'].includes(metadata.format)) throw new Error('format not allowed');
+    return metadata;
   } catch {
     throw new AppError('This file is not a valid image - it may be corrupted or a different file type than it claims.', 400, 'VALIDATION_ERROR');
   }
@@ -89,30 +93,54 @@ module.exports = { uploadSingle, uploadMultiple };
 // Separate from the image-only, 5MB config above - social posts need to
 // accept real video files (Reels) which are far larger than a logo, plus
 // multiple images in sequence for a carousel. Kept as its own multer
-// instance rather than parameterizing the one above, since the allowed
-// mime types and size limit are both genuinely different, not just the count.
-const SOCIAL_MEDIA_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'video/mp4', 'video/quicktime', 'video/webm'];
+// instance rather than parameterizing the one above, since the size limit
+// is genuinely different, not just the count.
 // Instagram's own documented carousel limit is 10 items - not an arbitrary
 // choice here.
 const MAX_CAROUSEL_ITEMS = 10;
+const MAX_VIDEO_BYTES = env.media.maxVideoUploadMb * 1024 * 1024;
 
+// No MIME-based fileFilter on purpose (same reasoning as the audio upload):
+// the client-supplied Content-Type is untrusted metadata. Every file is
+// proven by its ACTUAL bytes - an image by Sharp, a video by container
+// sniffing plus ffprobe in the media sandbox - and what the file really is
+// replaces what it claimed: req.file.mimetype is overwritten with the
+// verified type, and req.file.verified carries the extension to store it
+// under (never taken from the client's filename).
 const socialMediaUpload = multer({
   storage: multer.memoryStorage(),
-  fileFilter: (req, file, cb) => {
-    if (SOCIAL_MEDIA_MIME_TYPES.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only images (PNG/JPEG/WEBP) or videos (MP4/MOV/WEBM) are allowed.'));
-    }
-  },
-  limits: { fileSize: 100 * 1024 * 1024 }, // 100MB - real Reels need far more headroom than a 5MB image
+  limits: { fileSize: MAX_VIDEO_BYTES },
 });
+
+const NOT_SUPPORTED = 'Only images (PNG/JPEG/WEBP) or videos (MP4/MOV/WEBM) are allowed.';
+
+const verifySocialFile = async (file) => {
+  const sniffedVideo = sniffVideo(file.buffer);
+  if (sniffedVideo) {
+    const info = await probeVideo(file.buffer, sniffedVideo);
+    file.mimetype = sniffedVideo.mime;
+    file.verified = { kind: 'video', ext: sniffedVideo.ext, mime: sniffedVideo.mime, ...info };
+    return;
+  }
+  // Not a video container: it must be a real image, and images keep their own tighter size cap.
+  if (file.buffer.length > 5 * 1024 * 1024) {
+    throw new AppError('Images can be at most 5MB. Videos are allowed up to ' + env.media.maxVideoUploadMb + 'MB.', 400, 'VALIDATION_ERROR');
+  }
+  let metadata;
+  try {
+    metadata = await assertRealImage(file);
+  } catch {
+    throw new AppError(NOT_SUPPORTED, 400, 'VALIDATION_ERROR');
+  }
+  file.mimetype = `image/${metadata.format}`;
+  file.verified = { kind: 'image', ext: metadata.format, mime: file.mimetype, width: metadata.width, height: metadata.height };
+};
 
 const uploadSocialMedia = (fieldName = 'media') => (req, res, next) => {
   socialMediaUpload.array(fieldName, MAX_CAROUSEL_ITEMS)(req, res, async (err) => {
     if (err) {
       if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-        return next(new AppError('One or more files are too large. Maximum size is 100MB each.', 400, 'VALIDATION_ERROR'));
+        return next(new AppError(`One or more files are too large. Maximum size is ${env.media.maxVideoUploadMb}MB each.`, 400, 'VALIDATION_ERROR'));
       }
       if (err instanceof multer.MulterError && err.code === 'LIMIT_UNEXPECTED_FILE') {
         return next(new AppError(`Too many files. Instagram allows up to ${MAX_CAROUSEL_ITEMS} items in a carousel.`, 400, 'VALIDATION_ERROR'));
@@ -120,15 +148,17 @@ const uploadSocialMedia = (fieldName = 'media') => (req, res, next) => {
       return next(new AppError(err.message, 400, 'VALIDATION_ERROR'));
     }
     try {
-      const imageFiles = (req.files || []).filter((f) => !f.mimetype.startsWith('video/'));
-      await Promise.all(imageFiles.map(assertRealImage));
+      // One at a time: each video check is a sandboxed subprocess, and a carousel of videos is not allowed anyway.
+      for (const file of req.files || []) await verifySocialFile(file);
     } catch (validationErr) {
       return next(validationErr);
     }
-    next();
+    return next();
   });
 };
 
 module.exports.uploadSocialMedia = uploadSocialMedia;
 module.exports.MAX_CAROUSEL_ITEMS = MAX_CAROUSEL_ITEMS;
-module.exports.isVideoMimeType = (mimetype) => mimetype.startsWith('video/');
+// Reads the VERIFIED type (set by uploadSocialMedia) and falls back to the mimetype only for files that did not come through it.
+module.exports.isVideoMimeType = (mimetype) => String(mimetype || '').startsWith('video/');
+module.exports.storedExtension = (file) => (file.verified && file.verified.ext) || (file.mimetype || '').split('/')[1] || 'bin';

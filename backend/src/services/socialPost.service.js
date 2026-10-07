@@ -6,7 +6,7 @@ const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { assertMembership } = require('./organizationAccess.service');
 const { runIdempotent } = require('./idempotency.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
-const { isVideoMimeType } = require('../middlewares/upload.middleware');
+const { isVideoMimeType, storedExtension } = require('../middlewares/upload.middleware');
 const storage = require('./storage');
 const env = require('../config/env');
 const AppError = require('../errors/AppError');
@@ -68,7 +68,7 @@ const uploadMediaFiles = async (files) => {
 
   const urls = [];
   for (const [i, file] of files.entries()) {
-    const ext = file.mimetype.split('/')[1] || 'bin';
+    const ext = storedExtension(file);
     const { url } = await storage.saveFile(file.buffer, {
       folder: 'social-posts',
       filename: `post-media-${randomFilenameToken()}-${i}.${ext}`,

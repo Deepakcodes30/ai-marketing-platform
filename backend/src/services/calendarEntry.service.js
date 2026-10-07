@@ -1,7 +1,7 @@
 const { CalendarEntry, ContentBatchItem, Hook, Caption, Creative, Video, Carousel } = require('../models');
 const { Op } = require('sequelize');
 const { assertMembership } = require('./organizationAccess.service');
-const { isVideoMimeType } = require('../middlewares/upload.middleware');
+const { isVideoMimeType, storedExtension } = require('../middlewares/upload.middleware');
 const storage = require('./storage');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
 const AppError = require('../errors/AppError');
@@ -15,7 +15,7 @@ const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 // of media reference.
 const uploadEntryMedia = async (organizationId, file) => {
   const isVideo = isVideoMimeType(file.mimetype);
-  const ext = file.mimetype.split('/')[1] || 'bin';
+  const ext = storedExtension(file);
   const { url } = await storage.saveFile(file.buffer, {
     folder: 'calendar-entries',
     filename: `manual-${randomFilenameToken()}.${ext}`,

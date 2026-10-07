@@ -60,6 +60,13 @@ module.exports = {
     maxOutputMb: Number(process.env.FFMPEG_MAX_OUTPUT_MB) || 2048,
     maxAudioUploadMb: Number(process.env.MAX_AUDIO_UPLOAD_MB) || 15,
     maxAudioSeconds: Number(process.env.MAX_AUDIO_SECONDS) || 10 * 60,
+    // Limits for uploaded social-media videos, checked with ffprobe (see videoValidation.service).
+    maxVideoUploadMb: Number(process.env.MAX_VIDEO_UPLOAD_MB) || 100,
+    maxVideoSeconds: Number(process.env.MAX_VIDEO_SECONDS) || 15 * 60,
+    maxVideoWidth: Number(process.env.MAX_VIDEO_WIDTH) || 4096,
+    maxVideoHeight: Number(process.env.MAX_VIDEO_HEIGHT) || 4096,
+    maxVideoPixels: Number(process.env.MAX_VIDEO_PIXELS) || 4096 * 2304, // roughly 4K UHD
+    maxVideoFps: Number(process.env.MAX_VIDEO_FPS) || 60,
   },
   nodeEnv: process.env.NODE_ENV || 'development',
   port: process.env.PORT || 5000,
