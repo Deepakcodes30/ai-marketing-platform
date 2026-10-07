@@ -194,5 +194,24 @@ describe('Google campaign type and what is created', () => {
     assert.match(c, /maximizeConversions/);
   });
   test('value focus uses Maximize Conversion Value', () => assert.match(JSON.stringify(ops({ draft: { biddingFocus: 'CONVERSION_VALUE' } }).find((x) => x.campaignOperation)), /maximizeConversionValue/));
+  const campaignOf = (o) => ops(o).find((x) => x.campaignOperation).campaignOperation.create;
+  const fue = (c) => (c.assetAutomationSettings || []).filter((a) => a.assetAutomationType === 'FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION');
+  test('the removed campaign-level URL expansion field is never sent', () => {
+    for (const urlExpansionOptOut of [true, false, undefined]) {
+      const c = campaignOf({ draft: { urlExpansionOptOut } });
+      assert.ok(!('urlExpansionOptOut' in c) && !('url_expansion_opt_out' in c));
+      assert.ok(!/urlExpansionOptOut|url_expansion_opt_out/i.test(JSON.stringify(ops({ draft: { urlExpansionOptOut } }))));
+    }
+  });
+  test('URL expansion is carried by the asset automation setting, stated exactly once', () => {
+    assert.deepEqual(fue(campaignOf({ draft: { urlExpansionOptOut: true } })).map((a) => a.assetAutomationStatus), ['OPTED_OUT']);
+    assert.deepEqual(fue(campaignOf({ draft: { urlExpansionOptOut: false } })).map((a) => a.assetAutomationStatus), ['OPTED_IN']);
+    assert.deepEqual(fue(campaignOf({ draft: {} })).map((a) => a.assetAutomationStatus), ['OPTED_OUT'], 'opted out unless the person allowed it');
+  });
+  test('a caller-supplied URL expansion setting is not duplicated', () => {
+    const supplied = [{ assetAutomationType: 'FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION', assetAutomationStatus: 'OPTED_IN' }];
+    const c = pmax.buildPerformanceMaxOperations({ ...{ customerId: '1' }, draft: { name: 'T', finalUrl: 'https://e.com', biddingFocus: 'CONVERSIONS', urlExpansionOptOut: true }, assetGroup: { name: 'AG', finalUrls: ['https://e.com'], headlines: [], longHeadlines: [], descriptions: [], businessName: 'B' }, budgetMicros: 1, startDate: '2030-01-01', endDate: '2030-02-01', locationPlan: { legacy: 'geoTargetConstants/2356' }, languageConstant: 'languageConstants/1000', images: { landscape: [], square: [], logos: [] }, assetAutomationSettings: supplied }).operations.find((x) => x.campaignOperation).campaignOperation.create;
+    assert.equal(fue(c).length, 1);
+  });
   test('no operation enables anything', () => assert.ok(!JSON.stringify(ops()).includes('"ENABLED"')));
 });

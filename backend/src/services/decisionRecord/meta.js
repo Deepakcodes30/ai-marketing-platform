@@ -63,7 +63,7 @@ const provenPatternUse = (dna, ads) => {
 };
 
 const buildMetaDecisionRecord = (input) => {
-  const { data, currency, draft, adSets, reasoning, allocation, inputs, learning, interests, retargeting, plan, assetCounts, hasPixel, minimums, scheduledDays, categoryRules } = input;
+  const { data, currency, draft, adSets, reasoning, allocation, inputs, learning, interests, retargeting, plan, assetCounts, hasPixel, minimums, scheduledDays, categoryRules, optimization } = input;
   const ads = adSets.flatMap((a) => a.ads);
   const assetCount = assetCounts.creatives + assetCounts.carousels + assetCounts.videos;
   const brainCharacters = inputs.brain.characters;
@@ -108,6 +108,7 @@ const buildMetaDecisionRecord = (input) => {
         label: OBJECTIVE_LABELS[draft.objective] || draft.objective,
         optimizesFor: `${adSets[0]?.optimizationGoal || ''} / ${adSets[0]?.billingEvent || ''}`.trim(),
         why: reasoning.objectiveWhy,
+        optimization: optimization ? { goal: optimization.optimizationGoal, reason: optimization.reason, factors: optimization.factors } : null,
       },
       audience: {
         adSets: adSets.map((a, i) => ({ name: a.name, facts: describeTargeting(a.targeting), recommendation: (input.audienceRecommendations || [])[i] || null })),

@@ -4,13 +4,19 @@ const axios = require('axios');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const create = ({ eligiblePages = null, latencyMs = 0 } = {}) => {
-  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages };
+// `firedEvents`: null means every pixel event has fired; an array lists the only events that have. `eventCheckFails` makes the event lookup itself error.
+const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, eventCheckFails = false } = {}) => {
+  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages, firedEvents, eventCheckFails };
   const origGet = axios.get;
   const origPost = axios.post;
 
   axios.get = async (url, opts = {}) => {
     state.gets.push({ url, params: opts.params });
+    if (url.endsWith('/event_last_fired_time')) {
+      if (state.eventCheckFails) { const err = new Error('Meta unavailable'); err.response = { data: { error: { message: 'Meta unavailable' } } }; throw err; }
+      const fired = state.firedEvents === null || state.firedEvents.includes(opts.params?.event);
+      return { data: { data: fired ? [{ event: opts.params?.event, last_fired_time: new Date().toISOString() }] : [] } };
+    }
     if (url.endsWith('/promote_pages')) return { data: { data: (state.eligiblePages || []).map((id) => ({ id })) } };
     const m = url.match(/\/([^/]+)\/(campaigns|adsets|ads|adcreatives)$/);
     if (m) {

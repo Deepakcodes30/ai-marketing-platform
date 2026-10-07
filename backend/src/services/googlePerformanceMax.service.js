@@ -324,6 +324,14 @@ const prepareAllImages = async ({ landscapeUrls, squareUrls, logoKey }, fetcher 
 // brandGuidelinesEnabled follows Google's default (on): the business name and
 // logo link to the CAMPAIGN (campaignAssetOperation, below). With it off
 // (GOOGLE_PMAX_BRAND_GUIDELINES=false) they link to the ASSET GROUP instead.
+// The list always carries the final-URL-expansion setting, derived from the draft's choice (opted out = OPTED_OUT). A caller-supplied entry wins.
+const FINAL_URL_EXPANSION = 'FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION';
+const withFinalUrlExpansion = (settings, optedOut) => {
+  const list = Array.isArray(settings) ? settings : [];
+  if (list.some((a) => a.assetAutomationType === FINAL_URL_EXPANSION)) return list;
+  return [...list, { assetAutomationType: FINAL_URL_EXPANSION, assetAutomationStatus: optedOut ? 'OPTED_OUT' : 'OPTED_IN' }];
+};
+
 const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMicros, startDate, endDate, locationPlan, languageConstant, images, bidding = null, brandGuidelines = brandGuidelinesEnabled() , videos = null, assetAutomationSettings = null}) => {
   const resource = (type, id) => `customers/${customerId}/${type}/${id}`;
   const BUDGET = resource('campaignBudgets', -1);
@@ -353,9 +361,10 @@ const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMi
         ...(bidding || (draft.biddingFocus === 'CONVERSION_VALUE' ? { maximizeConversionValue: {} } : { maximizeConversions: {} })),
         // How people are matched to the places - always sent explicitly, so what the draft shows is what runs.
         ...(locationPlan?.record ? { geoTargetTypeSetting: geoTargetTypeSetting(locationPlan.record) } : {}),
-        urlExpansionOptOut: draft.urlExpansionOptOut !== false,
+        // Campaign.url_expansion_opt_out no longer exists in the Google Ads API; final URL expansion is now the FINAL_URL_EXPANSION_TEXT_ASSET_AUTOMATION
+        // asset automation setting, so it is stated inside assetAutomationSettings and nothing is sent at campaign level.
         // Google's Performance Max defaults switch text, video and image automation ON. They are always stated, so nothing is left to a default.
-        ...(assetAutomationSettings ? { assetAutomationSettings } : {}),
+        assetAutomationSettings: withFinalUrlExpansion(assetAutomationSettings, draft.urlExpansionOptOut !== false),
         brandGuidelinesEnabled: brandGuidelines,
         containsEuPoliticalAdvertising: draft.containsEuPoliticalAdvertising ? 'CONTAINS_EU_POLITICAL_ADVERTISING' : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
         startDate,

@@ -17,6 +17,8 @@ const { runIdempotent } = require('./idempotency.service');
 const { ensureCreated } = require('./metaResumableCreate.service');
 const { countryNameToIsoCode } = require('../utils/countryIsoCode.util');
 const { hasEventFiredOnPixel } = require('./metaAds.service');
+const { chooseOptimization } = require('./metaStrategy');
+const { resolveConversionEvent } = require('./conversionEvent');
 const { HOOK_TYPES } = require('../validators/adCopy.validator');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
@@ -1304,7 +1306,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   // anything else the AI returned. Every ad set below uses this same
   // config; real Meta advertisers don't mix optimization strategies
   // within one campaign, and this app doesn't ask the AI to either.
-  const metaConfig = getMetaConfigForObjective(parsed.objective);
+  const baseConfig = getMetaConfigForObjective(parsed.objective);
 
   // Checked against the pre-approved menu only here (cheap, no real API
   // call yet) - genuinely confirming this event has fired on the chosen
@@ -1313,7 +1315,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   // present for any objective other than OUTCOME_LEADS (where it means
   // nothing), is simply discarded rather than stored.
   const leadEventType =
-    metaConfig.pixelEventType === 'LEAD' && Object.keys(LEAD_EVENT_OPTIONS).includes(parsed.leadEventType)
+    baseConfig.pixelEventType === 'LEAD' && Object.keys(LEAD_EVENT_OPTIONS).includes(parsed.leadEventType)
       ? parsed.leadEventType
       : null;
 
@@ -1331,6 +1333,29 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   // x number of scheduled days) - computed once here since every ad set
   // in the draft shares the same campaign-level endDate.
   const scheduledDays = Math.max(1, Math.ceil((new Date(data.endDate) - Date.now()) / (24 * 60 * 60 * 1000)));
+
+  // The strategy engine: the AI chose the business intent (the objective); this picks the strongest VALID optimization goal from facts that can be
+  // checked. Read-only Meta lookups only, so generating a draft still has no external side effects. Any lookup that fails leaves the safe default.
+  const strategyOrg = await Organization.findByPk(organizationId, { attributes: ['website'] });
+  let pageViewStatus = 'unknown';
+  if (parsed.objective === 'OUTCOME_TRAFFIC' && adAccount.primaryPixelId && strategyOrg?.website) {
+    try {
+      pageViewStatus = (await hasEventFiredOnPixel(adAccount.primaryPixelId, decrypt(adAccount.accessToken), 'PageView')) ? 'recording' : 'not_recording';
+    } catch (err) {
+      console.error('[campaignBuilder] could not check the Pixel for page views, keeping link clicks:', err.message);
+    }
+  }
+  const dailyPerAdSet = Math.min(...allocation.amounts.map((a) => (data.budgetType === 'LIFETIME' ? Number(a) / scheduledDays : Number(a))));
+  const optimization = chooseOptimization({
+    objective: parsed.objective,
+    hasPixel: Boolean(adAccount.primaryPixelId),
+    website: strategyOrg?.website || null,
+    pageViewStatus,
+    goalText: data.goalDescription,
+    dailyBudgetPerAdSetMinor: Number.isFinite(dailyPerAdSet) ? Math.round(dailyPerAdSet * 100) : null,
+    minDailyBudgetMinor: minimumBudgets ? minimumForBillingEvent(minimumBudgets, 'IMPRESSIONS') : null,
+  });
+  const metaConfig = { ...baseConfig, optimizationGoal: optimization.optimizationGoal, billingEvent: optimization.billingEvent };
 
   for (const [adSetIndex, adSet] of parsed.adSets.entries()) {
     const adSetAmount = allocation.amounts[adSetIndex];
@@ -1526,6 +1551,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
       plan,
       assetCounts: { creatives: creatives.length, carousels: carousels.length, videos: videos.length },
       hasPixel: Boolean(adAccount.primaryPixelId),
+      optimization,
       minimums: minimumBudgets ? { perDay: minimumForBillingEvent(minimumBudgets, metaConfig.billingEvent) } : null,
       scheduledDays,
       categoryRules,
@@ -1934,6 +1960,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   // Google Ads geo-targeting, so it isn't guessed or defaulted separately.
   // Pre-flight: everything that can be known WITHOUT calling Meta is checked before the first write, so a campaign that can't succeed never leaves a half-built campaign behind.
   // (Before this, the pixel and objective/optimization checks ran inside the ad set loop - after the campaign already existed on Meta.)
+  let conversionEvent = null;
   {
     const preConfig = getMetaConfigForObjective(draft.objective);
     if (preConfig.needsPixel && !account.primaryPixelId) {
@@ -1943,12 +1970,25 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
         'VALIDATION_ERROR'
       );
     }
+    // Conversion tracking is a hard prerequisite for Leads and Sales. The event must be PROVEN to fire on this Pixel; if Meta cannot be asked, approval
+    // is blocked (fail closed), before anything is written to Meta.
+    if (preConfig.needsPixel) {
+      conversionEvent = await resolveConversionEvent({
+        objective: draft.objective,
+        defaultEvent: preConfig.pixelEventType,
+        recommended: draft.leadEventType,
+        pixelId: account.primaryPixelId,
+        accessToken,
+        check: hasEventFiredOnPixel,
+      });
+      if (conversionEvent.fellBack) console.error(`[campaignBuilder] recommended lead event "${conversionEvent.requested}" has never fired on pixel ${account.primaryPixelId}; using ${conversionEvent.eventType}`);
+    }
     for (const adSet of draft.adSets) {
       validateMetaCampaignConfig(
         draft.objective,
         adSet.optimizationGoal,
         adSet.billingEvent,
-        preConfig.needsPixel ? { pixel_id: account.primaryPixelId, custom_event_type: preConfig.pixelEventType } : { page_id: page.platformAccountId }
+        preConfig.needsPixel ? { pixel_id: account.primaryPixelId, custom_event_type: conversionEvent.eventType } : { page_id: page.platformAccountId }
       );
     }
   }
@@ -2170,40 +2210,8 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
           );
         }
 
-        // The specific event this ad set should actually optimize toward.
-        // SALES is unambiguous at PURCHASE. LEADS uses whatever the AI
-        // recommended at generation time (draft.leadEventType), already
-        // checked then against the pre-approved menu - but re-checked
-        // here, live, against this exact pixel's real fire history: even
-        // the right pixel can genuinely never have recorded a given event
-        // (a common real gap - a business's booking page never got that
-        // event's tracking code added), which would leave the campaign
-        // optimizing toward something that simply never happens. A
-        // recommendation that hasn't actually fired falls back to LEAD,
-        // the one event almost every real lead-generation setup has;
-        // if the check itself fails (a transient API error, a permissions
-        // gap), this doesn't block approval - it's a real-world
-        // data-quality signal this app can warn about, not something it
-        // can fix on the advertiser's behalf, so it fails open rather
-        // than blocking an otherwise-valid campaign.
-        let eventType = metaConfig.pixelEventType;
-        if (eventType === 'LEAD' && draft.leadEventType && draft.leadEventType !== 'LEAD') {
-          try {
-            const recommendedFired = await hasEventFiredOnPixel(account.primaryPixelId, accessToken, draft.leadEventType);
-            if (recommendedFired) {
-              eventType = draft.leadEventType;
-            } else {
-              console.error(
-                `[campaignBuilder] recommended lead event "${draft.leadEventType}" has never fired on pixel ${account.primaryPixelId}, falling back to LEAD`
-              );
-            }
-          } catch (err) {
-            console.error('[campaignBuilder] live pixel event check failed, proceeding with the recommended event unverified:', err.message);
-            eventType = draft.leadEventType;
-          }
-        }
-
-        promotedObject = { pixel_id: account.primaryPixelId, custom_event_type: eventType };
+        // The event was resolved and proven to fire during the pre-flight checks above (fail closed), before anything was written to Meta.
+        promotedObject = { pixel_id: account.primaryPixelId, custom_event_type: conversionEvent.eventType };
       }
 
       // The hard backstop, immediately before the real network call: even
@@ -2212,7 +2220,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       // about to be sent are genuinely within Meta's documented rules -
       // catching a bug in that picker here, not as a Meta API error after
       // the fact.
-      validateMetaCampaignConfig(draft.objective, metaConfig.optimizationGoal, metaConfig.billingEvent, promotedObject);
+      validateMetaCampaignConfig(draft.objective, adSet.optimizationGoal, adSet.billingEvent, promotedObject);
 
       // The same backstop for Special Ad Category targeting: generateDraft
       // and updateAdSet both already sanitize, but re-sanitizing here,
