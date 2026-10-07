@@ -14,6 +14,7 @@ const {
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { runIdempotent } = require('./idempotency.service');
+const { ensureCreated } = require('./metaResumableCreate.service');
 const { countryNameToIsoCode } = require('../utils/countryIsoCode.util');
 const { hasEventFiredOnPixel } = require('./metaAds.service');
 const { HOOK_TYPES } = require('../validators/adCopy.validator');
@@ -1660,12 +1661,28 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   // instance to write through.
   const draft = await CampaignDraft.findOne({ where: { id: draftId, organizationId }, ...withFullDraft });
   if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
-  if (draft.status !== 'draft') {
+  // A draft that failed partway can be approved again: it resumes from the next missing Meta object instead of starting over (see metaResumableCreate).
+  if (draft.status !== 'draft' && draft.status !== 'failed') {
     throw new AppError('This campaign has already been processed.', 400, 'VALIDATION_ERROR');
   }
 
   const account = await MetaAdAccount.unscoped().findByPk(draft.adAccountId);
   const accessToken = decrypt(account.accessToken);
+
+  // Looks an object up on Meta by exact name under its parent - used only to adopt something an earlier, interrupted attempt already created.
+  const listOnMeta = async (path, name, { filterByName = true } = {}) => {
+    const out = [];
+    let res = await axios.get(`${MARKETING_BASE}/${path}`, {
+      params: { fields: 'id,name,created_time', limit: 100, access_token: accessToken, ...(filterByName ? { filtering: JSON.stringify([{ field: 'name', operator: 'EQUAL', value: name }]) } : {}) },
+    });
+    for (let page = 1; ; page += 1) {
+      out.push(...(res.data.data || []));
+      const next = res.data.paging?.next;
+      if (!next || page >= 10) break;
+      res = await axios.get(next);
+    }
+    return out.filter((o) => o.name === name);
+  };
 
   // The explicitly selected, already-validated Page from generation time -
   // never "whichever connected Page happens to be found first," which was
@@ -1837,6 +1854,13 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     // 1. Campaign - PAUSED
     const isCbo = draft.budgetStrategy === 'CBO';
     const isLifetime = draft.budgetType === 'LIFETIME';
+    const { id: metaCampaignId } = await ensureCreated({
+      row: draft,
+      idField: 'metaCampaignId',
+      startedField: 'metaCreateStartedAt',
+      label: `the campaign "${draft.name}"`,
+      lookup: () => listOnMeta(`${account.metaAdAccountId}/campaigns`, draft.name),
+      create: async () => {
     const campaignResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/campaigns`, null, {
       params: {
         name: draft.name,
@@ -1865,8 +1889,9 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
         access_token: accessToken,
       },
     });
-    const metaCampaignId = campaignResponse.data.id;
-    await draft.update({ metaCampaignId });
+    return campaignResponse.data.id;
+      },
+    });
 
     // Computed once for the whole campaign, not per ad set - one
     // objective, one deterministic Meta configuration, shared by every
@@ -2007,6 +2032,13 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       // the only cost of being wrong here is the one that matters.
       const finalTargeting = applyPlacementTargeting(sanitizeTargetingForSpecialAdCategory(adSet.targeting, draft.specialAdCategory), adSet.placement);
 
+      const { id: metaAdSetId } = await ensureCreated({
+        row: adSet,
+        idField: 'metaAdSetId',
+        startedField: 'metaCreateStartedAt',
+        label: `the ad set "${adSet.name}"`,
+        lookup: () => listOnMeta(`${metaCampaignId}/adsets`, adSet.name),
+        create: async () => {
       const adSetResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adsets`, null, {
         params: {
           name: adSet.name,
@@ -2044,10 +2076,13 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
           access_token: accessToken,
         },
       });
-      const metaAdSetId = adSetResponse.data.id;
-      await adSet.update({ metaAdSetId, targeting: adSet.targeting });
+      return adSetResponse.data.id;
+        },
+      });
+      await adSet.update({ targeting: adSet.targeting });
 
       for (const ad of adSet.ads) {
+        if (ad.metaAdId) continue; // already fully created by an earlier attempt
         const storyFields = await buildCreativeStoryFields(organizationId, ad.creativeSourceType, ad.creativeSourceId, {
           website: organization.website,
           headline: ad.headline,
@@ -2084,6 +2119,13 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
           access_token: accessToken,
         });
 
+        const { id: metaCreativeId } = await ensureCreated({
+          row: ad,
+          idField: 'metaCreativeId',
+          startedField: 'metaCreativeStartedAt',
+          label: `the creative for ad "${ad.name}"`,
+          lookup: () => listOnMeta(`${account.metaAdAccountId}/adcreatives`, `${ad.name} - creative`, { filterByName: false }),
+          create: async () => {
         let creativeResponse;
         try {
           creativeResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adcreatives`, null, {
@@ -2106,9 +2148,18 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
           });
         }
 
-        const metaCreativeId = creativeResponse.data.id;
+        return creativeResponse.data.id;
+          },
+        });
 
         // 4. Ad - PAUSED
+        await ensureCreated({
+          row: ad,
+          idField: 'metaAdId',
+          startedField: 'metaAdStartedAt',
+          label: `the ad "${ad.name}"`,
+          lookup: () => listOnMeta(`${metaAdSetId}/ads`, ad.name),
+          create: async () => {
         const adResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/ads`, null, {
           params: {
             name: ad.name,
@@ -2118,7 +2169,9 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
             access_token: accessToken,
           },
         });
-        await ad.update({ metaCreativeId, metaAdId: adResponse.data.id });
+        return adResponse.data.id;
+          },
+        });
       }
     }
 
@@ -2131,8 +2184,10 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     // set failed) keeps its real Meta ID on the relevant row - nothing is
     // silently lost, so the person can see exactly how far it got and
     // fix it manually in Meta Ads Manager if needed.
+    // These two are the resume guard speaking, not a failure: another attempt may still be running, or Meta needs a person to look. Say so as it is, and leave the draft's state alone.
+    if (err.code === 'OPERATION_IN_PROGRESS' || err.code === 'AMBIGUOUS_EXISTING_OBJECT') throw err;
     await draft.update({ status: 'failed', errorMessage: message });
-    throw new AppError(`Campaign creation failed partway through: ${message}. Check Meta Ads Manager for what was created.`, 502, 'CAMPAIGN_CREATE_ERROR');
+    throw new AppError(`Campaign creation failed partway through: ${message}. What was already created on Meta is kept and will not be created again - approve this draft again to continue from where it stopped.`, 502, 'CAMPAIGN_CREATE_ERROR');
   }
 };
 

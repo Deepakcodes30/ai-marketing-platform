@@ -422,7 +422,20 @@ function DraftCard({ draft, organizationId }) {
         </span>
       </div>
 
-      {draft.status === 'failed' && <FormError message={draft.errorMessage} />}
+      {draft.status === 'failed' && (
+        <div className="mt-2">
+          <FormError message={draft.errorMessage} />
+          <p className="mt-2 text-sm text-gray-600">
+            {draft.metaCampaignId
+              ? 'Part of this campaign was already created on Meta. Trying again continues from where it stopped - what exists is kept, and nothing is created twice.'
+              : 'Nothing was created on Meta before it failed. Trying again starts the creation again.'}
+          </p>
+          <FormError message={approveError?.data?.message} />
+          <Button type="button" isLoading={approving} onClick={() => approve({ organizationId, draftId: draft.id })} className="mt-2 text-sm">
+            Try again
+          </Button>
+        </div>
+      )}
       {draft.status === 'created' && (
         <Notice message={`Real Meta campaign ID: ${draft.metaCampaignId} — created PAUSED. Activate it directly in Meta Ads Manager when you're ready to spend.`} />
       )}

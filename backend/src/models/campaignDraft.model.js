@@ -32,6 +32,7 @@ module.exports = (sequelize, DataTypes) => {
       approvedByUserId: { type: DataTypes.INTEGER, allowNull: true, field: 'approved_by_user_id' },
       approvedAt: { type: DataTypes.DATE, allowNull: true, field: 'approved_at' },
       metaCampaignId: { type: DataTypes.STRING, allowNull: true, field: 'meta_campaign_id' },
+      metaCreateStartedAt: { type: DataTypes.DATE, allowNull: true, field: 'meta_create_started_at' },
       errorMessage: { type: DataTypes.TEXT, allowNull: true, field: 'error_message' },
     },
     { tableName: 'campaign_drafts', underscored: true, timestamps: true }

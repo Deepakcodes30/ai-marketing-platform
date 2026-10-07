@@ -13,6 +13,8 @@ module.exports = (sequelize, DataTypes) => {
       creativeSourceId: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_source_id' },
       metaCreativeId: { type: DataTypes.STRING, allowNull: true, field: 'meta_creative_id' },
       metaAdId: { type: DataTypes.STRING, allowNull: true, field: 'meta_ad_id' },
+      metaCreativeStartedAt: { type: DataTypes.DATE, allowNull: true, field: 'meta_creative_started_at' },
+      metaAdStartedAt: { type: DataTypes.DATE, allowNull: true, field: 'meta_ad_started_at' },
       testBatchId: { type: DataTypes.STRING, allowNull: true, field: 'test_batch_id' },
       hookType: { type: DataTypes.STRING, allowNull: true, field: 'hook_type' },
       // Strategy-declared at generation, from controlled vocabularies (see
