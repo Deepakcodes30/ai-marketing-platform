@@ -1,4 +1,5 @@
 const { generateWeeklyReportsForAll } = require('./weeklyReport.service');
+const { startScheduler } = require('./schedulerRunner.service');
 
 const POLL_INTERVAL_MS = 24 * 60 * 60 * 1000; // once a day - report generation itself only creates a report for orgs whose last one is 7+ days old, so a daily check is enough granularity without needing exact weekly timing.
 
@@ -15,7 +16,7 @@ const runWeeklyReportCheck = async () => {
 
 const startWeeklyReportScheduler = () => {
   console.log(`[weeklyReport.scheduler] starting daily due-report check (every ${POLL_INTERVAL_MS / 1000 / 60 / 60}h)`);
-  setInterval(runWeeklyReportCheck, POLL_INTERVAL_MS);
+  return startScheduler({ name: 'weeklyReport.check', intervalMs: POLL_INTERVAL_MS, run: runWeeklyReportCheck });
 };
 
 module.exports = { startWeeklyReportScheduler, runWeeklyReportCheck };

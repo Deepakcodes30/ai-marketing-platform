@@ -2,6 +2,7 @@ const { Op } = require('sequelize');
 const { GoogleAdAccount, MetaAdAccount, MarketingLearning, OrganizationMember } = require('../models');
 const learning = require('./learning.service');
 const outcomes = require('./actionOutcome.service');
+const { startScheduler } = require('./schedulerRunner.service');
 
 const POLL_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily: the ledger itself only counts one observation per 30 days, and assessments only change as conversions mature
 let running = false;
@@ -19,12 +20,13 @@ const organizationsToRefresh = async () => {
   return [...new Set([...google, ...meta, ...existing].map((r) => r.organizationId))];
 };
 
-const runLearningRefresh = async () => {
+const runLearningRefresh = async (ctx) => {
   if (running) return { skipped: true };
   running = true;
   const summary = { organizations: 0, failed: 0 };
   try {
     for (const organizationId of await organizationsToRefresh()) {
+      ctx?.assertHeld();
       try {
         const userId = await ownerOf(organizationId);
         if (!userId) continue;
@@ -48,7 +50,7 @@ const runLearningRefresh = async () => {
 
 const startLearningScheduler = () => {
   console.log(`[learning.scheduler] starting learning-ledger refresh (every ${POLL_INTERVAL_MS / 1000 / 60 / 60}h)`);
-  setInterval(runLearningRefresh, POLL_INTERVAL_MS);
+  return startScheduler({ name: 'learning.refresh', intervalMs: POLL_INTERVAL_MS, run: runLearningRefresh });
 };
 
 module.exports = { startLearningScheduler, runLearningRefresh, organizationsToRefresh };

@@ -1,4 +1,5 @@
 const { syncAllAccounts } = require('./inbox.service');
+const { startScheduler } = require('./schedulerRunner.service');
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes - inbox items are less time-critical than scheduled posts
 
@@ -16,7 +17,7 @@ const runSync = async () => {
 // single-instance scale, not a real job queue.
 const startInboxScheduler = () => {
   console.log(`[inbox.scheduler] starting inbox sync poller (every ${POLL_INTERVAL_MS / 1000}s)`);
-  setInterval(runSync, POLL_INTERVAL_MS);
+  return startScheduler({ name: 'inbox.sync', intervalMs: POLL_INTERVAL_MS, run: runSync });
 };
 
 module.exports = { startInboxScheduler, runSync };

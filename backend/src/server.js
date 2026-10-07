@@ -1,13 +1,8 @@
 const app = require('./app');
 const env = require('./config/env');
 const { sequelize } = require('./models');
-const { startAutoPublishScheduler } = require('./services/socialPost.scheduler');
-const { startInboxScheduler } = require('./services/inbox.scheduler');
-const { startSocialGrowthScheduler } = require('./services/socialGrowth.scheduler');
-const { startMetaAdsScheduler } = require('./services/metaAds.scheduler');
-const { startWeeklyReportScheduler } = require('./services/weeklyReport.scheduler');
-const { startGoogleAdsScheduler } = require('./services/googleAds.scheduler');
-const { startLearningScheduler } = require('./services/learning.scheduler');
+const { startAllSchedulers } = require('./services/schedulers');
+const { shutdown: shutdownSchedulers } = require('./services/schedulerRunner.service');
 const { describeSandbox } = require('./services/mediaSandbox.service');
 
 const start = async () => {
@@ -21,17 +16,22 @@ const start = async () => {
       console.log(`Google Ads API: ${env.google.adsApiVersion}${env.google.adsDeveloperToken ? ' (developer-token header configured - optional since 2026-09-09)' : ''}`);
     });
 
-    startAutoPublishScheduler();
-    startInboxScheduler();
-    startSocialGrowthScheduler();
-    startMetaAdsScheduler();
-    startWeeklyReportScheduler();
-    startGoogleAdsScheduler();
-    startLearningScheduler();
+    // Background jobs run here unless a dedicated worker does (RUN_SCHEDULERS=false). Either way each job is guarded by a database lease, so running them in
+    // several processes at once is safe - they take turns rather than duplicating the work.
+    if (env.runSchedulers) startAllSchedulers();
+    else console.log('Background jobs are disabled in this process (RUN_SCHEDULERS=false); a worker process must run them.');
   } catch (err) {
     console.error('Unable to start server:', err);
     process.exit(1);
   }
 };
+
+const stop = async (signal) => {
+  console.log(`${signal} received - letting running background jobs finish, then exiting`);
+  await shutdownSchedulers();
+  process.exit(0);
+};
+process.on('SIGTERM', () => stop('SIGTERM'));
+process.on('SIGINT', () => stop('SIGINT'));
 
 start();

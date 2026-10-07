@@ -1,4 +1,5 @@
 const { captureSnapshotsForAllAccounts } = require('./socialGrowth.service');
+const { startScheduler } = require('./schedulerRunner.service');
 
 const CHECK_INTERVAL_MS = 60 * 60 * 1000; // check hourly, but hasSnapshotToday means only one real capture per account per day
 
@@ -18,8 +19,8 @@ const runCapture = async () => {
 // interval itself.
 const startSocialGrowthScheduler = () => {
   console.log(`[socialGrowth.scheduler] starting follower snapshot poller (checks every ${CHECK_INTERVAL_MS / 1000 / 60}min, captures once per account per day)`);
-  runCapture(); // capture on startup too, so a fresh connection doesn't wait up to an hour for its first snapshot
-  setInterval(runCapture, CHECK_INTERVAL_MS);
+  // also on startup (one process wins the lease), so a fresh connection doesn't wait up to an hour for its first snapshot
+  return startScheduler({ name: 'socialGrowth.snapshots', intervalMs: CHECK_INTERVAL_MS, run: runCapture, runOnStart: true });
 };
 
 module.exports = { startSocialGrowthScheduler, runCapture };

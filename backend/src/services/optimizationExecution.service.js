@@ -386,7 +386,7 @@ const rejectAction = async (organizationId, userId, actionId) => {
 // System-level - no user context, for the scheduler to process every
 // active anomaly with a recommendation across the entire system,
 // regardless of platform.
-const processAllForAutomation = async () => {
+const processAllForAutomation = async ({ assertHeld } = {}) => {
   const anomalies = await CampaignAnomaly.findAll({
     where: { status: 'active' },
     include: [
@@ -397,10 +397,13 @@ const processAllForAutomation = async () => {
   let processed = 0;
   for (const anomaly of anomalies) {
     if (!anomaly.recommendationText) continue;
+    // Fencing: if this process lost its scheduler lease (it was paused, or the database was unreachable) another process is now responsible. Stop before touching a campaign.
+    if (assertHeld) assertHeld();
     try {
       const action = await processRecommendationForAutomation(anomaly);
       if (action) processed++;
     } catch (err) {
+      if (err.code === 'LEASE_LOST') throw err;
       console.error(`[optimization] processing failed for anomaly ${anomaly.id}:`, err.message);
     }
   }

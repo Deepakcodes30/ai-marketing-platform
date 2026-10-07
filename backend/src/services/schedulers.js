@@ -1,0 +1,20 @@
+// Every background job, started from one place - so the API process and the dedicated worker start exactly the same set.
+const { startAutoPublishScheduler } = require('./socialPost.scheduler');
+const { startInboxScheduler } = require('./inbox.scheduler');
+const { startSocialGrowthScheduler } = require('./socialGrowth.scheduler');
+const { startMetaAdsScheduler } = require('./metaAds.scheduler');
+const { startWeeklyReportScheduler } = require('./weeklyReport.scheduler');
+const { startGoogleAdsScheduler } = require('./googleAds.scheduler');
+const { startLearningScheduler } = require('./learning.scheduler');
+
+const startAllSchedulers = () => {
+  startAutoPublishScheduler();
+  startInboxScheduler();
+  startSocialGrowthScheduler();
+  startMetaAdsScheduler();
+  startWeeklyReportScheduler();
+  startGoogleAdsScheduler();
+  startLearningScheduler();
+};
+
+module.exports = { startAllSchedulers };

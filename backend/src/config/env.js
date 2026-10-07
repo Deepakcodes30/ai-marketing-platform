@@ -38,6 +38,9 @@ const parseTrustProxy = (raw) => {
 
 module.exports = {
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+  // Whether THIS process runs the background jobs (auto-publishing, syncs, optimization, reports). Default true, so a single server works unchanged. With several API
+  // instances, set false on them and run src/worker.js - or leave it true everywhere: the jobs are lease-guarded and will not duplicate.
+  runSchedulers: process.env.RUN_SCHEDULERS !== 'false',
   // "mysql" (default) shares rate-limit counters across every instance of
   // the app and survives restarts, using the database already in place;
   // "memory" is per-process and only sensible for local development.
