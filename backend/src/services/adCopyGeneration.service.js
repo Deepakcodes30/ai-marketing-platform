@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const { Product, Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
-const { getLatestDnaContext } = require('./creativeDna.service');
+const { getGuidanceText } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
@@ -36,7 +36,7 @@ const generateAdCopy = async (organizationId, userId, { topic, productName, hook
   // caller can still pass its own additionalContext for something
   // call-specific, but never has to remember to wire in the learning
   // loop separately the way earlier callers had to be patched to do.
-  const dnaContext = additionalContext !== undefined ? additionalContext : await getLatestDnaContext(organizationId).catch(() => null);
+  const dnaContext = additionalContext !== undefined ? additionalContext : await getGuidanceText(organizationId, 'meta').catch(() => null);
 
   let hookText = null;
   if (hookId) {

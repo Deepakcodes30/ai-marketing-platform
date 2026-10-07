@@ -20,6 +20,7 @@ const { HOOK_TYPES } = require('../validators/adCopy.validator');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { getLatestDnaContext } = require('./creativeDna.service');
+const learningLoop = require('./learning.service');
 const { generateCreative } = require('./creativeGeneration.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
@@ -1048,7 +1049,7 @@ const generateCreativesForCampaign = async (organizationId, userId, { goalDescri
   }
   return completed;
 };
-const generateDraft = async (organizationId, userId, data) => {
+const generateDraftCore = async (organizationId, userId, data, learning = null) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   // Defense-in-depth beyond the route's own Joi validation - the same
@@ -1106,7 +1107,8 @@ const generateDraft = async (organizationId, userId, data) => {
     Carousel.findAll({ where: { organizationId, status: 'completed' }, limit: 15, order: [['createdAt', 'DESC']] }),
     Video.findAll({ where: { organizationId, status: 'completed' }, limit: 15, order: [['createdAt', 'DESC']] }),
     buildContext(organizationId),
-    getLatestDnaContext(organizationId).catch(() => null),
+    // the ledger's guidance already includes what the Creative DNA report found; the report on its own is only the fallback
+    learning?.text ? Promise.resolve(learning.text) : getLatestDnaContext(organizationId).catch(() => null),
   ]);
 
   // Real, valid Meta interest options for this specific campaign goal -
@@ -2159,6 +2161,19 @@ const listAvailableCreatives = async (organizationId, userId) => {
 const approveDraft = async (organizationId, userId, draftId) => {
   await assertMembership(organizationId, userId, ['owner']);
   return runIdempotent(`meta-campaign-approve-${organizationId}-${draftId}`, () => approveDraftInternal(organizationId, userId, draftId));
+};
+
+// The campaign is built with what this business's OWN past campaigns have shown - what worked AND what failed - and it records exactly which learnings it was given, so its
+// result can later be measured against them. A learning that is unproven is only ever offered as "worth testing", and nothing here is ever described to the AI as proven.
+const generateDraft = async (organizationId, userId, data) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const learning = await learningLoop.getLearningContext(organizationId, 'meta').catch((err) => {
+    console.error('[metaBuilder] could not read the learning ledger:', err.message);
+    return { text: null, selections: [] };
+  });
+  const draft = await generateDraftCore(organizationId, userId, data, learning);
+  await learningLoop.recordApplications({ organizationId, platform: 'meta', targetType: 'meta_campaign_draft', targetId: draft.id, selections: learning.selections }).catch((err) => console.error('[metaBuilder] could not record the learnings used:', err.message));
+  return draft;
 };
 
 module.exports = {

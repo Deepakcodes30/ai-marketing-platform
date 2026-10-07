@@ -2,6 +2,7 @@ const catchAsync = require('../utils/catchAsync.util');
 const { success } = require('../utils/apiResponse.util');
 const optimizationService = require('../services/optimization.service');
 const executionService = require('../services/optimizationExecution.service');
+const outcomeService = require('../services/actionOutcome.service');
 
 const getSettings = catchAsync(async (req, res) => {
   const settings = await optimizationService.getSettings(req.params.organizationId, req.user.id);
@@ -33,4 +34,7 @@ const rejectAction = catchAsync(async (req, res) => {
   return success(res, { action });
 });
 
-module.exports = { getSettings, updateSetting, listActions, approveAndExecute, rejectAction };
+const listOutcomes = catchAsync(async (req, res) => success(res, await outcomeService.listOutcomes(req.params.organizationId, req.user.id)));
+const measureOutcomes = catchAsync(async (req, res) => success(res, await outcomeService.measureOutcomes(req.params.organizationId, req.user.id)));
+
+module.exports = { getSettings, updateSetting, listActions, approveAndExecute, rejectAction, listOutcomes, measureOutcomes };

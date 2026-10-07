@@ -7,6 +7,7 @@ const { startSocialGrowthScheduler } = require('./services/socialGrowth.schedule
 const { startMetaAdsScheduler } = require('./services/metaAds.scheduler');
 const { startWeeklyReportScheduler } = require('./services/weeklyReport.scheduler');
 const { startGoogleAdsScheduler } = require('./services/googleAds.scheduler');
+const { startLearningScheduler } = require('./services/learning.scheduler');
 const { describeSandbox } = require('./services/mediaSandbox.service');
 
 const start = async () => {
@@ -26,6 +27,7 @@ const start = async () => {
     startMetaAdsScheduler();
     startWeeklyReportScheduler();
     startGoogleAdsScheduler();
+    startLearningScheduler();
   } catch (err) {
     console.error('Unable to start server:', err);
     process.exit(1);

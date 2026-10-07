@@ -4,7 +4,7 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { listPersonas } = require('./persona.service');
 const { listGoals } = require('./marketingGoal.service');
 const { listStrategies } = require('./marketingStrategy.service');
-const { getLatestDnaContext } = require('./creativeDna.service');
+const { getGuidanceText } = require('./learning.service');
 const { listHooks } = require('./hook.service');
 const { listPillars } = require('./contentPillar.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -66,7 +66,7 @@ const generatePlan = async (organizationId, userId, data) => {
     listHooks(organizationId, userId).catch(() => []),
     listPillars(organizationId, userId).catch(() => []),
     listStrategies(organizationId, userId).catch(() => []),
-    getLatestDnaContext(organizationId).catch(() => null),
+    getGuidanceText(organizationId, 'meta').catch(() => null),
   ]);
 
   const promptParts = [

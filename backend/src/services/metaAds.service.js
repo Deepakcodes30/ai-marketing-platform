@@ -21,6 +21,7 @@ const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 // Marketing API calls use their own, separately-configured version - see
 // the comment in config/env.js on why this is distinct from the Graph API
 // version used by Steps 26-29.
+const { syncDailyInsights } = require('./metaDailySync.service');
 const MARKETING_BASE = `https://graph.facebook.com/${env.meta.marketingApiVersion}`;
 const OAUTH_BASE = `https://www.facebook.com/${env.meta.marketingApiVersion}/dialog/oauth`;
 const TOKEN_BASE = `https://graph.facebook.com/${env.meta.marketingApiVersion}/oauth/access_token`;
@@ -400,6 +401,9 @@ const syncAdAccount = async (account) => {
     });
     await audience.update({ name: a.name, subtype: a.subtype, approximateCount: a.approximate_count || null });
   }
+
+  // day-by-day results, for measuring campaigns and actions fairly (non-fatal, own throttle)
+  await syncDailyInsights(account, accessToken);
 
   await account.update({ lastSyncedAt: new Date() });
   return campaignCount;

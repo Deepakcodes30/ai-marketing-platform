@@ -52,6 +52,8 @@ db.MetaAdCreative = require('./metaAdCreative.model')(sequelize, DataTypes);
 db.MetaAd = require('./metaAd.model')(sequelize, DataTypes);
 db.MetaAudience = require('./metaAudience.model')(sequelize, DataTypes);
 db.MetaCampaignInsight = require('./metaCampaignInsight.model')(sequelize, DataTypes);
+db.ActionOutcome = require('./actionOutcome.model')(sequelize, DataTypes);
+db.MetaCampaignDailyInsight = require('./metaCampaignDailyInsight.model')(sequelize, DataTypes);
 db.CampaignPlan = require('./campaignPlan.model')(sequelize, DataTypes);
 db.CampaignDraft = require('./campaignDraft.model')(sequelize, DataTypes);
 db.CampaignDraftAdSet = require('./campaignDraftAdSet.model')(sequelize, DataTypes);
@@ -73,6 +75,9 @@ db.GoogleAssetPerformance = require('./googleAssetPerformance.model')(sequelize,
 db.GoogleSearchTerm = require('./googleSearchTerm.model')(sequelize, DataTypes);
 db.GoogleLandingPagePerformance = require('./googleLandingPagePerformance.model')(sequelize, DataTypes);
 db.GoogleSearchTermProposal = require('./googleSearchTermProposal.model')(sequelize, DataTypes);
+db.MarketingLearning = require('./marketingLearning.model')(sequelize, DataTypes);
+db.LearningApplication = require('./learningApplication.model')(sequelize, DataTypes);
+db.CampaignAssessment = require('./campaignAssessment.model')(sequelize, DataTypes);
 db.GoogleAdInsight = require('./googleAdInsight.model')(sequelize, DataTypes);
 db.GoogleAdAnalysis = require('./googleAdAnalysis.model')(sequelize, DataTypes);
 db.GoogleAdDnaReport = require('./googleAdDnaReport.model')(sequelize, DataTypes);
@@ -270,6 +275,8 @@ db.GoogleSearchTerm.belongsTo(db.GoogleCampaign, { foreignKey: 'googleCampaignRe
 db.GoogleLandingPagePerformance.belongsTo(db.GoogleAdGroup, { foreignKey: 'googleAdGroupRef', as: 'adGroup' });
 db.GoogleSearchTermProposal.belongsTo(db.GoogleAdGroup, { foreignKey: 'googleAdGroupRef', as: 'adGroup' });
 db.GoogleSearchTermProposal.belongsTo(db.GoogleCampaign, { foreignKey: 'googleCampaignRef', as: 'campaign' });
+db.MarketingLearning.hasMany(db.LearningApplication, { foreignKey: 'learningId', as: 'applications' });
+db.LearningApplication.belongsTo(db.MarketingLearning, { foreignKey: 'learningId', as: 'learning' });
 db.GoogleAd.belongsTo(db.GoogleAdGroup, { foreignKey: 'adGroupId', as: 'adGroup' });
 
 db.GoogleCampaign.hasMany(db.GoogleAdInsight, { foreignKey: 'campaignId', as: 'insights' });
@@ -307,6 +314,10 @@ db.MetaAudience.belongsTo(db.MetaAdAccount, { foreignKey: 'adAccountId', as: 'ad
 
 db.MetaCampaign.hasMany(db.MetaCampaignInsight, { foreignKey: 'campaignId', as: 'insights' });
 db.MetaCampaignInsight.belongsTo(db.MetaCampaign, { foreignKey: 'campaignId', as: 'campaign' });
+db.OptimizationAction.hasOne(db.ActionOutcome, { foreignKey: 'actionId', as: 'outcome' });
+db.ActionOutcome.belongsTo(db.OptimizationAction, { foreignKey: 'actionId', as: 'action' });
+db.MetaCampaign.hasMany(db.MetaCampaignDailyInsight, { foreignKey: 'campaignId', as: 'dailyInsights' });
+db.MetaCampaignDailyInsight.belongsTo(db.MetaCampaign, { foreignKey: 'campaignId', as: 'campaign' });
 
 db.Organization.hasMany(db.CampaignPlan, { foreignKey: 'organizationId', as: 'campaignPlans' });
 db.CampaignPlan.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });

@@ -32,10 +32,20 @@ export const optimizationApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['OptimizationAction'],
     }),
+    getActionOutcomes: builder.query({
+      query: (organizationId) => `/organizations/${organizationId}/optimization/outcomes`,
+      providesTags: ['OptimizationAction'],
+    }),
+    measureActionOutcomes: builder.mutation({
+      query: (organizationId) => ({ url: `/organizations/${organizationId}/optimization/outcomes/measure`, method: 'POST' }),
+      invalidatesTags: ['OptimizationAction'],
+    }),
   }),
 });
 
 export const {
+  useGetActionOutcomesQuery,
+  useMeasureActionOutcomesMutation,
   useGetOptimizationSettingsQuery,
   useUpdateOptimizationSettingMutation,
   useGetOptimizationActionsQuery,

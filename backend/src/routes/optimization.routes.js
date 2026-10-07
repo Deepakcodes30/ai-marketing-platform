@@ -17,6 +17,8 @@ router.patch(
   controller.updateSetting
 );
 router.get('/:organizationId/optimization/actions', requireFeature('automated_optimization'), controller.listActions);
+router.get('/:organizationId/optimization/outcomes', requireFeature('automated_optimization'), controller.listOutcomes);
+router.post('/:organizationId/optimization/outcomes/measure', requireFeature('automated_optimization'), controller.measureOutcomes);
 router.post('/:organizationId/optimization/actions/:actionId/approve', requireFeature('automated_optimization'), controller.approveAndExecute);
 router.post('/:organizationId/optimization/actions/:actionId/reject', requireFeature('automated_optimization'), controller.rejectAction);
 

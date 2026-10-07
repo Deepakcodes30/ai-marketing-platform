@@ -1,0 +1,54 @@
+const { Op } = require('sequelize');
+const { GoogleAdAccount, MetaAdAccount, MarketingLearning, OrganizationMember } = require('../models');
+const learning = require('./learning.service');
+const outcomes = require('./actionOutcome.service');
+
+const POLL_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily: the ledger itself only counts one observation per 30 days, and assessments only change as conversions mature
+let running = false;
+
+// The scheduled run acts as the organisation's owner, so the same membership and role checks apply as for a manual click.
+const ownerOf = async (organizationId) => {
+  const m = await OrganizationMember.findOne({ where: { organizationId, role: 'owner' }, order: [['id', 'ASC']] });
+  return m ? m.userId : null;
+};
+
+const organizationsToRefresh = async () => {
+  const google = await GoogleAdAccount.unscoped().findAll({ where: { status: 'connected' }, attributes: ['organizationId'] });
+  const meta = await MetaAdAccount.unscoped().findAll({ where: { status: 'connected' }, attributes: ['organizationId'] });
+  const existing = await MarketingLearning.findAll({ attributes: ['organizationId'], group: ['organizationId'] });
+  return [...new Set([...google, ...meta, ...existing].map((r) => r.organizationId))];
+};
+
+const runLearningRefresh = async () => {
+  if (running) return { skipped: true };
+  running = true;
+  const summary = { organizations: 0, failed: 0 };
+  try {
+    for (const organizationId of await organizationsToRefresh()) {
+      try {
+        const userId = await ownerOf(organizationId);
+        if (!userId) continue;
+        // each step is isolated: a failed refresh must not stop campaigns being assessed, and vice versa
+        await learning.refreshLedger(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] refresh failed for org ${organizationId}:`, err.message); });
+        await outcomes.measureOutcomes(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] outcome measurement failed for org ${organizationId}:`, err.message); });
+        await learning.assessMetaCampaigns(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] meta assessment failed for org ${organizationId}:`, err.message); });
+        await learning.assessGoogleCampaigns(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] assessment failed for org ${organizationId}:`, err.message); });
+        summary.organizations += 1;
+      } catch (err) {
+        summary.failed += 1;
+        console.error(`[learning.scheduler] org ${organizationId} failed:`, err.message);
+      }
+    }
+    if (summary.organizations > 0) console.log(`[learning.scheduler] refreshed ${summary.organizations} organization(s), ${summary.failed} step failure(s)`);
+  } finally {
+    running = false;
+  }
+  return summary;
+};
+
+const startLearningScheduler = () => {
+  console.log(`[learning.scheduler] starting learning-ledger refresh (every ${POLL_INTERVAL_MS / 1000 / 60 / 60}h)`);
+  setInterval(runLearningRefresh, POLL_INTERVAL_MS);
+};
+
+module.exports = { startLearningScheduler, runLearningRefresh, organizationsToRefresh };

@@ -5,6 +5,8 @@ import {
   useGetOptimizationActionsQuery,
   useApproveOptimizationActionMutation,
   useRejectOptimizationActionMutation,
+  useGetActionOutcomesQuery,
+  useMeasureActionOutcomesMutation,
 } from '../../store/api/optimizationApi';
 import AppLayout from '../../components/layout/AppLayout';
 import Notice from '../../components/common/Notice';
@@ -112,6 +114,51 @@ function ActionRow({ action, organizationId }) {
   );
 }
 
+const VERDICT_STYLE = {
+  IMPROVED: 'bg-green-50 text-green-700',
+  WORSENED: 'bg-red-50 text-red-700',
+  NO_CLEAR_CHANGE: 'bg-gray-100 text-gray-600',
+  INCONCLUSIVE: 'bg-amber-50 text-amber-700',
+  PENDING: 'bg-blue-50 text-blue-700',
+};
+const VERDICT_LABEL = { IMPROVED: 'Improved afterwards', WORSENED: 'Got worse afterwards', NO_CLEAR_CHANGE: 'No clear change', INCONCLUSIVE: 'Could not be judged', PENDING: 'Waiting for 7 days of data' };
+
+function OutcomesSection({ organizationId }) {
+  const { data, isLoading } = useGetActionOutcomesQuery(organizationId, { skip: !organizationId });
+  const [measure, { isLoading: measuring }] = useMeasureActionOutcomesMutation();
+  return (
+    <div className="mt-8">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="font-display text-lg font-semibold text-ink-900">What happened after each action</h2>
+        <button type="button" disabled={measuring} onClick={() => measure(organizationId)} className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+          {measuring ? 'Measuring...' : 'Measure now'}
+        </button>
+      </div>
+      {isLoading ? <Spinner /> : (
+        <>
+          <p className="mb-3 text-sm text-gray-500">{data?.summary}</p>
+          {(data?.outcomes || []).length === 0 ? (
+            <p className="text-sm text-gray-400">Nothing measured yet. An action is measured once 7 full days have passed after it ran.</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {data.outcomes.map((o) => (
+                <div key={o.id} className="rounded-xl border border-gray-200 bg-white p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${VERDICT_STYLE[o.verdict] || VERDICT_STYLE.INCONCLUSIVE}`}>{VERDICT_LABEL[o.verdict] || o.verdict}</span>
+                    <span className="text-sm text-ink-900">{o.action?.description}</span>
+                  </div>
+                  {o.reasons.map((r) => <p key={r} className="mt-1 text-sm text-gray-600">{r}</p>)}
+                  {o.caveats.length > 0 && <p className="mt-1 text-xs text-gray-400">{o.caveats.join(' ')}</p>}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function OptimizationPage() {
   const { isLoading: authLoading } = useAuthGuard();
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
@@ -171,6 +218,7 @@ export default function OptimizationPage() {
           </div>
         )}
       </div>
+      <OutcomesSection organizationId={activeOrganizationId} />
     </AppLayout>
   );
 }

@@ -1,6 +1,6 @@
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
-const { getLatestDnaContext } = require('./creativeDna.service');
+const { getGuidanceText } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
@@ -31,7 +31,7 @@ const generateHooks = async (organizationId, userId, topic, pillarName) => {
 
   const [context, dnaContext] = await Promise.all([
     buildContext(organizationId),
-    getLatestDnaContext(organizationId).catch(() => null),
+    getGuidanceText(organizationId, 'meta').catch(() => null),
   ]);
   const contextText = formatContextAsText(context);
 

@@ -50,6 +50,7 @@ export const baseApi = createApi({
   reducerPath: 'api',
   baseQuery: baseQueryWithReauth,
   tagTypes: [
+    'Learning',
     'GoogleIntelligence',
     'GoogleConversionSetup',
     'User',

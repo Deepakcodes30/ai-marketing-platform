@@ -421,5 +421,5 @@ const syncReportingNow = async (organizationId, userId, { adAccountId }) => {
 
 module.exports = {
   fetchLiveTargeting, loadAnalysisInput, generateProposals, listProposals, applyProposal, dismissProposal,
-  getOverview, listSearchTerms, getCreativeIntelligence, syncReportingNow, gaqlString,
+  getOverview, listSearchTerms, getCreativeIntelligence, syncReportingNow, gaqlString, callsFor, loadAccount, guarded,
 };

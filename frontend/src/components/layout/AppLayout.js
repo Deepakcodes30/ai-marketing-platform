@@ -59,6 +59,7 @@ const PRIMARY_GROUPS = [
       { href: '/google-ads', label: 'Google Campaigns' },
       { href: '/google-creative-intelligence', label: 'Google Ad Copy Intelligence' },
       { href: '/google-intelligence', label: 'Google Search Intelligence' },
+      { href: '/learning', label: 'Learning Loop' },
       { href: '/campaign-planner', label: 'AI Campaign Planner' },
       { href: '/campaign-builder', label: 'AI Campaign Builder' },
       { href: '/creative-intelligence', label: 'Creative Intelligence' },

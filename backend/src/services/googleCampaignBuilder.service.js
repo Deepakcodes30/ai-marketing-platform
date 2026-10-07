@@ -39,6 +39,7 @@ const { resolveKeywordGroups, isSmartBidding, applyKeywordEdits, fetchKeywordMet
 const { buildIntentContext, buildLandingPageCandidates, chooseLandingPage, intentGuidance, stripCompetitorMentions } = require('./googleIntent.service');
 const aiMaxArch = require('./googleAiMax.service');
 const pmaxExtras = require('./googlePmaxExtras.service');
+const learningLoop = require('./learning.service');
 const { searchLocations, validateLocationTargeting, buildLocationCriteria, geoTargetTypeSetting, positiveGeoResourceNames } = require('./googleLocation.service');
 const { VALID_MATCH_TYPES } = require('./googleCampaignPlanner.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -136,7 +137,7 @@ Respond with ONLY a JSON object matching exactly this shape:
 // Everything is persisted to our own database and reviewed before any
 // real object is created on Google, mirroring Meta's exact safety
 // pattern in campaignBuilder.service.js.
-const generateDraft = async (organizationId, userId, data) => {
+const generateDraftCore = async (organizationId, userId, data, learning = null) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const adAccount = await GoogleAdAccount.findOne({ where: { id: data.adAccountId, organizationId, status: 'connected' } });
@@ -193,7 +194,8 @@ const generateDraft = async (organizationId, userId, data) => {
 
   const [businessContext, dnaContext] = await Promise.all([
     buildContext(organizationId),
-    getLatestDnaContext(organizationId).catch(() => null),
+    // the ledger's guidance already includes what the Ad DNA report found; the report on its own is only the fallback
+    learning?.text ? Promise.resolve(learning.text) : getLatestDnaContext(organizationId).catch(() => null),
   ]);
 
   if (channelType === 'PERFORMANCE_MAX') {
@@ -1960,6 +1962,19 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
 const approveDraft = async (organizationId, userId, draftId) => {
   await assertMembership(organizationId, userId, OWNER_ROLE);
   return runIdempotent(`google-campaign-approve-${organizationId}-${draftId}`, () => approveDraftInternal(organizationId, userId, draftId));
+};
+
+// The campaign is built with what this business's OWN past campaigns have shown - what worked AND what failed - and it records exactly which learnings it was given, so its
+// result can later be measured against them. A learning that is unproven is only ever offered as "worth testing", and nothing here is ever described to the AI as proven.
+const generateDraft = async (organizationId, userId, data) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const learning = await learningLoop.getLearningContext(organizationId, 'google').catch((err) => {
+    console.error('[googleBuilder] could not read the learning ledger:', err.message);
+    return { text: null, selections: [] };
+  });
+  const draft = await generateDraftCore(organizationId, userId, data, learning);
+  await learningLoop.recordApplications({ organizationId, platform: 'google', targetType: 'google_campaign_draft', targetId: draft.id, selections: learning.selections }).catch((err) => console.error('[googleBuilder] could not record the learnings used:', err.message));
+  return draft;
 };
 
 module.exports = { generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, updateNegativeKeywords, updateDraftKeywords, retryAiMax, retryAssetAutomation, listAudiencesForAccount, checkVideosForPerson, createConversionActionForAccount, getConversionActionTag };

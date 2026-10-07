@@ -12,7 +12,7 @@ const {
   CampaignDraftAd,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
-const { getLatestDnaContext } = require('./creativeDna.service');
+const { getGuidanceText } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
@@ -129,7 +129,7 @@ const generateRecommendationInternal = async (anomaly) => {
   // Search ads (headlines and descriptions, no visual element) - only
   // pulled in for Meta anomalies, not force-fit onto Google ones.
   const dnaContext =
-    !isGoogle && CREATIVE_RELEVANT_TYPES.includes(anomaly.type) ? await getLatestDnaContext(anomaly.organizationId).catch(() => null) : null;
+    !isGoogle && CREATIVE_RELEVANT_TYPES.includes(anomaly.type) ? await getGuidanceText(anomaly.organizationId, 'meta').catch(() => null) : null;
 
   const promptParts = [
     `Platform: ${isGoogle ? 'Google Ads' : 'Meta Ads'}`,
