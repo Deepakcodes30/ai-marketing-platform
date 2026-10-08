@@ -2,7 +2,8 @@ const sharp = require('sharp');
 const axios = require('axios');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { buildDisplayUrl } = require('./privateAsset.service');
-const { Creative, BrandProfile, Product } = require('../models');
+const { Creative, BrandProfile, Product, CreativeBrief } = require('../models');
+const { loadBriefPrompt } = require('./creativeBrief.service');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext } = require('./businessBrain.service');
 const imageProvider = require('./image');
@@ -24,7 +25,14 @@ const CREATIVE_TYPE_GUIDANCE = {
   banner: 'A wide web banner suitable for a website header or promotional placement.',
 };
 
-const buildImagePrompt = async (organizationId, { creativeType, prompt, productName }) => {
+const buildImagePrompt = async (organizationId, { creativeType, prompt, productName, creativeBriefId }) => {
+  // A creative made from a structured brief gets the brief (which already carries brand colours, style and tone), not the plain prompt assembly below.
+  if (creativeBriefId) {
+    const fromBrief = await loadBriefPrompt(organizationId, creativeBriefId, { creativeType, productName, extraDirection: prompt });
+    if (fromBrief) return fromBrief;
+    // the brief was deleted since: fall through to the plain prompt rather than failing the regeneration
+  }
+
   const context = await buildContext(organizationId);
   const { brandProfile } = context;
 
@@ -174,6 +182,14 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles) => 
   const aspectRatio = data.aspectRatio || CREATIVE_TYPE_ASPECT_DEFAULTS[creativeType];
   const includeLogoBool = includeLogo !== false;
 
+  let creativeBriefId = null;
+  if (data.creativeBriefId) {
+    // must be a brief of THIS workspace; checked before any record is created
+    const brief = await CreativeBrief.findOne({ where: { id: Number(data.creativeBriefId), organizationId } });
+    if (!brief) throw new AppError('Creative brief not found.', 404, 'NOT_FOUND');
+    creativeBriefId = brief.id;
+  }
+
   // Resolve references BEFORE creating any record - a request with no real
   // product photo available shouldn't even show up as a "failed" attempt,
   // since it never reached the point of asking the AI for anything.
@@ -193,7 +209,7 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles) => 
     );
   }
 
-  const fullPrompt = await buildImagePrompt(organizationId, { creativeType, prompt, productName });
+  const fullPrompt = await buildImagePrompt(organizationId, { creativeType, prompt, productName, creativeBriefId });
 
   const candidates = [];
   for (let i = 0; i < CANDIDATE_COUNT; i++) {
@@ -207,6 +223,7 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles) => 
       includeLogo: includeLogoBool,
       referenceImageUrls,
       sourceProductId,
+      creativeBriefId,
       status: 'pending',
     });
 
@@ -250,6 +267,7 @@ const regenerateCreative = async (organizationId, userId, creativeId) => {
       creativeType: creative.creativeType,
       prompt: creative.prompt,
       productName: creative.productName,
+      creativeBriefId: creative.creativeBriefId,
     });
 
     const { baseImageUrl, imageUrl } = await runOneGeneration(organizationId, {

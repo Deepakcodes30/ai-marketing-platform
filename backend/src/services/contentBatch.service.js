@@ -251,7 +251,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
           topic: entry.topic,
           pillarName: entry.pillar,
           productName: resolvedEntryProductName || undefined,
-          useProductPhotoForCover: !!resolvedEntryProductName,
+          useProductPhoto: !!resolvedEntryProductName,
         });
         if (carousel?.status === 'completed') carouselId = carousel.id;
         else creativeNote = carousel?.errorMessage || 'Carousel generation did not complete - add one manually.';
@@ -481,7 +481,7 @@ const regenerateCarousel = async (organizationId, userId, itemId) => {
       topic: entry.topic,
       pillarName: entry.pillarName,
       productName: resolvedProductName || undefined,
-      useProductPhotoForCover: !!resolvedProductName,
+      useProductPhoto: !!resolvedProductName,
     });
     if (carousel?.status !== 'completed') throw new AppError(carousel?.errorMessage || 'Carousel generation did not complete.', 502, 'AI_PROVIDER_ERROR');
     await item.update({ carouselId: carousel.id, errorMessage: null });
@@ -563,7 +563,7 @@ const switchContentType = async (organizationId, userId, itemId, { targetType, v
         topic: entry.topic,
         pillarName: entry.pillarName,
         productName: resolvedProductName || undefined,
-        useProductPhotoForCover: !!resolvedProductName,
+        useProductPhoto: !!resolvedProductName,
       });
       if (carousel?.status !== 'completed') throw new AppError(carousel?.errorMessage || 'Carousel generation did not complete.', 502, 'AI_PROVIDER_ERROR');
       await item.update({ carouselId: carousel.id, creativeId: null, videoId: null, errorMessage: null });

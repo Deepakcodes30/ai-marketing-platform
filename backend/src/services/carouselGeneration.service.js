@@ -1,8 +1,20 @@
+// Carousel engine v2.
+//
+// A carousel is ONE story over several frames. The AI plans the whole story at once (concept, format, visual theme, one shared design system, and per frame a
+// role, the words, what it shows, a layout and a hand-off to the next frame); carousel/storyPlan.js refuses any plan the renderer could not draw faithfully
+// (and asks the model once more with a fixed description of what was wrong); carousel/render.js draws every frame from that one plan.
+//
+// Every carousel is built as one of ten ARCHETYPES (editorial, educational, product-led, comparison, storytelling, data, contrarian, before/after, list, founder
+// POV), chosen by the Content Opportunity Engine, so carousels are not one template repeated. Archetypes that call for it get a generated BACKDROP: one picture
+// for the whole carousel, sliced into slides (carousel/master.js), so the visual continues from slide to slide. If the picture cannot be made the carousel is
+// drawn with the shared graphics instead and the plan says so. Text is never part of the generated picture.
+//
+// What other code depends on is unchanged: `coverImageUrl` is the first frame (the hook), `slides` are the frames after it with the call to action last
+// (`isCta`), and `coverHeadline`/`cta` are still filled. Social posts and the batch pipeline read those.
 const aiLog = require('../utils/aiLog.util');
-const sharp = require('sharp');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { buildDisplayUrl } = require('./privateAsset.service');
-const { Carousel, Product } = require('../models');
+const { Carousel, Product, ContentOpportunity } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { compositeLogo, fetchAsBuffer } = require('./creativeGeneration.service');
@@ -10,202 +22,163 @@ const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const storage = require('./storage');
 const AppError = require('../errors/AppError');
+const env = require('../config/env');
+const imageProvider = require('./image');
+const { buildSystemPrompt, REJECTION_TEXT, validateStoryPlan } = require('./carousel/storyPlan');
+const { renderCarousel } = require('./carousel/render');
+const { ARCHETYPES, normalizeArchetype } = require('./carousel/archetypes');
+const master = require('./carousel/master');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
-const SLIDE_SIZE = 1080; // square, matching Instagram carousel convention
+const MAX_ATTEMPTS = 2;
 
-const CAROUSEL_SYSTEM_PROMPT = `You are a social media carousel content strategist. Given a topic, create a complete Instagram carousel structure grounded in the business context below (including brand voice, where defined). This is a text/argument-style carousel (like a magazine spread), not a product photoshoot - focus on clear, punchy, scannable copy, since each slide is read in under 2 seconds.
+const cleanLine = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
-Respond with ONLY a JSON object, no other text, no markdown fences, matching exactly this shape:
-{
-  "coverHeadline": "string (short, bold, hooks attention - under 8 words)",
-  "coverSubtext": "string (optional one-line supporting text, can be an empty string)",
-  "slides": [
-    {"heading": "string (under 6 words)", "body": "string (under 20 words)"}
-  ],
-  "cta": "string (short call to action for the final slide, under 8 words)"
-}
-Generate 5 to 7 content slides.`;
+const describeOpportunity = (o) => [
+  `Content type: ${o.contentType}`, `Audience: ${o.audience}`, `Pain point: ${o.painPoint}`, `Insight: ${o.insight}`,
+  `Angle: ${o.angle}`, `Desired emotion: ${o.desiredEmotion}`, `Business objective: ${o.businessObjective}`,
+].join('\n');
 
-const escapeXml = (str = '') =>
-  str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+// Asks for the story plan; one more attempt if the first answer could not be used. The second prompt carries a fixed sentence about what was wrong, never
+// anything the model wrote.
+const planStory = async ({ topic, contextText, opportunity, photoAvailable, brandColors, archetype }) => {
+  const groundingText = [contextText, topic, opportunity ? describeOpportunity(opportunity) : ''].join('\n');
+  const system = buildSystemPrompt({ archetype });
+  const base = [
+    `Topic: ${topic}`,
+    photoAvailable ? 'A real product photo IS available: the photo layouts may be used.' : 'No product photo is available: do NOT use the photo layouts.',
+    opportunity ? `--- CONTENT OPPORTUNITY (data) ---\n${describeOpportunity(opportunity)}` : '',
+    `--- BUSINESS CONTEXT (data) ---\n${contextText}`,
+  ].filter(Boolean).join('\n\n');
 
-const wrapText = (text, maxCharsPerLine) => {
-  const words = (text || '').split(' ').filter(Boolean);
-  const lines = [];
-  let current = '';
-  for (const word of words) {
-    const test = current ? `${current} ${word}` : word;
-    if (test.length > maxCharsPerLine && current) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = test;
+  let lastError = null;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    const prompt = lastError ? `${base}\n\nYour previous answer was rejected. ${REJECTION_TEXT[lastError] || 'It was not usable.'} Plan the carousel again and fix this.` : base;
+
+    let raw;
+    try {
+      raw = await aiProvider.generateText({ system, prompt, maxTokens: 6000 });
+    } catch (err) {
+      aiLog.failure({ operation: 'carouselGeneration', kind: 'incomplete', detail: 'provider call failed' });
+      throw new AppError('Could not generate carousel content right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
     }
+
+    const parsed = parseAiJson(raw);
+    if (!parsed) {
+      lastError = 'not_an_object';
+      aiLog.failure({ operation: 'carouselGeneration', kind: 'parse_failure', raw, detail: `attempt ${attempt}` });
+      continue;
+    }
+    const checked = validateStoryPlan(parsed, { brandColors, archetype, photoAvailable, groundingText });
+    if (checked.error) {
+      lastError = checked.error;
+      aiLog.failure({ operation: 'carouselGeneration', kind: 'invalid_shape', raw, detail: `attempt ${attempt}: ${checked.error}` });
+      continue;
+    }
+    return checked.plan;
   }
-  if (current) lines.push(current);
-  return lines;
+  throw new AppError('Could not build a usable carousel from the generated plan. Please try again.', 502, 'AI_PARSE_ERROR');
 };
 
-// Picks readable text color against a given background hex, so the design
-// works regardless of how light or dark the brand's chosen color is.
-const pickTextColor = (hexColor) => {
-  const hex = (hexColor || '#5B4FE5').replace('#', '');
-  const r = parseInt(hex.substring(0, 2), 16) || 0;
-  const g = parseInt(hex.substring(2, 4), 16) || 0;
-  const b = parseInt(hex.substring(4, 6), 16) || 0;
-  const brightness = (r * 299 + g * 587 + b * 114) / 1000;
-  return brightness > 150 ? '#111111' : '#FFFFFF';
-};
-
-const buildSlideSvg = ({ width, height, heading, body, textColor, isPhotoBackground }) => {
-  const headingFontSize = Math.round(width * 0.075);
-  const bodyFontSize = Math.round(width * 0.04);
-  const lineHeight = 1.25;
-
-  const headingLines = wrapText(heading, 18);
-  const bodyLines = wrapText(body, 34);
-
-  const headingTspans = headingLines
-    .map((line, i) => `<tspan x="50%" dy="${i === 0 ? 0 : headingFontSize * lineHeight}">${escapeXml(line)}</tspan>`)
-    .join('');
-  const bodyTspans = bodyLines
-    .map((line, i) => `<tspan x="50%" dy="${i === 0 ? 0 : bodyFontSize * lineHeight}">${escapeXml(line)}</tspan>`)
-    .join('');
-
-  const headingY = height * 0.4;
-  const bodyY = headingY + headingLines.length * headingFontSize * lineHeight + bodyFontSize * 1.4;
-
-  // Photo backgrounds get a dark gradient overlay in the text area so
-  // white text stays readable regardless of what's underneath.
-  const overlay = isPhotoBackground
-    ? `<rect x="0" y="${height * 0.28}" width="100%" height="${height * 0.72}" fill="black" fill-opacity="0.5"/>`
-    : '';
-
-  return `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-    ${overlay}
-    <text x="50%" y="${headingY}" font-family="Arial, Helvetica, sans-serif" font-size="${headingFontSize}" font-weight="bold" fill="${textColor}" text-anchor="middle">${headingTspans}</text>
-    ${body ? `<text x="50%" y="${bodyY}" font-family="Arial, Helvetica, sans-serif" font-size="${bodyFontSize}" fill="${textColor}" text-anchor="middle">${bodyTspans}</text>` : ''}
-  </svg>`;
-};
-
-// Renders one slide: a background (brand-colored, or a real product photo
-// cropped to fit) with the heading/body composited on top as real
-// typography - no AI image generation involved, so this works regardless
-// of the image-generation provider's availability.
-const renderSlide = async ({ heading, body, backgroundColor, productImageUrl, textColor }) => {
-  let base;
-  if (productImageUrl) {
-    const { buffer } = await fetchAsBuffer(productImageUrl);
-    base = await sharp(buffer).resize(SLIDE_SIZE, SLIDE_SIZE, { fit: 'cover' }).png().toBuffer();
-  } else {
-    base = await sharp({
-      create: { width: SLIDE_SIZE, height: SLIDE_SIZE, channels: 3, background: backgroundColor },
-    })
-      .png()
-      .toBuffer();
-  }
-
-  const svg = buildSlideSvg({
-    width: SLIDE_SIZE,
-    height: SLIDE_SIZE,
-    heading,
-    body,
-    textColor: productImageUrl ? '#FFFFFF' : textColor,
-    isPhotoBackground: !!productImageUrl,
-  });
-
-  return sharp(base).composite([{ input: Buffer.from(svg), top: 0, left: 0 }]).png().toBuffer();
-};
-
-const generateCarousel = async (organizationId, userId, { topic, pillarName, productName, useProductPhotoForCover }) => {
+const generateCarousel = async (organizationId, userId, { topic, pillarName, productName, useProductPhoto, useProductPhotoForCover, opportunityId, archetype: requestedArchetype, useGeneratedBackdrop }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
+
+  let opportunity = null;
+  if (opportunityId) {
+    opportunity = await ContentOpportunity.findOne({ where: { id: Number(opportunityId), organizationId } });
+    if (!opportunity) throw new AppError('Content opportunity not found.', 404, 'NOT_FOUND');
+  }
+
+  // `useProductPhotoForCover` is the old name for the same switch (the photo now runs through the whole carousel, not just the cover)
+  const wantPhoto = (useProductPhoto !== undefined ? useProductPhoto : useProductPhotoForCover !== undefined ? useProductPhotoForCover : true) !== false;
+  let product = null;
+  if (productName && wantPhoto) {
+    product = await Product.findOne({ where: { organizationId, name: productName } });
+    if (product && !product.images?.length) product = null;
+  }
 
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
   const brandProfile = context.brandProfile;
-  const backgroundColor = brandProfile?.brandColors?.[0] || '#5B4FE5';
-  const textColor = pickTextColor(backgroundColor);
 
-  let raw;
-  try {
-    raw = await aiProvider.generateText({
-      system: CAROUSEL_SYSTEM_PROMPT,
-      prompt: `Topic: ${topic}\n\nBusiness context:\n${contextText}`,
-      maxTokens: 3000,
-    });
-  } catch (err) {
-    console.error('[carouselGeneration] AI text generation failed:', err);
-    throw new AppError('Could not generate carousel content right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
-  }
+  // who decides the archetype: the person, else the Content Opportunity Engine, else the planner picks for itself
+  const archetype = normalizeArchetype(requestedArchetype) || normalizeArchetype(opportunity && opportunity.archetype) || null;
+  const plan = await planStory({ topic, contextText, opportunity, photoAvailable: !!product, brandColors: brandProfile?.brandColors, archetype });
 
-  const parsed = parseAiJson(raw);
-  if (!parsed?.slides?.length) {
-    aiLog.failure({ operation: 'carouselGeneration', kind: 'parse_failure', raw });
-    throw new AppError('Could not parse the generated carousel. Please try again.', 502, 'AI_PARSE_ERROR');
-  }
-
+  const hook = plan.slides[0];
+  const cta = plan.slides[plan.slides.length - 1];
   const carousel = await Carousel.create({
     organizationId,
     topic,
     pillarName: pillarName || null,
-    coverHeadline: parsed.coverHeadline,
-    coverSubtext: parsed.coverSubtext || null,
-    cta: parsed.cta,
+    coverHeadline: hook.headline,
+    coverSubtext: hook.body || null,
+    cta: cta.headline,
+    archetype: plan.archetype,
+    sourceProductId: product ? product.id : null,
+    opportunityId: opportunity ? opportunity.id : null,
+    plan,
+    engineVersion: 2,
     status: 'pending',
   });
 
   try {
-    let coverProductPhotoUrl = null;
-    let sourceProductId = null;
-    if (productName && useProductPhotoForCover) {
-      const product = await Product.findOne({ where: { organizationId, name: productName } });
-      if (product?.images?.length) {
-        coverProductPhotoUrl = product.images[0];
-        sourceProductId = product.id;
+    // the photo is fetched once; if it cannot be reached the carousel is still made, without photo layouts, and the plan says so
+    let photoBuffer = null;
+    if (product) {
+      try {
+        ({ buffer: photoBuffer } = await fetchAsBuffer(product.images[0]));
+      } catch (err) {
+        plan.warnings.push('The product photo could not be reached, so photo layouts were replaced with text layouts.');
       }
     }
-    if (sourceProductId) await carousel.update({ sourceProductId });
 
-    const coverBuffer = await renderSlide({
-      heading: parsed.coverHeadline,
-      body: parsed.coverSubtext || '',
-      backgroundColor,
-      productImageUrl: coverProductPhotoUrl,
-      textColor,
-    });
-
-    let finalCoverBuffer = coverBuffer;
-    if (brandProfile?.logoUrl) {
-      finalCoverBuffer = await compositeLogo(coverBuffer, buildDisplayUrl(organizationId, brandProfile.logoUrl));
+    // the generated backdrop, for archetypes that use one. Anything going wrong here costs the backdrop, never the carousel.
+    let masterSlices = null; let scrim;
+    plan.continuity = { mode: 'graphics' };
+    if (master.wantsBackdrop(plan.archetype, useGeneratedBackdrop)) {
+      try {
+        const made = await master.generateMaster({ plan, imageProvider, timeoutMs: env.image.masterTimeoutMs });
+        ({ slices: masterSlices } = await master.sliceMaster(made.buffer, made.grid, plan.slides.length, { imageTreatment: plan.designSystem.imageTreatment, primary: plan.designSystem.primaryColor }));
+        scrim = master.scrimAlpha(plan.designSystem.primaryColor);
+        const map = master.continuityMap(made.grid, plan.slides.length);
+        plan.continuity = { mode: 'master', grid: { cols: made.grid.cols, rows: made.grid.rows }, requestedAspect: made.grid.requestedAspect, exactAspect: made.grid.exact, received: made.received, scrimAlpha: scrim, seams: map.seams, continuousSeams: map.continuous, totalSeams: map.total };
+      } catch (err) {
+        masterSlices = null;
+        plan.warnings.push('The generated background picture was not available, so the carousel was drawn with shared graphics instead.');
+        plan.continuity = { mode: 'graphics', reason: 'backdrop_unavailable' };
+      }
     }
-    const { url: coverImageUrl } = await storage.saveFile(finalCoverBuffer, {
-      folder: 'carousels',
-      filename: `carousel-cover-${carousel.id}-${randomFilenameToken()}.png`,
+
+    const frames = await renderCarousel({ plan, photoBuffer, masterSlices, scrimAlpha: scrim });
+    frames.forEach((f, i) => {
+      if (f.layout !== f.requestedLayout) plan.warnings.push(`slide ${i + 1}: ${f.requestedLayout} needs a product photo; drew ${f.layout} instead`);
+      if (f.truncated) plan.warnings.push(`slide ${i + 1}: the text was too long for the frame and was shortened`);
     });
 
-    const renderedSlides = [];
-    for (const [i, slide] of parsed.slides.entries()) {
-      const buffer = await renderSlide({ heading: slide.heading, body: slide.body, backgroundColor, textColor });
+    const logoUrl = brandProfile?.logoUrl ? buildDisplayUrl(organizationId, brandProfile.logoUrl) : null;
+    const rendered = [];
+    for (const [i, frame] of frames.entries()) {
+      const isFirst = i === 0;
+      const isLast = i === frames.length - 1;
+      // the brand mark closes and opens the story
+      const buffer = logoUrl && (isFirst || isLast) ? await compositeLogo(frame.buffer, logoUrl) : frame.buffer;
       const { url } = await storage.saveFile(buffer, {
         folder: 'carousels',
-        filename: `carousel-slide-${carousel.id}-${i}-${randomFilenameToken()}.png`,
+        filename: `carousel-${isFirst ? 'cover' : isLast ? 'cta' : 'slide'}-${carousel.id}-${i}-${randomFilenameToken()}.png`,
       });
-      renderedSlides.push({ heading: slide.heading, body: slide.body, imageUrl: url });
+      rendered.push({ url, layout: frame.layout });
     }
 
-    const ctaBuffer = await renderSlide({ heading: parsed.cta, body: '', backgroundColor, textColor });
-    const { url: ctaImageUrl } = await storage.saveFile(ctaBuffer, {
-      folder: 'carousels',
-      filename: `carousel-cta-${carousel.id}-${randomFilenameToken()}.png`,
-    });
-    renderedSlides.push({ heading: parsed.cta, body: '', imageUrl: ctaImageUrl, isCta: true });
-
-    await carousel.update({ status: 'completed', coverImageUrl, slides: renderedSlides });
+    const slides = plan.slides.slice(1).map((s, k) => ({
+      heading: s.headline, body: s.body, role: s.role, layout: rendered[k + 1].layout, imageUrl: rendered[k + 1].url, ...(k === plan.slides.length - 2 ? { isCta: true } : {}),
+    }));
+    await carousel.update({ status: 'completed', coverImageUrl: rendered[0].url, slides, plan });
+    if (opportunity && ['suggested', 'approved'].includes(opportunity.status)) await opportunity.update({ status: 'used' });
     return carousel;
   } catch (err) {
-    console.error('[carouselGeneration] rendering failed:', err);
-    await carousel.update({ status: 'failed', errorMessage: err.message || 'Unknown error' });
+    console.error(JSON.stringify({ event: 'carousel_render_failed', errorType: err && err.name }));
+    await carousel.update({ status: 'failed', errorMessage: cleanLine(err.message, 300) || 'Unknown error' });
     return carousel;
   }
 };
@@ -222,4 +195,4 @@ const deleteCarousel = async (organizationId, userId, carouselId) => {
   await carousel.destroy();
 };
 
-module.exports = { generateCarousel, listCarousels, deleteCarousel };
+module.exports = { generateCarousel, listCarousels, deleteCarousel, ARCHETYPES };

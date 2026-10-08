@@ -21,6 +21,8 @@ db.BusinessBrainAnswer = require('./businessBrainAnswer.model')(sequelize, DataT
 db.Competitor = require('./competitor.model')(sequelize, DataTypes);
 db.CompetitorReport = require('./competitorReport.model')(sequelize, DataTypes);
 db.Persona = require('./persona.model')(sequelize, DataTypes);
+db.ContentOpportunity = require('./contentOpportunity.model')(sequelize, DataTypes);
+db.CreativeBrief = require('./creativeBrief.model')(sequelize, DataTypes);
 db.CustomerLanguageEntry = require('./customerLanguageEntry.model')(sequelize, DataTypes);
 db.CustomerLanguageReport = require('./customerLanguageReport.model')(sequelize, DataTypes);
 db.MarketingAudit = require('./marketingAudit.model')(sequelize, DataTypes);
@@ -131,6 +133,7 @@ db.Competitor.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'or
 db.Competitor.hasMany(db.CompetitorReport, { foreignKey: 'competitorId', as: 'reports', onDelete: 'CASCADE' });
 db.CompetitorReport.belongsTo(db.Competitor, { foreignKey: 'competitorId', as: 'competitor' });
 
+db.CreativeBrief.belongsTo(db.ContentOpportunity, { foreignKey: 'opportunityId', as: 'opportunity' });
 db.Organization.hasMany(db.Persona, { foreignKey: 'organizationId', as: 'personas' });
 db.Persona.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 

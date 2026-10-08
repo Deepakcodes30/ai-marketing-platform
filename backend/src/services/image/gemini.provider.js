@@ -19,21 +19,30 @@ const client = new GoogleGenAI({ apiKey: env.image.geminiApiKey });
 // deprecated/Vertex-only, and this approach was verified to reach Google's
 // real servers with the model name resolving correctly, before failing
 // only on a quota/billing restriction, not a code issue.
-const generateImage = async ({ prompt, aspectRatio, referenceImages = [] }) => {
+// What this provider can honour. `exactAspectRatios` are the values the SDK's imageConfig accepts. `nativeLongEdge` is the size to PLAN for, not a promise:
+// gemini-2.5-flash-image returns roughly 1K images by default, which is why anything cut from a generated picture is treated as a soft background.
+const capabilities = {
+  exactAspectRatios: ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9', '21:9'],
+  nativeLongEdge: 1024,
+};
+
+// The request for one generation. Pure, so it can be tested without the network.
+// By default the aspect ratio is only a hint inside the prompt (how every existing caller has always worked). With `exactAspect`, it is also sent as the
+// model's own imageConfig, which is what the carousel's master picture needs, because it is cut into a grid and the grid has to match.
+const buildRequest = ({ prompt, aspectRatio, referenceImages = [], exactAspect = false }) => {
   const parts = [
     ...referenceImages.map((img) => ({
       inlineData: { mimeType: img.mimeType, data: img.buffer.toString('base64') },
     })),
     { text: `${prompt} (aspect ratio: ${aspectRatio})` },
   ];
+  const config = { responseModalities: ['Text', 'Image'] };
+  if (exactAspect && capabilities.exactAspectRatios.includes(aspectRatio)) config.imageConfig = { aspectRatio };
+  return { model: env.image.model, contents: [{ role: 'user', parts }], config };
+};
 
-  const response = await client.models.generateContent({
-    model: env.image.model,
-    contents: [{ role: 'user', parts }],
-    config: {
-      responseModalities: ['Text', 'Image'],
-    },
-  });
+const generateImage = async (options) => {
+  const response = await client.models.generateContent(buildRequest(options));
 
   const responseParts = response.candidates?.[0]?.content?.parts || [];
   const imagePart = responseParts.find((p) => p.inlineData?.data);
@@ -46,4 +55,4 @@ const generateImage = async ({ prompt, aspectRatio, referenceImages = [] }) => {
   return Buffer.from(imagePart.inlineData.data, 'base64');
 };
 
-module.exports = { generateImage };
+module.exports = { generateImage, buildRequest, capabilities };

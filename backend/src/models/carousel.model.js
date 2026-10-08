@@ -12,6 +12,11 @@ module.exports = (sequelize, DataTypes) => {
       sourceProductId: { type: DataTypes.INTEGER, allowNull: true, field: 'source_product_id' },
       cta: { type: DataTypes.STRING, allowNull: true },
       slides: { type: DataTypes.JSON, allowNull: true },
+      // v2: the whole story plan (concept, format, visual theme, design system, per-slide role/words/visual/layout/transition, warnings)
+      plan: { type: DataTypes.JSON, allowNull: true },
+      engineVersion: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1, field: 'engine_version' },
+      archetype: { type: DataTypes.STRING, allowNull: true },
+      opportunityId: { type: DataTypes.INTEGER, allowNull: true, field: 'opportunity_id' },
       status: {
         type: DataTypes.ENUM('pending', 'completed', 'failed'),
         allowNull: false,

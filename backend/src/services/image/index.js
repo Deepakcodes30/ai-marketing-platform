@@ -19,4 +19,7 @@ const generateImage = (options) => guardProviderCall(
   () => activeProvider.generateImage(options)
 );
 
-module.exports = { generateImage };
+// What the active provider can do, so callers plan around it instead of assuming (e.g. the carousel's master picture picks its grid from these ratios).
+const capabilities = activeProvider.capabilities || { exactAspectRatios: [], nativeLongEdge: 1024 };
+
+module.exports = { generateImage, capabilities };

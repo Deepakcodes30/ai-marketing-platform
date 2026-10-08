@@ -135,6 +135,8 @@ module.exports = {
     // Verify this exact string against what's available on your key.
     model: process.env.IMAGE_MODEL || 'gemini-2.5-flash-image',
     geminiApiKey: process.env.GEMINI_API_KEY,
+    // how long a carousel waits for its generated background picture before drawing without it
+    masterTimeoutMs: parseInt(process.env.CAROUSEL_MASTER_TIMEOUT_MS, 10) || 90000,
   },
 
   tts: {

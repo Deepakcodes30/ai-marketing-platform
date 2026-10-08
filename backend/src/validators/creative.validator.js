@@ -30,6 +30,8 @@ const generateCreativeSchema = Joi.object({
   aspectRatio: Joi.string().valid(...ASPECT_RATIOS).allow(''),
   productName: Joi.string().max(150).allow('', null),
   pillarName: Joi.string().max(100).allow('', null),
+  // Optional: generate from a structured creative brief instead of the plain prompt. Arrives as a string in multipart form-data.
+  creativeBriefId: Joi.number().integer().positive().allow('', null),
   // Arrives as a string from multipart form-data, not a real boolean.
   includeLogo: Joi.string().valid('true', 'false').default('true'),
 });
