@@ -67,6 +67,7 @@ describe('measure: reading results from Meta', () => {
     assert.deepEqual([row.reach, row.likes, row.comments, row.shares, row.saves, row.engagements, row.engagementRate, row.basis], [400, 30, 10, 4, 6, 50, 0.125, 'reach']);
     assert.deepEqual(row.attributes, { hookAngle: 'problem_led', ctaCategory: 'shop', offerType: 'discount', captionLength: 'short', slideBand: '5-7', funnelStage: 'conversion', layout: 'educational', format: 'carousel', colorFamily: 'blue_tones', pillar: 'education' });
     assert.equal(row.lineage.steered, true); assert.equal(row.lineage.calendarEntryId, entry.id); assert.equal(row.lineage.carouselId, car.id);
+    assert.equal(row.mediaUrl, 'https://img.example.test/cover.png', 'the picture that went out is remembered for the vision look');
     assert.ok(gets.every((g) => !g.u.endsWith('.png') || true) && gets.some((g) => g.o && g.o.params && g.o.params.access_token === 'tok'), 'the account token is used');
     // reading again updates the same row (it is young, so it is read again) - never a second row
     graph({ '/M_1/insights': { data: [{ name: 'reach', values: [{ value: 800 }] }] }, '/M_1': { like_count: 60, comments_count: 10 } });

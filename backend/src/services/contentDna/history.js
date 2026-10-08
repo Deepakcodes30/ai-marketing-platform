@@ -131,7 +131,7 @@ const importAccount = async (account, { organizationId, now, days, max }) => {
         text: { hook: firstLine(p.caption), cta: tailCta(p.caption) },
       });
       try {
-        await PostPerformance.create({ organizationId, socialPostId: null, socialAccountId: account.id, platform: account.platform, platformPostId: p.platformPostId, publishedAt: p.publishedAt, attributes, lineage: { steered: false, imported: true }, source: 'imported', caption: p.caption.slice(0, 2000) || null, permalink: p.permalink, mediaType: p.mediaType, ...fields });
+        await PostPerformance.create({ organizationId, socialPostId: null, socialAccountId: account.id, platform: account.platform, platformPostId: p.platformPostId, publishedAt: p.publishedAt, attributes, lineage: { steered: false, imported: true }, source: 'imported', caption: p.caption.slice(0, 2000) || null, permalink: p.permalink, mediaType: p.mediaType, mediaUrl: /^https?:\/\//i.test(p.mediaUrl || '') ? p.mediaUrl : null, ...fields });
         res.imported += 1;
       } catch (err) {
         if (err && err.name === 'SequelizeUniqueConstraintError') res.skippedFinal += 1; else throw err; // an overlapping run got there first

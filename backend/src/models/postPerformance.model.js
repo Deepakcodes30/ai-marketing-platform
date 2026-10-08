@@ -28,6 +28,11 @@ module.exports = (sequelize, DataTypes) => {
       permalink: { type: DataTypes.STRING, allowNull: true },
       mediaType: { type: DataTypes.STRING, allowNull: true, field: 'media_type' },
       verdict: { type: DataTypes.STRING, allowNull: true },
+      visual: { type: DataTypes.JSON, allowNull: true },
+      visualStatus: { type: DataTypes.STRING, allowNull: true, field: 'visual_status' },
+      visualAttempts: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0, field: 'visual_attempts' },
+      visualReadAt: { type: DataTypes.DATE, allowNull: true, field: 'visual_read_at' },
+      mediaUrl: { type: DataTypes.TEXT, allowNull: true, field: 'media_url' },
     },
     { tableName: 'post_performance', underscored: true, timestamps: true }
   );

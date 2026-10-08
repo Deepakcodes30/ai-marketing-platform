@@ -131,6 +131,9 @@ module.exports = {
     enabled: process.env.CONTENT_DNA !== 'false',
     // every Nth piece in a batch is an exploration slot: it deliberately steps OUTSIDE the learned pattern, so the brand keeps finding out what else could work
     exploreEvery: Math.min(10, Math.max(2, Number.isFinite(parseInt(process.env.CONTENT_DNA_EXPLORE_EVERY, 10)) ? parseInt(process.env.CONTENT_DNA_EXPLORE_EVERY, 10) : 4)),
+    // a vision model looks at each published picture once and says what is ACTUALLY in it; each look is a paid model call, so a run reads at most this many (0-100)
+    vision: process.env.CONTENT_DNA_VISION !== 'false',
+    visionPerRun: Math.min(100, Math.max(0, Number.isFinite(parseInt(process.env.CONTENT_DNA_VISION_MAX, 10)) ? parseInt(process.env.CONTENT_DNA_VISION_MAX, 10) : 30)),
   },
   contentMemory: {
     enabled: process.env.CONTENT_MEMORY !== 'false',

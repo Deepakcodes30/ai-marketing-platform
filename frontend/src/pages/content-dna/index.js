@@ -12,7 +12,11 @@ import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
 const LABELS = {
   hookAngle: 'Hook style', visualFraming: 'Visual framing', layout: 'Carousel style', slideBand: 'Carousel length', format: 'Format', ctaCategory: 'Call to action',
   offerType: 'Offer', captionLength: 'Caption length', colorFamily: 'Colour palette', funnelStage: 'Funnel stage', product: 'Product', audience: 'Audience', pillar: 'Content pillar',
+  productPresence: 'Product in picture', peoplePresence: 'People in picture', setting: 'Setting shown', visualStyle: 'Visual style', textDensity: 'Text in picture', composition: 'Composition',
+  cameraAngle: 'Camera angle', shotDistance: 'Shot distance', backgroundTone: 'Background', dominantColor: 'Dominant colour',
 };
+// what a vision model SEES in the picture, as opposed to what the brief planned
+const SEEN = ['productPresence', 'peoplePresence', 'setting', 'visualStyle', 'textDensity', 'composition', 'cameraAngle', 'shotDistance', 'backgroundTone', 'dominantColor'];
 const STATUS_STYLE = {
   confirmed: 'bg-green-100 text-green-800', supported: 'bg-blue-100 text-blue-800', hypothesis: 'bg-gray-100 text-gray-600', contradicted: 'bg-red-100 text-red-700', retired: 'bg-gray-100 text-gray-400',
 };
@@ -149,6 +153,26 @@ export default function ContentDnaPage() {
         )}
       </div>
 
+      {data?.vision && data.vision.enabled && (
+        <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
+          <h2 className="text-lg font-semibold text-ink-900">What your pictures actually show</h2>
+          <p className="mt-1 text-sm text-gray-500">{data.vision.note}</p>
+          <p className="mt-2 text-sm text-gray-700">
+            {data.vision.read} picture{data.vision.read === 1 ? '' : 's'} looked at{data.vision.waiting > 0 ? `, ${data.vision.waiting} waiting (up to ${data.vision.perRun} are looked at per run)` : ''}
+            {data.vision.unavailable > 0 ? `, ${data.vision.unavailable} could not be read` : ''}{data.vision.skipped > 0 ? `, ${data.vision.skipped} without a still picture` : ''}.
+          </p>
+          {data.vision.plannedVsActual?.checked > 0 && (
+            <div className="mt-3">
+              <p className="text-sm font-semibold text-ink-900">Planned versus actual</p>
+              <p className="text-sm text-gray-600">In {data.vision.plannedVsActual.differ} of {data.vision.plannedVsActual.checked} pictures with a planned look, the picture did not match what the brief asked for.</p>
+              <ul className="mt-1 list-disc pl-5 text-xs text-amber-700">
+                {(data.vision.plannedVsActual.examples || []).map((e) => <li key={e.postPerformanceId}>{e.text}</li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
       {analysis?.sufficientData && (
         <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-ink-900">Everything measured</h2>
@@ -168,7 +192,7 @@ export default function ContentDnaPage() {
           <div className="mt-4 flex flex-col gap-5">
             {dims.map(([dim, list]) => (
               <div key={dim}>
-                <p className="text-sm font-semibold text-ink-900">{LABELS[dim] || dim}</p>
+                <p className="text-sm font-semibold text-ink-900">{LABELS[dim] || dim}{SEEN.includes(dim) && <span className="ml-2 rounded bg-indigo-50 px-1.5 py-0.5 text-xs font-normal text-indigo-700">seen in the picture</span>}</p>
                 <div className="mt-1 divide-y divide-gray-100">
                   {list.map((g) => (
                     <div key={g.value} className="flex items-center justify-between gap-3 py-1.5 text-sm">
@@ -197,7 +221,17 @@ export default function ContentDnaPage() {
                 {p.platform}{p.source === 'imported' ? ' (imported)' : ''} · {p.publishedAt ? new Date(p.publishedAt).toLocaleDateString() : ''} · {p.rateLabel}: {pct(p.engagementRate)}{p.rateDenominator ? ` of ${p.rateDenominator.toLocaleString()}` : ''}
                 {p.followedLearnings ? ' · followed the learnings' : ''}{p.verdict ? ` · ${p.verdict.toLowerCase()}` : ''}
               </p>
-              <p className="mt-1 text-xs text-gray-400">{Object.entries(p.attributes).map(([k, v]) => `${LABELS[k] || k}: ${nice(v)}`).join(' · ')}</p>
+              <div className="mt-2 grid gap-2 text-xs sm:grid-cols-3">
+                <div><p className="font-semibold text-gray-600">Planned</p><p className="text-gray-400">{Object.entries(p.planned || {}).map(([k, v]) => `${LABELS[k] || k}: ${nice(v)}`).join(' · ') || '—'}</p></div>
+                <div>
+                  <p className="font-semibold text-gray-600">Actual (what the picture shows)</p>
+                  {p.actual
+                    ? <p className="text-gray-400">{Object.entries(p.actual.tags || {}).map(([k, v]) => `${LABELS[k] || k}: ${nice(v)}`).join(' · ')}{p.actual.details?.product_type ? ` · Product: ${p.actual.details.product_type}` : ''}{p.actual.details?.environment_detail ? ` · Place: ${p.actual.details.environment_detail}` : ''}</p>
+                    : <p className="text-gray-400">{p.visualStatus === 'unavailable' ? 'Could not be read' : p.visualStatus === 'skipped' ? 'No still picture' : 'Not looked at yet'}</p>}
+                  {p.actual?.differences?.length > 0 && <ul className="mt-1 list-disc pl-4 text-amber-700">{p.actual.differences.map((d) => <li key={d.code}>{d.text}</li>)}</ul>}
+                </div>
+                <div><p className="font-semibold text-gray-600">Performance</p><p className="text-gray-400">{p.rateLabel}: {pct(p.engagementRate)}{p.saves !== null && p.saves !== undefined ? ` · ${p.saves} saves` : ''}</p></div>
+              </div>
             </div>
           ))}
         </div>

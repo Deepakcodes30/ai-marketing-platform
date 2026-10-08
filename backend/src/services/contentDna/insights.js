@@ -108,7 +108,7 @@ const syncOrg = async (organizationId, { now = new Date() } = {}) => {
         // tagged once, when first measured: the lineage and the picture are as they were when the post went out
         const lineage = await lineageLib.resolve(post);
         const color = await colorFamilyOfUrl(firstImage(post));
-        await PostPerformance.create({ organizationId, socialPostId: post.id, socialAccountId: account.id, platform: post.platform, platformPostId: post.platformPostId, publishedAt: post.publishedAt, attributes: tagPost({ post, lineage, colorFamily: color }), lineage: lineageLib.summary(lineage), ...fields });
+        await PostPerformance.create({ organizationId, socialPostId: post.id, socialAccountId: account.id, platform: post.platform, platformPostId: post.platformPostId, publishedAt: post.publishedAt, attributes: tagPost({ post, lineage, colorFamily: color }), lineage: lineageLib.summary(lineage), mediaUrl: firstImage(post), ...fields });
       }
       out.synced += 1;
     } catch (err) {

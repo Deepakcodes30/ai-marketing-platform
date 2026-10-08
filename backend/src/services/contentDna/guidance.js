@@ -12,9 +12,9 @@ const { DIMENSIONS } = require('./tags');
 const { normalizeArchetype } = require('../carousel/archetypes');
 
 const PLATFORM = 'organic';
-const HEADER = "What this brand's OWN published posts show. These are associations measured on its real Instagram and Facebook results - not proven causes. Treat them as reference points, not rules, and never invent claims to fit them. Each claim names what its engagement rate is measured by (reach, impressions or followers): these are different measures and are never compared with each other:";
+const HEADER = "What this brand's OWN published posts show. These are associations measured on its real Instagram and Facebook results - not proven causes. Treat them as reference points, not rules, and never invent claims to fit them. Each claim names what its engagement rate is measured by (reach, impressions or followers): these are different measures and are never compared with each other. Claims about what a picture shows (product prominence, people, setting, style, shot) come from a vision model looking at the pictures that were actually published, not from what was planned:";
 // the order a "tends to use" sentence reads in
-const SENTENCE_ORDER = ['hookAngle', 'visualFraming', 'layout', 'slideBand', 'format', 'ctaCategory', 'offerType', 'captionLength', 'colorFamily', 'funnelStage'];
+const SENTENCE_ORDER = ['hookAngle', 'visualFraming', 'productPresence', 'shotDistance', 'setting', 'visualStyle', 'layout', 'slideBand', 'format', 'ctaCategory', 'offerType', 'captionLength', 'colorFamily', 'funnelStage'];
 const plain = (row) => (row && row.get ? row.get({ plain: true }) : row);
 
 const isExploreSlot = (index) => Number.isInteger(index) && index >= 0 && (index + 1) % env.contentDna.exploreEvery === 0;

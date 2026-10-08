@@ -133,12 +133,28 @@ const DIMENSIONS = {
   product: { label: 'product', phrase: (v) => `posts featuring ${v}` },
   audience: { label: 'audience', phrase: (v) => `content aimed at ${v}` },
   pillar: { label: 'content pillar', phrase: (v) => `the "${v}" pillar` },
+  // what the picture ACTUALLY shows (read by a vision model, vision.js) - as opposed to what the brief planned above
+  productPresence: { label: 'product in picture', seen: true, phrase: (v) => `${HUMAN[v] || v} imagery` },
+  peoplePresence: { label: 'people in picture', seen: true, phrase: (v) => (v === 'no_people' ? 'pictures with no people' : 'pictures with people in them') },
+  setting: { label: 'setting shown', seen: true, phrase: (v) => `pictures set in ${HUMAN[v] || v} environments` },
+  visualStyle: { label: 'visual style', seen: true, phrase: (v) => `${HUMAN[v] || v.replace(/_/g, ' ')} visual style` },
+  textDensity: { label: 'text in picture', seen: true, phrase: (v) => (v === 'none' ? 'pictures with no text on them' : `pictures with ${v} amounts of text on them`) },
+  composition: { label: 'composition', seen: true, phrase: (v) => `${HUMAN[v] || v.replace(/_/g, ' ')} compositions` },
+  cameraAngle: { label: 'camera angle', seen: true, phrase: (v) => `${HUMAN[v] || v.replace(/_/g, ' ')} shots` },
+  shotDistance: { label: 'shot distance', seen: true, phrase: (v) => `${HUMAN[v] || v.replace(/_/g, ' ')} shots` },
+  backgroundTone: { label: 'background tone', seen: true, phrase: (v) => `${v} backgrounds` },
+  dominantColor: { label: 'dominant colour', seen: true, phrase: (v) => `${v}-dominant pictures` },
 };
 const HUMAN = {
   problem_led: 'problem-led', benefit_led: 'benefit-led', myth_busting: 'myth-busting', how_to: 'how-to', social_proof: 'social-proof', list: 'list', curiosity: 'curiosity', story: 'story', statistic: 'statistic', statement: 'plain-statement',
   save_share: 'save / share', shop: 'shop', learn: 'learn', comment: 'comment', signup: 'sign-up', visit: 'visit',
   discount: 'discount', free_shipping: 'free-shipping', free_gift: 'free-gift', limited_time: 'limited-time', bundle: 'bundle',
   close_up: 'close-up', flat_lay: 'flat-lay', person_in_use: 'person-in-use', lifestyle_scene: 'lifestyle-scene', studio_clean: 'clean-studio',
+  product_dominant: 'product-dominant', product_supporting: 'product-supporting', product_small: 'small-product', product_shown: 'product-showing', no_product: 'product-free',
+  home_interior: 'home-interior', office_work: 'office / work', outdoor_nature: 'outdoor / nature', urban_street: 'urban street', travel_transit: 'travel / airport', retail_store: 'retail-store', food_venue: 'food-venue', gym_sport: 'gym / sport', abstract_graphic: 'abstract / graphic', studio: 'studio',
+  premium_editorial: 'premium editorial', minimal_clean: 'minimal clean', lifestyle_candid: 'lifestyle candid', bold_graphic: 'bold graphic', ugc_authentic: 'authentic / UGC-style', illustration: 'illustrated', text_led: 'text-led',
+  subject_centered: 'centered-subject', subject_left: 'subject-left', subject_right: 'subject-right', full_frame: 'full-frame', split_or_collage: 'split / collage', text_dominant: 'text-dominant',
+  eye_level: 'eye-level', high_angle: 'high-angle', low_angle: 'low-angle', top_down: 'top-down', medium: 'medium', wide: 'wide-angle',
   warm_tones: 'warm-toned', green_tones: 'green-toned', blue_tones: 'blue-toned', pink_purple_tones: 'pink / purple-toned', light_neutral: 'light neutral', dark: 'dark', muted_neutral: 'muted neutral',
 };
 
