@@ -1,0 +1,113 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const c = await import('../src/utils/content.js');
+const nav = await import('../src/constants/navigation.js');
+const SRC = join(import.meta.dirname, '..', 'src');
+const read = (p) => readFileSync(join(SRC, p), 'utf8');
+
+const P = (id, status, extra = {}) => ({ id, status, approvalStatus: 'pending', caption: `post ${id}`, ...extra });
+
+describe('groupPosts', () => {
+  const posts = [
+    P(1, 'draft', { createdAt: '2026-10-01T00:00:00Z' }),
+    P(2, 'draft', { approvalStatus: 'approved', createdAt: '2026-10-05T00:00:00Z' }),
+    P(3, 'failed', { createdAt: '2026-10-03T00:00:00Z' }),
+    P(4, 'scheduled', { approvalStatus: 'approved', scheduledAt: '2026-10-20T10:00:00Z' }),
+    P(5, 'scheduled', { approvalStatus: 'approved', scheduledAt: '2026-10-10T10:00:00Z' }),
+    P(6, 'published', { publishedAt: '2026-09-01T10:00:00Z' }),
+    P(7, 'published', { publishedAt: '2026-09-20T10:00:00Z' }),
+    P(8, 'draft', { approvalStatus: 'rejected', createdAt: '2026-10-06T00:00:00Z' }),
+  ];
+  const g = c.groupPosts(posts);
+  test('drafts = drafts + failed; awaiting approval first, then failed, then the rest newest first', () => {
+    assert.deepEqual(g.drafts.map((p) => p.id), [1, 3, 8, 2]);
+    assert.deepEqual(g.awaiting.map((p) => p.id), [1]); assert.deepEqual(g.failed.map((p) => p.id), [3]);
+  });
+  test('scheduled soonest first; published newest first', () => {
+    assert.deepEqual(g.scheduled.map((p) => p.id), [5, 4]); assert.deepEqual(g.published.map((p) => p.id), [7, 6]);
+  });
+  test('every post lands in exactly one of the three tabs', () => {
+    assert.equal(g.drafts.length + g.scheduled.length + g.published.length, posts.length);
+  });
+  test('awaiting approval means a draft that is pending - a pending scheduled/published/failed post is not', () => {
+    assert.equal(c.isAwaitingApproval(P(1, 'draft')), true); assert.equal(c.isAwaitingApproval(P(1, 'failed')), false); assert.equal(c.isAwaitingApproval(P(1, 'scheduled')), false);
+    assert.equal(c.isAwaitingApproval(P(1, 'draft', { approvalStatus: 'approved' })), false);
+  });
+  test('missing or odd data does not throw', () => {
+    for (const bad of [undefined, null, [], 'x', {}]) { const r = c.groupPosts(bad); assert.deepEqual([r.drafts.length, r.scheduled.length, r.published.length], [0, 0, 0]); }
+    assert.deepEqual(c.groupPosts([P(1, 'scheduled'), P(2, 'scheduled', { scheduledAt: '2026-10-01T00:00:00Z' })]).scheduled.map((p) => p.id), [2, 1]);
+  });
+});
+
+describe('overviewCounts', () => {
+  test('four counts, each linking to the tab that lists them', () => {
+    const g = c.groupPosts([P(1, 'draft'), P(2, 'failed'), P(3, 'scheduled'), P(4, 'published'), P(5, 'published')]);
+    const o = c.overviewCounts(g);
+    assert.deepEqual(o.map((x) => [x.label, x.value, x.href]), [['Awaiting approval', 1, '/content/drafts'], ['Scheduled', 1, '/content/scheduled'], ['Published', 2, '/content/published'], ['Failed to publish', 1, '/content/drafts']]);
+  });
+});
+
+describe('thisWeek', () => {
+  const today = new Date(2026, 9, 9);
+  const e = (id, d) => ({ id, scheduledDate: d });
+  test('today through the next 6 days, in date order; earlier and later days excluded', () => {
+    const r = c.thisWeek([e(1, '2026-10-08'), e(2, '2026-10-15'), e(3, '2026-10-16'), e(4, '2026-10-09'), e(5, '2026-10-12')], today);
+    assert.deepEqual(r.map((x) => x.id), [4, 5, 2]);
+  });
+  test('works across a month end', () => { assert.deepEqual(c.thisWeek([e(1, '2026-11-02'), e(2, '2026-11-05'), e(3, '2026-11-06')], new Date(2026, 9, 30)).map((x) => x.id), [1, 2]); });
+  test('bad input is empty', () => { assert.deepEqual(c.thisWeek(undefined, today), []); });
+});
+
+describe('batches and snippets', () => {
+  test('recentBatches newest first, max 3', () => {
+    const b = [1, 2, 3, 4].map((i) => ({ id: i, createdAt: `2026-10-0${i}T00:00:00Z` }));
+    assert.deepEqual(c.recentBatches(b).map((x) => x.id), [4, 3, 2]); assert.deepEqual(c.recentBatches(undefined), []);
+  });
+  test('batchLine says what state it is in, with correct plurals', () => {
+    assert.equal(c.batchLine({ status: 'generating', requestedCount: 1 }), 'Generating 1 post');
+    assert.equal(c.batchLine({ status: 'ready', requestedCount: 7 }), '7 posts ready to review');
+    assert.equal(c.batchLine({ status: 'failed', requestedCount: 2 }), '2 posts - generation failed');
+  });
+  test('snippet collapses whitespace and cuts long text', () => {
+    assert.equal(c.snippet('a  b\n c'), 'a b c'); assert.equal(c.snippet(null), ''); assert.equal(c.snippet('x'.repeat(200), 10).length, 10); assert.ok(c.snippet('x'.repeat(200), 10).endsWith('…'));
+  });
+});
+
+describe('the Content section', () => {
+  const content = nav.NAV_SECTIONS.find((s) => s.key === 'content');
+  test('tabs are Overview, Calendar, Create, Drafts, Scheduled, Published - in that order, with the old pages under More', () => {
+    assert.deepEqual(content.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published']);
+    assert.deepEqual(content.items.filter((i) => i.more).map((i) => i.href), ['/scheduler', '/past-posts', '/creatives', '/hooks', '/captions', '/scripts', '/carousels', '/videos']);
+  });
+  test('the sidebar row opens the new Overview; the old pages keep their own addresses', () => {
+    assert.equal(content.href, '/content');
+    for (const h of ['/content-calendar', '/content-batches', '/scheduler', '/past-posts']) assert.equal(nav.sectionForPath(h).key, 'content', h);
+  });
+  test('the new pages highlight their own tab, and /content-calendar is not mistaken for /content', () => {
+    const cur = (p) => nav.subNavFor(p).current.href;
+    assert.equal(cur('/content'), '/content'); assert.equal(cur('/content/drafts'), '/content/drafts'); assert.equal(cur('/content/published'), '/content/published'); assert.equal(cur('/content-calendar'), '/content-calendar');
+  });
+  test('no existing content page was removed or edited by this step (they are still plain pages with their own heading)', () => {
+    assert.match(read('pages/content-calendar/index.js'), /AI Content Generator/); assert.match(read('pages/content-batches/index.js'), /useGenerateContentBatchMutation/);
+    assert.match(read('pages/scheduler/index.js'), /usePublishSocialPostNowMutation/); assert.match(read('pages/past-posts/index.js'), /Past posts/);
+  });
+});
+
+describe('component contracts', () => {
+  test('Overview reads existing endpoints only, scoped to the active organization, and links to Create', () => {
+    const s = read('pages/content/index.js');
+    for (const h of ['useGetSocialPostsQuery', 'useGetCalendarEntriesQuery', 'useGetContentBatchesQuery']) assert.match(s, new RegExp(h));
+    assert.match(s, /skip: !organizationId/); assert.match(s, /href="\/content-batches"/); assert.match(s, /useAuthGuard/); assert.match(s, /useWorkspaceGuard/);
+  });
+  test('Drafts, Scheduled and Published are thin pages over one component, and approve/reject use the Scheduler\'s endpoints', () => {
+    for (const t of ['drafts', 'scheduled', 'published']) assert.match(read(`pages/content/${t}.js`), new RegExp(`tab="${t}"`));
+    const l = read('components/content/PostList.js'); assert.match(l, /useApproveSocialPostMutation/); assert.match(l, /useRejectSocialPostMutation/); assert.match(l, /href="\/scheduler"/);
+    assert.match(read('components/content/ContentTab.js'), /skip: !organizationId/);
+  });
+  test('only pending drafts get Approve/Reject; published and upcoming rows are read-only', () => {
+    const l = read('components/content/PostList.js'); assert.match(l, /isAwaitingApproval\(post\) && \(/); assert.match(read('components/content/ContentTab.js'), /actions=\{tab !== 'published'\}/);
+  });
+});

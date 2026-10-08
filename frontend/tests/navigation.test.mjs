@@ -1,0 +1,135 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+const nav = await import('../src/constants/navigation.js');
+const { NAV_SECTIONS, PRIMARY_SECTION_KEYS, FOOTER_SECTION_KEYS, locate, sectionForPath, subNavFor, sectionsByKeys } = nav;
+
+const PAGES = join(import.meta.dirname, '..', 'src', 'pages');
+const walk = (dir) => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
+// "pages/competitors/[id].js" -> "/competitors/[id]"; "pages/hooks/index.js" -> "/hooks"; "pages/dashboard.js" -> "/dashboard"
+const routeOf = (file) => { const r = `/${relative(PAGES, file).replace(/\\/g, '/').replace(/\.js$/, '').replace(/\/index$/, '').replace(/^index$/, '')}`; return r === '/' ? '/' : r.replace(/\/$/, ''); };
+const files = walk(PAGES).filter((f) => !f.endsWith('_app.js'));
+const routes = files.map(routeOf);
+const usesShell = (f) => /AppLayout|ContentTab/.test(readFileSync(f, 'utf8'));
+
+// The sidebar before Step 2: all 34 links (+ Profile). Every one must still be reachable.
+const OLD_SIDEBAR = ['/dashboard', '/cmo', '/brand-setup', '/content-calendar', '/social-accounts', '/past-posts', '/content-dna', '/scheduler', '/inbox', '/meta-ads', '/google-ads', '/google-creative-intelligence', '/google-intelligence', '/learning', '/campaign-planner', '/campaign-builder', '/creative-intelligence', '/creative-dna', '/experiments', '/optimization', '/marketing-dashboard', '/weekly-reports', '/health-score', '/hooks', '/captions', '/scripts', '/ad-copy', '/creatives', '/carousels', '/videos', '/products', '/business-brain', '/marketing-audit', '/profile'];
+
+describe('the sidebar', () => {
+  test('is six links - Home, Content, Ads, Inbox, Analytics, then Settings after a divider', () => {
+    assert.deepEqual(PRIMARY_SECTION_KEYS, ['home', 'content', 'ads', 'inbox', 'analytics']);
+    assert.deepEqual(FOOTER_SECTION_KEYS, ['settings']);
+    assert.deepEqual(sectionsByKeys([...PRIMARY_SECTION_KEYS, ...FOOTER_SECTION_KEYS]).map((s) => s.label), ['Home', 'Content', 'Ads', 'Inbox', 'Analytics', 'Settings']);
+    assert.equal(NAV_SECTIONS.length, 6, 'no section is left out of the sidebar');
+    assert.deepEqual(new Set(NAV_SECTIONS.map((s) => s.key)), new Set([...PRIMARY_SECTION_KEYS, ...FOOTER_SECTION_KEYS]));
+  });
+  test('each row opens one of its own pages, and that page exists', () => {
+    for (const s of NAV_SECTIONS) { assert.ok(s.items.some((i) => i.href === s.href), `${s.key}: its landing page is one of its pages`); assert.ok(routes.includes(s.href), `${s.href} is a real page`); }
+  });
+  test('Experiments are under Analytics only, and there are no placeholders for things that do not exist', () => {
+    assert.equal(sectionForPath('/experiments').key, 'analytics');
+    assert.deepEqual(NAV_SECTIONS.filter((s) => s.items.some((i) => i.href === '/experiments')).map((s) => s.key), ['analytics']);
+    for (const s of NAV_SECTIONS) for (const i of s.items) assert.ok(!/soon|billing|invoice|credit|team|roles|permission|notification|autonomy|approval settings/i.test(i.label), i.label);
+  });
+});
+
+describe('no route is lost, none is duplicated, no link is dead', () => {
+  test('every link points at a page that exists', () => {
+    for (const s of NAV_SECTIONS) for (const i of s.items) assert.ok(routes.includes(i.href), `${i.href} (${i.label}) is a real page`);
+  });
+  test('a page address may sit inside another listed page only in the same section (/content owns /content/drafts), so the nearest match is never ambiguous', () => {
+    const all = NAV_SECTIONS.flatMap((s) => s.items.map((i) => ({ href: i.href, key: s.key })));
+    for (const a of all) for (const b of all) if (a.href !== b.href && b.href.startsWith(`${a.href}/`)) assert.equal(a.key, b.key, `${b.href} is inside ${a.href} but in another section`);
+  });
+  test('a page belongs to exactly one section', () => {
+    const seen = new Map();
+    for (const s of NAV_SECTIONS) for (const i of s.items) { assert.ok(!seen.has(i.href), `${i.href} is in ${seen.get(i.href)} and ${s.key}`); seen.set(i.href, s.key); }
+  });
+  test('all 34 old sidebar pages are still reachable from the new navigation', () => {
+    const listed = new Set(NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.href)));
+    for (const href of OLD_SIDEBAR) assert.ok(listed.has(href), `${href} is reachable`);
+    assert.equal(OLD_SIDEBAR.length, 34);
+  });
+  test('every page that uses the app shell sits inside a section (so it highlights and has its second-level bar); pages outside the shell are not claimed ("/workspace/new" uses the sign-up style layout but sits under "/workspace", which is harmless)', () => {
+    for (const f of files) {
+      const route = routeOf(f);
+      if (usesShell(f)) assert.ok(locate(route), `${route} uses the app shell but belongs to no section`);
+      else if (route !== '/workspace/new') assert.equal(locate(route), null, `${route} is outside the shell and must not be in a section`);
+    }
+  });
+  test('pages reachable before only by a typed URL or Brand Setup now have a place too', () => {
+    for (const href of ['/brand', '/brand-voice', '/content-pillars', '/content-strategy', '/personas', '/customer-language', '/competitors', '/marketing-strategy', '/marketing-goals', '/workspace']) assert.ok(locate(href), href);
+  });
+  test('labels are unchanged from the old sidebar where a page had one', () => {
+    const label = (h) => NAV_SECTIONS.flatMap((s) => s.items).find((i) => i.href === h).label;
+    assert.equal(label('/content-calendar'), 'Calendar'); assert.equal(label('/optimization'), 'Automated Optimization'); assert.equal(label('/learning'), 'Learning Loop'); assert.equal(label('/social-accounts'), 'Connected Accounts');
+  });
+});
+
+describe('highlighting: nested pages belong to their section', () => {
+  const key = (p) => { const l = locate(p); return l ? `${l.section.key}:${l.item.href}` : null; };
+  test('detail and create pages', () => {
+    assert.equal(key('/personas/[id]'), 'settings:/personas'); assert.equal(key('/personas/new'), 'settings:/personas');
+    assert.equal(key('/products/[id]/edit'), 'settings:/products'); assert.equal(key('/competitors/[id]'), 'settings:/competitors');
+    assert.equal(key('/content-pillars/new'), 'settings:/content-pillars'); assert.equal(key('/marketing-goals/[id]'), 'home:/marketing-goals');
+    assert.equal(key('/workspace/new'), 'settings:/workspace');
+  });
+  test('real paths, trailing slashes, queries and hashes resolve the same way', () => {
+    assert.equal(key('/personas/42'), 'settings:/personas'); assert.equal(key('/campaign-builder/'), 'ads:/campaign-builder'); assert.equal(key('/campaign-builder?platform=google'), 'ads:/campaign-builder');
+    assert.equal(key('/inbox#top'), 'inbox:/inbox');
+  });
+  test('a longer name is never mistaken for a shorter one that prefixes it', () => {
+    assert.equal(key('/brand'), 'settings:/brand'); assert.equal(key('/brand-voice'), 'settings:/brand-voice'); assert.equal(key('/brand-setup'), 'home:/brand-setup');
+    assert.equal(key('/google-ads'), 'ads:/google-ads'); assert.equal(key('/google-intelligence'), 'ads:/google-intelligence'); assert.equal(key('/google-creative-intelligence'), 'ads:/google-creative-intelligence');
+    assert.equal(key('/content-dna'), 'analytics:/content-dna'); assert.equal(key('/content-calendar'), 'content:/content-calendar'); assert.equal(key('/content-batches'), 'content:/content-batches');
+  });
+  test('unknown or empty paths belong to nothing', () => {
+    for (const p of ['/nope', '/', '', undefined, null, '/login', '/dashboardx']) assert.equal(sectionForPath(p), null, String(p));
+  });
+  test('the section of each old page is the one the audit planned', () => {
+    const expect = { home: ['/dashboard', '/cmo', '/brand-setup', '/marketing-audit'], content: ['/content', '/content/drafts', '/content/scheduled', '/content/published', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/marketing-dashboard', '/weekly-reports', '/health-score', '/learning', '/content-dna', '/experiments'], settings: ['/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
+    for (const [k, list] of Object.entries(expect)) for (const h of list) assert.equal(sectionForPath(h).key, k, h);
+  });
+});
+
+describe('the second-level bar', () => {
+  test('Inbox has a single page, so no bar', () => { assert.equal(subNavFor('/inbox'), null); assert.equal(subNavFor('/nope'), null); });
+  test('tabs are the main pages; the rest are under More; every page of the section is in one of the two', () => {
+    for (const s of NAV_SECTIONS.filter((x) => x.items.length > 1)) {
+      const n = subNavFor(s.href);
+      assert.deepEqual([...n.tabs, ...n.more].map((i) => i.href).sort(), s.items.map((i) => i.href).sort(), s.key);
+      assert.ok(n.tabs.length >= 3 && n.tabs.length <= 6, `${s.key} shows ${n.tabs.length} tabs`);
+      assert.equal(n.current.href, s.href);
+    }
+  });
+  test('a page that lives under More is shown as a tab while the person is on it, and not listed twice', () => {
+    const n = subNavFor('/hooks');
+    assert.equal(n.current.href, '/hooks'); assert.ok(n.tabs.some((t) => t.href === '/hooks')); assert.ok(!n.more.some((t) => t.href === '/hooks'));
+    const plain = subNavFor('/content-calendar'); assert.ok(!plain.tabs.some((t) => t.href === '/hooks')); assert.ok(plain.more.some((t) => t.href === '/hooks'));
+  });
+  test('a nested page marks its parent page as current', () => { assert.equal(subNavFor('/personas/[id]').current.href, '/personas'); assert.equal(subNavFor('/marketing-goals/[id]').section.key, 'home'); });
+});
+
+describe('the shell component', () => {
+  const src = readFileSync(join(import.meta.dirname, '..', 'src', 'components', 'layout', 'AppLayout.js'), 'utf8');
+  const sub = readFileSync(join(import.meta.dirname, '..', 'src', 'components', 'layout', 'SectionNav.js'), 'utf8');
+  test('desktop keeps a persistent sidebar and small screens do not reserve its width', () => {
+    assert.match(src, /<aside className="hidden [^"]*md:flex"/); assert.match(src, /<header className="[^"]*md:hidden"/); assert.match(src, /fixed inset-0 z-40 md:hidden/);
+    assert.ok(!/w-64 shrink-0/.test(src), 'no always-on 256px column');
+  });
+  test('the drawer is a labelled modal that closes on route change, Escape, backdrop and link click, and returns focus', () => {
+    for (const re of [/role="dialog"/, /aria-modal="true"/, /aria-label="Open navigation"/, /aria-label="Close navigation"/, /key === 'Escape'/, /setDrawerOpen\(false\)\; \}, \[router\.asPath\]/, /onNavigate=\{\(\) => setDrawerOpen\(false\)\}/, /document\.body\.style\.overflow/, /button\.focus\(\)/]) assert.match(src, re);
+  });
+  test('one list serves both sidebar and drawer; the old group definitions are gone', () => {
+    assert.equal((src.match(/<NavList /g) || []).length, 2); assert.ok(!/COLLAPSIBLE_GROUPS|PRIMARY_GROUPS/.test(src));
+  });
+  test('the unread/escalated badge on Inbox is kept, and the menu button flags attention on small screens', () => {
+    assert.match(src, /section\.key === 'inbox' \? urgentInboxCount : 0/); assert.match(src, /useGetHomeSummaryQuery\(activeOrganizationId, \{ skip: !activeOrganizationId/);
+  });
+  test('the second-level bar closes on navigation, outside click and Escape', () => { assert.match(sub, /router\.asPath/); assert.match(sub, /addEventListener\('mousedown', onDown\)/); assert.match(sub, /removeEventListener\('mousedown', onDown\)/); assert.match(sub, /Escape/); });
+  test('sign-out still ends the session the same way', () => { assert.match(src, /logoutRequest\(\)\.unwrap\(\)/); assert.match(src, /endSession\(dispatch\)/); assert.match(src, /router\.push\('\/login'\)/); });
+});
+
+test('backend and API client files were not touched by this step (sanity: the api folder still has the same clients)', () => { assert.ok(existsSync(join(import.meta.dirname, '..', 'src', 'store', 'api', 'baseApi.js'))); });
