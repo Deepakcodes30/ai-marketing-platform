@@ -80,7 +80,7 @@ describe('the Content section', () => {
   const content = nav.NAV_SECTIONS.find((s) => s.key === 'content');
   test('tabs are Overview, Calendar, Create, Drafts, Scheduled, Published - in that order, with the old pages under More', () => {
     assert.deepEqual(content.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published']);
-    assert.deepEqual(content.items.filter((i) => i.more).map((i) => i.href), ['/content-batches', '/scheduler', '/past-posts', '/creatives', '/hooks', '/captions', '/scripts', '/carousels', '/videos']);
+    assert.deepEqual(content.items.filter((i) => i.more).map((i) => i.href), ['/content/strategy', '/content-strategy', '/content-pillars', '/brand-voice', '/content-batches', '/scheduler', '/past-posts', '/creatives', '/hooks', '/captions', '/scripts', '/carousels', '/videos']);
   });
   test('the sidebar row opens the new Overview; the old pages keep their own addresses', () => {
     assert.equal(content.href, '/content');

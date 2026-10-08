@@ -114,7 +114,7 @@ export default function CreateContentPage() {
   return (
     <AppLayout>
       <h1 className="font-display text-2xl font-bold text-ink-900">Create content</h1>
-      <p className="mt-1 text-sm text-gray-500">Tell us what you want and why. Your brand, audience and past results are applied for you.</p>
+      <p className="mt-1 text-sm text-gray-500">Tell us what you want and why. Your brand, audience and past results are applied for you. <Link href="/content/strategy" className="font-medium text-primary-600 hover:underline">Review your strategy &amp; voice</Link>.</p>
       <div className="mt-6 max-w-3xl">
         {step === 'type' && <TypeStep onPick={pick} />}
         {step === 'details' && <DetailsStep form={form} set={set} personas={personas} pillars={pillars} products={products} busy={busy} error={error} onBack={() => setStep('type')} onSubmit={submit} />}

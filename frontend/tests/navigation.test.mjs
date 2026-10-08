@@ -73,7 +73,7 @@ describe('highlighting: nested pages belong to their section', () => {
   test('detail and create pages', () => {
     assert.equal(key('/personas/[id]'), 'settings:/personas'); assert.equal(key('/personas/new'), 'settings:/personas');
     assert.equal(key('/products/[id]/edit'), 'settings:/products'); assert.equal(key('/competitors/[id]'), 'settings:/competitors');
-    assert.equal(key('/content-pillars/new'), 'settings:/content-pillars'); assert.equal(key('/marketing-goals/[id]'), 'home:/marketing-goals');
+    assert.equal(key('/content-pillars/new'), 'content:/content-pillars'); assert.equal(key('/marketing-goals/[id]'), 'home:/marketing-goals');
     assert.equal(key('/workspace/new'), 'settings:/workspace');
   });
   test('real paths, trailing slashes, queries and hashes resolve the same way', () => {
@@ -81,7 +81,7 @@ describe('highlighting: nested pages belong to their section', () => {
     assert.equal(key('/inbox#top'), 'inbox:/inbox');
   });
   test('a longer name is never mistaken for a shorter one that prefixes it', () => {
-    assert.equal(key('/brand'), 'settings:/brand'); assert.equal(key('/brand-voice'), 'settings:/brand-voice'); assert.equal(key('/brand-setup'), 'home:/brand-setup');
+    assert.equal(key('/brand'), 'settings:/brand'); assert.equal(key('/brand-voice'), 'content:/brand-voice'); assert.equal(key('/brand-setup'), 'home:/brand-setup');
     assert.equal(key('/google-ads'), 'ads:/google-ads'); assert.equal(key('/google-intelligence'), 'ads:/google-intelligence'); assert.equal(key('/google-creative-intelligence'), 'ads:/google-creative-intelligence');
     assert.equal(key('/content-dna'), 'analytics:/content-dna'); assert.equal(key('/content-calendar'), 'content:/content-calendar'); assert.equal(key('/content-batches'), 'content:/content-batches');
   });
@@ -89,7 +89,7 @@ describe('highlighting: nested pages belong to their section', () => {
     for (const p of ['/nope', '/', '', undefined, null, '/login', '/dashboardx']) assert.equal(sectionForPath(p), null, String(p));
   });
   test('the section of each old page is the one the audit planned', () => {
-    const expect = { home: ['/dashboard', '/cmo', '/brand-setup', '/marketing-audit'], content: ['/content', '/content/drafts', '/content/scheduled', '/content/published', '/content/create', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/marketing-dashboard', '/weekly-reports', '/health-score', '/learning', '/content-dna', '/experiments'], settings: ['/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
+    const expect = { home: ['/dashboard', '/cmo', '/brand-setup', '/marketing-audit'], content: ['/content/strategy', '/content-strategy', '/content-pillars', '/brand-voice', '/content', '/content/drafts', '/content/scheduled', '/content/published', '/content/create', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/marketing-dashboard', '/weekly-reports', '/health-score', '/learning', '/content-dna', '/experiments'], settings: ['/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
     for (const [k, list] of Object.entries(expect)) for (const h of list) assert.equal(sectionForPath(h).key, k, h);
   });
 });
