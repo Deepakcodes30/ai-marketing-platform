@@ -38,6 +38,8 @@ const runLearningRefresh = async (ctx) => {
         // running experiments first: a concluded one writes its learnings into the ledger the refresh below then builds on
         await experiments.evaluateRunning(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] experiments failed for org ${organizationId}:`, err.message); });
         // measure the posts first: the refresh below learns from what was just read, and the assessment judges posts whose numbers are now final
+        // posts made outside this platform: the first run reads 90 days of history, later runs top up the last 30
+        await contentDna.history.importOrg(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] history import failed for org ${organizationId}:`, err.message); });
         await contentDna.insights.syncOrg(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] post metrics failed for org ${organizationId}:`, err.message); });
         await learning.refreshLedger(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] refresh failed for org ${organizationId}:`, err.message); });
         await contentDna.assess.assessOrg(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] post assessment failed for org ${organizationId}:`, err.message); });

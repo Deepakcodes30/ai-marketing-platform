@@ -91,4 +91,4 @@ const sync = async (organizationId, userId) => {
   return result;
 };
 
-module.exports = { importPosts, list, remove, sync, MAX_IMPORT, topicOf };
+module.exports = { importPosts, list, remove, sync, toRow, trim, MAX_IMPORT, topicOf };

@@ -94,15 +94,15 @@ const formatKind = ({ format, mediaType, mediaCount }) => {
 const small = (v, max = 60) => { const t = clean(v == null ? '' : String(v), max).toLowerCase(); return t || null; };
 
 // Everything that can be read about a post. `lineage` is what lineage.resolve found; `colorFamily` comes from the picture (image.js) when it could be read.
-const tagPost = ({ post, lineage = {}, colorFamily = null }) => {
+const tagPost = ({ post, lineage = {}, colorFamily = null, text: given = {} }) => {
   const entry = lineage.entry || null;
-  const hook = (lineage.hook && lineage.hook.text) || (entry && entry.hook) || null;
+  const hook = (lineage.hook && lineage.hook.text) || (entry && entry.hook) || given.hook || null;
   const brief = lineage.brief || null;
   const scene = brief && brief.visualDirection ? [brief.visualDirection.scene, brief.visualDirection.composition, brief.visualDirection.shot, brief.concept].filter(Boolean).join(' ') : (entry && entry.contentConcept) || '';
   const carouselFrames = lineage.carousel ? 1 + ((lineage.carousel.slides || []).length) : (Array.isArray(post.mediaUrls) && post.mediaUrls.length > 1 ? post.mediaUrls.length : null);
   const attrs = {
     hookAngle: hookAngle(hook),
-    ctaCategory: ctaCategory((entry && entry.cta) || (lineage.carousel && lineage.carousel.cta)),
+    ctaCategory: ctaCategory((entry && entry.cta) || (lineage.carousel && lineage.carousel.cta) || given.cta),
     offerType: offerType(post.caption, hook, entry && entry.cta),
     captionLength: captionLength(post.caption),
     visualFraming: visualFraming(scene, lineage.creative && lineage.creative.prompt),

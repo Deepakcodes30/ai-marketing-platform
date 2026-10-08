@@ -353,3 +353,48 @@ describe('the daily job', () => {
     assert.ok((await sch.organizationsToRefresh()).includes(ws.org));
   });
 });
+
+describe('metric basis: stored, labelled and never downgraded', () => {
+  test('when Meta gives no reach, impressions are used; with neither, followers; the number divided by is stored', async () => {
+    const ws = await workspace(); const ig = await account(ws, 'instagram', 'IG1'); const fb = await account(ws, 'facebook', 'PAGE1');
+    await h.models.SocialAccountSnapshot.create({ organizationId: ws.org, socialAccountId: fb, followerCount: 400, capturedAt: new Date() });
+    const a = await post(ws, ig, { platform_post_id: 'VIEWS', published_at: daysAgo(3) }); const b = await post(ws, fb, { platform: 'facebook', platform_post_id: 'PAGE1_8', published_at: daysAgo(3) });
+    const gets = graph({ '/VIEWS/insights': (u, o) => (o.params.metric === 'views' ? { data: [{ name: 'views', values: [{ value: 250 }] }] } : (() => { throw new Error('(#100) metric not supported'); })()), '/VIEWS': { like_count: 25, comments_count: 0 }, '/PAGE1_8/insights': new Error('no'), '/PAGE1_8': { reactions: { summary: { total_count: 8 } }, comments: { summary: { total_count: 0 } } } });
+    await dna.insights.syncOrg(ws.org);
+    const ra = await h.models.PostPerformance.findOne({ where: { socialPostId: a } }); const rb = await h.models.PostPerformance.findOne({ where: { socialPostId: b } });
+    assert.deepEqual([ra.basis, ra.rateDenominator, ra.impressions, ra.reach, ra.engagementRate], ['impressions', 250, 250, null, 0.1]);
+    assert.deepEqual([rb.basis, rb.rateDenominator, rb.impressions, rb.engagementRate], ['followers', 400, null, 0.02]);
+    assert.ok(gets.some((g) => g.o.params && g.o.params.metric === 'post_impressions'), 'Facebook impressions were asked for when reach was missing');
+  });
+  test('impressions are not asked for when reach is there', async () => {
+    const ws = await workspace(); const ig = await account(ws, 'instagram', 'IG1'); await post(ws, ig, { platform_post_id: 'HASREACH', published_at: daysAgo(3) });
+    const gets = graph({ '/HASREACH/insights': { data: [{ name: 'reach', values: [{ value: 500 }] }] }, '/HASREACH': { like_count: 5, comments_count: 0 } });
+    await dna.insights.syncOrg(ws.org); assert.ok(!gets.some((g) => g.o.params && (g.o.params.metric === 'views' || g.o.params.metric === 'post_impressions')));
+    assert.deepEqual((await h.models.PostPerformance.findOne({ where: { organizationId: ws.org } })).toJSON().rateDenominator, 500);
+  });
+  test('a later read that has lost the reach never turns a reach rate into a followers rate', async () => {
+    const ws = await workspace(); const ig = await account(ws, 'instagram', 'IG1'); const p = await post(ws, ig, { platform_post_id: 'KEEPREACH', published_at: daysAgo(3) });
+    await h.models.SocialAccountSnapshot.create({ organizationId: ws.org, socialAccountId: ig, followerCount: 1000, capturedAt: new Date() });
+    await perf(ws, ig, { social_post_id: p, published_at: daysAgo(3), metrics_synced_at: daysAgo(2), likes: 20, comments: 0, engagements: 20, engagement_rate: 0.1, basis: 'reach', reach: 200, rate_denominator: 200 });
+    graph({ '/insights': new Error('gone'), '/KEEPREACH': { like_count: 30, comments_count: 0 } });
+    const r = await dna.insights.syncOrg(ws.org); const row = await h.models.PostPerformance.findOne({ where: { socialPostId: p } });
+    assert.deepEqual([row.basis, row.engagementRate, row.rateDenominator, row.likes], ['reach', 0.1, 200, 20]); assert.equal(r.skipped, 1);
+  });
+  test('the post list and overview say what every rate is measured by', async () => {
+    const ws = await workspace(); const acct = await account(ws, 'instagram', 'IG1');
+    await measured(ws, acct, [...Array(5)].map(() => [{ hookAngle: 'problem_led' }, 0.1]).concat([...Array(5)].map(() => [{ hookAngle: 'statement' }, 0.03])));
+    await measured(ws, acct, [[{ hookAngle: 'list' }, 0.5, { basis: 'followers', published_at: daysAgo(15), source: 'imported' }]]);
+    const posts = (await srv.call('GET', `/organizations/${ws.org}/content-dna/posts`, { token: ws.owner.token })).json.data.posts;
+    const f = posts.find((x) => x.metricBasis === 'followers'); const r = posts.find((x) => x.metricBasis === 'reach');
+    assert.deepEqual([f.rateLabel, f.basisLabel], ['Engagement rate (by followers, approximate)', 'by followers']); assert.deepEqual([r.rateLabel, r.basisLabel], ['Engagement rate (by reach)', 'by reach']);
+    await learning.refreshOrganic(ws.org);
+    const d = (await srv.call('GET', `/organizations/${ws.org}/content-dna`, { token: ws.owner.token })).json.data;
+    assert.deepEqual([d.analysis.basisLabel, d.analysis.leftOutOtherBasis], ['by reach', 1]); assert.deepEqual(d.rateBases.inUse.map((x) => [x.platform, x.metricBasis, x.label]), [['instagram', 'reach', 'Engagement rate (by reach)']]);
+    assert.match(d.rateBases.inUse[0].meaning, /people the post reached/); assert.match(d.rateBases.note, /only ever compared with rates measured the same way/);
+    assert.match(d.headline, /Rates are engagement rates compared by reach\.$/); assert.match(d.learnings[0].claim, /engagement rate by reach/);
+  });
+  test('what the generators read says the measure too', async () => {
+    const ws = await workspace(); await learn(ws, 'hookAngle', 'problem_led');
+    const { text } = await dna.guidance.forOrg(ws.org); assert.match(text, /reach, impressions or followers/);
+  });
+});

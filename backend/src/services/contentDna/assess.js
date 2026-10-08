@@ -52,7 +52,7 @@ const scorecard = async (organizationId) => {
   for (const p of decided) verdicts[p.verdict.toLowerCase()] += 1;
   let statement;
   if (followed.n < T.MIN_PER_GROUP || unsteered.n < T.MIN_PER_GROUP) statement = `Too early to say whether following the learnings helps: ${followed.n} measured post${followed.n === 1 ? '' : 's'} followed them and ${unsteered.n} did not; at least ${T.MIN_PER_GROUP} of each are needed. This is not a controlled experiment - topics, timing and audience changed between posts.`;
-  else statement = `Posts that followed the learnings averaged ${followed.avgIndex}x the usual engagement for their platform (${followed.n} posts); posts that did not averaged ${unsteered.avgIndex}x (${unsteered.n} posts). This is not a controlled experiment - topics, timing and audience changed between posts.`;
+  else statement = `Posts that followed the learnings averaged ${followed.avgIndex}x the usual engagement for their platform (${followed.n} posts); posts that did not averaged ${unsteered.avgIndex}x (${unsteered.n} posts). Each post is compared only with posts measured the same way (by reach, impressions or followers). This is not a controlled experiment - topics, timing and audience changed between posts.`;
   return { statement, followed, notFollowed: unsteered, verdicts, measuredPosts: rows.length, finalPosts: final.length };
 };
 

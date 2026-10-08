@@ -12,7 +12,7 @@ const { DIMENSIONS } = require('./tags');
 const { normalizeArchetype } = require('../carousel/archetypes');
 
 const PLATFORM = 'organic';
-const HEADER = "What this brand's OWN published posts show. These are associations measured on its real Instagram and Facebook results - not proven causes. Treat them as reference points, not rules, and never invent claims to fit them:";
+const HEADER = "What this brand's OWN published posts show. These are associations measured on its real Instagram and Facebook results - not proven causes. Treat them as reference points, not rules, and never invent claims to fit them. Each claim names what its engagement rate is measured by (reach, impressions or followers): these are different measures and are never compared with each other:";
 // the order a "tends to use" sentence reads in
 const SENTENCE_ORDER = ['hookAngle', 'visualFraming', 'layout', 'slideBand', 'format', 'ctaCategory', 'offerType', 'captionLength', 'colorFamily', 'funnelStage'];
 const plain = (row) => (row && row.get ? row.get({ plain: true }) : row);

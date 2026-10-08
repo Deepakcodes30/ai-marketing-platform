@@ -8,4 +8,6 @@ const overview = catchAsync(async (req, res) => success(res, await contentDna.ov
 const posts = catchAsync(async (req, res) => success(res, await contentDna.listPosts(org(req), req.user.id, { limit: req.query.limit })));
 const refresh = catchAsync(async (req, res) => success(res, await contentDna.refresh(org(req), req.user.id)));
 
-module.exports = { overview, posts, refresh };
+const importHistory = catchAsync(async (req, res) => success(res, await contentDna.importAndLearn(org(req), req.user.id, req.body)));
+
+module.exports = { overview, posts, refresh, importHistory };

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSelector } from 'react-redux';
-import { useGetContentDnaQuery, useGetContentDnaPostsQuery, useRefreshContentDnaMutation } from '../../store/api/contentDnaApi';
+import { useGetContentDnaQuery, useGetContentDnaPostsQuery, useRefreshContentDnaMutation, useImportContentDnaMutation } from '../../store/api/contentDnaApi';
 import AppLayout from '../../components/layout/AppLayout';
 import Button from '../../components/common/Button';
 import FormError from '../../components/common/FormError';
@@ -33,6 +33,7 @@ export default function ContentDnaPage() {
   const { data, isLoading, error } = useGetContentDnaQuery(organizationId, { skip: !organizationId });
   const { data: postsData } = useGetContentDnaPostsQuery(organizationId, { skip: !organizationId });
   const [refresh, { isLoading: refreshing, error: refreshError }] = useRefreshContentDnaMutation();
+  const [importHistory, { isLoading: importing, error: importError }] = useImportContentDnaMutation();
 
   if (authLoading || workspaceLoading || isLoading) {
     return <div className="flex min-h-screen items-center justify-center bg-gray-50"><Spinner /></div>;
@@ -48,7 +49,20 @@ export default function ContentDnaPage() {
     }
   };
 
+  const handleImport = async () => {
+    setNotice('');
+    const res = await importHistory({ organizationId });
+    if (res.data) {
+      const h = res.data.history;
+      const reconnect = h && h.accounts.filter((a) => a.needsReconnect).length;
+      const failed = h && h.accounts.filter((a) => a.ok === false && !a.needsReconnect).length;
+      setNotice(`Imported ${h ? h.imported : 0} post${h && h.imported === 1 ? '' : 's'} from your connected accounts.${reconnect ? ' An account needs to be reconnected before its posts can be read.' : ''}${failed ? ` ${failed} account${failed === 1 ? '' : 's'} could not be read; try again later.` : ''}`);
+    }
+  };
+
   const analysis = data?.analysis;
+  const history = data?.history;
+  const recs = data?.recommendations || [];
   const posts = postsData?.posts || [];
   const dims = analysis ? Object.entries(analysis.dimensions).filter(([, list]) => list.length) : [];
 
@@ -58,6 +72,38 @@ export default function ContentDnaPage() {
       <p className="mt-1 text-base text-gray-500">
         Create, publish, measure, learn, then generate better content. This reads how your own published posts performed and tells the content generators what has worked for your brand.
       </p>
+
+      <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-ink-900">Start from the posts you already have</h2>
+        {data?.headline ? (
+          <p className="mt-2 text-base text-ink-900">{data.headline}</p>
+        ) : (
+          <p className="mt-2 text-sm text-gray-600">
+            {history?.canImport
+              ? 'Import the last 90 days of your Instagram and Facebook posts, with their real results, and Content DNA can start learning today instead of after you have published here for weeks.'
+              : 'Connect your Instagram or Facebook account (Connected Accounts) and your existing posts can be imported with their real results.'}
+          </p>
+        )}
+        {history?.canImport && (
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <Button type="button" onClick={handleImport} isLoading={importing}>{history.importedPosts ? 'Import newer posts' : 'Import my past posts'}</Button>
+            <span className="text-xs text-gray-400">
+              {history.importedPosts} imported so far · {history.connectedAccounts.map((a) => `${a.platform}: ${a.name}`).join(', ')}
+            </span>
+          </div>
+        )}
+        <div className="mt-2"><FormError message={importError?.data?.message} /></div>
+        {recs.length > 0 && (
+          <ul className="mt-4 flex flex-col gap-1">
+            {recs.map((r) => (
+              <li key={`${r.dimension}-${r.value}`} className="text-sm text-gray-700">
+                <span className={r.type === 'lean_into' ? 'font-medium text-green-700' : 'font-medium text-red-700'}>{r.text}</span>
+                <span className="text-xs text-gray-400"> · {r.n} posts · {r.versusRest}x your other posts · {r.steering ? 'already steering new content' : 'not steering yet: needs to hold up'}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -107,9 +153,18 @@ export default function ContentDnaPage() {
         <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-ink-900">Everything measured</h2>
           <p className="mt-1 text-sm text-gray-500">
-            {analysis.postsCompared} posts compared on {analysis.basis}. 1.0x is a typical post for its platform.
-            {analysis.leftOutOtherBasis ? ` ${analysis.leftOutOtherBasis} posts measured a different way were left out.` : ''}
+            {analysis.postsCompared} posts compared, {analysis.basisLabel ? `engagement rate ${analysis.basisLabel}` : 'engagement rate'}. 1.0x is a typical post for its platform.
           </p>
+          {data?.rateBases?.inUse?.length > 0 && (
+            <ul className="mt-2 list-disc pl-5 text-xs text-gray-500">
+              {data.rateBases.inUse.map((b) => <li key={b.platform}>{b.platform}: {b.label} — {b.meaning}</li>)}
+            </ul>
+          )}
+          {analysis.leftOut?.length > 0 && (
+            <p className="mt-2 text-xs text-amber-700">
+              Not compared, because they were measured a different way: {analysis.leftOut.map((x) => `${x.posts} ${x.platform} post${x.posts === 1 ? '' : 's'} (${x.basis})`).join(', ')}. {data?.rateBases?.note}
+            </p>
+          )}
           <div className="mt-4 flex flex-col gap-5">
             {dims.map(([dim, list]) => (
               <div key={dim}>
@@ -133,13 +188,13 @@ export default function ContentDnaPage() {
 
       <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
         <h2 className="text-lg font-semibold text-ink-900">Measured posts</h2>
-        {posts.length === 0 && <p className="mt-2 text-sm text-gray-400">No published posts have been measured yet. Posts you publish here are read about 2 hours after they go out.</p>}
+        {posts.length === 0 && <p className="mt-2 text-sm text-gray-400">No published posts have been measured yet. Posts you publish here are read about 2 hours after they go out, and past posts can be imported above.</p>}
         <div className="mt-3 flex flex-col gap-2">
           {posts.map((p) => (
             <div key={p.id} className="rounded-xl border border-gray-100 p-3">
               <p className="text-sm text-ink-900">{p.caption || '(no caption)'}</p>
               <p className="mt-1 text-xs text-gray-500">
-                {p.platform} · {p.publishedAt ? new Date(p.publishedAt).toLocaleDateString() : ''} · engagement {pct(p.engagementRate)}{p.basis ? ` of ${p.basis}` : ''}
+                {p.platform}{p.source === 'imported' ? ' (imported)' : ''} · {p.publishedAt ? new Date(p.publishedAt).toLocaleDateString() : ''} · {p.rateLabel}: {pct(p.engagementRate)}{p.rateDenominator ? ` of ${p.rateDenominator.toLocaleString()}` : ''}
                 {p.followedLearnings ? ' · followed the learnings' : ''}{p.verdict ? ` · ${p.verdict.toLowerCase()}` : ''}
               </p>
               <p className="mt-1 text-xs text-gray-400">{Object.entries(p.attributes).map(([k, v]) => `${LABELS[k] || k}: ${nice(v)}`).join(' · ')}</p>

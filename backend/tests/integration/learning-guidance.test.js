@@ -33,6 +33,7 @@ describe('daily learning refresh job', () => {
     outcomes.measureOutcomes = async (o, u) => { calls.push(['outcomes', o, u]); };
     require('../../src/services/experiment.service').evaluateRunning = async (o) => { calls.push(['experiments', o]); };
     require('../../src/services/cmo.service').generatePlan = async (o) => { calls.push(['cmo', o]); };
+    const dnaMod = require('../../src/services/contentDna'); dnaMod.history.importOrg = async (o) => { calls.push(['history', o]); return {}; };
     const sch = require('../../src/services/learning.scheduler');
     assert.deepEqual((await sch.organizationsToRefresh()).sort(), [1, 2, 3]);
     const [a, b] = await Promise.all([sch.runLearningRefresh(), sch.runLearningRefresh()]);
@@ -43,6 +44,7 @@ describe('daily learning refresh job', () => {
     assert.ok(!calls.some((c) => c[1] === 3), 'an organization with no owner is skipped');
     assert.ok(calls.some((c) => c[0] === 'experiments' && c[1] === 1) && calls.some((c) => c[0] === 'cmo' && c[1] === 1), 'experiments are evaluated and the CMO plan is refreshed even after a refresh failure');
     assert.ok(calls.findIndex((c) => c[0] === 'experiments' && c[1] === 2) < calls.findIndex((c) => c[0] === 'refresh' && c[1] === 2) && calls.findIndex((c) => c[0] === 'refresh' && c[1] === 2) < calls.findIndex((c) => c[0] === 'cmo' && c[1] === 2), 'order: experiments, then the ledger, then the CMO plan');
+    assert.ok(calls.findIndex((c) => c[0] === 'history' && c[1] === 2) >= 0 && calls.findIndex((c) => c[0] === 'history' && c[1] === 2) < calls.findIndex((c) => c[0] === 'refresh' && c[1] === 2), 'existing posts are imported before the ledger learns from them');
     assert.ok(calls.some((c) => c[0] === 'outcomes' && c[1] === 2) && calls.some((c) => c[0] === 'assessMeta' && c[1] === 1));
   });
 });

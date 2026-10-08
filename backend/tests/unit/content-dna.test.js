@@ -76,11 +76,12 @@ describe('image colour family', () => {
 });
 
 describe('measuring: rates', () => {
-  test('rate of reach is preferred; followers are the fallback; unknown stays unknown', () => {
-    assert.deepEqual(rateOf({ likes: 8, comments: 1, shares: 1, saves: 0, reach: 100 }, 5000), { engagements: 10, engagementRate: 0.1, basis: 'reach' });
-    assert.deepEqual(rateOf({ likes: 8, comments: 1, shares: null, saves: null, reach: null }, 300), { engagements: 9, engagementRate: 0.03, basis: 'followers' });
-    assert.deepEqual(rateOf({ likes: 8, comments: 1, shares: 0, saves: 0, reach: 0 }, null), { engagements: 9, engagementRate: null, basis: null });
-    assert.deepEqual(rateOf({ likes: null, comments: null, shares: 4, saves: 2, reach: 50 }, 100), { engagements: null, engagementRate: null, basis: null });
+  test('rate of reach is preferred, then impressions, then followers; the number divided by is kept; unknown stays unknown', () => {
+    assert.deepEqual(rateOf({ likes: 8, comments: 1, shares: 1, saves: 0, reach: 100, impressions: 300 }, 5000), { engagements: 10, engagementRate: 0.1, basis: 'reach', denominator: 100 });
+    assert.deepEqual(rateOf({ likes: 8, comments: 1, shares: 1, saves: 0, reach: null, impressions: 200 }, 5000), { engagements: 10, engagementRate: 0.05, basis: 'impressions', denominator: 200 });
+    assert.deepEqual(rateOf({ likes: 8, comments: 1, shares: null, saves: null, reach: null, impressions: null }, 300), { engagements: 9, engagementRate: 0.03, basis: 'followers', denominator: 300 });
+    assert.deepEqual(rateOf({ likes: 8, comments: 1, shares: 0, saves: 0, reach: 0, impressions: 0 }, null), { engagements: 9, engagementRate: null, basis: null, denominator: null });
+    assert.deepEqual(rateOf({ likes: null, comments: null, shares: 4, saves: 2, reach: 50 }, 100), { engagements: null, engagementRate: null, basis: null, denominator: null });
     assert.equal(rateOf({ likes: 500, comments: 0, shares: 0, saves: 0, reach: 100 }, null).engagementRate, 1, 'capped at 100%');
   });
   test('a post is final once it was read 7+ days after publishing', () => {
@@ -103,7 +104,7 @@ describe('learning: analysis', () => {
     const by = Object.fromEntries(a.observations.map((o) => [o.value, o]));
     assert.equal(by.problem_led.kind, 'WORKED'); assert.equal(by.statement.kind, 'FAILED'); assert.equal(by.story, undefined, 'a typical group is no finding');
     assert.equal(by.problem_led.platform, 'organic'); assert.equal(by.problem_led.source, 'organic_dna'); assert.equal(by.problem_led.evidence.n, 3); assert.equal(by.problem_led.evidence.strength, 'normal');
-    assert.match(by.problem_led.claim, /^Problem-led hooks earned \d+% more engagement than your other posts on the same platform \(3 posts, measured on reach\)\.$/);
+    assert.match(by.problem_led.claim, /^Problem-led hooks earned \d+% more engagement than your other posts on the same platform \(3 posts; engagement rate by reach\)\.$/);
     assert.match(by.statement.claim, /less engagement/);
   });
   test('a group needs 3 posts, and strength needs 5', () => {
@@ -177,5 +178,88 @@ describe('ledger header', () => {
   test('a custom header replaces the campaign wording', () => {
     const l = [{ id: 1, platform: 'organic', source: 'organic_dna', dimension: 'hookAngle', value: 'list', kind: 'WORKED', status: 'supported', claim: 'Lists earned more.', evidence: { strength: 'strong' }, observations: 1 }];
     assert.match(ledger.buildLearningContext(l, 'organic', { header: 'MY HEADER' }).text, /^MY HEADER/); assert.match(ledger.buildLearningContext(l, 'organic').text, /past campaigns/);
+  });
+});
+
+describe('history: normalising what Meta returns', () => {
+  const H = require('../../src/services/contentDna/history');
+  test('Instagram: reel, carousel frames, thumbnail, and hidden likes are unknown, not zero', () => {
+    const reel = H.normaliseInstagram({ id: '1', caption: 'Hi there', media_type: 'VIDEO', media_product_type: 'REELS', thumbnail_url: 'T', timestamp: '2026-09-01T10:00:00+0000', like_count: 5, comments_count: 1 });
+    assert.deepEqual([reel.mediaType, reel.frames, reel.mediaUrl, reel.counts.likes, reel.hiddenLikes], ['video', 1, 'T', 5, false]);
+    const car = H.normaliseInstagram({ id: '2', media_type: 'CAROUSEL_ALBUM', media_url: 'M', children: { data: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }, timestamp: '2026-09-01T10:00:00+0000', like_count: 0, comments_count: 0 });
+    assert.deepEqual([car.mediaType, car.frames, car.counts.likes, car.hiddenLikes], ['image', 3, 0, false]);
+    const hidden = H.normaliseInstagram({ id: '3', media_type: 'IMAGE', timestamp: '2026-09-01T10:00:00+0000', comments_count: 9 });
+    assert.deepEqual([hidden.hiddenLikes, hidden.counts.likes, hidden.counts.comments], [true, null, null]);
+    assert.equal(H.normaliseInstagram({ id: '4', timestamp: 'garbage', like_count: 1 }).publishedAt, null);
+  });
+  test('Facebook: text, single photo, album, video', () => {
+    const base = { id: 'P_1', created_time: '2026-09-01T10:00:00+0000', reactions: { summary: { total_count: 7 } }, comments: { summary: { total_count: 2 } } };
+    const text = H.normaliseFacebook({ ...base, message: 'Plain words here' });
+    assert.deepEqual([text.mediaType, text.frames, text.counts.likes, text.counts.comments, text.counts.shares], [null, 0, 7, 2, 0]);
+    assert.deepEqual([H.normaliseFacebook({ ...base, attachments: { data: [{ media_type: 'photo' }] } }).mediaType, H.normaliseFacebook({ ...base, attachments: { data: [{ media_type: 'photo' }] } }).frames], ['image', 1]);
+    assert.equal(H.normaliseFacebook({ ...base, attachments: { data: [{ media_type: 'album', subattachments: { data: [{}, {}, {}, {}] } }] } }).frames, 4);
+    assert.equal(H.normaliseFacebook({ ...base, attachments: { data: [{ media_type: 'video_inline' }] } }).mediaType, 'video');
+    assert.equal(H.normaliseFacebook({ ...base, shares: { count: 3 } }).counts.shares, 3);
+  });
+  test('the opening line is the hook; a call to action is read only when the closing lines contain one', () => {
+    assert.equal(H.firstLine('Tired of heavy bags? Meet the new pack.\nMore here'), 'Tired of heavy bags?');
+    assert.equal(H.tailCta('Great bag.\nShop the pack today #travel'), 'Great bag. Shop the pack today');
+    assert.equal(H.tailCta('Just a quiet thought about mornings.'), null); assert.equal(H.tailCta(''), null);
+  });
+  test('limits: 90 days first, 30 to top up, never more than 180', () => { assert.deepEqual([H.LIMITS.FIRST_DAYS, H.LIMITS.TOPUP_DAYS, H.LIMITS.MAX_DAYS], [90, 30, 180]); });
+});
+
+describe('history: the headline and recommendations', () => {
+  const idx = require('../../src/services/contentDna');
+  const obs = (dimension, value, kind, ratio, n = 5) => ({ dimension, value, kind, evidence: { n, ratio } });
+  const analysis = { sufficientData: true, basisLabel: 'by reach', spanDays: 88, postsCompared: 40, sources: { imported: 30, platform: 10 }, observations: [obs('hookAngle', 'problem_led', 'WORKED', 1.5), obs('slideBand', '5-7', 'WORKED', 1.3), obs('offerType', 'discount', 'FAILED', 0.6)] };
+  test('says what did best and worst, where the posts came from, and whether it already steers', () => {
+    const recs = idx.recommendationsFrom(analysis, [{ dimension: 'hookAngle', value: 'problem_led', status: 'supported' }, { dimension: 'slideBand', value: '5-7', status: 'hypothesis' }]);
+    assert.deepEqual(recs.map((r) => [r.value, r.type, r.steering]), [['discount', 'avoid', false], ['problem_led', 'lean_into', true], ['5-7', 'lean_into', false]]);
+    assert.equal(recs[1].text, 'Lean into problem-led hooks'); assert.equal(recs[0].text, 'Go easier on discount offers');
+    assert.equal(idx.headlineFrom(analysis, recs), 'Your last 88 days of content (40 posts, 30 from your Instagram/Facebook history and 10 published here) suggests that problem-led hooks and 5-7-slide carousels did best, while discount offers did worse. Rates are engagement rates compared by reach.');
+  });
+  test('only history, only own posts, nothing standing out, and not enough data', () => {
+    assert.match(idx.headlineFrom({ ...analysis, sources: { imported: 40, platform: 0 }, observations: [] }, []), /\(40 posts, from your Instagram\/Facebook history\) suggests that nothing stands out yet/);
+    assert.match(idx.headlineFrom({ ...analysis, sources: { imported: 0, platform: 40 } }, idx.recommendationsFrom(analysis, [])), /40 posts, published here\)/);
+    assert.equal(idx.headlineFrom({ sufficientData: false }, []), null);
+  });
+  test('analysis counts where the compared posts came from', () => {
+    const rows = [...Array(5)].map(() => ({ platform: 'instagram', engagementRate: 0.1, basis: 'reach', attributes: {}, source: 'imported' })).concat([...Array(4)].map(() => ({ platform: 'instagram', engagementRate: 0.1, basis: 'reach', attributes: {} })));
+    assert.deepEqual(analyse(rows).sources, { imported: 5, platform: 4 });
+  });
+});
+
+describe('metric basis: what a rate is a rate of', () => {
+  const B = require('../../src/services/contentDna/basis');
+  test('labels say the basis, and imported follower rates are marked approximate', () => {
+    assert.equal(B.rateLabel('reach'), 'Engagement rate (by reach)'); assert.equal(B.rateLabel('impressions'), 'Engagement rate (by impressions)'); assert.equal(B.rateLabel('followers'), 'Engagement rate (by followers)');
+    assert.equal(B.rateLabel('followers', { source: 'imported' }), 'Engagement rate (by followers, approximate)'); assert.equal(B.rateLabel('reach', { source: 'imported' }), 'Engagement rate (by reach)');
+    assert.equal(B.rateLabel(null), 'Engagement rate (unknown basis)'); assert.equal(B.rateLabel('bogus'), 'Engagement rate (unknown basis)'); assert.equal(B.basisLabel('followers'), 'by followers');
+    assert.match(B.explain('followers'), /follower count/); assert.equal(B.explain('x'), null);
+  });
+  test('the most common basis wins, ties go to the better measure, and better measures rank first', () => {
+    assert.equal(B.dominant({ reach: 3, followers: 5 }), 'followers'); assert.equal(B.dominant({ reach: 4, followers: 4, impressions: 4 }), 'reach'); assert.equal(B.dominant({ impressions: 2, followers: 2 }), 'impressions'); assert.equal(B.dominant({}), 'reach');
+    assert.ok(B.rank('reach') < B.rank('impressions') && B.rank('impressions') < B.rank('followers') && B.rank('followers') < B.rank(null));
+  });
+  const rows = (spec) => spec.flatMap(([platform, attrs, rates, basis]) => rates.map((r) => ({ platform, engagementRate: r, basis, attributes: attrs })));
+  test('each platform is compared on its own most common basis; posts measured another way are listed as left out, never mixed in', () => {
+    const a = analyse(rows([
+      ['instagram', { hookAngle: 'list' }, [0.1, 0.1, 0.1, 0.1], 'reach'], ['instagram', { hookAngle: 'story' }, [0.03, 0.03, 0.03, 0.03], 'reach'], ['instagram', { hookAngle: 'list' }, [0.9, 0.9], 'followers'],
+      ['facebook', { hookAngle: 'list' }, [0.02, 0.02, 0.02], 'followers'], ['facebook', { hookAngle: 'story' }, [0.005, 0.005, 0.005], 'followers'],
+    ]));
+    assert.deepEqual(a.basisByPlatform, { instagram: 'reach', facebook: 'followers' }); assert.equal(a.basis, 'mixed'); assert.equal(a.basisLabel, 'each platform on its own basis');
+    assert.deepEqual(a.leftOut, [{ platform: 'instagram', basis: 'followers', posts: 2 }]); assert.equal(a.leftOutOtherBasis, 2); assert.equal(a.postsCompared, 14);
+    const list = a.observations.find((o) => o.value === 'list');
+    assert.match(list.claim, /\(7 posts; each platform compared on its own basis\)\.$/); assert.deepEqual([list.evidence.basis, list.evidence.bases.sort()], ['mixed', ['followers', 'reach']]);
+  });
+  test('one basis everywhere is named in the claim and in the result', () => {
+    const a = analyse(rows([['instagram', { hookAngle: 'list' }, [0.1, 0.1, 0.1, 0.1], 'impressions'], ['instagram', { hookAngle: 'story' }, [0.02, 0.02, 0.02, 0.02], 'impressions']]));
+    assert.deepEqual([a.basis, a.basisLabel], ['impressions', 'by impressions']); assert.match(a.observations[0].claim, /engagement rate by impressions\)\.$/);
+    assert.deepEqual(a.breakdown, [{ platform: 'instagram', basis: 'impressions', posts: 8 }]);
+  });
+  test('a row with a basis that is not one of the three is not compared', () => {
+    const a = analyse(rows([['instagram', { hookAngle: 'list' }, [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1], 'clicks']]));
+    assert.equal(a.postsMeasured, 0); assert.equal(a.sufficientData, false);
   });
 });
