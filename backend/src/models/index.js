@@ -23,6 +23,7 @@ db.CompetitorReport = require('./competitorReport.model')(sequelize, DataTypes);
 db.Persona = require('./persona.model')(sequelize, DataTypes);
 db.ContentOpportunity = require('./contentOpportunity.model')(sequelize, DataTypes);
 db.CreativeBrief = require('./creativeBrief.model')(sequelize, DataTypes);
+db.QualityEvaluation = require('./qualityEvaluation.model')(sequelize, DataTypes);
 db.CustomerLanguageEntry = require('./customerLanguageEntry.model')(sequelize, DataTypes);
 db.CustomerLanguageReport = require('./customerLanguageReport.model')(sequelize, DataTypes);
 db.MarketingAudit = require('./marketingAudit.model')(sequelize, DataTypes);

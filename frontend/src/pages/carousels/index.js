@@ -27,6 +27,13 @@ function CarouselCard({ carousel, organizationId }) {
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-ink-900">{carousel.topic}</p>
           {carousel.plan?.concept && <p className="truncate text-xs text-gray-400">{carousel.plan.concept}</p>}
+          {carousel.plan?.quality && (
+            <p className="truncate text-xs text-gray-400">
+              {carousel.plan.quality.content && `Copy ${carousel.plan.quality.content.overall}/10 (${carousel.plan.quality.content.verdict})`}
+              {carousel.plan.quality.content && carousel.plan.quality.visual ? ' · ' : ''}
+              {carousel.plan.quality.visual && `Design ${carousel.plan.quality.visual.overall}/10 (${carousel.plan.quality.visual.verdict})`}
+            </p>
+          )}
           {carousel.plan?.archetype && (
             <p className="truncate text-xs text-gray-400">
               {ARCHETYPE_LABELS[carousel.plan.archetype] || carousel.plan.archetype}

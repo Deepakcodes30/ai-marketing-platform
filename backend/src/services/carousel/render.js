@@ -440,4 +440,4 @@ const renderCarousel = async ({ plan, photoBuffer, masterSlices, scrimAlpha }) =
   return frames;
 };
 
-module.exports = { SIZE, PAN_STEP, buildSlideSvg, renderCarousel, fitText, wrap, escapeXml, mix, treat };
+module.exports = { SIZE, PAN_STEP, buildSlideSvg, renderCarousel, fitText, wrap, escapeXml, mix, treat, TYPE, stackText, SANS, SERIF };

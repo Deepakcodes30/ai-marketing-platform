@@ -31,7 +31,9 @@ Respond with ONLY a JSON object, no other text, no markdown fences, matching exa
 }
 Only include the platforms actually requested.`;
 
-const generateCaptions = async (organizationId, userId, { topic, pillarName, hookId, platforms }) => {
+// `hookText` builds the captions around that opening line without a stored hook (used while a draft is being improved). `feedback` is a list of editor's notes
+// on the previous draft, applied on top of the same prompt.
+const generateCaptions = async (organizationId, userId, { topic, pillarName, hookId, platforms, hookText: hookOverride, feedback }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const requestedPlatforms = platforms?.length ? platforms : PLATFORMS;
@@ -42,8 +44,8 @@ const generateCaptions = async (organizationId, userId, { topic, pillarName, hoo
   ]);
   const contextText = formatContextAsText(context);
 
-  let hookText = null;
-  if (hookId) {
+  let hookText = hookOverride || null;
+  if (!hookText && hookId) {
     const hook = await Hook.findOne({ where: { id: hookId, organizationId } });
     hookText = hook?.text || null;
   }
@@ -55,6 +57,7 @@ const generateCaptions = async (organizationId, userId, { topic, pillarName, hoo
     `\nPlatforms requested: ${requestedPlatforms.join(', ')}`,
     `\n\nBusiness context:\n${contextText}`,
     dnaContext ? `\n\n${dnaContext}` : '',
+    feedback && feedback.length ? `\n\nEDITOR'S NOTES ON THE PREVIOUS DRAFT (apply them; keep everything that already works):\n${feedback.map((f) => `- ${f}`).join('\n')}` : '',
   ];
 
   let raw;

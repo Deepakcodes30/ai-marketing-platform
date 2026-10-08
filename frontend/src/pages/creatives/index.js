@@ -94,6 +94,13 @@ function ReviewCard({ creative, organizationId }) {
         </div>
       )}
 
+      {creative.status === 'completed' && creative.quality?.judge && <QualityBadge judge={creative.quality.judge} />}
+      {creative.status === 'completed' && creative.quality?.passed === false && (
+        <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
+          Quality check: {(creative.quality.issues || []).map((i) => i.replace(/^(review|judge)_/, '').replace(/_/g, ' ')).join(', ') || 'needs a look'}. You may want to regenerate this one.
+        </p>
+      )}
+
       <p className="mt-2 text-xs text-gray-400">{creative.prompt}</p>
 
       {revising ? (
@@ -197,6 +204,29 @@ function LibraryCard({ creative, organizationId, accessToken }) {
   );
 }
 
+const VERDICT_STYLES = {
+  strong: 'bg-green-50 text-green-700',
+  acceptable: 'bg-blue-50 text-blue-700',
+  improve: 'bg-amber-50 text-amber-700',
+  reject: 'bg-red-50 text-red-700',
+};
+
+// Shows the Quality Judge's overall score and verdict, and the weakest metrics when it did not pass.
+function QualityBadge({ judge }) {
+  const weakest = (judge.weakest || []).slice(0, 2).map((k) => judge.metrics?.[k]).filter((m) => m && m.score < 8);
+  return (
+    <div className="mt-2">
+      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${VERDICT_STYLES[judge.verdict] || 'bg-gray-100 text-gray-600'}`}>
+        Quality {judge.overall}/10 · {judge.verdict}
+        {judge.rounds > 0 ? ` · improved ${judge.rounds}×` : ''}
+      </span>
+      {!judge.passed && weakest.length > 0 && (
+        <p className="mt-1 text-xs text-gray-500">Weakest: {weakest.map((m) => `${m.label} ${m.score}`).join(', ')}</p>
+      )}
+    </div>
+  );
+}
+
 export default function CreativesPage() {
   const { isLoading: authLoading } = useAuthGuard();
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
@@ -209,6 +239,9 @@ export default function CreativesPage() {
   const [productName, setProductName] = useState('');
   const [pillarName, setPillarName] = useState('');
   const [includeLogo, setIncludeLogo] = useState(true);
+  const [useBriefPipeline, setUseBriefPipeline] = useState(false);
+  const [headline, setHeadline] = useState('');
+  const [subline, setSubline] = useState('');
   const [uploadedFiles, setUploadedFiles] = useState([]);
 
   const { data, isLoading: creativesLoading } = useGetCreativesQuery(activeOrganizationId, {
@@ -248,6 +281,11 @@ export default function CreativesPage() {
     if (aspectRatio) formData.append('aspectRatio', aspectRatio);
     if (pillarName) formData.append('pillarName', pillarName);
     formData.append('includeLogo', String(includeLogo));
+    if (useBriefPipeline) {
+      formData.append('useBriefPipeline', 'true');
+      if (headline) formData.append('headline', headline);
+      if (subline) formData.append('subline', subline);
+    }
 
     if (uploadedFiles.length > 0) {
       uploadedFiles.forEach((file) => formData.append('referenceImages', file));
@@ -374,6 +412,22 @@ export default function CreativesPage() {
               <input type="checkbox" checked={includeLogo} onChange={(e) => setIncludeLogo(e.target.checked)} />
               Include our logo
             </label>
+          </div>
+
+          <div className="rounded-lg bg-gray-50 p-3">
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={useBriefPipeline} onChange={(e) => setUseBriefPipeline(e.target.checked)} />
+              Plan the picture first and print real text on it
+            </label>
+            <p className="mt-1 text-xs text-gray-400">
+              Writes a creative brief (scene, composition, calm space for text), checks each picture against it and your product photo, and draws your headline in clean type.
+            </p>
+            {useBriefPipeline && (
+              <div className="mt-3 flex flex-col gap-3">
+                <TextField id="headline" label="Headline to print (optional)" placeholder="e.g. Built for the 6am flight" value={headline} onChange={(e) => setHeadline(e.target.value)} />
+                <TextField id="subline" label="Supporting line (optional, otherwise suggested from your business facts)" value={subline} onChange={(e) => setSubline(e.target.value)} />
+              </div>
+            )}
           </div>
 
           <FormError message={generateError?.data?.message} />

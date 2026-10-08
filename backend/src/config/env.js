@@ -115,6 +115,18 @@ module.exports = {
     },
   },
 
+  // The Content Quality Judge: scores generated content and pictures, and sends weak ones back for improvement. `maxImproveRounds` is how many times a
+  // draft may be improved after its first generation (0 judges and records only). QUALITY_JUDGE=false turns the whole thing off.
+  quality: {
+    enabled: process.env.QUALITY_JUDGE !== 'false',
+    maxImproveRounds: Math.min(3, Math.max(0, Number.isFinite(parseInt(process.env.QUALITY_MAX_IMPROVE_ROUNDS, 10)) ? parseInt(process.env.QUALITY_MAX_IMPROVE_ROUNDS, 10) : 2)),
+  },
+
+  // Social posts built through the brief pipeline: a vision model looks at each picture (set to 'false' to skip it; a review that cannot run never blocks a post).
+  socialPost: {
+    visionReview: process.env.SOCIAL_POST_VISION_REVIEW !== 'false',
+  },
+
   ai: {
     provider: process.env.AI_PROVIDER || 'anthropic',
     model: process.env.AI_MODEL || 'claude-sonnet-5',

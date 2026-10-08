@@ -27,6 +27,9 @@ module.exports = (sequelize, DataTypes) => {
       imageUrl: { type: DataTypes.STRING, allowNull: true, field: 'image_url' },
       baseImageUrl: { type: DataTypes.STRING, allowNull: true, field: 'base_image_url' },
       creativeBriefId: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_brief_id' },
+      // set only for posts built through the brief pipeline: the text drawn on the picture ({headline, subline}) and what the quality check found
+      overlay: { type: DataTypes.JSON, allowNull: true },
+      quality: { type: DataTypes.JSON, allowNull: true },
       reviewed: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       revisionInstruction: { type: DataTypes.TEXT, allowNull: true, field: 'revision_instruction' },
       status: {

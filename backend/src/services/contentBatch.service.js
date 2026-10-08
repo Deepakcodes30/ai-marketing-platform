@@ -6,6 +6,8 @@ const { createHook } = require('./hook.service');
 const { generateCaptions } = require('./captionGeneration.service');
 const { createCaption } = require('./caption.service');
 const { generateCreative } = require('./creativeGeneration.service');
+const { judgeAndImprovePost } = require('./qualityJudge/postText');
+const qualityStore = require('./qualityJudge/store');
 const { generateReel } = require('./videoGeneration.service');
 const { generateCarousel } = require('./carouselGeneration.service');
 const { createPost } = require('./socialPost.service');
@@ -48,6 +50,17 @@ const isCarouselFormat = (format) => typeof format === 'string' && format.toLowe
 // heuristic - the point isn't to match the AI's judgment, it's to
 // guarantee the item still gets grounded in a REAL product rather than
 // silently ending up with none purely because of an AI-side hiccup.
+// A planned social post goes through the full pipeline: topic + concept -> creative brief -> visual concept -> image -> typography -> quality check.
+// The headline printed on the picture is the calendar entry's hook.
+const postPipeline = (entry, pillarName) => ({
+  composeBrief: true,
+  concept: { topic: entry.topic, contentConcept: entry.contentConcept, hook: entry.hook, pillarName },
+  overlay: { headline: entry.hook },
+  // the batch builder uses one creative per post: stop at the first that passes every check instead of always making three
+  candidates: 3,
+  stopWhenPassed: true,
+});
+
 const keywordFallbackProductMatch = (topic, format, contentConcept, availableProducts) => {
   if (!availableProducts.length) return null;
   const haystack = `${topic} ${format} ${contentConcept || ''}`.toLowerCase();
@@ -170,22 +183,23 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
     status: 'generating',
   });
 
+  let qualityNote = null;
   try {
+    // The words of the post: GENERATE the captions around the planned hook -> QUALITY JUDGE -> improve and generate again if they are weak. A judge that cannot
+    // run leaves the first draft as it was.
+    const firstDraft = {
+      hookText: entry.hook,
+      captions: await generateCaptions(organizationId, userId, { topic: entry.topic, pillarName: entry.pillar, hookText: entry.hook, platforms }),
+    };
+    const judged = await judgeAndImprovePost({ organizationId, userId, entry, platforms, draft: firstDraft });
     const hook = await createHook(organizationId, userId, {
-      text: entry.hook,
+      text: judged.draft.hookText,
       hookType: 'benefit', // Content Calendar's own hook text doesn't carry a hookType classification - a reasonable default, refinable via regeneration
       topic: entry.topic,
       pillarName: entry.pillar,
       source: 'ai_generated',
     });
-
-    const captionVariants = await generateCaptions(organizationId, userId, {
-      topic: entry.topic,
-      pillarName: entry.pillar,
-      hookId: hook.id,
-      platforms,
-    });
-    for (const variant of captionVariants) {
+    for (const variant of judged.draft.captions) {
       await createCaption(organizationId, userId, {
         platform: variant.platform,
         topic: entry.topic,
@@ -197,6 +211,8 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
         source: 'ai_generated',
       });
     }
+    await qualityStore.record({ organizationId, subjectType: 'batch_item', subjectId: item.id, kind: 'content', sheet: judged.sheet, history: judged.history });
+    if (judged.sheet && !judged.sheet.passed) qualityNote = `Quality judge: ${judged.sheet.verdict} (${judged.sheet.overall}/10) after ${judged.history.length - 1} improvement round(s). Review the copy before posting.`;
 
     // One combined decision: does this entry's format call for a real
     // video, which style, and - when no single product was forced for
@@ -273,9 +289,12 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
           prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
           pillarName: entry.pillar,
           productName: resolvedEntryProductName || undefined,
-        });
-        if (creative?.status === 'completed') creativeId = creative.id;
-        else creativeNote = creative?.errorMessage || 'Creative generation did not complete - add one manually.';
+        }, undefined, postPipeline(entry, entry.pillar));
+        if (creative?.status === 'completed') {
+          creativeId = creative.id;
+          const judge = creative.quality && creative.quality.judge;
+          if (creative.quality && creative.quality.passed === false) creativeNote = `Quality judge: the picture ${judge ? `scored ${judge.overall}/10 (${judge.verdict})` : 'did not pass its checks'}. Consider regenerating it.`;
+        } else creativeNote = creative?.errorMessage || 'Creative generation did not complete - add one manually.';
       } catch (err) {
         console.error(`[contentBatch] creative generation skipped for item ${item.id}:`, err.message);
         creativeNote = err.message?.includes('reference image')
@@ -291,7 +310,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
       carouselId,
       audioSuggestion: videoPlan.audioSuggestion,
       status: 'ready',
-      errorMessage: creativeNote,
+      errorMessage: [creativeNote, qualityNote].filter(Boolean).join(' ') || null,
     });
   } catch (err) {
     console.error(`[contentBatch] item generation failed for calendar entry ${calendarEntry.id}:`, err.message);
@@ -450,7 +469,7 @@ const regenerateCreative = async (organizationId, userId, itemId) => {
       prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
       pillarName: entry.pillarName,
       productName: resolvedProductName || undefined,
-    });
+    }, undefined, postPipeline(entry, entry.pillarName));
     if (creative?.status === 'completed') await item.update({ creativeId: creative.id, errorMessage: null });
   } catch (err) {
     throw new AppError(
@@ -577,7 +596,7 @@ const switchContentType = async (organizationId, userId, itemId, { targetType, v
         prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
         pillarName: entry.pillarName,
         productName: resolvedProductName || undefined,
-      });
+      }, undefined, postPipeline(entry, entry.pillarName));
       if (creative?.status !== 'completed') throw new AppError(creative?.errorMessage || 'Creative generation did not complete.', 502, 'AI_PROVIDER_ERROR');
       await item.update({ creativeId: creative.id, videoId: null, carouselId: null, errorMessage: null });
     } catch (err) {
@@ -722,12 +741,14 @@ const autoScheduleBatch = async (organizationId, userId, batchId, { accountsByPl
 };
 
 module.exports = {
+  generateBatchItem,
   generateBatch,
   getBatch,
   listBatches,
   regenerateHook,
   regenerateCaptions,
   regenerateCreative,
+  postPipeline,
   regenerateVideo,
   regenerateCarousel,
   switchContentType,

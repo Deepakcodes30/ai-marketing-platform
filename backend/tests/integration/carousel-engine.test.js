@@ -26,9 +26,13 @@ const plan = (over = {}) => ({
   ...over,
 });
 const calls = [];
+// `calls` are the planner's calls; the Quality Judge's calls (covered in carousel-quality.test.js) get an unusable answer here, so they are skipped
 const aiSays = (...answers) => {
   calls.length = 0;
-  ai.generateText = async (args) => { calls.push(args); const a = answers[Math.min(calls.length - 1, answers.length - 1)]; return typeof a === 'string' ? a : JSON.stringify(a); };
+  ai.generateText = async (args) => {
+    if (args.operation === 'contentQualityJudge' || args.operation === 'carouselVisualJudge') return '{}';
+    calls.push(args); const a = answers[Math.min(calls.length - 1, answers.length - 1)]; return typeof a === 'string' ? a : JSON.stringify(a);
+  };
 };
 const saved = new Map();
 const stubWorld = ({ photo = true } = {}) => {

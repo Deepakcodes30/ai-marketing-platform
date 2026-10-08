@@ -47,7 +47,7 @@ const planFor = (arch, over = {}) => {
   return { ...base, archetype: arch, slides, ...over };
 };
 const calls = [];
-const aiSays = (...answers) => { calls.length = 0; ai.generateText = async (a) => { calls.push(a); const x = answers[Math.min(calls.length - 1, answers.length - 1)]; return typeof x === 'string' ? x : JSON.stringify(x); }; };
+const aiSays = (...answers) => { calls.length = 0; ai.generateText = async (a) => { if (a.operation === 'contentQualityJudge' || a.operation === 'carouselVisualJudge') return '{}'; calls.push(a); const x = answers[Math.min(calls.length - 1, answers.length - 1)]; return typeof x === 'string' ? x : JSON.stringify(x); }; };
 const saved = new Map();
 const stubWorld = () => { saved.clear(); storage.saveFile = async (b, { filename }) => { const url = `https://img.example.test/${filename}`; saved.set(url, b); return { url }; }; axios.get = async () => ({ data: photoPng }); };
 const imgCalls = [];

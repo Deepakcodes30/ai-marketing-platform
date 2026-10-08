@@ -8,12 +8,18 @@ const list = catchAsync(async (req, res) => {
 });
 
 const generate = catchAsync(async (req, res) => {
-  const data = { ...req.body, includeLogo: req.body.includeLogo !== 'false' };
+  const { useBriefPipeline, headline, subline, ...rest } = req.body;
+  const data = { ...rest, includeLogo: req.body.includeLogo !== 'false' };
+  // the pipeline is opt-in, and only through these three validated fields
+  const options = useBriefPipeline === 'true'
+    ? { composeBrief: true, concept: { topic: data.prompt, pillarName: data.pillarName }, overlay: { headline: headline || '', subline: subline || '' } }
+    : {};
   const creatives = await creativeGeneration.generateCreative(
     req.params.organizationId,
     req.user.id,
     data,
-    req.files
+    req.files,
+    options
   );
   return success(res, { creatives }, null, 201);
 });

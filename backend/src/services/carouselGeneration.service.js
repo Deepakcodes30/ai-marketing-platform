@@ -28,6 +28,12 @@ const { buildSystemPrompt, REJECTION_TEXT, validateStoryPlan } = require('./caro
 const { renderCarousel } = require('./carousel/render');
 const { ARCHETYPES, normalizeArchetype } = require('./carousel/archetypes');
 const master = require('./carousel/master');
+const { judgeContent } = require('./qualityJudge/contentJudge');
+const { judgeCarouselVisual } = require('./qualityJudge/creativeJudge');
+const { runQualityLoop } = require('./qualityJudge/loop');
+const { improvementNotes, better } = require('./qualityJudge/score');
+const qualityStore = require('./qualityJudge/store');
+const aiService = require('./ai');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const MAX_ATTEMPTS = 2;
@@ -41,7 +47,7 @@ const describeOpportunity = (o) => [
 
 // Asks for the story plan; one more attempt if the first answer could not be used. The second prompt carries a fixed sentence about what was wrong, never
 // anything the model wrote.
-const planStory = async ({ topic, contextText, opportunity, photoAvailable, brandColors, archetype }) => {
+const planStory = async ({ topic, contextText, opportunity, photoAvailable, brandColors, archetype, feedback }) => {
   const groundingText = [contextText, topic, opportunity ? describeOpportunity(opportunity) : ''].join('\n');
   const system = buildSystemPrompt({ archetype });
   const base = [
@@ -49,6 +55,7 @@ const planStory = async ({ topic, contextText, opportunity, photoAvailable, bran
     photoAvailable ? 'A real product photo IS available: the photo layouts may be used.' : 'No product photo is available: do NOT use the photo layouts.',
     opportunity ? `--- CONTENT OPPORTUNITY (data) ---\n${describeOpportunity(opportunity)}` : '',
     `--- BUSINESS CONTEXT (data) ---\n${contextText}`,
+    feedback && feedback.length ? `--- EDITOR'S NOTES ON YOUR PREVIOUS PLAN (apply them; keep what already works) ---\n${feedback.map((f) => `- ${f}`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n');
 
   let lastError = null;
@@ -103,7 +110,25 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
 
   // who decides the archetype: the person, else the Content Opportunity Engine, else the planner picks for itself
   const archetype = normalizeArchetype(requestedArchetype) || normalizeArchetype(opportunity && opportunity.archetype) || null;
-  const plan = await planStory({ topic, contextText, opportunity, photoAvailable: !!product, brandColors: brandProfile?.brandColors, archetype });
+  const planArgs = { topic, contextText, opportunity, photoAvailable: !!product, brandColors: brandProfile?.brandColors, archetype };
+  let plan = await planStory(planArgs);
+
+  // GENERATE -> QUALITY JUDGE -> pass? final : improve (the planner gets the editor's notes) -> plan again. The best plan seen is kept.
+  let contentJudged = { sheet: null, history: [] };
+  if (env.quality.enabled) {
+    const subjectOf = (p) => ({ kind: 'carousel', topic, concept: p.concept, hook: p.slides[0].headline, cta: p.slides[p.slides.length - 1].headline, slides: p.slides });
+    contentJudged = await runQualityLoop({
+      draft: plan,
+      maxRounds: env.quality.maxImproveRounds,
+      judge: (p) => judgeContent({ ai: aiService, subject: subjectOf(p), facts: contextText, brandVoice: context.brandVoice }),
+      improve: (p, sheet) => planStory({ ...planArgs, archetype: p.archetype || archetype, feedback: improvementNotes(sheet) }),
+    });
+    plan = contentJudged.draft;
+    if (contentJudged.sheet) {
+      plan.quality = { content: qualityStore.summary(contentJudged.sheet, contentJudged.history) };
+      if (!contentJudged.sheet.passed) plan.warnings.push(`Quality judge: the copy scored ${contentJudged.sheet.overall}/10 (${contentJudged.sheet.verdict}) after ${contentJudged.history.length - 1} improvement round(s). Review it before posting.`);
+    }
+  }
 
   const hook = plan.slides[0];
   const cta = plan.slides[plan.slides.length - 1];
@@ -133,24 +158,55 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
       }
     }
 
-    // the generated backdrop, for archetypes that use one. Anything going wrong here costs the backdrop, never the carousel.
-    let masterSlices = null; let scrim;
-    plan.continuity = { mode: 'graphics' };
-    if (master.wantsBackdrop(plan.archetype, useGeneratedBackdrop)) {
-      try {
-        const made = await master.generateMaster({ plan, imageProvider, timeoutMs: env.image.masterTimeoutMs });
-        ({ slices: masterSlices } = await master.sliceMaster(made.buffer, made.grid, plan.slides.length, { imageTreatment: plan.designSystem.imageTreatment, primary: plan.designSystem.primaryColor }));
-        scrim = master.scrimAlpha(plan.designSystem.primaryColor);
-        const map = master.continuityMap(made.grid, plan.slides.length);
-        plan.continuity = { mode: 'master', grid: { cols: made.grid.cols, rows: made.grid.rows }, requestedAspect: made.grid.requestedAspect, exactAspect: made.grid.exact, received: made.received, scrimAlpha: scrim, seams: map.seams, continuousSeams: map.continuous, totalSeams: map.total };
-      } catch (err) {
-        masterSlices = null;
-        plan.warnings.push('The generated background picture was not available, so the carousel was drawn with shared graphics instead.');
-        plan.continuity = { mode: 'graphics', reason: 'backdrop_unavailable' };
+    // draws every frame; with a backdrop (for archetypes that use one) the picture is generated once, sliced, and shared. Anything going wrong with the
+    // backdrop costs the backdrop, never the carousel.
+    const build = async () => {
+      let masterSlices = null; let scrim;
+      let continuity = { mode: 'graphics' };
+      let backdropFailed = false;
+      if (master.wantsBackdrop(plan.archetype, useGeneratedBackdrop)) {
+        try {
+          const made = await master.generateMaster({ plan, imageProvider, timeoutMs: env.image.masterTimeoutMs });
+          ({ slices: masterSlices } = await master.sliceMaster(made.buffer, made.grid, plan.slides.length, { imageTreatment: plan.designSystem.imageTreatment, primary: plan.designSystem.primaryColor }));
+          scrim = master.scrimAlpha(plan.designSystem.primaryColor);
+          const map = master.continuityMap(made.grid, plan.slides.length);
+          continuity = { mode: 'master', grid: { cols: made.grid.cols, rows: made.grid.rows }, requestedAspect: made.grid.requestedAspect, exactAspect: made.grid.exact, received: made.received, scrimAlpha: scrim, seams: map.seams, continuousSeams: map.continuous, totalSeams: map.total };
+        } catch (err) {
+          masterSlices = null;
+          backdropFailed = true;
+          continuity = { mode: 'graphics', reason: 'backdrop_unavailable' };
+        }
+      }
+      plan.continuity = continuity;
+      const frames = await renderCarousel({ plan: { ...plan, continuity }, photoBuffer, masterSlices, scrimAlpha: scrim });
+      return { frames, continuity, backdropFailed };
+    };
+
+    let built = await build();
+    // QUALITY JUDGE on the finished frames (one contact sheet). If they fall short and a generated backdrop was used, the backdrop is generated once more and
+    // the better of the two renders is kept: that is the one lever that changes how the pictures look without changing the story.
+    const brand = { colors: brandProfile?.brandColors || [], visualStyle: brandProfile?.visualStyle || '' };
+    let visual = null; let visualHistory = [];
+    if (env.quality.enabled) {
+      const judgeFrames = (b) => judgeCarouselVisual({ ai: aiService, frameBuffers: b.frames.map((f) => f.buffer), plan: { ...plan, continuity: b.continuity }, brand, productName: product ? product.name : null });
+      const first = await judgeFrames(built);
+      if (first.status === 'ok') {
+        visual = first.sheet; visualHistory = [{ round: 0, overall: first.sheet.overall, verdict: first.sheet.verdict }];
+        if (!visual.passed && built.continuity.mode === 'master' && env.quality.maxImproveRounds > 0) {
+          const again = await build();
+          const second = again.continuity.mode === 'master' ? await judgeFrames(again) : { status: 'skipped' };
+          if (second.status === 'ok') {
+            visualHistory.push({ round: 1, overall: second.sheet.overall, verdict: second.sheet.verdict });
+            if (better(second.sheet, visual)) { visual = second.sheet; built = again; } else plan.continuity = built.continuity;
+          } else plan.continuity = built.continuity;
+        }
+        plan.quality = { ...(plan.quality || {}), visual: qualityStore.summary(visual, visualHistory) };
+        if (!visual.passed) plan.warnings.push(`Quality judge: the frames scored ${visual.overall}/10 (${visual.verdict}). Review the design before posting.`);
       }
     }
-
-    const frames = await renderCarousel({ plan, photoBuffer, masterSlices, scrimAlpha: scrim });
+    plan.continuity = built.continuity;
+    if (built.backdropFailed) plan.warnings.push('The generated background picture was not available, so the carousel was drawn with shared graphics instead.');
+    const { frames } = built;
     frames.forEach((f, i) => {
       if (f.layout !== f.requestedLayout) plan.warnings.push(`slide ${i + 1}: ${f.requestedLayout} needs a product photo; drew ${f.layout} instead`);
       if (f.truncated) plan.warnings.push(`slide ${i + 1}: the text was too long for the frame and was shortened`);
@@ -174,6 +230,8 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
       heading: s.headline, body: s.body, role: s.role, layout: rendered[k + 1].layout, imageUrl: rendered[k + 1].url, ...(k === plan.slides.length - 2 ? { isCta: true } : {}),
     }));
     await carousel.update({ status: 'completed', coverImageUrl: rendered[0].url, slides, plan });
+    await qualityStore.record({ organizationId, subjectType: 'carousel', subjectId: carousel.id, kind: 'content', sheet: contentJudged.sheet, history: contentJudged.history });
+    await qualityStore.record({ organizationId, subjectType: 'carousel', subjectId: carousel.id, kind: 'creative', sheet: visual, history: visualHistory });
     if (opportunity && ['suggested', 'approved'].includes(opportunity.status)) await opportunity.update({ status: 'used' });
     return carousel;
   } catch (err) {

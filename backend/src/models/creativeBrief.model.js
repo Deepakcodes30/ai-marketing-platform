@@ -11,6 +11,8 @@ module.exports = (sequelize, DataTypes) => {
       concept: { type: DataTypes.TEXT, allowNull: false },
       storyArc: { type: DataTypes.TEXT, allowNull: false, field: 'story_arc' },
       hook: { type: DataTypes.TEXT, allowNull: false },
+      // a short supporting line to print under the headline (only facts from the business context; see creativeBrief.service)
+      subline: { type: DataTypes.STRING(300), allowNull: true },
       visualDirection: { type: DataTypes.JSON, allowNull: false, field: 'visual_direction' },
       typography: { type: DataTypes.JSON, allowNull: false },
       brand: { type: DataTypes.JSON, allowNull: false },

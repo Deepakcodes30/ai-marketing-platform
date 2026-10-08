@@ -16,4 +16,6 @@ const generateText = (options) => guardProviderCall(
   () => activeProvider.generateText(options)
 );
 
-module.exports = { generateText, AiProviderError };
+const capabilities = activeProvider.capabilities || { vision: false };
+
+module.exports = { generateText, AiProviderError, capabilities };

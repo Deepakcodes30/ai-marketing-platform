@@ -4,6 +4,7 @@
 // typography); the BRAND block is built here from the stored brand profile, never by the model, so colours and tone cannot drift or be invented.
 // renderBriefForImageModel turns the stored brief into the prompt the image model receives.
 const aiLog = require('../utils/aiLog.util');
+const { numbersIn } = require('./carousel/storyPlan');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -15,6 +16,8 @@ const { CREATIVE_TYPES, CREATIVE_TYPE_ASPECT_DEFAULTS } = require('../validators
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const MAX_GRAPHIC_ELEMENTS = 6;
 const MAX_COLORS = 8;
+const TEXT_ZONE_POSITIONS = ['left', 'right', 'top', 'bottom'];
+const DEFAULT_TEXT_ZONE = { position: 'left', sizePercent: 35 };
 
 const VISUAL_FIELDS = { style: 200, composition: 400, lighting: 300, background: 300, camera: 300, visualMotif: 300, texture: 200 };
 const TYPOGRAPHY_FIELDS = { headlineStyle: 300, bodyStyle: 300, alignment: 100 };
@@ -26,8 +29,9 @@ Decide:
 - concept: the single idea the piece communicates
 - storyArc: how the idea unfolds (for a single image, what the eye sees first, second, last; for a carousel, the progression across slides)
 - hook: what stops the scroll, in one line
-- visualDirection: the look, in concrete photographic and design terms
+- visualDirection: the look, in concrete photographic and design terms. "scene" is the visual concept: where the product is and what is happening around it, as a photographer would brief it (a real environment, not an abstract mood). "textZone" is the part of the frame kept calm and empty for the headline: position (left, right, top or bottom) and sizePercent (25 to 45, the share of the frame it takes). Compose the subject away from that zone.
 - typography: how text should look when it is added later
+- subline: ONE short supporting line (at most 14 words) to print under the headline. Use only facts that appear in the business context; no numbers, prices, percentages or claims that are not stated there. Use an empty string if nothing in the context supports a good line.
 
 Rules:
 - The product in the business context is real. Describe how to show it truthfully; never invent product features.
@@ -41,7 +45,9 @@ Respond with ONLY a JSON object, no other text, no markdown fences, in exactly t
   "concept": "string",
   "storyArc": "string",
   "hook": "string",
+  "subline": "string",
   "visualDirection": {
+    "scene": "string", "textZone": { "position": "left", "sizePercent": 35 },
     "style": "string", "composition": "string", "lighting": "string", "background": "string",
     "camera": "string", "visualMotif": "string", "texture": "string",
     "graphicElements": ["string", ...]
@@ -55,6 +61,16 @@ const clean = (value, max) => {
   if (typeof value !== 'string') return '';
   // eslint-disable-next-line no-control-regex
   return value.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+};
+
+// A usable text zone from whatever the model sent: an unknown position becomes the default, the size is held to 25-45 percent.
+const normalizeTextZone = (zone) => {
+  const position = zone && typeof zone.position === 'string' ? zone.position.trim().toLowerCase() : '';
+  const size = Number(zone && zone.sizePercent);
+  return {
+    position: TEXT_ZONE_POSITIONS.includes(position) ? position : DEFAULT_TEXT_ZONE.position,
+    sizePercent: Number.isFinite(size) ? Math.min(45, Math.max(25, Math.round(size))) : DEFAULT_TEXT_ZONE.sizePercent,
+  };
 };
 
 // Returns { brief } or { error }. Every field the image model depends on must be present; nothing else the model sent is kept.
@@ -74,6 +90,10 @@ const validateBriefDraft = (draft) => {
     visualDirection[key] = clean(vd[key], max);
     if (!visualDirection[key]) return { error: `missing_visualDirection_${key}` };
   }
+  // the visual concept and the text zone are optional in what the model sends (older briefs have neither): scene is kept when given, the zone always resolves
+  const scene = clean(vd.scene, 500);
+  if (scene) visualDirection.scene = scene;
+  visualDirection.textZone = normalizeTextZone(vd.textZone);
   visualDirection.graphicElements = (Array.isArray(vd.graphicElements) ? vd.graphicElements : [])
     .map((g) => clean(g, 120)).filter(Boolean).slice(0, MAX_GRAPHIC_ELEMENTS);
 
@@ -85,7 +105,7 @@ const validateBriefDraft = (draft) => {
     if (!typography[key]) return { error: `missing_typography_${key}` };
   }
 
-  return { brief: { ...top, visualDirection, typography } };
+  return { brief: { ...top, subline: clean(draft.subline, 200), visualDirection, typography } };
 };
 
 // The brand block comes from what the business actually saved, in the same shape the plan describes.
@@ -120,6 +140,7 @@ const renderBriefForImageModel = (brief, { creativeType, productDescription, ext
   lines.push(`Scroll-stopping moment: ${brief.hook}`);
   lines.push('');
   lines.push('VISUAL DIRECTION');
+  if (vd.scene) lines.push(`Scene: ${vd.scene}`);
   lines.push(`Style: ${vd.style}`);
   lines.push(`Composition: ${vd.composition}`);
   lines.push(`Lighting: ${vd.lighting}`);
@@ -130,6 +151,10 @@ const renderBriefForImageModel = (brief, { creativeType, productDescription, ext
   if (vd.graphicElements?.length) lines.push(`Graphic elements: ${vd.graphicElements.join('; ')}`);
   lines.push('');
   lines.push('LEAVE ROOM FOR TEXT (added separately, so do not draw it)');
+  if (vd.textZone) {
+    const z = normalizeTextZone(vd.textZone);
+    lines.push(`Reserve negative space on the ${z.position} ${z.sizePercent}% of the frame for typography: keep it calm, low in detail and free of the product and any busy edges. Compose the subject in the rest of the frame.`);
+  }
   lines.push(`Headline will be: ${ty.headlineStyle}. Body text will be: ${ty.bodyStyle}. Alignment: ${ty.alignment}.`);
   lines.push('');
   lines.push('BRAND');
@@ -146,6 +171,48 @@ const renderBriefForImageModel = (brief, { creativeType, productDescription, ext
 };
 
 // ------------------------------------------------------------------ generation
+
+// The supporting line is printed on a customer-facing picture, so it is held to the business facts: any number in it must appear in the context, and links
+// and markup are refused. An unsupported line is dropped (the post simply has no subline).
+const groundedSubline = (line, facts) => {
+  const text = clean(line, 200);
+  if (!text || /https?:|www\.|[<>{}]/i.test(text)) return '';
+  const known = numbersIn(facts);
+  return [...numbersIn(text)].every((n) => known.has(n)) ? text : '';
+};
+
+// Asks the model for a brief and returns the validated draft; throws AppError (502) on any failure. Shared by the opportunity path and the concept path.
+const requestBrief = async ({ creativeType, product, sourceLabel, sourceText, contextText }) => {
+  const prompt = [
+    `Write the creative brief for a ${creativeType} (${CREATIVE_TYPE_GUIDANCE[creativeType]}).`,
+    product ? `Featured product: ${clean(product, 150)}` : '',
+    `--- ${sourceLabel} (data) ---`,
+    sourceText,
+    '--- BUSINESS CONTEXT (data) ---',
+    contextText,
+  ].filter(Boolean).join('\n\n');
+
+  let raw;
+  try {
+    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt, maxTokens: 3000 });
+  } catch (err) {
+    aiLog.failure({ operation: 'creativeBrief', kind: 'incomplete', detail: 'provider call failed' });
+    throw new AppError('Could not generate a creative brief right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
+  }
+
+  const parsed = parseAiJson(raw);
+  if (!parsed) {
+    aiLog.failure({ operation: 'creativeBrief', kind: 'parse_failure', raw });
+    throw new AppError('Could not parse the generated creative brief. Please try again.', 502, 'AI_PARSE_ERROR');
+  }
+  const { brief, error } = validateBriefDraft(parsed);
+  if (error) {
+    aiLog.failure({ operation: 'creativeBrief', kind: 'invalid_shape', raw, detail: error });
+    throw new AppError('The generated creative brief was incomplete. Please try again.', 502, 'AI_PARSE_ERROR');
+  }
+  brief.subline = groundedSubline(brief.subline, `${contextText}\n${sourceText}`);
+  return brief;
+};
 
 const generateBrief = async (organizationId, userId, { opportunityId, creativeType, aspectRatio, productName }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
@@ -172,33 +239,7 @@ const generateBrief = async (organizationId, userId, { opportunityId, creativeTy
     `Format: ${opportunity.format}`,
   ].join('\n');
 
-  const prompt = [
-    `Write the creative brief for a ${creativeType} (${CREATIVE_TYPE_GUIDANCE[creativeType]}).`,
-    product ? `Featured product: ${clean(product, 150)}` : '',
-    '--- CONTENT OPPORTUNITY (data) ---',
-    opportunityText,
-    '--- BUSINESS CONTEXT (data) ---',
-    contextText,
-  ].filter(Boolean).join('\n\n');
-
-  let raw;
-  try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt, maxTokens: 3000 });
-  } catch (err) {
-    aiLog.failure({ operation: 'creativeBrief', kind: 'incomplete', detail: 'provider call failed' });
-    throw new AppError('Could not generate a creative brief right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
-  }
-
-  const parsed = parseAiJson(raw);
-  if (!parsed) {
-    aiLog.failure({ operation: 'creativeBrief', kind: 'parse_failure', raw });
-    throw new AppError('Could not parse the generated creative brief. Please try again.', 502, 'AI_PARSE_ERROR');
-  }
-  const { brief, error } = validateBriefDraft(parsed);
-  if (error) {
-    aiLog.failure({ operation: 'creativeBrief', kind: 'invalid_shape', raw, detail: error });
-    throw new AppError('The generated creative brief was incomplete. Please try again.', 502, 'AI_PARSE_ERROR');
-  }
+  const brief = await requestBrief({ creativeType, product, sourceLabel: 'CONTENT OPPORTUNITY', sourceText: opportunityText, contextText });
 
   const saved = await CreativeBrief.create({
     organizationId,
@@ -213,6 +254,33 @@ const generateBrief = async (organizationId, userId, { opportunityId, creativeTy
 
   if (opportunity.status === 'suggested' || opportunity.status === 'approved') await opportunity.update({ status: 'used' });
   return saved;
+};
+
+// The brief for an ordinary planned post (a calendar topic and its content concept, no opportunity behind it). Same brief, same brand block built by the server.
+// Callers must be allowed to create content; membership was checked by them.
+const generateBriefFromConcept = async (organizationId, userId, { topic, contentConcept, hook, pillarName, creativeType = 'social_post', aspectRatio, productName }) => {
+  const context = await buildContext(organizationId);
+  const contextText = formatContextAsText(context);
+  const brand = buildBrandBlock(context);
+  const product = productName || null;
+  const sourceText = [
+    `Topic: ${clean(topic, 300)}`,
+    contentConcept ? `Content concept: ${clean(contentConcept, 800)}` : '',
+    hook ? `Hook line that will be printed on the image: ${clean(hook, 200)}` : '',
+    pillarName ? `Content pillar: ${clean(pillarName, 100)}` : '',
+  ].filter(Boolean).join('\n');
+
+  const brief = await requestBrief({ creativeType, product, sourceLabel: 'POST TOPIC AND CONCEPT', sourceText, contextText });
+  return CreativeBrief.create({
+    organizationId,
+    opportunityId: null,
+    creativeType,
+    aspectRatio: aspectRatio || CREATIVE_TYPE_ASPECT_DEFAULTS[creativeType] || null,
+    productName: product ? clean(product, 150) : null,
+    ...brief,
+    brand,
+    createdByUserId: userId,
+  });
 };
 
 // ------------------------------------------------------------------ read / manage / use
@@ -254,6 +322,6 @@ const loadBriefPrompt = async (organizationId, briefId, { creativeType, productN
 };
 
 module.exports = {
-  validateBriefDraft, buildBrandBlock, renderBriefForImageModel,
-  generateBrief, listBriefs, getBrief, deleteBrief, loadBriefPrompt,
+  groundedSubline, validateBriefDraft, buildBrandBlock, renderBriefForImageModel,
+  normalizeTextZone, generateBriefFromConcept, generateBrief, listBriefs, getBrief, deleteBrief, loadBriefPrompt,
 };

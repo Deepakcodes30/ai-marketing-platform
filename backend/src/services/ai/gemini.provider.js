@@ -7,10 +7,15 @@ const client = new GoogleGenAI({ apiKey: env.ai.geminiApiKey });
 // anthropic.provider.js. Every caller (websiteImport.service.js, and
 // whatever AI feature comes next) is written against that signature, never
 // against a specific provider — see index.js for the switch.
-const generateText = async ({ system, prompt, maxTokens = 4096 }) => {
+// Optional `images: [{ buffer, mimeType }]` are sent ahead of the prompt.
+const buildContents = (prompt, images) => (images && images.length
+  ? [{ role: 'user', parts: [...images.map((i) => ({ inlineData: { mimeType: i.mimeType || 'image/png', data: Buffer.from(i.buffer).toString('base64') } })), { text: prompt }] }]
+  : prompt);
+
+const generateText = async ({ system, prompt, maxTokens = 4096, images }) => {
   const response = await client.models.generateContent({
     model: env.ai.model,
-    contents: prompt,
+    contents: buildContents(prompt, images),
     config: {
       systemInstruction: system,
       maxOutputTokens: maxTokens,
@@ -37,4 +42,4 @@ const generateText = async ({ system, prompt, maxTokens = 4096 }) => {
   return response.text || '';
 };
 
-module.exports = { generateText };
+module.exports = { generateText, buildContents, capabilities: { vision: true } };

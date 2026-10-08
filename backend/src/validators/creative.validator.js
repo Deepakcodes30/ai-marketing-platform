@@ -34,6 +34,11 @@ const generateCreativeSchema = Joi.object({
   creativeBriefId: Joi.number().integer().positive().allow('', null),
   // Arrives as a string from multipart form-data, not a real boolean.
   includeLogo: Joi.string().valid('true', 'false').default('true'),
+  // Opt in to the post pipeline (creative brief -> scene and text zone -> real headline drawn on the picture -> quality check and vision review).
+  // `headline` and `subline` are the text to print; without a headline the picture gets the brief and the checks but no text.
+  useBriefPipeline: Joi.string().valid('true', 'false'),
+  headline: Joi.string().max(120).allow('', null),
+  subline: Joi.string().max(200).allow('', null),
 });
 
 const reviseCreativeSchema = Joi.object({

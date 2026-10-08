@@ -3,7 +3,15 @@ const axios = require('axios');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { buildDisplayUrl } = require('./privateAsset.service');
 const { Creative, BrandProfile, Product, CreativeBrief } = require('../models');
-const { loadBriefPrompt } = require('./creativeBrief.service');
+const { loadBriefPrompt, generateBriefFromConcept } = require('./creativeBrief.service');
+const { inspectBase, conformAspect, finishPost } = require('./socialPost/finish');
+const { reviewPicture, reinforcement } = require('./socialPost/review');
+const { evaluateCreative, retryCodesFor } = require('./qualityJudge/creativeJudge');
+const { dHash } = require('./qualityJudge/score');
+const { better } = require('./qualityJudge/score');
+const qualityStore = require('./qualityJudge/store');
+const ai = require('./ai');
+const env = require('../config/env');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext } = require('./businessBrain.service');
 const imageProvider = require('./image');
@@ -25,7 +33,9 @@ const CREATIVE_TYPE_GUIDANCE = {
   banner: 'A wide web banner suitable for a website header or promotional placement.',
 };
 
-const buildImagePrompt = async (organizationId, { creativeType, prompt, productName, creativeBriefId }) => {
+const RESERVE_ZONE_SENTENCE = 'Reserve negative space on the left 35% of the frame for typography: keep it calm, low in detail and free of the product. No text in the image.';
+
+const buildImagePrompt = async (organizationId, { creativeType, prompt, productName, creativeBriefId, reserveZone }) => {
   // A creative made from a structured brief gets the brief (which already carries brand colours, style and tone), not the plain prompt assembly below.
   if (creativeBriefId) {
     const fromBrief = await loadBriefPrompt(organizationId, creativeBriefId, { creativeType, productName, extraDirection: prompt });
@@ -54,6 +64,8 @@ const buildImagePrompt = async (organizationId, { creativeType, prompt, productN
   parts.push(
     'The reference image(s) provided show the actual real product - keep the product itself accurate and recognizable, only changing the scene, background, lighting, and composition around it. Do not include any text, logos, or watermarks in the image itself - those are added separately.'
   );
+
+  if (reserveZone) parts.push(RESERVE_ZONE_SENTENCE);
 
   return parts.join(' ');
 };
@@ -152,30 +164,153 @@ const resolveReferenceImages = async (organizationId, { productName, uploadedFil
 // final image. Storing both matters for revise() below - editing a
 // logo'd image as the reference would bake a stale logo into the next
 // AI edit, then get a second logo composited on top of that.
-const runOneGeneration = async (organizationId, { fullPrompt, aspectRatio, referenceImages, includeLogo, idHint }) => {
+const MAX_ATTEMPTS = 2;
+
+const putLogo = async (organizationId, buffer, includeLogo) => {
+  if (!includeLogo) return buffer;
+  const brandProfile = await BrandProfile.findOne({ where: { organizationId } });
+  return brandProfile?.logoUrl ? compositeLogo(buffer, buildDisplayUrl(organizationId, brandProfile.logoUrl)) : buffer;
+};
+
+// Creatives made the ordinary way: one call, the logo, done (unchanged behaviour).
+const runPlainGeneration = async (organizationId, { fullPrompt, aspectRatio, referenceImages, includeLogo, idHint }) => {
   const baseBuffer = await imageProvider.generateImage({ prompt: fullPrompt, aspectRatio, referenceImages });
+  const { url: baseImageUrl } = await storage.saveFile(baseBuffer, { folder: 'creatives', filename: `creative-base-${idHint}-${randomFilenameToken()}.png` });
+  const finalBuffer = await putLogo(organizationId, baseBuffer, includeLogo);
+  const { url: imageUrl } = await storage.saveFile(finalBuffer, { folder: 'creatives', filename: `creative-${idHint}-${randomFilenameToken()}.png` });
+  return { baseImageUrl, imageUrl, quality: null };
+};
 
-  const baseFilename = `creative-base-${idHint}-${randomFilenameToken()}.png`;
-  const { url: baseImageUrl } = await storage.saveFile(baseBuffer, { folder: 'creatives', filename: baseFilename });
+// How bad an attempt is (lower is better): used to keep the best of the attempts when the judge is off.
+const penalty = (problems) => problems.blocking * 10 + problems.quality * 5 + problems.busy * 3 + problems.advisory * 2;
 
-  let finalBuffer = baseBuffer;
-  if (includeLogo) {
-    const brandProfile = await BrandProfile.findOne({ where: { organizationId } });
-    if (brandProfile?.logoUrl) {
-      finalBuffer = await compositeLogo(baseBuffer, buildDisplayUrl(organizationId, brandProfile.logoUrl));
+// Posts built through the brief pipeline: GENERATE -> look at what came back (shape, calm text zone, vision review) -> draw the headline -> QUALITY JUDGE
+// (scores, verdict) -> pass? final : improve (the next attempt's prompt names exactly what scored low) -> generate again. The best attempt is kept.
+// With the judge off (QUALITY_JUDGE=false) this is the earlier behaviour: up to two attempts, retried only for concrete problems.
+const runOneGeneration = async (organizationId, { fullPrompt, aspectRatio, referenceImages, includeLogo, idHint, finish }) => {
+  if (!finish) return runPlainGeneration(organizationId, { fullPrompt, aspectRatio, referenceImages, includeLogo, idHint });
+
+  const judging = env.quality.enabled;
+  const maxAttempts = judging ? 1 + env.quality.maxImproveRounds : MAX_ATTEMPTS;
+  let best = null;
+  let problems = [];
+  let fatal = [];
+  let attempts = 0;
+  const history = [];
+  while (attempts < maxAttempts) {
+    attempts += 1;
+    const extra = attempts > 1 ? reinforcement(problems, finish.zone) : '';
+    let generated;
+    try {
+      generated = await imageProvider.generateImage({ prompt: extra ? `${fullPrompt}\n\n${extra}` : fullPrompt, aspectRatio, referenceImages });
+    } catch (err) {
+      if (best) break; // keep what we have
+      throw err;
     }
+    const inspected = await inspectBase(generated);
+    if (!inspected.ok) { fatal = inspected.issues; problems = inspected.issues; continue; }
+    const fitted = await conformAspect(generated, aspectRatio, inspected);
+    const done = await finishPost({ baseBuffer: fitted.buffer, aspectRatio, zone: finish.zone, typography: finish.typography, brandColors: finish.brandColors, headline: finish.headline, subline: finish.subline });
+    const review = env.socialPost.visionReview && finish.review
+      ? await reviewPicture({ ai, picture: fitted.buffer, reference: finish.review.reference, spec: { ...finish.review, textZone: finish.zone, brand: finish.brand } })
+      : { status: 'skipped' };
+
+    const busy = done.quality.notes.includes('busy_text_zone');
+    const reviewIssues = review.status === 'ok' ? review.issues : [];
+    const blockingCount = review.status === 'ok' ? review.blocking.length + (review.score < 3 ? 1 : 0) : 0;
+    const counts = {
+      blocking: blockingCount,
+      quality: done.quality.issues.length,
+      busy: busy ? 1 : 0,
+      advisory: reviewIssues.filter((i) => !review.blocking.includes(i)).length,
+    };
+
+    let sheet = null; let hash = null;
+    if (judging) {
+      hash = await dHash(fitted.buffer);
+      sheet = evaluateCreative({
+        review, quality: done.quality, headline: finish.headline, minSide: Math.min(fitted.width, fitted.height),
+        hash, recentHashes: finish.recentHashes, productExpected: !!(finish.review && finish.review.productName),
+      });
+      if (sheet) history.push({ round: attempts - 1, overall: sheet.overall, verdict: sheet.verdict });
+    }
+
+    const attempt = { score: penalty(counts), sheet, fitted, done, review, cropped: fitted.cropped, hash, blockingCount };
+    const isBetter = !best || (judging && sheet && best.sheet ? better(sheet, best.sheet) : attempt.score < best.score);
+    if (isBetter) best = attempt;
+
+    const retryOn = [...(busy ? ['zone_busy'] : []), ...reviewIssues, ...(sheet ? retryCodesFor(sheet) : [])];
+    problems = retryOn;
+    const clean = judging && sheet ? sheet.passed && !busy && !retryOn.some((c) => c !== 'zone_busy' && review.status === 'ok' && review.blocking.includes(c)) && blockingCount === 0 : !retryOn.length;
+    if (clean) break;
+  }
+  if (!best) {
+    throw new AppError(`The generated image did not pass the quality check (${fatal.join(', ') || 'unknown'}). Please try again.`, 502, 'IMAGE_QUALITY_ERROR');
   }
 
-  const finalFilename = `creative-${idHint}-${randomFilenameToken()}.png`;
-  const { url: imageUrl } = await storage.saveFile(finalBuffer, { folder: 'creatives', filename: finalFilename });
+  const { url: baseImageUrl } = await storage.saveFile(best.fitted.buffer, { folder: 'creatives', filename: `creative-base-${idHint}-${randomFilenameToken()}.png` });
+  const quality = { ...best.done.quality, attempts, retried: attempts > 1 };
+  quality.aspect.cropped = best.cropped;
+  const r = best.review;
+  quality.review = r.status === 'ok' ? { status: 'ok', accepted: r.accepted, issues: r.issues, score: r.score } : { status: r.status, reason: r.reason || null };
+  if (r.status === 'ok' && !r.accepted) {
+    quality.passed = false;
+    for (const i of r.blocking) quality.issues.push(`review_${i}`);
+    if (r.score < 3) quality.issues.push('review_low_score');
+  }
+  if (best.sheet) {
+    // the judge's verdict: anything short of "acceptable" after the improvement rounds is a post that did not pass
+    quality.hash = best.hash;
+    quality.judge = qualityStore.summary(best.sheet, history);
+    quality.judge.metrics = best.sheet.metrics;
+    if (!best.sheet.passed) { quality.passed = false; quality.issues.push(`judge_${best.sheet.verdict}`); }
+  }
+  const finalBuffer = await putLogo(organizationId, best.done.buffer, includeLogo);
+  const { url: imageUrl } = await storage.saveFile(finalBuffer, { folder: 'creatives', filename: `creative-${idHint}-${randomFilenameToken()}.png` });
+  return { baseImageUrl, imageUrl, quality, sheet: best.sheet, history };
+};
 
-  return { baseImageUrl, imageUrl };
+// What typography/layout and the quality check need for a creative made through the brief pipeline (it has an `overlay`). Null for every other creative.
+// The pictures of this business's most recent pipeline creatives, as stored hashes: what a new picture is compared with for visual differentiation.
+// Candidates and regenerations of the SAME post (same prompt) are siblings, not repeats, so they are left out of the comparison.
+const recentHashes = async (organizationId, { id, prompt }) => {
+  const rows = await Creative.findAll({ where: { organizationId, status: 'completed' }, attributes: ['id', 'prompt', 'quality'], order: [['id', 'DESC']], limit: 30 });
+  return rows.filter((c) => c.id !== id && c.prompt !== prompt && c.quality && c.quality.hash).slice(0, 12).map((c) => c.quality.hash);
+};
+
+const DEFAULT_ZONE = { position: 'left', sizePercent: 35 };
+const finishSpecFor = async (organizationId, creative, { referenceImage } = {}) => {
+  if (!creative.overlay) return null;
+  const brief = creative.creativeBriefId ? await CreativeBrief.findOne({ where: { id: creative.creativeBriefId, organizationId } }) : null;
+  const product = creative.productName ? await Product.findOne({ where: { organizationId, name: creative.productName } }) : null;
+  return {
+    zone: brief?.visualDirection?.textZone || DEFAULT_ZONE,
+    typography: brief?.typography || {},
+    brandColors: brief?.brand?.colors || [],
+    brand: { colors: brief?.brand?.colors || [], visualStyle: brief?.brand?.visualStyle || '' },
+    recentHashes: await recentHashes(organizationId, { id: creative.id, prompt: creative.prompt }),
+    headline: creative.overlay.headline || '',
+    subline: creative.overlay.subline || '',
+    review: {
+      scene: brief?.visualDirection?.scene || '', concept: brief?.concept || '',
+      productName: creative.productName || null, productDescription: product?.description || null,
+      reference: referenceImage || null,
+    },
+  };
 };
 
 // Generates CANDIDATE_COUNT independent attempts from the same brief, for
 // the user to pick between - run sequentially (not Promise.all) to avoid
 // tripping a per-minute rate limit with near-simultaneous calls.
-const generateCreative = async (organizationId, userId, data, uploadedFiles) => {
+//
+// `options` is for server-side callers only (never taken from a request body):
+//   composeBrief: true      write a creative brief from `concept` first (topic -> concept -> brief -> visual concept), and use it for the image
+//   concept: {topic, contentConcept, hook, pillarName}
+//   overlay: {headline, subline}   real text drawn over the picture in the brief's reserved text zone, then quality-checked (a missing subline is taken from
+//                                   the brief's grounded supporting line)
+//   candidates: n           how many candidates to make at most (default 3)
+//   stopWhenPassed: true    stop at the first candidate that passed every check (the batch builder only uses one, so it need not pay for three)
+const generateCreative = async (organizationId, userId, data, uploadedFiles, options = {}) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const { creativeType, prompt, productName, pillarName, includeLogo } = data;
@@ -189,6 +324,33 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles) => 
     if (!brief) throw new AppError('Creative brief not found.', 404, 'NOT_FOUND');
     creativeBriefId = brief.id;
   }
+
+  // topic + concept -> creative brief -> visual concept. A brief that cannot be written costs the brief, never the post: the plain prompt is used instead,
+  // with the text zone still reserved so the headline has somewhere calm to go.
+  let briefFallback = false;
+  if (options.composeBrief && !creativeBriefId) {
+    try {
+      const composed = await generateBriefFromConcept(organizationId, userId, {
+        ...(options.concept || { topic: prompt }), creativeType, aspectRatio, productName,
+      });
+      creativeBriefId = composed.id;
+    } catch (err) {
+      console.error('[creativeGeneration] creative brief unavailable, using the plain prompt:', err.message);
+      briefFallback = true;
+    }
+  }
+  let briefSubline = '';
+  if (options.composeBrief && creativeBriefId) {
+    const row = await CreativeBrief.findOne({ where: { id: creativeBriefId, organizationId } });
+    briefSubline = row?.subline || '';
+  }
+  const overlay = options.composeBrief
+    ? {
+      headline: String((options.overlay && options.overlay.headline) || '').slice(0, 200),
+      subline: String((options.overlay && options.overlay.subline) || briefSubline || '').slice(0, 300),
+      briefFallback,
+    }
+    : null;
 
   // Resolve references BEFORE creating any record - a request with no real
   // product photo available shouldn't even show up as a "failed" attempt,
@@ -209,10 +371,12 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles) => 
     );
   }
 
-  const fullPrompt = await buildImagePrompt(organizationId, { creativeType, prompt, productName, creativeBriefId });
+  const fullPrompt = await buildImagePrompt(organizationId, { creativeType, prompt, productName, creativeBriefId, reserveZone: !!overlay && !creativeBriefId });
+  const finish = overlay ? await finishSpecFor(organizationId, { overlay, creativeBriefId, productName, prompt }, { referenceImage: referenceImages[0] || null }) : null;
+  const wanted = Math.max(1, Math.min(CANDIDATE_COUNT, Number(options.candidates) || CANDIDATE_COUNT));
 
   const candidates = [];
-  for (let i = 0; i < CANDIDATE_COUNT; i++) {
+  for (let i = 0; i < wanted; i++) {
     const creative = await Creative.create({
       organizationId,
       creativeType,
@@ -224,27 +388,33 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles) => 
       referenceImageUrls,
       sourceProductId,
       creativeBriefId,
+      overlay,
       status: 'pending',
     });
 
     try {
-      const { baseImageUrl, imageUrl } = await runOneGeneration(organizationId, {
+      const { baseImageUrl, imageUrl, quality, sheet, history } = await runOneGeneration(organizationId, {
         fullPrompt,
         aspectRatio,
         referenceImages,
         includeLogo: includeLogoBool,
         idHint: creative.id,
+        finish,
       });
-      await creative.update({ status: 'completed', baseImageUrl, imageUrl });
+      await creative.update({ status: 'completed', baseImageUrl, imageUrl, quality });
+      await qualityStore.record({ organizationId, subjectType: 'creative', subjectId: creative.id, kind: 'creative', sheet, history });
     } catch (err) {
-      console.error(`[creativeGeneration] candidate ${i + 1}/${CANDIDATE_COUNT} failed:`, err);
+      console.error(`[creativeGeneration] candidate ${i + 1}/${wanted} failed:`, err);
       await creative.update({ status: 'failed', errorMessage: err.message || 'Unknown error' });
     }
 
     candidates.push(creative);
+    if (options.stopWhenPassed && creative.status === 'completed' && (!creative.quality || creative.quality.passed !== false)) break;
   }
 
-  return candidates;
+  // best first: passed the quality check, then completed with remarks, then failed (a stable sort, so ordinary creatives keep their order)
+  const rank = (c) => (c.status !== 'completed' ? 2 : c.quality && c.quality.passed === false ? 1 : 0);
+  return candidates.map((c, i) => ({ c, i })).sort((x, y) => rank(x.c) - rank(y.c) || x.i - y.i).map((x) => x.c);
 };
 
 // Same original brief (prompt + original reference photo/product), a fresh
@@ -268,17 +438,20 @@ const regenerateCreative = async (organizationId, userId, creativeId) => {
       prompt: creative.prompt,
       productName: creative.productName,
       creativeBriefId: creative.creativeBriefId,
+      reserveZone: !!creative.overlay && !creative.creativeBriefId,
     });
 
-    const { baseImageUrl, imageUrl } = await runOneGeneration(organizationId, {
+    const { baseImageUrl, imageUrl, quality, sheet, history } = await runOneGeneration(organizationId, {
       fullPrompt,
       aspectRatio: creative.aspectRatio,
       referenceImages,
       includeLogo: creative.includeLogo,
       idHint: creative.id,
+      finish: await finishSpecFor(organizationId, creative, { referenceImage: referenceImages[0] || null }),
     });
 
-    await creative.update({ status: 'completed', baseImageUrl, imageUrl, reviewed: false });
+    await creative.update({ status: 'completed', baseImageUrl, imageUrl, quality, reviewed: false });
+    await qualityStore.record({ organizationId, subjectType: 'creative', subjectId: creative.id, kind: 'creative', sheet, history });
     return creative;
   } catch (err) {
     console.error('[creativeGeneration] regenerate failed:', err);
@@ -307,21 +480,24 @@ const reviseCreative = async (organizationId, userId, creativeId, instruction) =
   try {
     const referenceImage = await fetchAsBuffer(referenceUrl);
 
-    const { baseImageUrl, imageUrl } = await runOneGeneration(organizationId, {
+    const { baseImageUrl, imageUrl, quality, sheet, history } = await runOneGeneration(organizationId, {
       fullPrompt: instruction,
       aspectRatio: creative.aspectRatio,
       referenceImages: [referenceImage],
       includeLogo: creative.includeLogo,
       idHint: creative.id,
+      finish: await finishSpecFor(organizationId, creative),
     });
 
     await creative.update({
       status: 'completed',
       baseImageUrl,
       imageUrl,
+      quality,
       revisionInstruction: instruction,
       reviewed: false,
     });
+    await qualityStore.record({ organizationId, subjectType: 'creative', subjectId: creative.id, kind: 'creative', sheet, history });
     return creative;
   } catch (err) {
     console.error('[creativeGeneration] revise failed:', err);
