@@ -4,7 +4,9 @@
 const aiLog = require('../../utils/aiLog.util');
 const { parseAiJson } = require('../../utils/parseAiJson.util');
 const { CONTENT_METRICS } = require('./rubrics');
+const env = require('../../config/env');
 const { buildSheet, clampScore, cleanText, round1 } = require('./score');
+const { assess } = require('../antiGeneric');
 
 const MAX_FACTS = 6000;
 const MAX_HOOK_CHARS = 150;
@@ -16,8 +18,10 @@ ${Object.entries(CONTENT_METRICS).map(([k, m]) => `- ${k} (${m.label}): ${m.anch
 
 For each metric give a short "reason" (one sentence, what you saw) and a "fix" (one concrete instruction to make it better, written so a copywriter can act on it). Judge only what is on the page against the business facts; do not reward length.
 
+Also give a "generic" verdict: how much does this read like generic AI marketing copy that could be about any business (stock openers such as "Did you know" or "Here are 5 ways", empty motivational language, vague benefits, statistics with no source, boilerplate calls to action)? 0 = unmistakably this business and no one else, 10 = interchangeable with any competitor. Give a one-sentence reason naming the strongest tell.
+
 Respond with ONLY a JSON object, no other text, no markdown fences:
-{ "metrics": { ${Object.keys(CONTENT_METRICS).map((k) => `"${k}": { "score": 0, "reason": "string", "fix": "string" }`).join(', ')} } }`;
+{ "metrics": { ${Object.keys(CONTENT_METRICS).map((k) => `"${k}": { "score": 0, "reason": "string", "fix": "string" }`).join(', ')} }, "generic": { "score": 0, "reason": "string" } }`;
 
 // What the judge reads. subject: { kind, topic, concept?, hook, captions?: [{platform, text}], slides?: [{role, headline, body}], cta? }
 const renderSubject = (s) => {
@@ -44,8 +48,17 @@ const objectiveCaps = (subject, brandVoice) => {
   return caps;
 };
 
+// Generic copy cannot be "acceptable" or "strong", whatever it scored on the other metrics: it is held at `improve` so it is regenerated.
+const applyGeneric = (sheet, generic) => {
+  sheet.generic = generic;
+  if (!generic.generic) return;
+  sheet.floors.push('generic_copy');
+  if (sheet.verdict === 'acceptable' || sheet.verdict === 'strong') { sheet.verdict = 'improve'; sheet.passed = false; }
+};
+
 // ai is injected so tests can stand in for it. facts: the business context text. brandVoice: the stored brand voice row/object.
-const judgeContent = async ({ ai, subject, facts, brandVoice }) => {
+// recent: { hooks, captions } the business already published (for the repetition check); antiGeneric: false skips the whole anti-generic check.
+const judgeContent = async ({ ai, subject, facts, brandVoice, recent = null, antiGeneric = env.quality.antiGeneric }) => {
   let raw;
   try {
     raw = await ai.generateText({
@@ -72,7 +85,12 @@ const judgeContent = async ({ ai, subject, facts, brandVoice }) => {
     if (caps[key] && score > caps[key].max) metrics[key] = { score: caps[key].max, reason: caps[key].reason, fix: caps[key].fix, basis: 'checked' };
   }
   const sheet = buildSheet(CONTENT_METRICS, metrics);
+  if (antiGeneric && sheet) applyGeneric(sheet, assess({
+    subject, grounding: facts, recent,
+    allow: brandVoice && Array.isArray(brandVoice.wordsToUse) ? brandVoice.wordsToUse : [],
+    model: parsed.generic && typeof parsed.generic === 'object' ? { score: parsed.generic.score, reason: cleanText(parsed.generic.reason, 200) } : null,
+  }));
   return { status: 'ok', sheet };
 };
 
-module.exports = { judgeContent, renderSubject, objectiveCaps, SYSTEM, MAX_HOOK_CHARS, round1 };
+module.exports = { judgeContent, applyGeneric, renderSubject, objectiveCaps, SYSTEM, MAX_HOOK_CHARS, round1 };

@@ -119,6 +119,8 @@ module.exports = {
   // draft may be improved after its first generation (0 judges and records only). QUALITY_JUDGE=false turns the whole thing off.
   quality: {
     enabled: process.env.QUALITY_JUDGE !== 'false',
+    // anti-generic checks inside the content judge (stock phrases, generic CTAs, unsupported statistics, repetition). ANTI_GENERIC=false turns them off.
+    antiGeneric: process.env.ANTI_GENERIC !== 'false',
     maxImproveRounds: Math.min(3, Math.max(0, Number.isFinite(parseInt(process.env.QUALITY_MAX_IMPROVE_ROUNDS, 10)) ? parseInt(process.env.QUALITY_MAX_IMPROVE_ROUNDS, 10) : 2)),
   },
 

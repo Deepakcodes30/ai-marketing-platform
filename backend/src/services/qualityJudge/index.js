@@ -6,6 +6,8 @@ const { buildContext, formatContextAsText } = require('../businessBrain.service'
 const { judgeContent } = require('./contentJudge');
 const { THRESHOLDS, CONTENT_METRICS, CREATIVE_METRICS } = require('./rubrics');
 const store = require('./store');
+const env = require('../../config/env');
+const { loadRecent } = require('../antiGeneric/recent');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
@@ -15,6 +17,7 @@ const judgeDraft = async (organizationId, userId, { topic, hook, cta, captions }
   const context = await buildContext(organizationId);
   const result = await judgeContent({
     ai, subject: { kind: 'post', topic, hook, cta, captions }, facts: formatContextAsText(context), brandVoice: context.brandVoice,
+    recent: env.quality.antiGeneric ? await loadRecent(organizationId) : null,
   });
   if (result.status !== 'ok') throw new AppError('The quality judge could not score this right now. Please try again.', 502, result.reason === 'error' ? 'AI_PROVIDER_ERROR' : 'AI_PARSE_ERROR');
   const saved = await store.record({ organizationId, subjectType: 'manual', kind: 'content', sheet: result.sheet, history: [{ round: 0, overall: result.sheet.overall, verdict: result.sheet.verdict }] });

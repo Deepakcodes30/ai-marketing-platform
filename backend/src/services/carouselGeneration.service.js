@@ -29,6 +29,7 @@ const { renderCarousel } = require('./carousel/render');
 const { ARCHETYPES, normalizeArchetype } = require('./carousel/archetypes');
 const master = require('./carousel/master');
 const { judgeContent } = require('./qualityJudge/contentJudge');
+const { loadRecent } = require('./antiGeneric/recent');
 const { judgeCarouselVisual } = require('./qualityJudge/creativeJudge');
 const { runQualityLoop } = require('./qualityJudge/loop');
 const { improvementNotes, better } = require('./qualityJudge/score');
@@ -116,16 +117,18 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
   // GENERATE -> QUALITY JUDGE -> pass? final : improve (the planner gets the editor's notes) -> plan again. The best plan seen is kept.
   let contentJudged = { sheet: null, history: [] };
   if (env.quality.enabled) {
+    const recent = env.quality.antiGeneric ? await loadRecent(organizationId) : null;
     const subjectOf = (p) => ({ kind: 'carousel', topic, concept: p.concept, hook: p.slides[0].headline, cta: p.slides[p.slides.length - 1].headline, slides: p.slides });
     contentJudged = await runQualityLoop({
       draft: plan,
       maxRounds: env.quality.maxImproveRounds,
-      judge: (p) => judgeContent({ ai: aiService, subject: subjectOf(p), facts: contextText, brandVoice: context.brandVoice }),
+      judge: (p) => judgeContent({ ai: aiService, subject: subjectOf(p), facts: contextText, brandVoice: context.brandVoice, recent }),
       improve: (p, sheet) => planStory({ ...planArgs, archetype: p.archetype || archetype, feedback: improvementNotes(sheet) }),
     });
     plan = contentJudged.draft;
     if (contentJudged.sheet) {
       plan.quality = { content: qualityStore.summary(contentJudged.sheet, contentJudged.history) };
+      if (contentJudged.sheet.generic && contentJudged.sheet.generic.generic) plan.warnings.push(`Quality judge: ${contentJudged.sheet.generic.message} Review the wording before posting.`);
       if (!contentJudged.sheet.passed) plan.warnings.push(`Quality judge: the copy scored ${contentJudged.sheet.overall}/10 (${contentJudged.sheet.verdict}) after ${contentJudged.history.length - 1} improvement round(s). Review it before posting.`);
     }
   }

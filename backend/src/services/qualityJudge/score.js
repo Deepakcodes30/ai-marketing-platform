@@ -25,11 +25,21 @@ const buildSheet = (rubric, metrics) => {
 };
 
 // The editorial notes handed back to the generator: the fixes the judge proposed for the weakest metrics that actually scored low.
-const improvementNotes = (sheet, below = 8) => sheet.weakest
-  .filter((k) => sheet.metrics[k].score < below)
-  .map((k) => `${sheet.metrics[k].label} (${sheet.metrics[k].score}/10): ${sheet.metrics[k].fix || sheet.metrics[k].reason || 'improve this'}`);
+// Anti-generic notes come first: they name the exact phrases to remove.
+const improvementNotes = (sheet, below = 8) => [
+  ...(sheet.generic && sheet.generic.notes ? sheet.generic.notes : []),
+  ...sheet.weakest
+    .filter((k) => sheet.metrics[k].score < below)
+    .map((k) => `${sheet.metrics[k].label} (${sheet.metrics[k].score}/10): ${sheet.metrics[k].fix || sheet.metrics[k].reason || 'improve this'}`),
+];
 
-const better = (a, b) => !b || a.overall > b.overall;
+// A draft that passes beats one that does not; then the higher score; then the less generic one.
+const better = (a, b) => {
+  if (!b) return true;
+  if (a.passed !== b.passed) return a.passed;
+  if (a.overall !== b.overall) return a.overall > b.overall;
+  return ((a.generic && a.generic.score) || 0) < ((b.generic && b.generic.score) || 0);
+};
 
 // ------------------------------------------------------------------ measured creative metrics
 

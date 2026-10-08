@@ -34,6 +34,11 @@ function CarouselCard({ carousel, organizationId }) {
               {carousel.plan.quality.visual && `Design ${carousel.plan.quality.visual.overall}/10 (${carousel.plan.quality.visual.verdict})`}
             </p>
           )}
+          {carousel.plan?.quality?.content?.generic?.generic && (
+            <p className="truncate text-xs text-amber-600" title={(carousel.plan.quality.content.generic.findings || []).map((f) => f.phrase).join(' | ')}>
+              {carousel.plan.quality.content.generic.message}
+            </p>
+          )}
           {carousel.plan?.archetype && (
             <p className="truncate text-xs text-gray-400">
               {ARCHETYPE_LABELS[carousel.plan.archetype] || carousel.plan.archetype}
