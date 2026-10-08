@@ -29,10 +29,11 @@ export const NAV_SECTIONS = [
     items: [
       { href: '/content', label: 'Overview' },
       { href: '/content-calendar', label: 'Calendar' },
-      { href: '/content-batches', label: 'Create' },
+      { href: '/content/create', label: 'Create' },
       { href: '/content/drafts', label: 'Drafts' },
       { href: '/content/scheduled', label: 'Scheduled' },
       { href: '/content/published', label: 'Published' },
+      { href: '/content-batches', label: 'Content Batches', more: true },
       { href: '/scheduler', label: 'Scheduler', more: true },
       { href: '/past-posts', label: 'Past posts', more: true },
       { href: '/creatives', label: 'Creatives', more: true },

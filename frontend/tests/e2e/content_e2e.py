@@ -34,7 +34,7 @@ with sync_playwright() as p:
     check(all(w in strip for w in ['AWAITING APPROVAL', 'SCHEDULED', 'PUBLISHED', 'FAILED TO PUBLISH']) or all(w.lower() in strip.lower() for w in ['Awaiting approval', 'Scheduled', 'Published', 'Failed to publish']), 'four counts shown')
     nums = [page.locator('section[aria-label="Content overview"] a').nth(i).locator('p').nth(1).inner_text() for i in range(4)]
     check(nums == ['1', '2', '2', '1'], f'counts: {nums}')
-    check(page.locator('a:has-text("Create content")').get_attribute('href') == '/content-batches', 'Create content goes to Create')
+    check(page.locator('a:has-text("Create content")').get_attribute('href') == '/content/create', 'Create content goes to Create')
     rv = text(page, '#needs-review'); check('Caption number 1' in rv and 'Caption number 3' in rv and 'Token expired' in rv and 'Caption number 2' not in rv, 'review = pending draft + failed post only')
     check(page.locator('#needs-review button:has-text("Approve")').count() == 1 and page.locator('#needs-review button:has-text("Reject")').count() == 1, 'only the pending draft can be approved/rejected')
     cu = page.locator('#coming-up li'); check(cu.count() == 2 and 'Caption number 5' in cu.nth(0).inner_text() and cu.locator('button').count() == 0, 'coming up: soonest first, read-only')
@@ -47,7 +47,7 @@ with sync_playwright() as p:
     check(any(m == 'PATCH' and re.search(r'/organizations/1/social-posts/1/reject$', pth) for m, pth in calls), 'Reject calls the Scheduler endpoint')
     check(noscroll(page), 'no horizontal scroll'); page.screenshot(path='/tmp/claude-0/content_desktop.png', full_page=True)
     # tab clicks
-    for label, url, h1 in (('Drafts', '/content/drafts', 'Drafts'), ('Scheduled', '/content/scheduled', 'Scheduled'), ('Published', '/content/published', 'Published'), ('Calendar', '/content-calendar', 'AI Content Generator'), ('Create', '/content-batches', None)):
+    for label, url, h1 in (('Drafts', '/content/drafts', 'Drafts'), ('Scheduled', '/content/scheduled', 'Scheduled'), ('Published', '/content/published', 'Published'), ('Calendar', '/content-calendar', 'AI Content Generator'), ('Create', '/content/create', None)):
         page.click(f'main nav[aria-label="Content pages"] a:text-is("{label}")'); page.wait_for_url('**' + url)
         page.wait_for_selector(f'main nav[aria-label="Content pages"] a[aria-current="page"]:text-is("{label}")', timeout=10000)
         check(cur(page) == label, f'{label} tab highlights itself')

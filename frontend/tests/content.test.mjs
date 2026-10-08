@@ -80,11 +80,11 @@ describe('the Content section', () => {
   const content = nav.NAV_SECTIONS.find((s) => s.key === 'content');
   test('tabs are Overview, Calendar, Create, Drafts, Scheduled, Published - in that order, with the old pages under More', () => {
     assert.deepEqual(content.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published']);
-    assert.deepEqual(content.items.filter((i) => i.more).map((i) => i.href), ['/scheduler', '/past-posts', '/creatives', '/hooks', '/captions', '/scripts', '/carousels', '/videos']);
+    assert.deepEqual(content.items.filter((i) => i.more).map((i) => i.href), ['/content-batches', '/scheduler', '/past-posts', '/creatives', '/hooks', '/captions', '/scripts', '/carousels', '/videos']);
   });
   test('the sidebar row opens the new Overview; the old pages keep their own addresses', () => {
     assert.equal(content.href, '/content');
-    for (const h of ['/content-calendar', '/content-batches', '/scheduler', '/past-posts']) assert.equal(nav.sectionForPath(h).key, 'content', h);
+    for (const h of ['/content/create', '/content-calendar', '/content-batches', '/scheduler', '/past-posts']) assert.equal(nav.sectionForPath(h).key, 'content', h);
   });
   test('the new pages highlight their own tab, and /content-calendar is not mistaken for /content', () => {
     const cur = (p) => nav.subNavFor(p).current.href;
@@ -100,7 +100,7 @@ describe('component contracts', () => {
   test('Overview reads existing endpoints only, scoped to the active organization, and links to Create', () => {
     const s = read('pages/content/index.js');
     for (const h of ['useGetSocialPostsQuery', 'useGetCalendarEntriesQuery', 'useGetContentBatchesQuery']) assert.match(s, new RegExp(h));
-    assert.match(s, /skip: !organizationId/); assert.match(s, /href="\/content-batches"/); assert.match(s, /useAuthGuard/); assert.match(s, /useWorkspaceGuard/);
+    assert.match(s, /skip: !organizationId/); assert.match(s, /href="\/content\/create"/); assert.match(s, /useAuthGuard/); assert.match(s, /useWorkspaceGuard/);
   });
   test('Drafts, Scheduled and Published are thin pages over one component, and approve/reject use the Scheduler\'s endpoints', () => {
     for (const t of ['drafts', 'scheduled', 'published']) assert.match(read(`pages/content/${t}.js`), new RegExp(`tab="${t}"`));

@@ -37,7 +37,7 @@ export default function ContentOverviewPage() {
           <h1 className="font-display text-2xl font-bold text-ink-900">Content</h1>
           <p className="mt-1 text-sm text-gray-500">Plan it, create it, approve it, and see what went out.</p>
         </div>
-        <Link href="/content-batches" className="inline-flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600"><Plus size={15} />Create content</Link>
+        <Link href="/content/create" className="inline-flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600"><Plus size={15} />Create content</Link>
       </div>
 
       <section aria-label="Content overview" className="mt-6 grid grid-cols-2 divide-x divide-gray-100 overflow-hidden rounded-2xl border border-gray-100 bg-white md:grid-cols-4">
@@ -72,7 +72,7 @@ export default function ContentOverviewPage() {
               ))}
             </ul>
           </Section>
-          <Section id="batches" title="Recent batches" link={{ href: '/content-batches', label: 'Open Create' }} state={batches} lines={2} empty={recent.length === 0 ? 'No batches yet. Create content to make your first.' : undefined}>
+          <Section id="batches" title="Recent batches" link={{ href: '/content-batches', label: 'Open batches' }} state={batches} lines={2} empty={recent.length === 0 ? 'No batches yet. Create content to make your first.' : undefined}>
             <ul className="flex flex-col gap-1.5">
               {recent.map((b) => (
                 <li key={b.id}><Link href="/content-batches" className="block rounded-lg border border-gray-100 bg-white px-3 py-2 text-sm text-ink-900 hover:border-primary-200">{batchLine(b)}</Link></li>

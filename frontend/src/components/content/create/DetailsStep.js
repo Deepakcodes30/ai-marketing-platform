@@ -1,0 +1,110 @@
+import { useState } from 'react';
+import Link from 'next/link';
+import { ChevronDown, Sparkles } from 'lucide-react';
+import { CONTENT_TYPES, GOALS, PLATFORMS, TONES, HOOK_STYLES, VIDEO_TYPES, TOPIC_LIMITS, promoProblem, canSubmit } from '../../../utils/createContent';
+
+const ARCHETYPES = { editorial: 'Editorial', educational: 'Educational', product_led: 'Product-led', comparison: 'Comparison', storytelling: 'Storytelling', data: 'Data', contrarian: 'Contrarian', before_after: 'Before / After', list: 'List', founder_pov: 'Founder POV' };
+const field = 'mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-ink-900 outline-none focus:ring-2 focus:ring-primary-400';
+const chip = (on) => `rounded-full px-3 py-1.5 text-xs font-medium transition ${on ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`;
+
+// Goal, what is being promoted, the audience (taken from what the app already knows), and the optional extras behind "Advanced".
+export default function DetailsStep({ form, set, personas, pillars, products, busy, error, onBack, onSubmit }) {
+  const [advanced, setAdvanced] = useState(false);
+  const type = CONTENT_TYPES.find((t) => t.key === form.type);
+  const limit = TOPIC_LIMITS[form.type];
+  const problem = form.promo ? promoProblem(form.type, form.promo) : null;
+  const togglePlatform = (p) => set({ platforms: form.platforms.includes(p) ? form.platforms.filter((x) => x !== p) : [...form.platforms, p] });
+
+  if (form.type === 'ad') {
+    return (
+      <section aria-label="Ad creative">
+        <button type="button" onClick={onBack} className="text-sm text-primary-600 hover:underline">← Change what to create</button>
+        <h2 className="mt-3 font-display text-lg font-semibold text-ink-900">Ad creative</h2>
+        <p className="mt-1 text-sm text-gray-500">Ad images start from a product photo and are made in Creative Studio, which has its own controls for them.</p>
+        <Link href="/creatives" className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">Open Creative Studio</Link>
+      </section>
+    );
+  }
+
+  return (
+    <form aria-label={`Create a ${type.label.toLowerCase()}`} onSubmit={(e) => { e.preventDefault(); if (canSubmit(form) && !busy) onSubmit(); }}>
+      <button type="button" onClick={onBack} className="text-sm text-primary-600 hover:underline">← Change what to create</button>
+      <h2 className="mt-3 font-display text-lg font-semibold text-ink-900">{type.label}</h2>
+
+      <fieldset className="mt-5">
+        <legend className="text-sm font-medium text-gray-700">What is the goal?</legend>
+        <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Goal">
+          {GOALS.map((g) => <button key={g.key} type="button" role="radio" aria-checked={form.goal === g.key} onClick={() => set({ goal: g.key })} className={chip(form.goal === g.key)}>{g.label}</button>)}
+        </div>
+      </fieldset>
+
+      <div className="mt-5">
+        <label htmlFor="promo" className="text-sm font-medium text-gray-700">What are you promoting?</label>
+        <textarea id="promo" rows={3} value={form.promo} maxLength={limit.max} onChange={(e) => set({ promo: e.target.value })} placeholder="A product, an offer or a topic - e.g. Our new leather backpack, 20% off this week" className={field} />
+        {problem && <p className="mt-1 text-xs text-danger-500">{problem}</p>}
+        {form.type === 'post' && products.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-gray-400">Or pick a product:
+            {products.slice(0, 6).map((p) => <button key={p.id} type="button" onClick={() => set({ promo: p.name })} className="rounded-full border border-gray-200 px-2.5 py-1 text-gray-600 hover:border-primary-200">{p.name}</button>)}
+          </div>
+        )}
+      </div>
+
+      <div className="mt-5 rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600" id="audience-note">
+        <p className="font-medium text-gray-700">Audience</p>
+        <p className="mt-0.5">{personas.length > 0 ? `Written for your customers (${personas.slice(0, 3).map((p) => p.name).join(', ')}${personas.length > 3 ? ' and more' : ''}), using your Business Brain and what has worked before.` : 'Written for your customers, using your Business Brain and what has worked before. Add a persona in Settings to sharpen this.'} Nothing to set up here.</p>
+      </div>
+
+      <button type="button" aria-expanded={advanced} onClick={() => setAdvanced((v) => !v)} className="mt-5 inline-flex items-center gap-1 text-sm font-medium text-primary-600 hover:underline">
+        Advanced settings <ChevronDown size={14} className={advanced ? 'rotate-180' : ''} />
+      </button>
+      {advanced && (
+        <div id="advanced" className="mt-3 grid gap-4 rounded-xl border border-gray-100 bg-white p-4 sm:grid-cols-2">
+          {form.type === 'post' && (
+            <div className="sm:col-span-2"><span className="text-xs font-medium text-gray-500">Platform</span>
+              <div className="mt-1.5 flex flex-wrap gap-2">{PLATFORMS.map((p) => <button key={p} type="button" aria-pressed={form.platforms.includes(p)} onClick={() => togglePlatform(p)} className={`${chip(form.platforms.includes(p))} capitalize`}>{p}</button>)}</div>
+            </div>
+          )}
+          <label className="text-xs font-medium text-gray-500">Content pillar
+            <select aria-label="Content pillar" value={form.pillarName} onChange={(e) => set({ pillarName: e.target.value })} className={field}><option value="">Let the AI choose</option>{pillars.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}</select></label>
+          {form.type !== 'video' && (
+            <label className="text-xs font-medium text-gray-500">Audience segment
+              <select aria-label="Audience segment" value={form.audience} onChange={(e) => set({ audience: e.target.value })} className={field}><option value="">All my customers</option>{personas.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}</select></label>
+          )}
+          {form.type !== 'video' && (
+            <label className="text-xs font-medium text-gray-500">Tone
+              <select aria-label="Tone" value={form.tone} onChange={(e) => set({ tone: e.target.value })} className={field}><option value="">Use my brand voice</option>{TONES.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+          )}
+          {form.type === 'post' && (
+            <label className="text-xs font-medium text-gray-500">Hook style
+              <select aria-label="Hook style" value={form.hookStyle} onChange={(e) => set({ hookStyle: e.target.value })} className={field}><option value="">Let the AI choose</option>{HOOK_STYLES.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+          )}
+          {form.type !== 'video' && (
+            <label className="text-xs font-medium text-gray-500">Call to action
+              <input aria-label="Call to action" value={form.cta} maxLength={40} onChange={(e) => set({ cta: e.target.value })} placeholder="e.g. Shop now" className={field} /></label>
+          )}
+          {form.type === 'carousel' && (
+            <>
+              <label className="text-xs font-medium text-gray-500">Product
+                <select aria-label="Product" value={form.productName} onChange={(e) => set({ productName: e.target.value })} className={field}><option value="">None</option>{products.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}</select></label>
+              <label className="text-xs font-medium text-gray-500">Visual style
+                <select aria-label="Visual style" value={form.archetype} onChange={(e) => set({ archetype: e.target.value })} className={field}><option value="">Auto (best fit)</option>{Object.entries(ARCHETYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            </>
+          )}
+          {form.type === 'video' && (
+            <>
+              <label className="text-xs font-medium text-gray-500">Video type
+                <select aria-label="Video type" value={form.scriptType} onChange={(e) => set({ scriptType: e.target.value })} className={field}>{VIDEO_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select></label>
+              <label className="flex items-center gap-2 self-end text-sm text-gray-700"><input type="checkbox" checked={form.voiceover} onChange={(e) => set({ voiceover: e.target.checked })} />Add a voiceover</label>
+            </>
+          )}
+        </div>
+      )}
+
+      {error && <p role="alert" className="mt-4 text-sm text-danger-500">{error}</p>}
+      <div className="mt-6 flex items-center gap-3">
+        <button type="submit" disabled={!canSubmit(form) || busy} className="inline-flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600 disabled:opacity-50"><Sparkles size={15} />{busy ? 'Creating…' : `Create ${type.label.toLowerCase()}`}</button>
+        {form.type === 'video' && <span className="text-xs text-gray-400">Videos are slideshow-style, not photorealistic footage.</span>}
+      </div>
+    </form>
+  );
+}
