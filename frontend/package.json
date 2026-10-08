@@ -11,9 +11,10 @@
     "test:session": "node --import ./tests/helpers/register.mjs --test tests/session.test.mjs",
     "test:navigation": "node --import ./tests/helpers/register.mjs --test tests/navigation.test.mjs",
     "test:home": "node --import ./tests/helpers/register.mjs --test tests/home.test.mjs",
-    "test": "npm run test:security && npm run test:session && npm run test:navigation && npm run test:home && npm run test:content && npm run test:create",
+    "test": "npm run test:security && npm run test:session && npm run test:navigation && npm run test:home && npm run test:content && npm run test:create && npm run test:generated",
     "test:content": "node --import ./tests/helpers/register.mjs --test tests/content.test.mjs",
-    "test:create": "node --import ./tests/helpers/register.mjs --test tests/create.test.mjs"
+    "test:create": "node --import ./tests/helpers/register.mjs --test tests/create.test.mjs",
+    "test:generated": "node --import ./tests/helpers/register.mjs --test tests/generated.test.mjs"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.2.7",

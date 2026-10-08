@@ -27,7 +27,7 @@ export const VIDEO_TYPES = [
 ];
 
 // What each engine will accept for `topic` (the server's own limits).
-export const TOPIC_LIMITS = { post: { min: 3, max: 200 }, carousel: { min: 5, max: 300 }, video: { min: 3, max: 300 } };
+export const TOPIC_LIMITS = { post: { min: 3, max: 200 }, carousel: { min: 5, max: 300 }, video: { min: 3, max: 200 } };
 
 const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
@@ -73,15 +73,23 @@ export const canSubmit = ({ type, goal, promo, platforms }) => {
   return true;
 };
 
-// The request each engine gets. Only fields that engine already accepts are sent.
+// The first request each choice makes. A social post starts with hooks (the caption is written around the one picked), a video starts with a script
+// (the video is made from it once edited), a carousel is made straight away. Only fields that endpoint already accepts are sent.
 export const requestFor = (form) => {
   const topic = buildBrief(form);
   const pillarName = clean(form.pillarName) || undefined;
-  if (form.type === 'post') return { engine: 'captions', args: { topic, pillarName, platforms: form.platforms } };
+  if (form.type === 'post') return { engine: 'hooks', args: { topic, pillarName } };
   if (form.type === 'carousel') return { engine: 'carousels', args: { topic, pillarName, productName: clean(form.productName) || undefined, archetype: form.archetype || undefined } };
-  if (form.type === 'video') return { engine: 'videos', fields: { topic, scriptType: form.scriptType || 'reels', includeVoiceover: String(!!form.voiceover), includeCaptions: 'true' } };
+  if (form.type === 'video') return { engine: 'scripts', args: { topic, pillarName, scriptType: form.scriptType || 'reels' } };
   return null;
 };
+
+// Second step of a social post: captions written around the saved hook.
+export const captionsRequest = (form, hookId) => ({ topic: buildBrief(form), pillarName: clean(form.pillarName) || undefined, hookId: hookId || undefined, platforms: form.platforms });
+// A carousel's caption: no hook, same brief, one platform (the first chosen/connected one).
+export const carouselCaptionRequest = (form, accounts) => ({ topic: buildBrief({ ...form, type: 'post' }), pillarName: clean(form.pillarName) || undefined, platforms: defaultPlatforms(accounts).slice(0, 1) });
+// Video: the form fields for videos/generate once a script has been saved.
+export const videoFields = (form, scriptId) => ({ scriptId: String(scriptId), includeVoiceover: String(!!form.voiceover), includeCaptions: 'true' });
 
 // A generated caption, as saved to the caption library.
 export const captionToSave = (c, { topic, pillarName }) => ({ platform: c.platform, text: c.text, hashtags: c.hashtags || [], topic, pillarName: pillarName || undefined });

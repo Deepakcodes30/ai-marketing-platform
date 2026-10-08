@@ -5,22 +5,28 @@ import AppLayout from '../../components/layout/AppLayout';
 import Spinner from '../../components/common/Spinner';
 import TypeStep from '../../components/content/create/TypeStep';
 import DetailsStep from '../../components/content/create/DetailsStep';
-import { CaptionResults, MadeCard } from '../../components/content/create/Results';
+import HookStep from '../../components/content/create/HookStep';
+import { PostGenerated, VideoGenerated, CarouselGenerated, MadeCard } from '../../components/content/create/Results';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
+import { useGenerateHooksMutation, useBulkCreateHooksMutation } from '../../store/api/hookApi';
 import { useGenerateCaptionsMutation } from '../../store/api/captionApi';
+import { useGenerateScriptMutation, useCreateScriptMutation } from '../../store/api/scriptApi';
 import { useGenerateCarouselMutation } from '../../store/api/carouselApi';
 import { useGenerateVideoMutation } from '../../store/api/videoApi';
 import { useGetPersonasQuery } from '../../store/api/personaApi';
 import { useGetContentPillarsQuery } from '../../store/api/contentPillarApi';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
-import { defaultPlatforms, requestFor, buildBrief } from '../../utils/createContent';
+import { defaultPlatforms, requestFor, captionsRequest, carouselCaptionRequest, videoFields, buildBrief } from '../../utils/createContent';
+import { hookOptions, hookToSave, scriptParts, scriptToSave, carouselParts } from '../../utils/generated';
 
 const BLANK = { type: '', goal: '', promo: '', audience: '', tone: '', cta: '', hookStyle: '', pillarName: '', productName: '', archetype: '', scriptType: 'reels', voiceover: false, platforms: [] };
+const msg = (res, fallback) => res.error?.data?.message || fallback;
 
-// One front door for making content: what, why, and what for. The existing generators do the work; Hooks, Captions, Scripts, Carousels and Videos stay
-// available under "More" for anyone who wants their own controls.
+// One front door for making content. What, why and what for; then an editable "Generated content" made from the existing generators
+// (hooks -> captions for a post, scripts -> video, the carousel generator plus a caption). The standalone Hooks, Captions, Scripts, Carousels and Videos
+// pages are unchanged and stay under "More".
 export default function CreateContentPage() {
   const { isLoading: authLoading } = useAuthGuard();
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
@@ -33,30 +39,76 @@ export default function CreateContentPage() {
 
   const [form, setForm] = useState(BLANK);
   const [step, setStep] = useState('type');
-  const [captions, setCaptions] = useState([]);
   const [error, setError] = useState('');
+  const [hooks, setHooks] = useState([]);
+  const [hookText, setHookText] = useState('');
+  const [captions, setCaptions] = useState([]);
+  const [script, setScript] = useState(null);
+  const [carousel, setCarousel] = useState(null);
+  const [carouselCaption, setCarouselCaption] = useState({ caption: null, failed: false });
+  const [genHooks, h] = useGenerateHooksMutation();
+  const [saveHooks, sh] = useBulkCreateHooksMutation();
   const [genCaptions, c] = useGenerateCaptionsMutation();
+  const [genScript, sc] = useGenerateScriptMutation();
+  const [saveScript, ss] = useCreateScriptMutation();
   const [genCarousel, k] = useGenerateCarouselMutation();
   const [genVideo, v] = useGenerateVideoMutation();
-  const busy = c.isLoading || k.isLoading || v.isLoading;
+  const busy = h.isLoading || sc.isLoading || k.isLoading || c.isLoading;
 
   if (authLoading || workspaceLoading) return <div className="flex min-h-screen items-center justify-center bg-gray-50"><Spinner /></div>;
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const pick = (type) => { setError(''); setForm((f) => ({ ...BLANK, ...f, type, platforms: type === 'post' ? defaultPlatforms(accounts) : [] })); setStep('details'); };
-  const restart = () => { setForm(BLANK); setCaptions([]); setError(''); setStep('type'); };
+  const restart = () => { setForm(BLANK); setHooks([]); setCaptions([]); setScript(null); setCarousel(null); setError(''); setStep('type'); };
+  const meta = { topic: buildBrief(form), pillarName: form.pillarName };
+
+  const loadHooks = async () => {
+    const req = requestFor(form);
+    const res = await genHooks({ organizationId, ...req.args });
+    if (res.error) { setError(msg(res, 'Could not write hooks. Try again in a moment.')); return false; }
+    const opts = hookOptions(res.data?.hooks);
+    if (opts.length === 0) { setError('The AI did not return any hooks. Try changing the brief.'); return false; }
+    setHooks(opts); setStep('hook'); return true;
+  };
 
   const submit = async () => {
     setError('');
     const req = requestFor(form);
     if (!req) return;
-    let res;
-    if (req.engine === 'captions') res = await genCaptions({ organizationId, ...req.args });
-    else if (req.engine === 'carousels') res = await genCarousel({ organizationId, ...req.args });
-    else { const fd = new FormData(); Object.entries(req.fields).forEach(([key, val]) => fd.append(key, val)); res = await genVideo({ organizationId, formData: fd }); }
-    if (res.error) { setError(res.error?.data?.message || 'That did not work. Try again in a moment.'); return; }
-    if (req.engine === 'captions') setCaptions(res.data?.captions || []);
+    if (req.engine === 'hooks') { await loadHooks(); return; }
+    if (req.engine === 'scripts') {
+      const res = await genScript({ organizationId, ...req.args });
+      if (res.error) { setError(msg(res, 'Could not write the script. Try again in a moment.')); return; }
+      setScript(scriptParts(res.data?.script)); setStep('result'); return;
+    }
+    const res = await genCarousel({ organizationId, ...req.args });
+    if (res.error) { setError(msg(res, 'That did not work. Try again in a moment.')); return; }
+    setCarousel(carouselParts(res.data?.carousel));
+    const cap = await genCaptions({ organizationId, ...carouselCaptionRequest(form, accounts) });
+    const first = cap.data?.captions?.[0] || null;
+    setCarouselCaption({ caption: first, failed: !first });
     setStep('result');
+  };
+
+  const useHook = async (option, text) => {
+    setError('');
+    const saved = await saveHooks({ organizationId, hooks: [hookToSave(option, text, meta)] });
+    const hookId = saved.data?.hooks?.[0]?.id;
+    if (!hookId) { setError(msg(saved, 'Could not keep that hook. Try again.')); return; }
+    const res = await genCaptions({ organizationId, ...captionsRequest(form, hookId) });
+    if (res.error) { setError(msg(res, 'Could not write the caption. Try again in a moment.')); return; }
+    setHookText(text); setCaptions(res.data?.captions || []); setStep('result');
+  };
+
+  const makeVideo = async () => {
+    setError('');
+    const saved = await saveScript({ organizationId, ...scriptToSave(script, { scriptType: form.scriptType || 'reels', topic: meta.topic, pillarName: form.pillarName }) });
+    const id = saved.data?.script?.id;
+    if (!id) { setError(msg(saved, 'Could not save the script. Try again.')); return; }
+    const fd = new FormData(); Object.entries(videoFields(form, id)).forEach(([key, val]) => fd.append(key, val));
+    const res = await genVideo({ organizationId, formData: fd });
+    if (res.error) { setError(`The script is saved, but the video could not be started${res.error?.data?.message ? `: ${res.error.data.message}` : '. Try again in a moment.'}`); return; }
+    setStep('made');
   };
 
   return (
@@ -66,9 +118,12 @@ export default function CreateContentPage() {
       <div className="mt-6 max-w-3xl">
         {step === 'type' && <TypeStep onPick={pick} />}
         {step === 'details' && <DetailsStep form={form} set={set} personas={personas} pillars={pillars} products={products} busy={busy} error={error} onBack={() => setStep('type')} onSubmit={submit} />}
-        {step === 'result' && form.type === 'post' && <CaptionResults captions={captions} accounts={accounts} organizationId={organizationId} meta={{ topic: buildBrief(form), pillarName: form.pillarName }} onAgain={restart} onEdit={() => setStep('details')} />}
-        {step === 'result' && form.type !== 'post' && <MadeCard type={form.type} onAgain={restart} onEdit={() => setStep('details')} />}
-        {step !== 'result' && <p className="mt-8 text-sm text-gray-500">Need a week of posts at once? <Link href="/content-batches" className="font-medium text-primary-600 hover:underline">Plan a week of content</Link>.</p>}
+        {step === 'hook' && <HookStep options={hooks} busy={c.isLoading || sh.isLoading} error={error} onUse={useHook} onBack={() => { setError(''); setStep('details'); }} onRegenerate={loadHooks} />}
+        {step === 'result' && form.type === 'post' && <PostGenerated captions={captions} hookText={hookText} defaultCta={form.cta} accounts={accounts} organizationId={organizationId} meta={meta} onHook={() => setStep('hook')} onAgain={restart} onEdit={() => setStep('details')} />}
+        {step === 'result' && form.type === 'video' && script && <VideoGenerated parts={script} setParts={setScript} busy={ss.isLoading || v.isLoading} error={error} onMake={makeVideo} onAgain={restart} onEdit={() => setStep('details')} />}
+        {step === 'result' && form.type === 'carousel' && carousel && <CarouselGenerated parts={carousel} caption={carouselCaption.caption} captionError={carouselCaption.failed} organizationId={organizationId} meta={meta} onAgain={restart} onEdit={() => setStep('details')} />}
+        {step === 'made' && <MadeCard type="video" onAgain={restart} onEdit={() => setStep('result')} />}
+        {(step === 'type' || step === 'details') && <p className="mt-8 text-sm text-gray-500">Need a week of posts at once? <Link href="/content-batches" className="font-medium text-primary-600 hover:underline">Plan a week of content</Link>.</p>}
       </div>
     </AppLayout>
   );
