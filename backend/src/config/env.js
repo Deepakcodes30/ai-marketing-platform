@@ -126,6 +126,12 @@ module.exports = {
 
   // Content Memory: recent content shown to the generators so they do not repeat it. CONTENT_MEMORY=false turns it off. `scan` is how many recent calendar entries are
   // analysed for overused patterns, `recentShown` how many are listed in the prompt.
+  // Content DNA: what the brand's own published posts show worked, fed back into generation. CONTENT_DNA=false switches the steering off (measuring and learning continue).
+  contentDna: {
+    enabled: process.env.CONTENT_DNA !== 'false',
+    // every Nth piece in a batch is an exploration slot: it deliberately steps OUTSIDE the learned pattern, so the brand keeps finding out what else could work
+    exploreEvery: Math.min(10, Math.max(2, Number.isFinite(parseInt(process.env.CONTENT_DNA_EXPLORE_EVERY, 10)) ? parseInt(process.env.CONTENT_DNA_EXPLORE_EVERY, 10) : 4)),
+  },
   contentMemory: {
     enabled: process.env.CONTENT_MEMORY !== 'false',
     scan: 40,

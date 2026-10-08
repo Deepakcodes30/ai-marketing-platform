@@ -116,6 +116,7 @@ export const baseApi = createApi({
     'Creative',
     'Carousel',
     'ExternalPost',
+    'ContentDna',
     'Video',
     'SocialAccount',
     'SocialPost',

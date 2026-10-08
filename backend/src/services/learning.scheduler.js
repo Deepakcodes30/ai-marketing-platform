@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
-const { GoogleAdAccount, MetaAdAccount, MarketingLearning, OrganizationMember } = require('../models');
+const { GoogleAdAccount, MetaAdAccount, MarketingLearning, OrganizationMember, SocialAccount } = require('../models');
+const contentDna = require('./contentDna');
 const learning = require('./learning.service');
 const outcomes = require('./actionOutcome.service');
 const experiments = require('./experiment.service');
@@ -18,8 +19,9 @@ const ownerOf = async (organizationId) => {
 const organizationsToRefresh = async () => {
   const google = await GoogleAdAccount.unscoped().findAll({ where: { status: 'connected' }, attributes: ['organizationId'] });
   const meta = await MetaAdAccount.unscoped().findAll({ where: { status: 'connected' }, attributes: ['organizationId'] });
+  const social = await SocialAccount.unscoped().findAll({ where: { status: 'connected' }, attributes: ['organizationId'] });
   const existing = await MarketingLearning.findAll({ attributes: ['organizationId'], group: ['organizationId'] });
-  return [...new Set([...google, ...meta, ...existing].map((r) => r.organizationId))];
+  return [...new Set([...google, ...meta, ...social, ...existing].map((r) => r.organizationId))];
 };
 
 const runLearningRefresh = async (ctx) => {
@@ -35,7 +37,10 @@ const runLearningRefresh = async (ctx) => {
         // each step is isolated: a failed refresh must not stop campaigns being assessed, and vice versa
         // running experiments first: a concluded one writes its learnings into the ledger the refresh below then builds on
         await experiments.evaluateRunning(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] experiments failed for org ${organizationId}:`, err.message); });
+        // measure the posts first: the refresh below learns from what was just read, and the assessment judges posts whose numbers are now final
+        await contentDna.insights.syncOrg(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] post metrics failed for org ${organizationId}:`, err.message); });
         await learning.refreshLedger(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] refresh failed for org ${organizationId}:`, err.message); });
+        await contentDna.assess.assessOrg(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] post assessment failed for org ${organizationId}:`, err.message); });
         await outcomes.measureOutcomes(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] outcome measurement failed for org ${organizationId}:`, err.message); });
         await learning.assessMetaCampaigns(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] meta assessment failed for org ${organizationId}:`, err.message); });
         await learning.assessGoogleCampaigns(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] assessment failed for org ${organizationId}:`, err.message); });

@@ -26,6 +26,7 @@ describe('daily learning refresh job', () => {
     models.MarketingLearning.findAll = async () => [{ organizationId: 2 }];
     models.OrganizationMember.findOne = async ({ where }) => (where.organizationId === 3 ? null : { userId: 100 + where.organizationId });
     models.MetaAdAccount.unscoped = () => ({ findAll: async () => [] });
+    models.SocialAccount.unscoped = () => ({ findAll: async () => [] });
     learning.refreshLedger = async (o, u) => { calls.push(['refresh', o, u]); if (o === 1) throw new Error('boom'); };
     learning.assessGoogleCampaigns = async (o, u) => { calls.push(['assess', o, u]); };
     learning.assessMetaCampaigns = async (o, u) => { calls.push(['assessMeta', o, u]); };

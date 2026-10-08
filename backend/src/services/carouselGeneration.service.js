@@ -11,6 +11,7 @@
 //
 // What other code depends on is unchanged: `coverImageUrl` is the first frame (the hook), `slides` are the frames after it with the call to action last
 // (`isCta`), and `coverHeadline`/`cta` are still filled. Social posts and the batch pipeline read those.
+const contentDnaGuidance = require('./contentDna/guidance');
 const aiLog = require('../utils/aiLog.util');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { buildDisplayUrl } = require('./privateAsset.service');
@@ -90,7 +91,7 @@ const planStory = async ({ topic, contextText, opportunity, photoAvailable, bran
   throw new AppError('Could not build a usable carousel from the generated plan. Please try again.', 502, 'AI_PARSE_ERROR');
 };
 
-const generateCarousel = async (organizationId, userId, { topic, pillarName, productName, useProductPhoto, useProductPhotoForCover, opportunityId, archetype: requestedArchetype, useGeneratedBackdrop, memoryText: givenMemory, memory: givenMemoryObject }) => {
+const generateCarousel = async (organizationId, userId, { topic, pillarName, productName, useProductPhoto, useProductPhotoForCover, opportunityId, archetype: requestedArchetype, useGeneratedBackdrop, memoryText: givenMemory, memory: givenMemoryObject, dna: givenDna }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   let opportunity = null;
@@ -112,12 +113,14 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
   const brandProfile = context.brandProfile;
 
   // who decides the archetype: the person, else the Content Opportunity Engine, else the planner picks for itself
-  const archetype = normalizeArchetype(requestedArchetype) || normalizeArchetype(opportunity && opportunity.archetype) || null;
+  // what this brand's own posts showed works comes last: it is only a default, and never overrides a choice that was made
+  const dna = givenDna === undefined ? await contentDnaGuidance.forOrg(organizationId) : givenDna;
+  const archetype = normalizeArchetype(requestedArchetype) || normalizeArchetype(opportunity && opportunity.archetype) || contentDnaGuidance.archetypeFrom(dna);
   // a caller that built the memory (a batch) passes both the text and the data; otherwise it is loaded here
   const loaded = givenMemory === undefined ? await forOrg(organizationId) : null;
   const memoryText = loaded ? loaded.text : givenMemory || '';
   const memory = loaded ? loaded.memory : givenMemoryObject || null;
-  const planArgs = { topic, memoryText, contextText, opportunity, photoAvailable: !!product, brandColors: brandProfile?.brandColors, archetype };
+  const planArgs = { topic, memoryText: [memoryText, dna && dna.text].filter(Boolean).join('\n\n'), contextText, opportunity, photoAvailable: !!product, brandColors: brandProfile?.brandColors, archetype };
   let plan = await planStory(planArgs);
 
   // GENERATE -> QUALITY JUDGE -> pass? final : improve (the planner gets the editor's notes) -> plan again. The best plan seen is kept.

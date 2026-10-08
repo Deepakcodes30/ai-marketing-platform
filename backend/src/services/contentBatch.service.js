@@ -8,10 +8,13 @@ const { createCaption } = require('./caption.service');
 const { generateCreative } = require('./creativeGeneration.service');
 const { judgeAndImprovePost } = require('./qualityJudge/postText');
 const contentMemory = require('./contentMemory');
+const dnaGuidance = require('./contentDna/guidance');
+const { STEERING_TARGET } = require('./contentDna/lineage');
 const qualityStore = require('./qualityJudge/store');
 const { generateReel } = require('./videoGeneration.service');
 const { generateCarousel } = require('./carouselGeneration.service');
 const { createPost } = require('./socialPost.service');
+const { recordApplications } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
@@ -53,14 +56,18 @@ const isCarouselFormat = (format) => typeof format === 'string' && format.toLowe
 // silently ending up with none purely because of an AI-side hiccup.
 // A planned social post goes through the full pipeline: topic + concept -> creative brief -> visual concept -> image -> typography -> quality check.
 // The headline printed on the picture is the calendar entry's hook.
-const postPipeline = (entry, pillarName, memoryText, memory) => ({
+const postPipeline = (entry, pillarName, memoryText, memory, dna) => ({
   composeBrief: true,
-  concept: { topic: entry.topic, contentConcept: entry.contentConcept, hook: entry.hook, pillarName, ...(memoryText !== undefined ? { memoryText, memory } : {}) },
+  concept: { topic: entry.topic, contentConcept: entry.contentConcept, hook: entry.hook, pillarName, ...(memoryText !== undefined ? { memoryText, memory } : {}), ...(dna !== undefined ? { dna } : {}) },
   overlay: { headline: entry.hook },
   // the batch builder uses one creative per post: stop at the first that passes every check instead of always making three
   candidates: 3,
   stopWhenPassed: true,
 });
+
+// What this brand's own published posts showed works, for ONE planned piece. Every Nth piece (by its calendar entry's id, so it holds across batches of any size) is an
+// exploration slot that is told to step outside the pattern; the rest follow it. Never throws: a piece must not fail because its guidance could not be read.
+const dnaForEntry = (organizationId, calendarEntryId) => dnaGuidance.forOrg(organizationId, { explore: dnaGuidance.isExploreSlot(Number(calendarEntryId) - 1) });
 
 const keywordFallbackProductMatch = (topic, format, contentConcept, availableProducts) => {
   if (!availableProducts.length) return null;
@@ -184,6 +191,14 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
     status: 'generating',
   });
 
+  // Creative DNA: what this brand's own posts showed works. Recorded against the entry, so the post's result can later be credited (or not) to those learnings.
+  const dna = await dnaForEntry(organizationId, calendarEntry.id);
+  try {
+    await recordApplications({ organizationId, platform: dnaGuidance.PLATFORM, targetType: STEERING_TARGET, targetId: calendarEntry.id, selections: dna.selections });
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'content_dna_record_failed', errorType: err && err.name }));
+  }
+
   // Content Memory for this item: everything recent except the entry being made, so it avoids its predecessors (earlier items of this very batch included)
   const { text: memoryText, memory } = await contentMemory.forOrg(organizationId, { excludeEntryIds: [calendarEntry.id] });
   let qualityNote = null;
@@ -192,7 +207,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
     // run leaves the first draft as it was.
     const firstDraft = {
       hookText: entry.hook,
-      captions: await generateCaptions(organizationId, userId, { topic: entry.topic, pillarName: entry.pillar, hookText: entry.hook, platforms, memoryText }),
+      captions: await generateCaptions(organizationId, userId, { topic: entry.topic, pillarName: entry.pillar, hookText: entry.hook, platforms, memoryText, dna }),
     };
     const judged = await judgeAndImprovePost({ organizationId, userId, entry, platforms, draft: firstDraft, memoryText, memory });
     const hook = await createHook(organizationId, userId, {
@@ -273,6 +288,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
           useProductPhoto: !!resolvedEntryProductName,
           memoryText,
           memory,
+          dna,
         });
         if (carousel?.status === 'completed') carouselId = carousel.id;
         else creativeNote = carousel?.errorMessage || 'Carousel generation did not complete - add one manually.';
@@ -294,7 +310,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
           prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
           pillarName: entry.pillar,
           productName: resolvedEntryProductName || undefined,
-        }, undefined, postPipeline(entry, entry.pillar, memoryText, memory));
+        }, undefined, postPipeline(entry, entry.pillar, memoryText, memory, dna));
         if (creative?.status === 'completed') {
           creativeId = creative.id;
           const judge = creative.quality && creative.quality.judge;
@@ -446,6 +462,7 @@ const regenerateCaptions = async (organizationId, userId, itemId) => {
     pillarName: entry.pillarName,
     hookId: item.hookId,
     platforms: batch.platforms,
+    dna: await dnaForEntry(organizationId, entry.id),
   });
   for (const variant of captionVariants) {
     await createCaption(organizationId, userId, {
@@ -474,7 +491,7 @@ const regenerateCreative = async (organizationId, userId, itemId) => {
       prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
       pillarName: entry.pillarName,
       productName: resolvedProductName || undefined,
-    }, undefined, postPipeline(entry, entry.pillarName));
+    }, undefined, postPipeline(entry, entry.pillarName, undefined, undefined, await dnaForEntry(organizationId, entry.id)));
     if (creative?.status === 'completed') await item.update({ creativeId: creative.id, errorMessage: null });
   } catch (err) {
     throw new AppError(
@@ -506,6 +523,7 @@ const regenerateCarousel = async (organizationId, userId, itemId) => {
       pillarName: entry.pillarName,
       productName: resolvedProductName || undefined,
       useProductPhoto: !!resolvedProductName,
+      dna: await dnaForEntry(organizationId, entry.id),
     });
     if (carousel?.status !== 'completed') throw new AppError(carousel?.errorMessage || 'Carousel generation did not complete.', 502, 'AI_PROVIDER_ERROR');
     await item.update({ carouselId: carousel.id, errorMessage: null });
@@ -601,7 +619,7 @@ const switchContentType = async (organizationId, userId, itemId, { targetType, v
         prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
         pillarName: entry.pillarName,
         productName: resolvedProductName || undefined,
-      }, undefined, postPipeline(entry, entry.pillarName));
+      }, undefined, postPipeline(entry, entry.pillarName, undefined, undefined, await dnaForEntry(organizationId, entry.id)));
       if (creative?.status !== 'completed') throw new AppError(creative?.errorMessage || 'Creative generation did not complete.', 502, 'AI_PROVIDER_ERROR');
       await item.update({ creativeId: creative.id, videoId: null, carouselId: null, errorMessage: null });
     } catch (err) {
@@ -654,6 +672,8 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
       scheduledAt,
       sourceType,
       sourceId,
+      // the link back to the plan: without it a result could never be traced to the hook, carousel or picture that produced it
+      calendarEntryId: item.calendarEntryId || undefined,
     });
     createdPosts.push(post);
   }

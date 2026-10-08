@@ -3,6 +3,7 @@
 // Sits between a content opportunity and the image model. The model is asked for the creative thinking (concept, story arc, hook, visual direction,
 // typography); the BRAND block is built here from the stored brand profile, never by the model, so colours and tone cannot drift or be invented.
 // renderBriefForImageModel turns the stored brief into the prompt the image model receives.
+const contentDnaGuidance = require('./contentDna/guidance');
 const aiLog = require('../utils/aiLog.util');
 const { numbersIn } = require('./carousel/storyPlan');
 const { assertMembership } = require('./organizationAccess.service');
@@ -280,7 +281,7 @@ const generateBrief = async (organizationId, userId, { opportunityId, creativeTy
 
 // The brief for an ordinary planned post (a calendar topic and its content concept, no opportunity behind it). Same brief, same brand block built by the server.
 // Callers must be allowed to create content; membership was checked by them.
-const generateBriefFromConcept = async (organizationId, userId, { topic, contentConcept, hook, pillarName, creativeType = 'social_post', aspectRatio, productName, memoryText: givenMemory, memory: givenMemoryObject }) => {
+const generateBriefFromConcept = async (organizationId, userId, { topic, contentConcept, hook, pillarName, creativeType = 'social_post', aspectRatio, productName, memoryText: givenMemory, memory: givenMemoryObject, dna: givenDna }) => {
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
   const brand = buildBrandBlock(context);
@@ -293,7 +294,8 @@ const generateBriefFromConcept = async (organizationId, userId, { topic, content
   ].filter(Boolean).join('\n');
 
   const mem = givenMemory === undefined ? await forOrg(organizationId) : { text: givenMemory || '', memory: givenMemoryObject };
-  const brief = await requestVariedBrief({ creativeType, product, sourceLabel: 'POST TOPIC AND CONCEPT', sourceText, contextText, memoryText: mem.text }, mem.memory && mem.memory.visuals);
+  const dna = givenDna === undefined ? await contentDnaGuidance.forOrg(organizationId) : givenDna;
+  const brief = await requestVariedBrief({ creativeType, product, sourceLabel: 'POST TOPIC AND CONCEPT', sourceText, contextText, memoryText: [mem.text, dna && dna.text].filter(Boolean).join('\n\n') }, mem.memory && mem.memory.visuals);
   return CreativeBrief.create({
     organizationId,
     opportunityId: null,

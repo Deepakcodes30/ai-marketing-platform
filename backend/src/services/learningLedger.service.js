@@ -207,7 +207,7 @@ const provenance = (l) => (isTest(l) ? { source: 'experiment', experimentId: l.e
 
 // Turns the ledger into the guidance a generator is given - and the exact list of what was used, so the campaign can record it. Contradicted and retired learnings are never used,
 // and a hypothesis is offered only as "worth testing", never as guidance.
-const buildLearningContext = (learnings, platform) => {
+const buildLearningContext = (learnings, platform, { header } = {}) => {
   const mine = learnings.filter((l) => l.platform === platform);
   const keep = settledByTests(mine);
   const pick = (fn, cap) => mine.filter((l) => keep(l) && fn(l)).sort((a, b) => strengthRank(b) - strengthRank(a)).slice(0, cap);
@@ -219,7 +219,7 @@ const buildLearningContext = (learnings, platform) => {
   if (!selections.length) return { text: null, selections: [] };
   const line = (l) => `- ${isTest(l) ? '[controlled test] ' : ''}${l.claim}${l.status === 'confirmed' ? ' (seen again in later periods)' : ''}`;
   const anyTest = selections.some((s) => isTest(s.learning));
-  const parts = ["What this business's own past campaigns show. Observed patterns are associations measured on its real ads and searches - not proven causes. Use them as reference points, not rules, and never invent claims to fit them:"];
+  const parts = [header || "What this business's own past campaigns show. Observed patterns are associations measured on its real ads and searches - not proven causes. Use them as reference points, not rules, and never invent claims to fit them:"];
   if (anyTest) parts.push('Items marked [controlled test] were measured in a controlled A/B test on this account (same audience, same budget, one change). That is the strongest evidence available here - give those the most weight, and never contradict them.');
   if (steer.length) parts.push(`Lean toward:\n${steer.map(line).join('\n')}`);
   if (avoid.length) parts.push(`Avoid or downplay (these underperformed):\n${avoid.map(line).join('\n')}`);

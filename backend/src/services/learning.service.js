@@ -25,6 +25,7 @@ const googleIntel = require('./googleIntelligence.service');
 const metaDaily = require('./metaDailySync.service');
 const ledger = require('./learningLedger.service');
 const assess = require('./campaignAssessment.service');
+const organicDna = require('./contentDna/analyze');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const GOOGLE_DRAFT = 'google_campaign_draft';
@@ -111,7 +112,18 @@ const refreshLedger = async (organizationId, userId, { now = new Date() } = {}) 
     return { observations: ledger.fromMetaDna(computed), note: computed.sufficientData ? 'ok' : 'not enough per-ad data yet' };
   });
 
+  await run('organic_dna', async () => {
+    const analysis = await organicDna.analyseOrg(organizationId, { now });
+    return { observations: analysis.observations, note: analysis.sufficientData ? 'ok' : analysis.reason };
+  });
+
   return { ...(await foldObservations(organizationId, observations, now)), sources };
+};
+
+// Folds only what the brand's own published posts show into the ledger (the Content DNA refresh uses this; the daily refresh above does it too).
+const refreshOrganic = async (organizationId, { now = new Date() } = {}) => {
+  const analysis = await organicDna.analyseOrg(organizationId, { now });
+  return { ...(await foldObservations(organizationId, analysis.observations, now)), note: analysis.sufficientData ? 'ok' : analysis.reason };
 };
 
 const STATUS_ORDER = { confirmed: 0, supported: 1, hypothesis: 2, contradicted: 3, retired: 4 };
@@ -323,4 +335,4 @@ const getScorecard = async (organizationId, userId) => {
   };
 };
 
-module.exports = { foldObservations, refreshLedger, listLearnings, getLearningContext, getGuidanceText, recordApplications, getApplications, assessGoogleCampaigns, assessMetaCampaigns, getScorecard, GOOGLE_DRAFT, META_DRAFT };
+module.exports = { foldObservations, refreshLedger, refreshOrganic, listLearnings, getLearningContext, getGuidanceText, recordApplications, getApplications, assessGoogleCampaigns, assessMetaCampaigns, getScorecard, GOOGLE_DRAFT, META_DRAFT };

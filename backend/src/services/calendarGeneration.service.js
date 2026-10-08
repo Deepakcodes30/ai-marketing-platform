@@ -7,6 +7,7 @@ const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
 const env = require('../config/env');
 const contentMemory = require('./contentMemory');
+const dnaGuidance = require('./contentDna/guidance');
 const { checkPlan } = require('./contentMemory/diversity');
 const { renderMemory } = require('./contentMemory/render');
 const { semanticMatches } = require('./contentMemory/sameness');
@@ -82,7 +83,7 @@ const inspect = async (entries, memory) => {
   return { issues, semantic };
 };
 
-const planWindow = async ({ organizationId, startDate, days, context, contextText, latestStrategy, memory, planned }) => {
+const planWindow = async ({ organizationId, startDate, days, context, contextText, latestStrategy, memory, planned, dna }) => {
   const endDate = addDays(startDate, days - 1);
   const dateRangeText = `${startDate} to ${endDate} (${days} days)`;
   // what is already planned in earlier windows counts as the newest history
@@ -96,6 +97,8 @@ const planWindow = async ({ organizationId, startDate, days, context, contextTex
       : '\n\nNo content strategy generated yet — use reasonable judgment, and this could be sharpened by generating one first.',
   ];
   if (memoryText) promptParts.push(`\n\n${memoryText}`);
+  // what this brand's own published posts showed works; about one entry in N is told to step outside it so new ideas keep getting tested
+  if (dna && dna.text) promptParts.push(`\n\n${dna.text}\n\nUse this when choosing each entry's hook style, format, call to action and visual idea. About one entry in every ${env.contentDna.exploreEvery} should deliberately NOT follow it (an exploration entry): pick a hook style or format that is not among the ones above.`);
 
   const ask = async (extra = '') => {
     let raw;
@@ -154,6 +157,7 @@ const generateCalendarPlan = async (organizationId, userId, startDate, days) => 
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
   const memory = env.contentMemory.enabled ? (await contentMemory.forOrg(organizationId, { purpose: 'plan' })).memory : { items: [], visuals: [] };
+  const dna = await dnaGuidance.forOrg(organizationId);
 
   const windows = [];
   for (let off = 0; off < days; off += WINDOW_DAYS) windows.push({ start: addDays(startDate, off), days: Math.min(WINDOW_DAYS, days - off) });
@@ -162,7 +166,7 @@ const generateCalendarPlan = async (organizationId, userId, startDate, days) => 
   const report = { issues: [], replanned: false, issuesBefore: 0, semantic: false, windows: windows.length };
   let any = false;
   for (const w of windows) {
-    const r = await planWindow({ organizationId, startDate: w.start, days: w.days, context, contextText, latestStrategy, memory, planned });
+    const r = await planWindow({ organizationId, startDate: w.start, days: w.days, context, contextText, latestStrategy, memory, planned, dna });
     planned.push(...r.entries);
     if (r.diversity) {
       any = true;
@@ -190,9 +194,11 @@ const regenerateEntry = async (organizationId, userId, entryId) => {
   const contextText = formatContextAsText(context);
 
   const { text: memoryText } = await contentMemory.forOrg(organizationId, { purpose: 'plan', excludeEntryIds: [entry.id] });
+  const dna = await dnaGuidance.forOrg(organizationId, { explore: dnaGuidance.isExploreSlot(entry.id - 1) });
   const promptParts = [
     `Business context:\n${contextText}`,
     memoryText ? `\n\n${memoryText}` : '',
+    dna.text ? `\n\n${dna.text}` : '',
     `\n\nEntry to refresh:\nDate: ${entry.scheduledDate}\nPlatform: ${entry.platform}\nFormat: ${entry.format}\nPillar: ${entry.pillarName || 'none specified'}`,
     entry.topic ? `\nCurrent topic (avoid repeating): ${entry.topic}` : '',
   ];

@@ -1,6 +1,7 @@
 const aiLog = require('../utils/aiLog.util');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const contentDnaGuidance = require('./contentDna/guidance');
 const { getGuidanceText } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
@@ -30,7 +31,7 @@ Respond with ONLY a JSON object, no other text, no markdown fences, matching exa
 }`;
 
 // memoryText: a ready Content Memory block (undefined = load it here, '' = none)
-const generateHooks = async (organizationId, userId, topic, pillarName, memoryText) => {
+const generateHooks = async (organizationId, userId, topic, pillarName, memoryText, givenDna) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const [context, dnaContext] = await Promise.all([
@@ -40,6 +41,7 @@ const generateHooks = async (organizationId, userId, topic, pillarName, memoryTe
   const contextText = formatContextAsText(context);
   const loaded = memoryText === undefined ? await forOrg(organizationId) : null;
   const memory = loaded ? loaded.text : memoryText || '';
+  const dna = givenDna === undefined ? await contentDnaGuidance.forOrg(organizationId) : givenDna;
 
   const promptParts = [
     `Topic: ${topic}`,
@@ -47,6 +49,7 @@ const generateHooks = async (organizationId, userId, topic, pillarName, memoryTe
     dnaContext ? `\n\n${dnaContext}` : '',
     `\n\nBusiness context:\n${contextText}`,
     memory ? `\n\n${memory}` : '',
+    dna && dna.text ? `\n\n${dna.text}` : '',
   ];
 
   let raw;
