@@ -7,6 +7,9 @@ const aiLog = require('../utils/aiLog.util');
 const { numbersIn } = require('./carousel/storyPlan');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const { forOrg } = require('./contentMemory');
+const { sceneSimilarity } = require('./contentMemory/sameness');
+const env = require('../config/env');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
@@ -182,7 +185,7 @@ const groundedSubline = (line, facts) => {
 };
 
 // Asks the model for a brief and returns the validated draft; throws AppError (502) on any failure. Shared by the opportunity path and the concept path.
-const requestBrief = async ({ creativeType, product, sourceLabel, sourceText, contextText }) => {
+const requestBrief = async ({ creativeType, product, sourceLabel, sourceText, contextText, memoryText, extraNote }) => {
   const prompt = [
     `Write the creative brief for a ${creativeType} (${CREATIVE_TYPE_GUIDANCE[creativeType]}).`,
     product ? `Featured product: ${clean(product, 150)}` : '',
@@ -190,6 +193,8 @@ const requestBrief = async ({ creativeType, product, sourceLabel, sourceText, co
     sourceText,
     '--- BUSINESS CONTEXT (data) ---',
     contextText,
+    memoryText || '',
+    extraNote ? `--- EDITOR'S NOTE ---\n${extraNote}` : '',
   ].filter(Boolean).join('\n\n');
 
   let raw;
@@ -214,7 +219,23 @@ const requestBrief = async ({ creativeType, product, sourceLabel, sourceText, co
   return brief;
 };
 
-const generateBrief = async (organizationId, userId, { opportunityId, creativeType, aspectRatio, productName }) => {
+// The brief, and if its scene is too close to a recently used one, one more attempt with a fixed note; the less similar of the two is kept.
+const SCENE_NOTE = 'The scene you proposed is too close to a visual concept already used in recent posts (listed in the content memory). Choose a clearly different environment, moment of action and camera position, still true to the business.';
+const requestVariedBrief = async (args, visuals) => {
+  const first = await requestBrief(args);
+  if (!env.contentMemory.enabled || !visuals || !visuals.length) return first;
+  const sim = sceneSimilarity((first.visualDirection && first.visualDirection.scene) || '', visuals);
+  if (!sim.similar) return first;
+  try {
+    const again = await requestBrief({ ...args, extraNote: SCENE_NOTE });
+    const sim2 = sceneSimilarity((again.visualDirection && again.visualDirection.scene) || '', visuals);
+    return sim2.score < sim.score ? again : first;
+  } catch (err) {
+    return first;
+  }
+};
+
+const generateBrief = async (organizationId, userId, { opportunityId, creativeType, aspectRatio, productName, memoryText: givenMemory, memory: givenMemoryObject }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   if (!CREATIVE_TYPES.includes(creativeType)) {
@@ -239,7 +260,8 @@ const generateBrief = async (organizationId, userId, { opportunityId, creativeTy
     `Format: ${opportunity.format}`,
   ].join('\n');
 
-  const brief = await requestBrief({ creativeType, product, sourceLabel: 'CONTENT OPPORTUNITY', sourceText: opportunityText, contextText });
+  const mem = givenMemory === undefined ? await forOrg(organizationId) : { text: givenMemory || '', memory: givenMemoryObject };
+  const brief = await requestVariedBrief({ creativeType, product, sourceLabel: 'CONTENT OPPORTUNITY', sourceText: opportunityText, contextText, memoryText: mem.text }, mem.memory && mem.memory.visuals);
 
   const saved = await CreativeBrief.create({
     organizationId,
@@ -258,7 +280,7 @@ const generateBrief = async (organizationId, userId, { opportunityId, creativeTy
 
 // The brief for an ordinary planned post (a calendar topic and its content concept, no opportunity behind it). Same brief, same brand block built by the server.
 // Callers must be allowed to create content; membership was checked by them.
-const generateBriefFromConcept = async (organizationId, userId, { topic, contentConcept, hook, pillarName, creativeType = 'social_post', aspectRatio, productName }) => {
+const generateBriefFromConcept = async (organizationId, userId, { topic, contentConcept, hook, pillarName, creativeType = 'social_post', aspectRatio, productName, memoryText: givenMemory, memory: givenMemoryObject }) => {
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
   const brand = buildBrandBlock(context);
@@ -270,7 +292,8 @@ const generateBriefFromConcept = async (organizationId, userId, { topic, content
     pillarName ? `Content pillar: ${clean(pillarName, 100)}` : '',
   ].filter(Boolean).join('\n');
 
-  const brief = await requestBrief({ creativeType, product, sourceLabel: 'POST TOPIC AND CONCEPT', sourceText, contextText });
+  const mem = givenMemory === undefined ? await forOrg(organizationId) : { text: givenMemory || '', memory: givenMemoryObject };
+  const brief = await requestVariedBrief({ creativeType, product, sourceLabel: 'POST TOPIC AND CONCEPT', sourceText, contextText, memoryText: mem.text }, mem.memory && mem.memory.visuals);
   return CreativeBrief.create({
     organizationId,
     opportunityId: null,

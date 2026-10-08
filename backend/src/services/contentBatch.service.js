@@ -7,6 +7,7 @@ const { generateCaptions } = require('./captionGeneration.service');
 const { createCaption } = require('./caption.service');
 const { generateCreative } = require('./creativeGeneration.service');
 const { judgeAndImprovePost } = require('./qualityJudge/postText');
+const contentMemory = require('./contentMemory');
 const qualityStore = require('./qualityJudge/store');
 const { generateReel } = require('./videoGeneration.service');
 const { generateCarousel } = require('./carouselGeneration.service');
@@ -52,9 +53,9 @@ const isCarouselFormat = (format) => typeof format === 'string' && format.toLowe
 // silently ending up with none purely because of an AI-side hiccup.
 // A planned social post goes through the full pipeline: topic + concept -> creative brief -> visual concept -> image -> typography -> quality check.
 // The headline printed on the picture is the calendar entry's hook.
-const postPipeline = (entry, pillarName) => ({
+const postPipeline = (entry, pillarName, memoryText, memory) => ({
   composeBrief: true,
-  concept: { topic: entry.topic, contentConcept: entry.contentConcept, hook: entry.hook, pillarName },
+  concept: { topic: entry.topic, contentConcept: entry.contentConcept, hook: entry.hook, pillarName, ...(memoryText !== undefined ? { memoryText, memory } : {}) },
   overlay: { headline: entry.hook },
   // the batch builder uses one creative per post: stop at the first that passes every check instead of always making three
   candidates: 3,
@@ -183,15 +184,17 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
     status: 'generating',
   });
 
+  // Content Memory for this item: everything recent except the entry being made, so it avoids its predecessors (earlier items of this very batch included)
+  const { text: memoryText, memory } = await contentMemory.forOrg(organizationId, { excludeEntryIds: [calendarEntry.id] });
   let qualityNote = null;
   try {
     // The words of the post: GENERATE the captions around the planned hook -> QUALITY JUDGE -> improve and generate again if they are weak. A judge that cannot
     // run leaves the first draft as it was.
     const firstDraft = {
       hookText: entry.hook,
-      captions: await generateCaptions(organizationId, userId, { topic: entry.topic, pillarName: entry.pillar, hookText: entry.hook, platforms }),
+      captions: await generateCaptions(organizationId, userId, { topic: entry.topic, pillarName: entry.pillar, hookText: entry.hook, platforms, memoryText }),
     };
-    const judged = await judgeAndImprovePost({ organizationId, userId, entry, platforms, draft: firstDraft });
+    const judged = await judgeAndImprovePost({ organizationId, userId, entry, platforms, draft: firstDraft, memoryText, memory });
     const hook = await createHook(organizationId, userId, {
       text: judged.draft.hookText,
       hookType: 'benefit', // Content Calendar's own hook text doesn't carry a hookType classification - a reasonable default, refinable via regeneration
@@ -268,6 +271,8 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
           pillarName: entry.pillar,
           productName: resolvedEntryProductName || undefined,
           useProductPhoto: !!resolvedEntryProductName,
+          memoryText,
+          memory,
         });
         if (carousel?.status === 'completed') carouselId = carousel.id;
         else creativeNote = carousel?.errorMessage || 'Carousel generation did not complete - add one manually.';
@@ -289,7 +294,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
           prompt: `${entry.topic}. ${entry.contentConcept || ''}`.trim(),
           pillarName: entry.pillar,
           productName: resolvedEntryProductName || undefined,
-        }, undefined, postPipeline(entry, entry.pillar));
+        }, undefined, postPipeline(entry, entry.pillar, memoryText, memory));
         if (creative?.status === 'completed') {
           creativeId = creative.id;
           const judge = creative.quality && creative.quality.judge;

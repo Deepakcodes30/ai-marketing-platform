@@ -28,6 +28,7 @@ const buildSheet = (rubric, metrics) => {
 // Anti-generic notes come first: they name the exact phrases to remove.
 const improvementNotes = (sheet, below = 8) => [
   ...(sheet.generic && sheet.generic.notes ? sheet.generic.notes : []),
+  ...(sheet.repetition && sheet.repetition.notes ? sheet.repetition.notes : []),
   ...sheet.weakest
     .filter((k) => sheet.metrics[k].score < below)
     .map((k) => `${sheet.metrics[k].label} (${sheet.metrics[k].score}/10): ${sheet.metrics[k].fix || sheet.metrics[k].reason || 'improve this'}`),

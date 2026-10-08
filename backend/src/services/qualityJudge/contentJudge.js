@@ -7,6 +7,8 @@ const { CONTENT_METRICS } = require('./rubrics');
 const env = require('../../config/env');
 const { buildSheet, clampScore, cleanText, round1 } = require('./score');
 const { assess } = require('../antiGeneric');
+const { memoryLines } = require('../contentMemory/render');
+const { KINDS } = require('../contentMemory/sameness');
 
 const MAX_FACTS = 6000;
 const MAX_HOOK_CHARS = 150;
@@ -56,15 +58,53 @@ const applyGeneric = (sheet, generic) => {
   if (sheet.verdict === 'acceptable' || sheet.verdict === 'strong') { sheet.verdict = 'improve'; sheet.passed = false; }
 };
 
+// The addendum for judging against recent content: reported as numbers, validated here
+const REPEAT_ADDENDUM = `
+
+The user message also lists RECENT CONTENT, numbered. Add a "repeats" list to your answer: one entry for each recent item that this content repeats, as { "index": <number of the recent item>, "kind": "topic" | "argument" | "hook" | "cta" }. "argument" means the same point or claim made again even in different words. A different angle on the same broad theme is not a repeat. Use an empty list when nothing repeats. The topic you are judging was chosen on purpose, so judge the treatment, not the subject, unless the same subject was already covered with the same point.`;
+
+const REPEAT_NOTE = {
+  topic: 'covers the same subject in the same way',
+  argument: 'makes the same point',
+  hook: 'opens the same way',
+  cta: 'ends with the same call to action',
+};
+
+// Valid entries only (index inside the list shown, known kind, at most 4); the notes are fixed sentences naming the recent item, never the model's own words.
+const repetitionFrom = (raw, memory, shown) => {
+  const matches = [];
+  for (const r of Array.isArray(raw) ? raw.slice(0, 8) : []) {
+    const index = Number(r && r.index);
+    if (!Number.isInteger(index) || index < 1 || index > shown || !KINDS.includes(r.kind)) continue;
+    if (matches.some((m) => m.recent === index && m.kind === r.kind)) continue;
+    matches.push({ recent: index, kind: r.kind, topic: cleanText(memory.items[index - 1].topic, 60) });
+  }
+  const top = matches.slice(0, 4);
+  return {
+    repeated: top.length > 0, message: top.length ? 'This repeats recent content.' : null, matches: top,
+    notes: top.map((m) => `Repeats recent content #${m.recent} ("${m.topic}"): it ${REPEAT_NOTE[m.kind]}; take a clearly different ${m.kind === 'cta' ? 'call to action' : m.kind === 'hook' ? 'opening' : 'angle and argument'}.`),
+    hookIssue: top.some((m) => m.kind === 'hook'),
+  };
+};
+
+const applyRepetition = (sheet, repetition) => {
+  sheet.repetition = repetition;
+  if (!repetition.repeated) return;
+  sheet.floors.push('repeats_recent');
+  if (sheet.verdict === 'acceptable' || sheet.verdict === 'strong') { sheet.verdict = 'improve'; sheet.passed = false; }
+};
+
 // ai is injected so tests can stand in for it. facts: the business context text. brandVoice: the stored brand voice row/object.
 // recent: { hooks, captions } the business already published (for the repetition check); antiGeneric: false skips the whole anti-generic check.
-const judgeContent = async ({ ai, subject, facts, brandVoice, recent = null, antiGeneric = env.quality.antiGeneric }) => {
+const judgeContent = async ({ ai, subject, facts, brandVoice, recent = null, antiGeneric = env.quality.antiGeneric, memory = null }) => {
+  // with a Content Memory, the judge is also asked which recent item (if any) this content repeats: the same subject, the same point in other words, the same opening, the same CTA
+  const shown = env.contentMemory.enabled && env.contentMemory.semantic && memory && memory.items && memory.items.length ? memoryLines(memory, env.contentMemory.recentShown) : null;
   let raw;
   try {
     raw = await ai.generateText({
-      system: SYSTEM,
-      prompt: `--- CONTENT TO SCORE (data) ---\n${renderSubject(subject)}\n\n--- BUSINESS FACTS (data) ---\n${cleanText(facts, MAX_FACTS)}`,
-      maxTokens: 1800,
+      system: shown ? `${SYSTEM}${REPEAT_ADDENDUM}` : SYSTEM,
+      prompt: `--- CONTENT TO SCORE (data) ---\n${renderSubject(subject)}\n\n--- BUSINESS FACTS (data) ---\n${cleanText(facts, MAX_FACTS)}${shown ? `\n\n--- RECENT CONTENT (data) ---\n${shown.join('\n')}` : ''}`,
+      maxTokens: shown ? 2200 : 1800,
       operation: 'contentQualityJudge',
     });
   } catch (err) {
@@ -90,7 +130,8 @@ const judgeContent = async ({ ai, subject, facts, brandVoice, recent = null, ant
     allow: brandVoice && Array.isArray(brandVoice.wordsToUse) ? brandVoice.wordsToUse : [],
     model: parsed.generic && typeof parsed.generic === 'object' ? { score: parsed.generic.score, reason: cleanText(parsed.generic.reason, 200) } : null,
   }));
+  if (shown && sheet) applyRepetition(sheet, repetitionFrom(parsed.repeats, memory, shown.length));
   return { status: 'ok', sheet };
 };
 
-module.exports = { judgeContent, applyGeneric, renderSubject, objectiveCaps, SYSTEM, MAX_HOOK_CHARS, round1 };
+module.exports = { judgeContent, applyGeneric, applyRepetition, repetitionFrom, renderSubject, objectiveCaps, SYSTEM, MAX_HOOK_CHARS, round1 };

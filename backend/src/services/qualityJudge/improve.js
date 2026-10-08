@@ -7,7 +7,7 @@ const HOOK_SYSTEM = `You are a copywriter rewriting ONE weak hook (opening line)
 
 Respond with ONLY a JSON object, no other text: { "hook": "string" }`;
 
-const rewriteHook = async ({ ai, topic, concept, hook, notes, facts }) => {
+const rewriteHook = async ({ ai, topic, concept, hook, notes, facts, memoryText }) => {
   try {
     const raw = await ai.generateText({
       system: HOOK_SYSTEM,
@@ -15,6 +15,7 @@ const rewriteHook = async ({ ai, topic, concept, hook, notes, facts }) => {
         `Topic: ${cleanText(topic, 300)}`, concept ? `Concept: ${cleanText(concept, 600)}` : '', `Current hook: ${cleanText(hook, 300)}`,
         `Editor's notes:\n${notes.map((n) => `- ${cleanText(n, 300)}`).join('\n')}`,
         `--- BUSINESS FACTS (data) ---\n${cleanText(facts, 5000)}`,
+        memoryText || '',
       ].filter(Boolean).join('\n\n'),
       maxTokens: 300,
       operation: 'hookRewrite',

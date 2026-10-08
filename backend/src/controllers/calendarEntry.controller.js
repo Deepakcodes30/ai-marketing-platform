@@ -1,7 +1,7 @@
 const catchAsync = require('../utils/catchAsync.util');
 const { success } = require('../utils/apiResponse.util');
 const calendarEntryService = require('../services/calendarEntry.service');
-const { generateCalendarEntries, regenerateEntry } = require('../services/calendarGeneration.service');
+const { generateCalendarPlan, regenerateEntry } = require('../services/calendarGeneration.service');
 
 const create = catchAsync(async (req, res) => {
   const entry = await calendarEntryService.createEntry(req.params.organizationId, req.user.id, req.body, req.files?.[0]);
@@ -45,13 +45,13 @@ const removeRange = catchAsync(async (req, res) => {
 });
 
 const generate = catchAsync(async (req, res) => {
-  const entries = await generateCalendarEntries(
+  const { entries, diversity } = await generateCalendarPlan(
     req.params.organizationId,
     req.user.id,
     req.body.startDate,
     req.body.days || 14
   );
-  return success(res, { entries });
+  return success(res, { entries, diversity });
 });
 
 const bulkCreate = catchAsync(async (req, res) => {

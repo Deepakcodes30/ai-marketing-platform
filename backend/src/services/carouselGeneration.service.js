@@ -30,6 +30,7 @@ const { ARCHETYPES, normalizeArchetype } = require('./carousel/archetypes');
 const master = require('./carousel/master');
 const { judgeContent } = require('./qualityJudge/contentJudge');
 const { loadRecent } = require('./antiGeneric/recent');
+const { forOrg } = require('./contentMemory');
 const { judgeCarouselVisual } = require('./qualityJudge/creativeJudge');
 const { runQualityLoop } = require('./qualityJudge/loop');
 const { improvementNotes, better } = require('./qualityJudge/score');
@@ -48,7 +49,7 @@ const describeOpportunity = (o) => [
 
 // Asks for the story plan; one more attempt if the first answer could not be used. The second prompt carries a fixed sentence about what was wrong, never
 // anything the model wrote.
-const planStory = async ({ topic, contextText, opportunity, photoAvailable, brandColors, archetype, feedback }) => {
+const planStory = async ({ topic, contextText, opportunity, photoAvailable, brandColors, archetype, feedback, memoryText }) => {
   const groundingText = [contextText, topic, opportunity ? describeOpportunity(opportunity) : ''].join('\n');
   const system = buildSystemPrompt({ archetype });
   const base = [
@@ -56,6 +57,7 @@ const planStory = async ({ topic, contextText, opportunity, photoAvailable, bran
     photoAvailable ? 'A real product photo IS available: the photo layouts may be used.' : 'No product photo is available: do NOT use the photo layouts.',
     opportunity ? `--- CONTENT OPPORTUNITY (data) ---\n${describeOpportunity(opportunity)}` : '',
     `--- BUSINESS CONTEXT (data) ---\n${contextText}`,
+    memoryText || '',
     feedback && feedback.length ? `--- EDITOR'S NOTES ON YOUR PREVIOUS PLAN (apply them; keep what already works) ---\n${feedback.map((f) => `- ${f}`).join('\n')}` : '',
   ].filter(Boolean).join('\n\n');
 
@@ -88,7 +90,7 @@ const planStory = async ({ topic, contextText, opportunity, photoAvailable, bran
   throw new AppError('Could not build a usable carousel from the generated plan. Please try again.', 502, 'AI_PARSE_ERROR');
 };
 
-const generateCarousel = async (organizationId, userId, { topic, pillarName, productName, useProductPhoto, useProductPhotoForCover, opportunityId, archetype: requestedArchetype, useGeneratedBackdrop }) => {
+const generateCarousel = async (organizationId, userId, { topic, pillarName, productName, useProductPhoto, useProductPhotoForCover, opportunityId, archetype: requestedArchetype, useGeneratedBackdrop, memoryText: givenMemory, memory: givenMemoryObject }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   let opportunity = null;
@@ -111,7 +113,11 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
 
   // who decides the archetype: the person, else the Content Opportunity Engine, else the planner picks for itself
   const archetype = normalizeArchetype(requestedArchetype) || normalizeArchetype(opportunity && opportunity.archetype) || null;
-  const planArgs = { topic, contextText, opportunity, photoAvailable: !!product, brandColors: brandProfile?.brandColors, archetype };
+  // a caller that built the memory (a batch) passes both the text and the data; otherwise it is loaded here
+  const loaded = givenMemory === undefined ? await forOrg(organizationId) : null;
+  const memoryText = loaded ? loaded.text : givenMemory || '';
+  const memory = loaded ? loaded.memory : givenMemoryObject || null;
+  const planArgs = { topic, memoryText, contextText, opportunity, photoAvailable: !!product, brandColors: brandProfile?.brandColors, archetype };
   let plan = await planStory(planArgs);
 
   // GENERATE -> QUALITY JUDGE -> pass? final : improve (the planner gets the editor's notes) -> plan again. The best plan seen is kept.
@@ -122,7 +128,7 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
     contentJudged = await runQualityLoop({
       draft: plan,
       maxRounds: env.quality.maxImproveRounds,
-      judge: (p) => judgeContent({ ai: aiService, subject: subjectOf(p), facts: contextText, brandVoice: context.brandVoice, recent }),
+      judge: (p) => judgeContent({ ai: aiService, subject: subjectOf(p), facts: contextText, brandVoice: context.brandVoice, recent, memory }),
       improve: (p, sheet) => planStory({ ...planArgs, archetype: p.archetype || archetype, feedback: improvementNotes(sheet) }),
     });
     plan = contentJudged.draft;

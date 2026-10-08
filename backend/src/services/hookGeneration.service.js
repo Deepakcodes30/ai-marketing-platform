@@ -6,6 +6,8 @@ const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
 const { HOOK_TYPES } = require('../validators/hook.validator');
+const { forOrg } = require('./contentMemory');
+const { findRepetition } = require('./antiGeneric/repetition');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
@@ -27,7 +29,8 @@ Respond with ONLY a JSON object, no other text, no markdown fences, matching exa
   ]
 }`;
 
-const generateHooks = async (organizationId, userId, topic, pillarName) => {
+// memoryText: a ready Content Memory block (undefined = load it here, '' = none)
+const generateHooks = async (organizationId, userId, topic, pillarName, memoryText) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const [context, dnaContext] = await Promise.all([
@@ -35,12 +38,15 @@ const generateHooks = async (organizationId, userId, topic, pillarName) => {
     getGuidanceText(organizationId, 'meta').catch(() => null),
   ]);
   const contextText = formatContextAsText(context);
+  const loaded = memoryText === undefined ? await forOrg(organizationId) : null;
+  const memory = loaded ? loaded.text : memoryText || '';
 
   const promptParts = [
     `Topic: ${topic}`,
     pillarName ? `\nContent pillar: ${pillarName}` : '',
     dnaContext ? `\n\n${dnaContext}` : '',
     `\n\nBusiness context:\n${contextText}`,
+    memory ? `\n\n${memory}` : '',
   ];
 
   let raw;
@@ -61,6 +67,11 @@ const generateHooks = async (organizationId, userId, topic, pillarName) => {
     throw new AppError('Could not parse the generated hooks. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
+  // hooks that repeat a recent hook (or its opening habit) are marked, so a person choosing among the ten does not pick an old one
+  if (loaded && loaded.memory.items.length) {
+    const hooks = loaded.memory.items.map((i) => i.hook).filter(Boolean);
+    return parsed.hooks.map((h) => (h && typeof h.text === 'string' && findRepetition({ hook: h.text, captions: [] }, { hooks, captions: [] }).length ? { ...h, repeatsRecent: true } : h));
+  }
   return parsed.hooks;
 };
 

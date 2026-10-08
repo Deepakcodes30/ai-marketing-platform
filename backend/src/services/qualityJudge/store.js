@@ -9,7 +9,7 @@ const record = async ({ organizationId, subjectType, subjectId = null, kind, she
     return await QualityEvaluation.create({
       organizationId, subjectType, subjectId, kind,
       overall: sheet.overall, verdict: sheet.verdict, rounds: Math.max(0, history.length - 1),
-      metrics: { metrics: sheet.metrics, weakest: sheet.weakest, floors: sheet.floors, partial: sheet.partial, passed: sheet.passed, generic: sheet.generic || null },
+      metrics: { metrics: sheet.metrics, weakest: sheet.weakest, floors: sheet.floors, partial: sheet.partial, passed: sheet.passed, generic: sheet.generic || null, repetition: sheet.repetition || null },
       history,
     });
   } catch (err) {
@@ -19,7 +19,7 @@ const record = async ({ organizationId, subjectType, subjectId = null, kind, she
 };
 
 // A compact copy to embed on the thing that was judged (a carousel's plan, a creative's quality record).
-const summary = (sheet, history = []) => (sheet ? { overall: sheet.overall, verdict: sheet.verdict, passed: sheet.passed, rounds: Math.max(0, history.length - 1), history, weakest: sheet.weakest, floors: sheet.floors, partial: sheet.partial, generic: sheet.generic ? { generic: sheet.generic.generic, message: sheet.generic.message, findings: sheet.generic.findings.slice(0, 5) } : null } : null);
+const summary = (sheet, history = []) => (sheet ? { overall: sheet.overall, verdict: sheet.verdict, passed: sheet.passed, rounds: Math.max(0, history.length - 1), history, weakest: sheet.weakest, floors: sheet.floors, partial: sheet.partial, generic: sheet.generic ? { generic: sheet.generic.generic, message: sheet.generic.message, findings: sheet.generic.findings.slice(0, 5) } : null, repetition: sheet.repetition || null } : null);
 
 const list = async (organizationId, userId, { subjectType, subjectId, kind, verdict, limit = 50 } = {}) => {
   await assertMembership(organizationId, userId);

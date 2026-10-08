@@ -124,6 +124,16 @@ module.exports = {
     maxImproveRounds: Math.min(3, Math.max(0, Number.isFinite(parseInt(process.env.QUALITY_MAX_IMPROVE_ROUNDS, 10)) ? parseInt(process.env.QUALITY_MAX_IMPROVE_ROUNDS, 10) : 2)),
   },
 
+  // Content Memory: recent content shown to the generators so they do not repeat it. CONTENT_MEMORY=false turns it off. `scan` is how many recent calendar entries are
+  // analysed for overused patterns, `recentShown` how many are listed in the prompt.
+  contentMemory: {
+    enabled: process.env.CONTENT_MEMORY !== 'false',
+    scan: 40,
+    // a model's read for repetition the word rules cannot see (same point in other words). CONTENT_MEMORY_SEMANTIC=false skips it.
+    semantic: process.env.CONTENT_MEMORY_SEMANTIC !== 'false',
+    recentShown: Math.min(30, Math.max(3, Number.isFinite(parseInt(process.env.CONTENT_MEMORY_SHOWN, 10)) ? parseInt(process.env.CONTENT_MEMORY_SHOWN, 10) : 12)),
+  },
+
   // Social posts built through the brief pipeline: a vision model looks at each picture (set to 'false' to skip it; a review that cannot run never blocks a post).
   socialPost: {
     visionReview: process.env.SOCIAL_POST_VISION_REVIEW !== 'false',

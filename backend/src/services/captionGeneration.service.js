@@ -5,6 +5,7 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { getGuidanceText } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const { textFor } = require('./contentMemory');
 const AppError = require('../errors/AppError');
 const { PLATFORMS } = require('../validators/caption.validator');
 
@@ -33,7 +34,7 @@ Only include the platforms actually requested.`;
 
 // `hookText` builds the captions around that opening line without a stored hook (used while a draft is being improved). `feedback` is a list of editor's notes
 // on the previous draft, applied on top of the same prompt.
-const generateCaptions = async (organizationId, userId, { topic, pillarName, hookId, platforms, hookText: hookOverride, feedback }) => {
+const generateCaptions = async (organizationId, userId, { topic, pillarName, hookId, platforms, hookText: hookOverride, feedback, memoryText }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const requestedPlatforms = platforms?.length ? platforms : PLATFORMS;
@@ -43,6 +44,7 @@ const generateCaptions = async (organizationId, userId, { topic, pillarName, hoo
     getGuidanceText(organizationId, 'meta').catch(() => null),
   ]);
   const contextText = formatContextAsText(context);
+  const memory = await textFor(organizationId, memoryText);
 
   let hookText = hookOverride || null;
   if (!hookText && hookId) {
@@ -57,6 +59,7 @@ const generateCaptions = async (organizationId, userId, { topic, pillarName, hoo
     `\nPlatforms requested: ${requestedPlatforms.join(', ')}`,
     `\n\nBusiness context:\n${contextText}`,
     dnaContext ? `\n\n${dnaContext}` : '',
+    memory ? `\n\n${memory}` : '',
     feedback && feedback.length ? `\n\nEDITOR'S NOTES ON THE PREVIOUS DRAFT (apply them; keep everything that already works):\n${feedback.map((f) => `- ${f}`).join('\n')}` : '',
   ];
 

@@ -5,6 +5,12 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
+const env = require('../config/env');
+const contentMemory = require('./contentMemory');
+const { checkPlan } = require('./contentMemory/diversity');
+const { renderMemory } = require('./contentMemory/render');
+const { semanticMatches } = require('./contentMemory/sameness');
+const { clean, hookShape } = require('./contentMemory/shape');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const MAX_ENTRIES_PER_GENERATION = 20;
@@ -43,7 +49,96 @@ Respond with ONLY a JSON object, no other text, no markdown fences:
   "bestTime": "string"
 }`;
 
-const generateCalendarEntries = async (organizationId, userId, startDate, days) => {
+// A long range is planned in windows of at most WINDOW_DAYS days, one call each (a call is capped at MAX_ENTRIES_PER_GENERATION entries). Each window is told what the
+// earlier windows already planned, so a 30-day calendar is varied across its whole length, not only inside each half.
+const WINDOW_DAYS = 15;
+
+const isoDay = (v) => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10); // the endpoint's validator hands over a Date
+const addDays = (startDate, n) => { const d = new Date(`${isoDay(startDate)}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const asItem = (e) => ({ source: 'calendar', topic: clean(e.topic, 160), format: clean(e.format, 40), platform: clean(e.platform, 30), hook: clean(e.hook, 160), cta: clean(e.cta, 100), concept: clean(e.contentConcept, 240), shape: hookShape(e.hook), at: Date.now() });
+
+const issueNote = (e, idx, m, pool, planned) => {
+  const against = m.withRecent !== null ? `recent content (${clean(pool[m.withRecent] && pool[m.withRecent].topic, 60)})` : `entry ${m.withNew + 1}`;
+  const what = { topic: 'covers the same subject as', argument: 'makes the same point as', hook: 'opens the same way as', cta: 'ends with the same call to action as' }[m.kind];
+  const fix = { topic: 'choose a different subject', argument: 'argue something different', hook: 'write a different opening line', cta: 'use a different, specific call to action' }[m.kind];
+  return `Entry ${idx + 1} (${clean(e.topic, 60)}) ${what} ${against}; ${fix}.`;
+};
+
+// Rules first, then (when enabled) a model's read for sameness the rules cannot see. Returns the issues; `semantic` says whether the model could answer.
+const inspect = async (entries, memory) => {
+  const issues = checkPlan(entries, memory);
+  let semantic = false;
+  if (env.contentMemory.semantic) {
+    const res = await semanticMatches({ ai: aiProvider, candidates: entries.map(asItem), recent: memory.items });
+    if (res.status === 'ok') {
+      semantic = true;
+      const have = new Set(issues.filter((i) => i.index !== undefined && /^topic/.test(i.code)).map((i) => i.index));
+      for (const m of res.matches) {
+        if (m.kind === 'topic' && have.has(m.index)) continue;
+        issues.push({ code: `semantic_${m.kind}`, index: m.index, note: issueNote(entries[m.index], m.index, m, memory.items) });
+      }
+    }
+  }
+  return { issues, semantic };
+};
+
+const planWindow = async ({ organizationId, startDate, days, context, contextText, latestStrategy, memory, planned }) => {
+  const endDate = addDays(startDate, days - 1);
+  const dateRangeText = `${startDate} to ${endDate} (${days} days)`;
+  // what is already planned in earlier windows counts as the newest history
+  const pool = { items: [...planned.map(asItem).reverse(), ...memory.items], visuals: memory.visuals };
+  const memoryText = env.contentMemory.enabled ? renderMemory(pool, 'plan') : '';
+  const promptParts = [
+    `Date range to plan: ${dateRangeText}`,
+    `\n\nBusiness context (includes content pillar names and objectives — use those exact names):\n${contextText}`,
+    latestStrategy
+      ? `\n\nContent strategy to follow:\n${JSON.stringify(latestStrategy.strategy, null, 2)}`
+      : '\n\nNo content strategy generated yet — use reasonable judgment, and this could be sharpened by generating one first.',
+  ];
+  if (memoryText) promptParts.push(`\n\n${memoryText}`);
+
+  const ask = async (extra = '') => {
+    let raw;
+    try {
+      raw = await aiProvider.generateText({
+        system: CALENDAR_SYSTEM_PROMPT,
+        prompt: promptParts.join('') + extra,
+        // Each entry carries 8 fields (format/topic/objective/hook/cta/contentConcept/hashtags/bestTime), tuned for 20 entries
+        maxTokens: 10000,
+      });
+    } catch (err) {
+      console.error('[calendarGeneration] AI failed:', err);
+      throw new AppError('Could not generate a calendar right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
+    }
+    const parsed = parseAiJson(raw);
+    if (!parsed?.entries) {
+      aiLog.failure({ operation: 'calendarGeneration', kind: 'parse_failure', raw });
+      throw new AppError('Could not parse the generated calendar. Please try again.', 502, 'AI_PARSE_ERROR');
+    }
+    return parsed.entries.filter((e) => e && typeof e === 'object').slice(0, MAX_ENTRIES_PER_GENERATION);
+  };
+
+  let entries = await ask();
+  if (!env.contentMemory.enabled) return { entries, diversity: null };
+  let { issues, semantic } = await inspect(entries, pool);
+  const first = issues.length;
+  let replanned = false;
+  if (issues.length) {
+    try {
+      const again = await ask(`\n\nEDITOR'S NOTES ON YOUR PREVIOUS CALENDAR (fix every one; keep the entries that already work and the same dates):\n${issues.slice(0, 8).map((i) => `- ${i.note}`).join('\n')}`);
+      const second = await inspect(again, pool);
+      replanned = true;
+      if (second.issues.length < issues.length) { entries = again; issues = second.issues; semantic = second.semantic; }
+    } catch (err) {
+      // the first plan stands
+    }
+  }
+  return { entries, diversity: { issues: issues.slice(0, 8).map(({ code, note }) => ({ code, note })), replanned, issuesBefore: first, semantic } };
+};
+
+// Returns { entries, diversity }: the planned entries, and what the sameness checks found. A window with problems is planned once more with the problems named;
+// the version with fewer problems is kept.
+const generateCalendarPlan = async (organizationId, userId, startDate, days) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const pillars = await ContentPillar.findAll({ where: { organizationId } });
@@ -58,43 +153,28 @@ const generateCalendarEntries = async (organizationId, userId, startDate, days) 
   const latestStrategy = await ContentStrategy.findOne({ where: { organizationId }, order: [['createdAt', 'DESC']] });
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
+  const memory = env.contentMemory.enabled ? (await contentMemory.forOrg(organizationId, { purpose: 'plan' })).memory : { items: [], visuals: [] };
 
-  const endDate = new Date(startDate);
-  endDate.setDate(endDate.getDate() + days - 1);
-  const dateRangeText = `${startDate} to ${endDate.toISOString().slice(0, 10)} (${days} days)`;
+  const windows = [];
+  for (let off = 0; off < days; off += WINDOW_DAYS) windows.push({ start: addDays(startDate, off), days: Math.min(WINDOW_DAYS, days - off) });
 
-  const promptParts = [
-    `Date range to plan: ${dateRangeText}`,
-    `\n\nBusiness context (includes content pillar names and objectives — use those exact names):\n${contextText}`,
-    latestStrategy
-      ? `\n\nContent strategy to follow:\n${JSON.stringify(latestStrategy.strategy, null, 2)}`
-      : '\n\nNo content strategy generated yet — use reasonable judgment, and this could be sharpened by generating one first.',
-  ];
-
-  let raw;
-  try {
-    raw = await aiProvider.generateText({
-      system: CALENDAR_SYSTEM_PROMPT,
-      prompt: promptParts.join(''),
-      // Each entry now carries 8 fields (format/topic/objective/hook/cta/
-      // contentConcept/hashtags/bestTime) instead of the previous 5 - raised
-      // proportionally from the 8000 that was already tuned for 20 entries
-      // at the smaller field count.
-      maxTokens: 10000,
-    });
-  } catch (err) {
-    console.error('[calendarGeneration] AI failed:', err);
-    throw new AppError('Could not generate a calendar right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
+  const planned = [];
+  const report = { issues: [], replanned: false, issuesBefore: 0, semantic: false, windows: windows.length };
+  let any = false;
+  for (const w of windows) {
+    const r = await planWindow({ organizationId, startDate: w.start, days: w.days, context, contextText, latestStrategy, memory, planned });
+    planned.push(...r.entries);
+    if (r.diversity) {
+      any = true;
+      report.issues.push(...r.diversity.issues); report.replanned = report.replanned || r.diversity.replanned;
+      report.issuesBefore += r.diversity.issuesBefore; report.semantic = report.semantic || r.diversity.semantic;
+    }
   }
-
-  const parsed = parseAiJson(raw);
-  if (!parsed?.entries) {
-    aiLog.failure({ operation: 'calendarGeneration', kind: 'parse_failure', raw });
-    throw new AppError('Could not parse the generated calendar. Please try again.', 502, 'AI_PARSE_ERROR');
-  }
-
-  return parsed.entries.slice(0, MAX_ENTRIES_PER_GENERATION);
+  report.issues = report.issues.slice(0, 8);
+  return { entries: planned, diversity: any ? report : null };
 };
+
+const generateCalendarEntries = async (organizationId, userId, startDate, days) => (await generateCalendarPlan(organizationId, userId, startDate, days)).entries;
 
 // Real Step 17 requirement: regenerate a single existing entry's content
 // in place, rather than creating new entries. Keeps date/platform/format/
@@ -109,8 +189,10 @@ const regenerateEntry = async (organizationId, userId, entryId) => {
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
 
+  const { text: memoryText } = await contentMemory.forOrg(organizationId, { purpose: 'plan', excludeEntryIds: [entry.id] });
   const promptParts = [
     `Business context:\n${contextText}`,
+    memoryText ? `\n\n${memoryText}` : '',
     `\n\nEntry to refresh:\nDate: ${entry.scheduledDate}\nPlatform: ${entry.platform}\nFormat: ${entry.format}\nPillar: ${entry.pillarName || 'none specified'}`,
     entry.topic ? `\nCurrent topic (avoid repeating): ${entry.topic}` : '',
   ];
@@ -137,4 +219,4 @@ const regenerateEntry = async (organizationId, userId, entryId) => {
   return entry;
 };
 
-module.exports = { generateCalendarEntries, regenerateEntry };
+module.exports = { generateCalendarEntries, generateCalendarPlan, regenerateEntry };

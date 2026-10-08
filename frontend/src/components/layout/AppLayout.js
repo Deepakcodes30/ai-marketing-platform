@@ -45,6 +45,7 @@ const PRIMARY_GROUPS = [
     items: [
       { href: '/content-calendar', label: 'AI Content Generator' },
       { href: '/social-accounts', label: 'Connected Accounts' },
+      { href: '/past-posts', label: 'Past posts' },
       { href: '/scheduler', label: 'Scheduler' },
       { href: '/inbox', label: 'Inbox' },
     ],
