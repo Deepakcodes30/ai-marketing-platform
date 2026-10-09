@@ -18,6 +18,7 @@ import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
 import { useGetReelSpendSummaryQuery } from '../../store/api/videoApi';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
 import FormError from '../../components/common/FormError';
@@ -325,8 +326,7 @@ export default function ContentBatchesPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">AI Content Batch Generator</h1>
-      <p className="mt-1 text-gray-500">Generate real, complete posts — hook, captions, hashtags, creative, and an audio suggestion — for however many days you want, in one go.</p>
+      <PageHeader title="AI Content Batch Generator" description="Generate real, complete posts — hook, captions, hashtags, creative, and an audio suggestion — for however many days you want, in one go." />
       {spendData?.reelsGeneratedThisMonth > 0 && (
         <p className="mt-2 text-sm text-gray-500">
           <span className="font-medium text-ink-900">{spendData.reelsGeneratedThisMonth} AI video(s)</span> generated this month —

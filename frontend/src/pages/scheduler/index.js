@@ -15,6 +15,7 @@ import { useGetCarouselsQuery } from '../../store/api/carouselApi';
 import { useGetVideosQuery } from '../../store/api/videoApi';
 import { useGetCaptionsQuery } from '../../store/api/captionApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import TextArea from '../../components/common/TextArea';
 import SelectField from '../../components/common/SelectField';
 import Button from '../../components/common/Button';
@@ -371,8 +372,7 @@ export default function SchedulerPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Social scheduler</h1>
-      <p className="mt-1 text-base text-gray-500">Draft, approve, and schedule posts to your connected accounts.</p>
+      <PageHeader title="Social scheduler" description="Draft, approve, and schedule posts to your connected accounts." />
       <Notice message="Auto-publish checks every minute for posts that are both approved and past their scheduled time — an unapproved post never goes out automatically, no matter how overdue." />
 
       {accounts.length === 0 ? (

@@ -2,6 +2,7 @@ import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import { useGetPersonaQuery, useUpdatePersonaMutation, useDeletePersonaMutation } from '../../store/api/personaApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import PersonaForm from '../../components/personas/PersonaForm';
 import Notice from '../../components/common/Notice';
 import Spinner from '../../components/common/Spinner';
@@ -44,22 +45,7 @@ export default function PersonaDetailPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">{persona.name}</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            {persona.source === 'ai_generated' ? 'AI generated' : 'Added manually'}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={handleDelete}
-          disabled={deleting}
-          className="rounded-lg border border-danger-500 px-4 py-2 text-sm font-medium text-danger-500 transition hover:bg-danger-50"
-        >
-          Delete persona
-        </button>
-      </div>
+      <PageHeader title={persona.name} description={persona.source === 'ai_generated' ? 'AI generated' : 'Added manually'} secondary={[{ label: 'Delete persona', onClick: handleDelete, disabled: deleting }]} />
 
       <div className="mt-8">
         {saved && <Notice message="Persona updated." />}

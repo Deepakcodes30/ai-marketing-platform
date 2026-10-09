@@ -5,6 +5,7 @@ import {
   useDeleteContentStrategyMutation,
 } from '../../store/api/contentStrategyApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import FormError from '../../components/common/FormError';
 import Spinner from '../../components/common/Spinner';
@@ -130,17 +131,7 @@ export default function ContentStrategyPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Content strategy</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Built from your content pillars, personas, and active marketing goals.
-          </p>
-        </div>
-        <Button type="button" onClick={handleGenerate} isLoading={generating}>
-          {latest ? 'Re-generate' : 'Generate strategy'}
-        </Button>
-      </div>
+      <PageHeader title="Content strategy" description="Built from your content pillars, personas, and active marketing goals." primary={{ label: latest ? 'Re-generate' : 'Generate strategy', onClick: handleGenerate, loading: generating }} />
       <FormError message={generateError?.data?.message} />
 
       <div className="mt-8">

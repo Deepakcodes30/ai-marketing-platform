@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux';
 import { useGetMarketingGoalsQuery, useCreateMarketingGoalMutation } from '../../store/api/marketingGoalApi';
 import { useGetOrganizationQuery } from '../../store/api/organizationApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import SelectField from '../../components/common/SelectField';
 import TextField from '../../components/common/TextField';
 import Button from '../../components/common/Button';
@@ -103,11 +104,7 @@ export default function MarketingGoalsPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Marketing goals</h1>
-      <p className="mt-1 text-sm text-gray-500">
-        Set targets and log progress manually — automatic tracking will connect as later phases (ads,
-        analytics, social, customer data) get built.
-      </p>
+      <PageHeader title="Marketing goals" description="Set targets and log progress manually — automatic tracking will connect as later phases (ads, analytics, social, customer data) get built." />
 
       <div className="mt-8 rounded-2xl bg-white p-6 shadow-sm">
         <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Add a goal</h2>

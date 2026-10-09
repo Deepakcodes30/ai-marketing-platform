@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useSelector } from 'react-redux';
 import { useGetContentDnaQuery, useGetContentDnaPostsQuery, useRefreshContentDnaMutation, useImportContentDnaMutation } from '../../store/api/contentDnaApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import FormError from '../../components/common/FormError';
 import Notice from '../../components/common/Notice';
@@ -72,10 +73,7 @@ export default function ContentDnaPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Content DNA</h1>
-      <p className="mt-1 text-base text-gray-500">
-        Create, publish, measure, learn, then generate better content. This reads how your own published posts performed and tells the content generators what has worked for your brand.
-      </p>
+      <PageHeader title="Content DNA" description="Create, publish, measure, learn, then generate better content. This reads how your own published posts performed and tells the content generators what has worked for your brand." />
 
       <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
         <h2 className="text-lg font-semibold text-ink-900">Start from the posts you already have</h2>

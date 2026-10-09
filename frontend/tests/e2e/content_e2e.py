@@ -47,7 +47,7 @@ with sync_playwright() as p:
     check(any(m == 'PATCH' and re.search(r'/organizations/1/social-posts/1/reject$', pth) for m, pth in calls), 'Reject calls the Scheduler endpoint')
     check(noscroll(page), 'no horizontal scroll'); page.screenshot(path='/tmp/claude-0/content_desktop.png', full_page=True)
     # tab clicks
-    for label, url, h1 in (('Drafts', '/content/drafts', 'Drafts'), ('Scheduled', '/content/scheduled', 'Scheduled'), ('Published', '/content/published', 'Published'), ('Calendar', '/content-calendar', 'AI Content Generator'), ('Create', '/content/create', None)):
+    for label, url, h1 in (('Drafts', '/content/drafts', 'Drafts'), ('Scheduled', '/content/scheduled', 'Scheduled'), ('Published', '/content/published', 'Published'), ('Calendar', '/content-calendar', 'Content calendar'), ('Create', '/content/create', None)):
         page.click(f'main nav[aria-label="Content pages"] a:text-is("{label}")'); page.wait_for_url('**' + url)
         page.wait_for_selector(f'main nav[aria-label="Content pages"] a[aria-current="page"]:text-is("{label}")', timeout=10000)
         check(cur(page) == label, f'{label} tab highlights itself')
@@ -122,6 +122,6 @@ with sync_playwright() as p:
         resp = page.goto(BASE + route); page.wait_for_timeout(1200)
         check(resp.status == 200 and 'This page could not be found' not in page.locator('body').inner_text(), f'{route} still resolves')
         if page.locator('main nav[aria-label="Content pages"]').count(): check(page.locator('aside nav a[aria-current="page"]').inner_text().strip().endswith('Content'), f'{route} highlights Content')
-    page.goto(BASE + '/content-calendar'); page.wait_for_selector('h1:has-text("AI Content Generator")'); check(True, 'Calendar tab still opens the AI Content Generator page')
+    page.goto(BASE + '/content-calendar'); page.wait_for_selector('h1:has-text("Content calendar")'); check(True, 'Calendar tab still opens the Content calendar page')
     ctx.close(); b.close()
 print(f'\n{checks} checks, {len(fails)} failed'); sys.exit(1 if fails else 0)

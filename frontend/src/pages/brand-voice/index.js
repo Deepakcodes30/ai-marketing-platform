@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
 import { useGetBrandVoiceQuery, useUpsertBrandVoiceMutation, useGenerateBrandVoiceMutation } from '../../store/api/brandVoiceApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import TagInput from '../../components/common/TagInput';
 import TextArea from '../../components/common/TextArea';
 import Button from '../../components/common/Button';
@@ -78,17 +79,7 @@ export default function BrandVoicePage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Brand voice</h1>
-          <p className="mt-1 text-base text-gray-500">
-            Your permanent voice profile — every future AI writing feature will follow this.
-          </p>
-        </div>
-        <Button type="button" onClick={handleGenerate} isLoading={generating}>
-          {profile ? 'Regenerate with AI' : 'Generate with AI'}
-        </Button>
-      </div>
+      <PageHeader title="Brand voice" description="Your permanent voice profile — every future AI writing feature will follow this." primary={{ label: profile ? 'Regenerate with AI' : 'Generate with AI', onClick: handleGenerate, loading: generating }} />
       <FormError message={generateError?.data?.message} />
 
       <form onSubmit={handleSave} className="mt-8 flex flex-col gap-6 rounded-2xl bg-white p-6 shadow-sm">

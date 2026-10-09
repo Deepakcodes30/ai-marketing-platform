@@ -4,6 +4,7 @@ import {
   useGetExternalPostsQuery, useImportExternalPostsMutation, useSyncExternalPostsMutation, useDeleteExternalPostMutation,
 } from '../../store/api/contentMemoryApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import TextArea from '../../components/common/TextArea';
 import SelectField from '../../components/common/SelectField';
 import Button from '../../components/common/Button';
@@ -60,10 +61,7 @@ export default function PastPostsPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Past posts</h1>
-      <p className="mt-1 text-base text-gray-500">
-        Posts you published outside this app. They are never changed or reposted: new content is simply written to avoid repeating them.
-      </p>
+      <PageHeader title="Past posts" description="Posts you published outside this app. They are never changed or reposted: new content is simply written to avoid repeating them." />
 
       <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">

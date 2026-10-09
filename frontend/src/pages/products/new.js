@@ -2,6 +2,7 @@ import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import { useCreateProductMutation } from '../../store/api/productApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import ProductForm from '../../components/products/ProductForm';
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
@@ -33,10 +34,7 @@ export default function NewProductPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Add product</h1>
-      <p className="mt-1 text-sm text-gray-500">
-        Save the basics first — you can add images once it&apos;s created.
-      </p>
+      <PageHeader title="Add product" description="Save the basics first — you can add images once it&apos;s created." />
       <div className="mt-8">
         <ProductForm onSubmit={handleSubmit} isSaving={saving} error={error} submitLabel="Create product" />
       </div>

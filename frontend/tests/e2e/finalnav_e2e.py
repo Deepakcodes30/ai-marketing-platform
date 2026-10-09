@@ -39,7 +39,7 @@ with sync_playwright() as p:
     check(page.locator('#recent-activity a[href="/content/published"]').count() >= 2, 'rows and the header link open Published'); check(noscroll(page), 'no horizontal scroll')
     print('billing and settings')
     page.goto(BASE + '/settings/billing'); page.wait_for_selector('#billing-note'); check('Usage, credits and invoices are not available yet.' == text(page, '#billing-note'), 'honest billing note'); check(page.locator('text=/Invoice #|Credits left|Download invoice/').count() == 0, 'no invented billing data')
-    page.goto(BASE + '/settings'); page.wait_for_selector('main nav[aria-label="Settings pages"] button:has-text("More")'); page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); more = page.locator('[role=menu] a').all_inner_texts(); check('Profile' in more and 'Advanced tools' in more and 'Page usage' in more, f'Profile and the admin pages are under More {more}'); page.keyboard.press('Escape')
+    page.goto(BASE + '/settings'); page.wait_for_selector('main nav[aria-label="Settings pages"] button:has-text("More")'); page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); more = page.locator('[role=menu] a').all_inner_texts(); check('Your profile' in more and 'Advanced tools' in more and 'Page usage' in more, f'Profile and the admin pages are under More {more}'); page.keyboard.press('Escape')
     print('experiments moved')
     for old in ['/experiments', '/ads/experiments']:
         page.goto(BASE + old + '?x=1'); page.wait_for_url('**/analytics/experiments?x=1', timeout=10000); check(True, f'{old} → Analytics → Experiments, query kept')

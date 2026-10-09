@@ -7,6 +7,7 @@ import {
 } from '../../store/api/marketingStrategyApi';
 import { useCreateMarketingGoalMutation } from '../../store/api/marketingGoalApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Modal from '../../components/common/Modal';
 import TextField from '../../components/common/TextField';
 import SelectField from '../../components/common/SelectField';
@@ -268,11 +269,7 @@ export default function MarketingStrategyPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">AI marketing strategist</h1>
-      <p className="mt-1 text-sm text-gray-500">
-        Enter a goal and get a full marketing strategy, grounded in your brand, products, personas,
-        competitor insights, and customer feedback — wherever those exist.
-      </p>
+      <PageHeader title="AI marketing strategist" description="Enter a goal and get a full marketing strategy, grounded in your brand, products, personas, competitor insights, and customer feedback — wherever those exist." />
 
       <div className="mt-8 rounded-2xl bg-white p-6 shadow-sm">
         <form onSubmit={handleGenerate} className="flex flex-col gap-4">

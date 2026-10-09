@@ -11,6 +11,7 @@ import {
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetContentPillarsQuery } from '../../store/api/contentPillarApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import TextArea from '../../components/common/TextArea';
 import SelectField from '../../components/common/SelectField';
 import Button from '../../components/common/Button';
@@ -300,10 +301,7 @@ export default function CreativesPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Creative studio</h1>
-      <p className="mt-1 text-base text-gray-500">
-        Generates 3 options around a real photo of your actual product — pick, revise, or regenerate any of them.
-      </p>
+      <PageHeader title="Creative Studio" description="Generates 3 options around a real photo of your actual product — pick, revise, or regenerate any of them." />
       <Notice message="This is a newly wired image generation provider. A failed generation shows the exact error below — that's what to share if something needs fixing on the account/billing side." />
 
       <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">

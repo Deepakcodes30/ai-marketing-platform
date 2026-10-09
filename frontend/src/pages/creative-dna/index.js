@@ -4,6 +4,7 @@ import {
   useGenerateCreativeDnaReportMutation,
 } from '../../store/api/creativeDnaApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
 import FormError from '../../components/common/FormError';
@@ -82,15 +83,7 @@ export default function CreativeDnaPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Creative DNA</h1>
-          <p className="mt-1 text-base text-gray-500">What makes your winning creatives actually win — from real computed numbers, not guesses.</p>
-        </div>
-        <Button type="button" onClick={() => generate(activeOrganizationId)} isLoading={generating} className="text-sm">
-          Regenerate report
-        </Button>
-      </div>
+      <PageHeader title="Creative DNA" description="What makes your winning creatives actually win — from real computed numbers, not guesses." primary={{ label: 'Regenerate report', onClick: () => generate(activeOrganizationId), loading: generating }} />
 
       <Notice message="Every value here is derived from your real, analyzed ads and their actual Meta performance — the AI only explains the numbers, it never invents the pattern. An attribute shows 'No clear pattern yet' when the data genuinely doesn't support a confident answer, rather than guessing." />
       <FormError message={generateError?.data?.message} />

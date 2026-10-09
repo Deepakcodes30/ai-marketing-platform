@@ -8,6 +8,7 @@ import {
   useDeleteProductMutation,
 } from '../../../store/api/productApi';
 import AppLayout from '../../../components/layout/AppLayout';
+import PageHeader from '../../../components/common/PageHeader';
 import ProductForm from '../../../components/products/ProductForm';
 import MultiImageUploader from '../../../components/common/MultiImageUploader';
 import Notice from '../../../components/common/Notice';
@@ -64,22 +65,7 @@ export default function EditProductPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">{product.name}</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            {product.source === 'website_import' ? 'Imported from your website' : 'Added manually'}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={handleDelete}
-          disabled={deleting}
-          className="rounded-lg border border-danger-500 px-4 py-2 text-sm font-medium text-danger-500 transition hover:bg-danger-50"
-        >
-          Delete product
-        </button>
-      </div>
+      <PageHeader title={product.name} description={product.source === 'website_import' ? 'Imported from your website' : 'Added manually'} secondary={[{ label: 'Delete product', onClick: handleDelete, disabled: deleting }]} />
 
       <div className="mt-8 rounded-2xl bg-white p-6 shadow-sm">
         <MultiImageUploader

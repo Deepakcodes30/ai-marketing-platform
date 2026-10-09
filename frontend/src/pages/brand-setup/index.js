@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Check, ArrowRight } from 'lucide-react';
 import { useGetBrandSetupStatusQuery } from '../../store/api/brandSetupApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
@@ -27,11 +28,7 @@ export default function BrandSetupPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Brand Setup</h1>
-      <p className="mt-1 text-base text-gray-500">
-        The real context that grounds everything the AI generates across this platform. Set these up once — you won't need to
-        revisit most of them often.
-      </p>
+      <PageHeader title="Brand Setup" description="The real context that grounds everything the AI generates across this platform. Set these up once — you won't need to revisit most of them often." />
 
       <div className="mt-4 flex items-center gap-2">
         <div className="h-2 flex-1 overflow-hidden rounded-full bg-gray-100">

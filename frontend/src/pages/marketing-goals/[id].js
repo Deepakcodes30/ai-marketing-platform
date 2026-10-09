@@ -9,6 +9,7 @@ import {
 } from '../../store/api/marketingGoalApi';
 import { useGetOrganizationQuery } from '../../store/api/organizationApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import TextField from '../../components/common/TextField';
 import TextArea from '../../components/common/TextArea';
 import Button from '../../components/common/Button';
@@ -103,23 +104,7 @@ export default function MarketingGoalDetailPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">{METRIC_LABELS[goal.metric]}</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Target: {formatValue(goal.targetValue, unit, currency)}
-            {goal.targetDate && ` by ${goal.targetDate}`}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={handleDelete}
-          disabled={deleting}
-          className="rounded-lg border border-danger-500 px-4 py-2 text-sm font-medium text-danger-500 transition hover:bg-danger-50"
-        >
-          Delete goal
-        </button>
-      </div>
+      <PageHeader title={METRIC_LABELS[goal.metric]} description={`Target: ${formatValue(goal.targetValue, unit, currency)}${goal.targetDate ? ` by ${goal.targetDate}` : ''}`} secondary={[{ label: 'Delete goal', onClick: handleDelete, disabled: deleting }]} />
 
       {latest && (
         <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">

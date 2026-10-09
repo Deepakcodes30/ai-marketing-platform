@@ -5,6 +5,7 @@ import {
   useAnalyzeAllCreativesMutation,
 } from '../../store/api/creativeIntelligenceApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
 import Spinner from '../../components/common/Spinner';
@@ -54,15 +55,7 @@ export default function CreativeIntelligencePage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Creative Intelligence</h1>
-          <p className="mt-1 text-base text-gray-500">Every launched ad, tagged and connected to its real performance.</p>
-        </div>
-        <Button type="button" onClick={() => analyzeAll(activeOrganizationId)} isLoading={analyzing} className="text-sm">
-          Analyze new ads
-        </Button>
-      </div>
+      <PageHeader title="Creative Intelligence" description="Every launched ad, tagged and connected to its real performance." primary={{ label: 'Analyze new ads', onClick: () => analyzeAll(activeOrganizationId), loading: analyzing }} />
 
       <Notice message="Analyzes ads that have actually been created on Meta and have real performance data - not raw Creative Studio assets sitting unused. Run Campaign Builder first, then come back here once campaigns have some delivery." />
       {analyzeResult && (

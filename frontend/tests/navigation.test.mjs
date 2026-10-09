@@ -66,7 +66,7 @@ describe('no route is lost, none is duplicated, no link is dead', () => {
   });
   test('labels are unchanged from the old sidebar where a page had one', () => {
     const label = (h) => NAV_SECTIONS.flatMap((s) => s.items).find((i) => i.href === h).label;
-    assert.equal(label('/content-calendar'), 'Calendar'); assert.equal(label('/optimization'), 'Automated Optimization'); assert.equal(label('/learning'), 'Learning Loop'); assert.equal(label('/social-accounts'), 'Social accounts');
+    assert.equal(label('/content-calendar'), 'Calendar'); assert.equal(label('/optimization'), 'Automated Optimization'); assert.equal(label('/learning'), 'Learning Loop'); assert.equal(label('/social-accounts'), 'Manage social accounts');
   });
 });
 

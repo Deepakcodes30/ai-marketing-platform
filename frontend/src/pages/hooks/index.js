@@ -8,6 +8,7 @@ import {
   useBulkCreateHooksMutation,
 } from '../../store/api/hookApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import TextField from '../../components/common/TextField';
 import Button from '../../components/common/Button';
 import FormError from '../../components/common/FormError';
@@ -128,10 +129,7 @@ export default function HooksPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Hook generator</h1>
-      <p className="mt-1 text-base text-gray-500">
-        Generates one hook per type (10 total), following your brand voice where one exists.
-      </p>
+      <PageHeader title="Hook generator" description="Generates one hook per type (10 total), following your brand voice where one exists." />
 
       <div className="mt-8 rounded-2xl bg-white p-6 shadow-sm">
         <form onSubmit={handleGenerate} className="flex flex-wrap items-end gap-4">

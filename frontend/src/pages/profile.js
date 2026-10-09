@@ -7,6 +7,7 @@ import {
 } from '../store/api/userApi';
 import { useGetOrganizationQuery } from '../store/api/organizationApi';
 import AppLayout from '../components/layout/AppLayout';
+import PageHeader from '../components/common/PageHeader';
 import TextField from '../components/common/TextField';
 import Button from '../components/common/Button';
 import FormError from '../components/common/FormError';
@@ -62,9 +63,7 @@ export default function ProfilePage() {
 
   return (
     <AppLayout user={data?.user} workspaceName={orgData?.organization?.name}>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Profile</h1>
-
-      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <PageHeader title="Profile" /><div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold">Basic info</h2>
           <form onSubmit={handleProfileSubmit} className="flex flex-col gap-4">

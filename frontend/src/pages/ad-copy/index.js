@@ -11,6 +11,7 @@ import {
 import { useGetHooksQuery } from '../../store/api/hookApi';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import TextField from '../../components/common/TextField';
 import SelectField from '../../components/common/SelectField';
 import Button from '../../components/common/Button';
@@ -198,10 +199,7 @@ export default function AdCopyPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Ad copy generator</h1>
-      <p className="mt-1 text-base text-gray-500">
-        Generates genuinely distinct variations — primary text, headline, description, and CTA per set.
-      </p>
+      <PageHeader title="Ad copy generator" description="Generates genuinely distinct variations — primary text, headline, description, and CTA per set." />
 
       <div className="mt-8 rounded-2xl bg-white p-6 shadow-sm">
         <div className="mb-4 flex gap-2">

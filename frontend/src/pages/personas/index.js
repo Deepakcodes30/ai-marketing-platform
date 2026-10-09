@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import { useGetPersonasQuery } from '../../store/api/personaApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import PersonaGenerationPanel from '../../components/personas/PersonaGenerationPanel';
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
@@ -28,18 +29,7 @@ export default function PersonasPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Customer personas</h1>
-          <p className="mt-1 text-sm text-gray-500">{personas.length} persona(s) so far.</p>
-        </div>
-        <Link
-          href="/personas/new"
-          className="shrink-0 rounded-lg bg-primary-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-600"
-        >
-          + Add persona
-        </Link>
-      </div>
+      <PageHeader title="Customer personas" description={`${personas.length} persona(s) so far.`} primary={{ label: '+ Add persona', href: '/personas/new' }} />
 
       <div className="mt-8">
         <PersonaGenerationPanel organizationId={activeOrganizationId} />

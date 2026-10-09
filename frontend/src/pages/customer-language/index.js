@@ -10,6 +10,7 @@ import {
   useGetCustomerLanguageReportsQuery,
 } from '../../store/api/customerLanguageApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import SelectField from '../../components/common/SelectField';
 import TextArea from '../../components/common/TextArea';
 import Button from '../../components/common/Button';
@@ -122,11 +123,7 @@ export default function CustomerLanguagePage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Customer language intelligence</h1>
-      <p className="mt-1 text-sm text-gray-500">
-        Paste in reviews, comments, support conversations, survey responses, or testimonials — one per
-        line — and let AI find the patterns worth using in content and ads.
-      </p>
+      <PageHeader title="Customer language intelligence" description="Paste in reviews, comments, support conversations, survey responses, or testimonials — one per line — and let AI find the patterns worth using in content and ads." />
       <div className="mt-3">
         <Notice
           message={

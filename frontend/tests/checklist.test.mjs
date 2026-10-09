@@ -1,0 +1,116 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+const { NAV_SECTIONS, PRIMARY_SECTION_KEYS, FOOTER_SECTION_KEYS } = await import('../src/constants/navigation.js');
+const { LEGACY_ROUTES } = await import('../src/constants/legacyRoutes.js');
+const SRC = join(import.meta.dirname, '..', 'src');
+const read = (p) => readFileSync(join(SRC, p), 'utf8');
+const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
+const routes = walk(join(SRC, 'pages')).map((p) => '/' + relative(join(SRC, 'pages'), p).replace(/\.js$/, '').replace(/\/index$/, '')).filter((p) => !p.startsWith('/_')).map((p) => (p === '/index' ? '/' : p));
+const exists = (h) => { const p = h.replace(/\/$/, '') || '/'; return routes.includes(p) || routes.some((r) => /\[/.test(r) && new RegExp('^' + r.replace(/\[[^\]]+\]/g, '[^/]+') + '$').test(p)); };
+const all = NAV_SECTIONS.flatMap((s) => s.items.map((i) => ({ ...i, section: s.key })));
+const section = (k) => NAV_SECTIONS.find((s) => s.key === k);
+const tabs = (k) => section(k).items.filter((i) => !i.more);
+const labelOf = (href) => all.find((i) => i.href === href)?.label;
+const AUTH_AND_PUBLIC = ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/privacy-policy'];
+
+// UX quality checklist (Step 29 of the plan), as tests. Each describe is one heading of the checklist.
+describe('Navigation', () => {
+  test('no unnecessary top-level items: five places plus Settings', () => {
+    assert.deepEqual(PRIMARY_SECTION_KEYS, ['home', 'content', 'ads', 'inbox', 'analytics']); assert.deepEqual(FOOTER_SECTION_KEYS, ['settings']); assert.equal(NAV_SECTIONS.length, 6);
+  });
+  test('no duplicate destinations: every page appears once', () => { const h = all.map((i) => i.href); assert.deepEqual(h.filter((x, i) => h.indexOf(x) !== i), []); });
+  test('no two entries in a section share a name, and no name is reused across sections for different pages (apart from the generic tab names)', () => {
+    for (const s of NAV_SECTIONS) { const l = s.items.map((i) => i.label.toLowerCase()); assert.deepEqual(l.filter((x, i) => l.indexOf(x) !== i), [], s.key); }
+    const GENERIC = new Set(['overview', 'content', 'ads', 'inbox']); const seen = new Map();
+    for (const i of all) { const k = i.label.toLowerCase(); if (GENERIC.has(k)) continue; assert.ok(!seen.has(k), `"${i.label}" is used in ${seen.get(k)} and ${i.section}`); seen.set(k, i.section); }
+  });
+  test('no orphaned pages: every page is in a section, is a sign-in/public page, or is a registered old address', () => {
+    const owned = (r) => all.some((i) => r === i.href || r.startsWith(i.href + '/')); const legacy = new Set(LEGACY_ROUTES.map((r) => r.from));
+    assert.deepEqual(routes.filter((r) => !owned(r) && !AUTH_AND_PUBLIC.includes(r) && !legacy.has(r)), []);
+  });
+  test('no dead links: every address written into the code, the navigation and the old-address list is a real page', () => {
+    const dead = [];
+    for (const f of walk(SRC).filter((x) => x.endsWith('.js'))) {
+      for (const m of readFileSync(f, 'utf8').matchAll(/(?:href|push|replace)\s*[=:(]\s*\{?\s*['"`](\/[a-zA-Z0-9\-_/\[\]]*)/g)) if (!exists(m[1])) dead.push(`${m[1]} <- ${relative(SRC, f)}`);
+    }
+    for (const i of all) if (!exists(i.href)) dead.push(`${i.href} (navigation)`);
+    for (const r of LEGACY_ROUTES) { if (!exists(r.from)) dead.push(`${r.from} (old address)`); const to = r.to || r.use; if (!to || !exists(to.split(/[?#]/)[0])) dead.push(`${to} (old address target)`); }
+    assert.deepEqual(dead, []);
+  });
+  test('terminology: the tabs people use every day name a task, not an internal system', () => {
+    const JARGON = /\b(hooks?|captions?|scripts?|pillars?|planner|builder|dna|brain|learning loop|intelligence|optimi[sz]ation)\b/i;
+    for (const i of all.filter((x) => !x.more)) assert.ok(!JARGON.test(i.label), `tab "${i.label}" uses an internal term`);
+  });
+  test('terminology: the labels that used to read like duplicates now say what they are for', () => {
+    assert.equal(labelOf('/creatives'), 'Creative Studio'); assert.equal(labelOf('/social-accounts'), 'Manage social accounts'); assert.equal(labelOf('/workspace'), 'Switch business');
+    assert.equal(labelOf('/profile'), 'Your profile'); assert.equal(labelOf('/brand'), 'Edit brand profile'); assert.equal(labelOf('/settings/accounts'), 'Connected accounts');
+  });
+});
+
+describe('Content', () => {
+  test('creating content never requires visiting the separate systems', () => {
+    const s = [read('pages/content/create.js'), ...readdirSync(join(SRC, 'components/content/create')).map((f) => read('components/content/create/' + f))].join('\n');
+    for (const r of ['/hooks', '/captions', '/scripts', '/content-pillars', '/content-strategy']) assert.ok(!new RegExp(`router\\.push\\(['"\`]${r}`).test(s), r);
+  });
+  test('advanced controls remain: the form keeps its Advanced settings and every old generator is still reachable under More', () => {
+    assert.match(read('components/content/create/DetailsStep.js'), /<Advanced\b/); assert.match(read('components/common/Advanced.js'), /Advanced settings/);
+    for (const h of ['/hooks', '/captions', '/scripts', '/carousels', '/videos', '/content-batches', '/content-pillars', '/content-strategy', '/brand-voice', '/scheduler', '/creatives']) assert.equal(all.find((i) => i.href === h)?.more, true, h);
+  });
+  test('existing generation is intact: the generators still call the same endpoints', () => {
+    for (const [f, e] of [['hookApi.js', 'hooks/generate'], ['captionApi.js', 'captions/generate'], ['scriptApi.js', 'scripts/generate'], ['carouselApi.js', 'carousels/generate'], ['videoApi.js', 'videos/generate'], ['creativeApi.js', 'creatives/generate']]) assert.match(read('store/api/' + f), new RegExp(e), f);
+  });
+});
+
+describe('Ads', () => {
+  test('Create campaign does not ask the person to choose between a planner and a builder', () => {
+    const s = read('pages/ads/create.js'); const text = s.replace(/^import .*$/gm, '').replace(/use\w*Mutation|campaignPlanner|campaignBuilder/g, '');
+    assert.ok(!/\bPlanner\b|\bBuilder\b/.test(text.replace(/\/campaign-builder\?[^'"`]*/g, '')), 'no planner/builder wording on the page');
+  });
+  test('the old Planner and Builder pages still exist (nothing deleted) but are not tabs', () => { for (const h of ['/campaign-planner', '/campaign-builder']) { assert.equal(all.find((i) => i.href === h)?.more, true); assert.ok(exists(h)); } });
+  test('Meta and Google are two named platforms with a switch, not two systems', () => { const s = read('components/ads/PlatformSwitch.js'); assert.match(s, /Meta/); assert.match(s, /Google/); });
+  test('approval and safety controls are intact: nothing is built before approval, approval is confirmed, and everything is created paused', () => {
+    const s = read('pages/ads/create.js'); assert.match(s, /Approve campaign/); assert.match(s, /Yes, create it/); assert.match(s, /paused/i); assert.match(s, /rejectDraft/);
+  });
+});
+
+describe('Analytics', () => {
+  test('what is working is one click from Home and Analytics: Overview, Content, Ads, Audience and AI Insights are tabs', () => { assert.deepEqual(tabs('analytics').map((i) => i.label), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments']); });
+  test('AI recommendations are visible: AI Insights shows what was learned and a recommended action, and Home shows recommendations', () => {
+    const s = read('pages/insights.js'); assert.match(s, /Recommended action/); assert.match(s, /AI learned/); assert.match(read('pages/dashboard.js'), /Recommendations|recommendations/);
+  });
+  test('the health score is contextual: it sits inside Analytics and on Home, with a "Why?" link; the standalone page is only under More', () => {
+    assert.match(read('components/analytics/HealthBlock.js'), /health/i); assert.match(read('pages/dashboard.js'), /Health/); assert.equal(all.find((i) => i.href === '/health-score').more, true);
+  });
+  test('reports need no navigation item of their own: Reports is a tab inside Analytics and the sidebar has no Reports', () => {
+    assert.ok(tabs('analytics').some((i) => i.label === 'Reports')); assert.ok(!NAV_SECTIONS.some((s) => s.label === 'Reports')); assert.equal(all.find((i) => i.href === '/weekly-reports'), undefined);
+  });
+});
+
+describe('Intelligence works behind the scenes', () => {
+  const SYSTEMS = { 'Business Brain': '/business-brain', 'Creative DNA': '/creative-dna', 'Content DNA': '/content-dna', 'Learning Loop': '/learning', 'Automated Optimization': '/optimization' };
+  for (const [name, href] of Object.entries(SYSTEMS)) test(`${name} is evidence under More, never a tab or a sidebar place`, () => { const i = all.find((x) => x.href === href); assert.ok(i, href); assert.equal(i.more, true); assert.ok(!NAV_SECTIONS.some((s) => s.label === name)); });
+  test('their conclusions are shown where the work happens (Home, AI Insights, Create campaign) rather than as systems to operate', () => {
+    assert.match(read('components/home/Learned.js') + read('pages/dashboard.js'), /useGetContentDnaQuery|useGetLearningLedgerQuery/); assert.match(read('pages/insights.js'), /useGetLearningLedgerQuery/); assert.match(read('pages/insights.js'), /useGetContentDnaQuery/);
+  });
+});
+
+describe('Visual design', () => {
+  test('consistent page structure: every page title is drawn by the one shared header (title, one description line, at most one main action)', () => {
+    const own = walk(SRC).filter((f) => f.endsWith('.js') && /<h1[\s>]/.test(readFileSync(f, 'utf8'))).map((f) => relative(SRC, f));
+    assert.deepEqual(own.sort(), ['components/common/PageHeader.js', 'components/layout/AuthLayout.js', 'pages/privacy-policy.js']);
+  });
+  test('every workspace page that uses the shell has that header', () => {
+    const bad = walk(join(SRC, 'pages')).filter((f) => { const s = readFileSync(f, 'utf8'); return /AppLayout/.test(s) && !/PageHeader|<AdsPage|<AnalyticsPage|<SettingsPage|<ContentTab/.test(s); }).map((f) => relative(SRC, f));
+    assert.deepEqual(bad, []);
+  });
+  test('consistent primary actions: the header has one primary action and the rest sit in a menu', () => { const s = read('components/common/PageHeader.js'); assert.equal((s.match(/data-primary-action/g) || []).length, 2); assert.match(s, /More actions/); });
+  test('destructive actions (Delete, Remove) are never the primary action', () => {
+    const bad = [];
+    for (const f of walk(join(SRC, 'pages')).filter((x) => x.endsWith('.js'))) for (const m of readFileSync(f, 'utf8').matchAll(/primary=\{\{\s*label: ([^,}]*)/g)) if (/delete|remove/i.test(m[1])) bad.push(`${relative(SRC, f)}: ${m[1]}`);
+    assert.deepEqual(bad, []);
+  });
+  test('consistent empty / loading / error states: the shared Skeleton and ErrorState exist and the Home sections use them', () => { const s = read('components/common/states.js'); assert.match(s, /Skeleton/); assert.match(s, /ErrorState/); assert.match(read('components/home/Section.js'), /Skeleton|ErrorState/); });
+});

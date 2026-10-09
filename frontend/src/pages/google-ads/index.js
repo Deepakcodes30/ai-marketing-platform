@@ -9,6 +9,7 @@ import {
   useGetGoogleCampaignsQuery,
 } from '../../store/api/googleAdsApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
 import FormError from '../../components/common/FormError';
@@ -165,8 +166,7 @@ export default function GoogleAdsPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Google Ads</h1>
-      <Notice message="This imports your existing Google Ads campaigns, ad groups, and ads read-only — nothing here can create, edit, or spend on your behalf yet." />
+      <PageHeader title="Google Ads" /><Notice message="This imports your existing Google Ads campaigns, ad groups, and ads read-only — nothing here can create, edit, or spend on your behalf yet." />
       {bannerMessage && (
         <div className="mt-4">
           {bannerIsError ? <FormError message={bannerMessage} /> : <Notice message={bannerMessage} />}

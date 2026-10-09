@@ -1,6 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useSelector } from 'react-redux';
-import Link from 'next/link';
 import {
   useGetCalendarEntriesQuery,
   useCreateCalendarEntryMutation,
@@ -14,6 +13,7 @@ import { useGenerateContentBatchMutation, useAutoScheduleContentBatchMutation, u
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Modal from '../../components/common/Modal';
 import TextField from '../../components/common/TextField';
 import TextArea from '../../components/common/TextArea';
@@ -787,23 +787,7 @@ export default function ContentCalendarPage() {
 
   return (
     <AppLayout>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">AI Content Generator</h1>
-          <p className="mt-1 text-base text-gray-500">Plan, generate, and schedule your content here. Drag any entry on the calendar below to reschedule it.</p>
-        </div>
-        <div className="flex gap-2">
-          <Link
-            href="/content-batches"
-            className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-ink-900 hover:bg-gray-50"
-          >
-            Generate manually
-          </Link>
-          <Button type="button" onClick={() => setShowAutoGenerate(true)} className="flex items-center gap-1.5">
-            Generate automatically
-          </Button>
-        </div>
-      </div>
+      <PageHeader title="Content calendar" description="Plan, generate, and schedule your content here. Drag any entry on the calendar below to reschedule it." primary={{ label: 'Generate automatically', onClick: () => setShowAutoGenerate(true) }} secondary={[{ label: 'Generate manually', href: '/content-batches' }]} />
       <Notice message="Automatic picks a date range and schedules everything for you. Manual takes you to the same generator, one day at a time, so you can review and schedule each post yourself." />
       {showAutoGenerate && <AutoGenerateModal organizationId={activeOrganizationId} onClose={() => setShowAutoGenerate(false)} />}
 

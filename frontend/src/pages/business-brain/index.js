@@ -10,6 +10,7 @@ import {
 } from '../../store/api/businessBrainApi';
 import { useGetOrganizationQuery } from '../../store/api/organizationApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import TextField from '../../components/common/TextField';
 import Button from '../../components/common/Button';
 import FormError from '../../components/common/FormError';
@@ -165,12 +166,7 @@ export default function BusinessBrainPage() {
 
   return (
     <AppLayout workspaceName={orgData?.organization?.name}>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Business Brain</h1>
-      <p className="mt-1 text-sm text-gray-500">
-        Everything collected so far — brand profile, products, and website import — combined into one
-        knowledge base every future AI feature will use. Generating an answer uses one AI request; viewing
-        this page never does.
-      </p>
+      <PageHeader title="Business Brain" description="Everything collected so far — brand profile, products, and website import — combined into one knowledge base every future AI feature will use. Generating an answer uses one AI request; viewing this page never does." />
 
       <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {answers.map((item) => (

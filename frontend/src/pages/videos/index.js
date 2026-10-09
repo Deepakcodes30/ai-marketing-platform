@@ -3,6 +3,7 @@ import { useSelector } from 'react-redux';
 import { useGetVideosQuery, useGenerateVideoMutation, useDeleteVideoMutation } from '../../store/api/videoApi';
 import { useGetScriptsQuery } from '../../store/api/scriptApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import TextField from '../../components/common/TextField';
 import SelectField from '../../components/common/SelectField';
 import Button from '../../components/common/Button';
@@ -121,10 +122,7 @@ export default function VideosPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Video generator</h1>
-      <p className="mt-1 text-base text-gray-500">
-        A slideshow-style video built from a script&apos;s scenes — pan/zoom, transitions, captions, and optional voiceover.
-      </p>
+      <PageHeader title="Video generator" description="A slideshow-style video built from a script&apos;s scenes — pan/zoom, transitions, captions, and optional voiceover." />
       <Notice message="This is not photorealistic AI video — scenes render as clean typographic cards, honestly representing the shot rather than faking footage. Voiceover uses a newly wired TTS provider; the first real attempt is the true test, same as Creative Studio's image generation." />
 
       <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">

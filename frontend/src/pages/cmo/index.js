@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import { useGetCmoPlanQuery, useRefreshCmoPlanMutation } from '../../store/api/cmoApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Notice from '../../components/common/Notice';
 import FormError from '../../components/common/FormError';
 import Spinner from '../../components/common/Spinner';
@@ -50,13 +51,7 @@ export default function CmoPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">AI CMO</h1>
-          <p className="mt-1 text-base text-gray-500">What matters next across strategy, creative, media and experiments - and what is deliberately being left alone.</p>
-        </div>
-        <button type="button" disabled={refreshing} onClick={() => refresh(organizationId)} className="shrink-0 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50">{refreshing ? 'Checking…' : 'Refresh plan'}</button>
-      </div>
+      <PageHeader title="AI CMO" description="What matters next across strategy, creative, media and experiments - and what is deliberately being left alone." primary={{ label: 'Refresh plan', loadingLabel: 'Checking…', onClick: () => refresh(organizationId), loading: refreshing }} />
       <Notice message="The CMO recommends; it never changes anything itself. Actions still go through your approval levels, and the optimizer's observation window and running experiments are respected." />
       <FormError message={error ? errText(error) : null} />
 

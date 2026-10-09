@@ -37,7 +37,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/content/create?type=%3Cscript%3E'); page.wait_for_selector('[data-type]'); check(page.locator('[data-type]').count() == 4, 'junk in the address is ignored')
     page.goto(BASE + '/content/create'); page.wait_for_selector('[data-type]'); check(page.locator('[data-type]').count() == 4, 'plain /content/create is unchanged')
     page.click('[data-type="carousel"]'); page.wait_for_selector('#promo'); page.click('text=Change what to create'); page.wait_for_selector('[data-type]'); check(page.locator('[data-type]').count() == 4, 'going back works and is not overridden')
-    check(all(m == 'GET' for m, pth in calls if pth.startswith('/organizations')), 'opening the menu and the pages only reads'); check(not errs, f'no page errors {errs[:2]}'); ctx.close()
+    check(all(m == 'GET' for m, pth in calls if pth.startswith('/organizations') and not pth.endswith('/usage-events')), 'opening the menu and the pages only reads'); check(not errs, f'no page errors {errs[:2]}'); ctx.close()
 
     print('phone')
     ctx = b.new_context(viewport={'width': 375, 'height': 800}, bypass_csp=True); mock(ctx, DATA); page = ctx.new_page()

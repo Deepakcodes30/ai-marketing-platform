@@ -2,6 +2,7 @@ import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import { useCreatePersonaMutation } from '../../store/api/personaApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import PersonaForm from '../../components/personas/PersonaForm';
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
@@ -33,8 +34,7 @@ export default function NewPersonaPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Add persona</h1>
-      <p className="mt-1 text-sm text-gray-500">Fill in what you know — you can add more later.</p>
+      <PageHeader title="Add persona" description="Fill in what you know — you can add more later." />
       <div className="mt-8">
         <PersonaForm onSubmit={handleSubmit} isSaving={saving} error={error} submitLabel="Create persona" />
       </div>

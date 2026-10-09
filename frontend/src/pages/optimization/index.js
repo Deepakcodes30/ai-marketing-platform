@@ -13,6 +13,7 @@ import {
 import { useGetOptimizationReviewsQuery } from '../../store/api/anomalyDetectionApi';
 import RecommendationCard from '../../components/common/RecommendationCard';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Notice from '../../components/common/Notice';
 import FormError from '../../components/common/FormError';
 import Spinner from '../../components/common/Spinner';
@@ -333,8 +334,7 @@ export default function OptimizationPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Automated Optimization</h1>
-      <p className="mt-1 text-base text-gray-500">Choose how much autonomy AI has for each action, action by action.</p>
+      <PageHeader title="Automated Optimization" description="Choose how much autonomy AI has for each action, action by action." />
       <Notice message="Every action type defaults to manual. Turning on 'AI executes' is a deliberate opt-in, per action - launching replacement ads can never be fully automatic, it always needs your review, the same as building any new campaign." />
 
       <div className="mt-6">

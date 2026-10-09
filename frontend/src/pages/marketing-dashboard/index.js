@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Download } from 'lucide-react';
 import { useGetMarketingDashboardQuery } from '../../store/api/marketingDashboardApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
@@ -77,22 +78,7 @@ export default function MarketingDashboardPage() {
 
   return (
     <AppLayout>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Marketing Dashboard</h1>
-          <p className="mt-1 text-base text-gray-500">
-            Every marketing metric that matters, in one place — last {d?.daysCovered || 30} days.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => d && downloadCsv(d, activeTabLabel)}
-          disabled={!d}
-          className="flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-600 transition hover:border-gray-300 hover:text-ink-900"
-        >
-          <Download size={15} /> Download {activeTabLabel} report
-        </button>
-      </div>
+      <PageHeader title="Marketing Dashboard" description={`Every marketing metric that matters, in one place — last ${d?.daysCovered || 30} days.`} primary={{ label: `Download ${activeTabLabel} report`, onClick: () => d && downloadCsv(d, activeTabLabel), disabled: !d, icon: Download }} />
 
       <div className="mt-4 flex gap-1 border-b border-gray-100">
         {PLATFORM_TABS.map((tab) => (

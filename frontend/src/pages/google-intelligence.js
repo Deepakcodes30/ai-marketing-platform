@@ -12,6 +12,7 @@ import {
 } from '../store/api/googleIntelligenceApi';
 import { useGetGoogleAdAccountsQuery } from '../store/api/googleAdsApi';
 import AppLayout from '../components/layout/AppLayout';
+import PageHeader from '../components/common/PageHeader';
 import Button from '../components/common/Button';
 import Notice from '../components/common/Notice';
 import FormError from '../components/common/FormError';
@@ -162,10 +163,7 @@ export default function GoogleIntelligencePage() {
   return (
     <AppLayout>
       <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
-        <div>
-          <h1 className="text-xl font-semibold text-ink-900">Google Search Intelligence</h1>
-          <p className="text-sm text-gray-500">What people actually searched after you launched, what it cost, and what it converted - turned into things to do. Nothing changes your live campaign until you approve it.</p>
-        </div>
+        <PageHeader title="Google Search Intelligence" description="What people actually searched after you launched, what it cost, and what it converted - turned into things to do. Nothing changes your live campaign until you approve it." />
         {accounts.length === 0 && <Notice message="Connect a Google Ads account first (Google Campaigns)." />}
         {accounts.length > 1 && (
           <select className="w-fit rounded-lg border border-gray-200 p-2 text-sm" value={adAccountId} onChange={(e) => setChosenAccount(Number(e.target.value))}>

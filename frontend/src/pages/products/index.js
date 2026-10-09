@@ -3,6 +3,7 @@ import { useSelector } from 'react-redux';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetOrganizationQuery } from '../../store/api/organizationApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import ProductImportPanel from '../../components/products/ProductImportPanel';
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
@@ -31,20 +32,7 @@ export default function ProductsPage() {
 
   return (
     <AppLayout workspaceName={orgData?.organization?.name}>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Products</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Your product catalogue — {products.length} product{products.length !== 1 ? 's' : ''}.
-          </p>
-        </div>
-        <Link
-          href="/products/new"
-          className="shrink-0 rounded-lg bg-primary-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-600"
-        >
-          + Add product
-        </Link>
-      </div>
+      <PageHeader title="Products" description={`Your product catalogue — ${products.length} product${products.length !== 1 ? 's' : ''}.`} primary={{ label: '+ Add product', href: '/products/new' }} />
 
       <div className="mt-8">
         <ProductImportPanel organizationId={activeOrganizationId} />

@@ -45,6 +45,7 @@ import {
   useRetryGoogleConversionGoalMutation,
 } from '../../store/api/googleCampaignBuilderApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import PlatformTabs from '../../components/common/PlatformTabs';
 import TextField from '../../components/common/TextField';
 import BudgetFields, { describeBudget, budgetAmountHint } from '../../components/common/BudgetFields';
@@ -2801,8 +2802,7 @@ export default function CampaignBuilderPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">AI Campaign Builder</h1>
-      <p className="mt-1 text-base text-gray-500">Generate a launch-ready campaign structure — nothing goes live until you approve it.</p>
+      <PageHeader title="AI Campaign Builder" description="Generate a launch-ready campaign structure — nothing goes live until you approve it." />
       <PlatformTabs value={platform} onChange={setPlatform} />
       {platform === 'meta' ? (
         <MetaCampaignBuilderSection organizationId={activeOrganizationId} />

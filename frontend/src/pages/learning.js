@@ -8,6 +8,7 @@ import {
   useAssessCampaignsMutation,
 } from '../store/api/learningApi';
 import AppLayout from '../components/layout/AppLayout';
+import PageHeader from '../components/common/PageHeader';
 import Button from '../components/common/Button';
 import Notice from '../components/common/Notice';
 import FormError from '../components/common/FormError';
@@ -115,14 +116,7 @@ export default function LearningPage() {
   return (
     <AppLayout>
       <div className="mx-auto flex max-w-4xl flex-col gap-4 p-4">
-        <div>
-          <h1 className="text-xl font-semibold text-ink-900">Learning Loop</h1>
-          <p className="text-sm text-gray-500">What your real campaigns showed worked and failed - given to the next campaign - and whether that campaign did better than the ones before it. Everything here is an association measured in your own data, not a proven cause.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" isLoading={refreshing} onClick={() => run(refresh, setReport)}>Update learnings from my data</Button>
-          <Button type="button" isLoading={assessing} onClick={() => run(assess)}>Assess my launched campaigns</Button>
-        </div>
+        <PageHeader title="Learning Loop" description="What your real campaigns showed worked and failed - given to the next campaign - and whether that campaign did better than the ones before it. Everything here is an association measured in your own data, not a proven cause." primary={{ label: 'Update learnings from my data', onClick: () => run(refresh, setReport), loading: refreshing }} secondary={[{ label: 'Assess my launched campaigns', onClick: () => run(assess), disabled: assessing }]} />
         <FormError message={error} />
         {report && (
           <div className="rounded-lg bg-gray-50 p-3 text-xs text-gray-600">

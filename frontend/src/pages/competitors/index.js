@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import { useGetCompetitorsQuery, useCreateCompetitorMutation } from '../../store/api/competitorApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import CompetitorSuggestionPanel from '../../components/competitors/CompetitorSuggestionPanel';
 import TextField from '../../components/common/TextField';
 import Button from '../../components/common/Button';
@@ -47,10 +48,7 @@ export default function CompetitorsPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Competitors</h1>
-      <p className="mt-1 text-sm text-gray-500">
-        Track competitors and analyze their websites — {competitors.length} tracked so far.
-      </p>
+      <PageHeader title="Competitors" description={`Track competitors and analyze their websites — ${competitors.length} tracked so far.`} />
 
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section className="rounded-2xl bg-white p-6 shadow-sm">

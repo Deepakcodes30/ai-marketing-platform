@@ -15,6 +15,7 @@ import {
 } from '../../store/api/metaAdsApi';
 import { useGetAnomaliesQuery, useDetectAnomaliesMutation, useDismissAnomalyMutation, useGenerateAnomalyRecommendationMutation, useGenerateMissingRecommendationsMutation } from '../../store/api/anomalyDetectionApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
 import FormError from '../../components/common/FormError';
@@ -422,27 +423,7 @@ export default function MetaAdsPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Meta Ads</h1>
-          <p className="mt-1 text-base text-gray-500">Connect your Meta ad accounts and track performance.</p>
-        </div>
-        <div className="flex gap-2">
-          {connectedAccounts.length > 0 && (
-            <Button type="button" onClick={() => syncNow(activeOrganizationId)} isLoading={syncing} className="text-sm">
-              Sync now
-            </Button>
-          )}
-          <button
-            type="button"
-            onClick={handleConnect}
-            disabled={connecting}
-            className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50"
-          >
-            + Connect ad account
-          </button>
-        </div>
-      </div>
+      <PageHeader title="Meta Ads" description="Connect your Meta ad accounts and track performance." primary={{ label: '+ Connect ad account', onClick: handleConnect, disabled: connecting }} secondary={connectedAccounts.length > 0 ? [{ label: 'Sync now', onClick: () => syncNow(activeOrganizationId), disabled: syncing }] : []} />
 
       <Notice message="This imports your existing campaigns, ad sets, ads, creatives, and audiences read-only — nothing here can create, edit, or spend on your behalf yet." />
       {revokedAccounts.length > 0 && (

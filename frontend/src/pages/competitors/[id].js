@@ -6,6 +6,7 @@ import {
   useDeleteCompetitorMutation,
 } from '../../store/api/competitorApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import FormError from '../../components/common/FormError';
 import Spinner from '../../components/common/Spinner';
@@ -140,25 +141,7 @@ export default function CompetitorDetailPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">{competitor.name}</h1>
-          {competitor.website && <p className="mt-1 text-sm text-gray-500">{competitor.website}</p>}
-        </div>
-        <div className="flex items-center gap-3">
-          <Button type="button" onClick={handleAnalyze} isLoading={analyzing} disabled={!competitor.website}>
-            {latestReport ? 'Re-analyze' : 'Analyze'}
-          </Button>
-          <button
-            type="button"
-            onClick={handleDelete}
-            disabled={deleting}
-            className="rounded-lg border border-danger-500 px-4 py-2 text-sm font-medium text-danger-500 transition hover:bg-danger-50"
-          >
-            Remove
-          </button>
-        </div>
-      </div>
+      <PageHeader title={competitor.name} description={competitor.website || undefined} primary={{ label: latestReport ? 'Re-analyze' : 'Analyze', onClick: handleAnalyze, loading: analyzing, disabled: !competitor.website }} secondary={[{ label: 'Remove', onClick: handleDelete, disabled: deleting }]} />
       {!competitor.website && (
         <p className="mt-2 text-xs text-amber-600">Add a website to this competitor before analyzing.</p>
       )}

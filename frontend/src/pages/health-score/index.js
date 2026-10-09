@@ -1,6 +1,7 @@
 import { useSelector } from 'react-redux';
 import { useGetHealthScoresQuery, useCalculateHealthScoreMutation } from '../../store/api/marketingHealthScoreApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
 import Spinner from '../../components/common/Spinner';
@@ -60,15 +61,7 @@ export default function HealthScorePage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Marketing Health Score</h1>
-          <p className="mt-1 text-base text-gray-500">A real, data-driven score across 6 dimensions of your marketing.</p>
-        </div>
-        <Button type="button" onClick={() => calculate(activeOrganizationId)} isLoading={calculating} className="text-sm">
-          Recalculate now
-        </Button>
-      </div>
+      <PageHeader title="Marketing Health Score" description="A real, data-driven score across 6 dimensions of your marketing." primary={{ label: 'Recalculate now', onClick: () => calculate(activeOrganizationId), loading: calculating }} />
 
       <Notice message="Each dimension is scored only from real, measurable data — a dimension shows '—' rather than a fake number when there isn't enough data yet, and is excluded from the overall average rather than dragging it down." />
 

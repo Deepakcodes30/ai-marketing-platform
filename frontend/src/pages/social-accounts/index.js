@@ -10,6 +10,7 @@ import {
   useDisconnectSocialAccountMutation,
 } from '../../store/api/socialAccountApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
 import FormError from '../../components/common/FormError';
@@ -181,22 +182,7 @@ export default function SocialAccountsPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Social account connections</h1>
-          <p className="mt-1 text-base text-gray-500">Facebook and Instagram, where Meta's APIs permit.</p>
-        </div>
-        {accounts.some((a) => a.status === 'connected') && (
-          <button
-            type="button"
-            onClick={handleCaptureSnapshots}
-            disabled={capturing}
-            className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50"
-          >
-            Capture follower counts now
-          </button>
-        )}
-      </div>
+      <PageHeader title="Social account connections" description="Facebook and Instagram, where Meta's APIs permit." secondary={accounts.some((a) => a.status === 'connected') ? [{ label: 'Capture follower counts now', onClick: handleCaptureSnapshots, disabled: capturing }] : []} />
       <Notice message="Facebook and Instagram connect through the same step — an Instagram account can only be reached via its linked Facebook Page, so clicking Connect on either one goes through the same Facebook login." />
       {snapshotMessage && (
         <div className="mt-3">

@@ -1,6 +1,7 @@
 import { useSelector } from 'react-redux';
 import { useGenerateMarketingAuditMutation, useGetMarketingAuditsQuery } from '../../store/api/marketingAuditApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import FormError from '../../components/common/FormError';
 import Spinner from '../../components/common/Spinner';
@@ -134,17 +135,7 @@ export default function MarketingAuditPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Marketing audit</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Only categories with real data get scored — the rest show honestly as not available yet.
-          </p>
-        </div>
-        <Button type="button" onClick={handleGenerate} isLoading={generating}>
-          {latest ? 'Re-run audit' : 'Run audit'}
-        </Button>
-      </div>
+      <PageHeader title="Marketing audit" description="Only categories with real data get scored — the rest show honestly as not available yet." primary={{ label: latest ? 'Re-run audit' : 'Run audit', onClick: handleGenerate, loading: generating }} />
       <FormError message={generateError?.data?.message} />
 
       <div className="mt-8">

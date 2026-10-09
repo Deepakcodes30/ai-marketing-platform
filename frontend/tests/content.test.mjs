@@ -92,7 +92,7 @@ describe('the Content section', () => {
     assert.equal(cur('/content'), '/content'); assert.equal(cur('/content/drafts'), '/content/drafts'); assert.equal(cur('/content/published'), '/content/published'); assert.equal(cur('/content-calendar'), '/content-calendar');
   });
   test('no existing content page was removed or edited by this step (they are still plain pages with their own heading)', () => {
-    assert.match(read('pages/content-calendar/index.js'), /AI Content Generator/); assert.match(read('pages/content-batches/index.js'), /useGenerateContentBatchMutation/);
+    assert.match(read('pages/content-calendar/index.js'), /Content calendar/); assert.match(read('pages/content-calendar/index.js'), /Generate automatically/); assert.match(read('pages/content-batches/index.js'), /useGenerateContentBatchMutation/);
     assert.match(read('pages/scheduler/index.js'), /usePublishSocialPostNowMutation/); assert.match(read('pages/past-posts/index.js'), /Past posts/);
   });
 });

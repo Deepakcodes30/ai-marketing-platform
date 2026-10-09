@@ -2,6 +2,7 @@ import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import { useCreateContentPillarMutation } from '../../store/api/contentPillarApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import ContentPillarForm from '../../components/content-pillars/ContentPillarForm';
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
@@ -33,8 +34,7 @@ export default function NewContentPillarPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Add content pillar</h1>
-      <p className="mt-1 text-sm text-gray-500">Give it a name — you can add more detail anytime.</p>
+      <PageHeader title="Add content pillar" description="Give it a name — you can add more detail anytime." />
       <div className="mt-8">
         <ContentPillarForm onSubmit={handleSubmit} isSaving={saving} error={error} submitLabel="Create pillar" />
       </div>

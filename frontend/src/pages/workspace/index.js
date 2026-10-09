@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useDispatch, useSelector } from 'react-redux';
 import { useGetOrganizationsQuery } from '../../store/api/organizationApi';
@@ -6,6 +5,7 @@ import { useSetActiveOrganizationMutation } from '../../store/api/userApi';
 import { setActiveOrganization } from '../../store/slices/workspaceSlice';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Spinner from '../../components/common/Spinner';
 
 export default function WorkspaceSwitcherPage() {
@@ -34,15 +34,7 @@ export default function WorkspaceSwitcherPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <h1 className="font-display text-2xl font-bold text-ink-900">Your businesses</h1>
-        <Link
-          href="/workspace/new"
-          className="rounded-lg bg-primary-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-600"
-        >
-          + Create new business
-        </Link>
-      </div>
+      <PageHeader title="Your businesses" primary={{ label: '+ Create new business', href: '/workspace/new' }} />
 
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {organizations.map((org) => (

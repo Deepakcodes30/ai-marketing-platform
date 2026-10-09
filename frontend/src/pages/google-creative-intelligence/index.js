@@ -6,6 +6,7 @@ import {
   useGenerateGoogleAdDnaMutation,
 } from '../../store/api/googleCreativeIntelligenceApi';
 import AppLayout from '../../components/layout/AppLayout';
+import PageHeader from '../../components/common/PageHeader';
 import Button from '../../components/common/Button';
 import Notice from '../../components/common/Notice';
 import FormError from '../../components/common/FormError';
@@ -46,8 +47,7 @@ export default function GoogleCreativeIntelligencePage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Google Ad Copy Intelligence</h1>
-      <Notice message="A different lens from Meta's Creative Intelligence, on purpose — Google Search ads are headlines and descriptions, not visual creative, so this tracks headline themes, CTA angles, and real text attributes instead of hooks and visuals." />
+      <PageHeader title="Google Ad Copy Intelligence" /><Notice message="A different lens from Meta's Creative Intelligence, on purpose — Google Search ads are headlines and descriptions, not visual creative, so this tracks headline themes, CTA angles, and real text attributes instead of hooks and visuals." />
 
       <div className="mt-6 flex items-center justify-between">
         <h2 className="font-display text-lg font-semibold text-ink-900">Analyzed ads</h2>
