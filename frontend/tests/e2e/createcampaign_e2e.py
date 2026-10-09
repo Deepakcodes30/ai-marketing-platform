@@ -71,6 +71,10 @@ with sync_playwright() as p:
     check(page.locator('#pageId').input_value() == '7', 'the only eligible Page is preselected')
     check(page.locator('[data-step][aria-current=step]').inner_text().startswith('2.'), 'step 2 is current')
     check(page.locator('button:has-text("Approve & build")').count() == 1, 'one Approve & build button')
+    check(page.locator('#endDate').count() == 0 and page.locator('#special').count() == 0 and page.locator('[data-changed]').count() == 0, 'run-until and special category are tucked away, nothing changed')
+    page.click('button:has-text("More options")'); page.wait_for_selector('#endDate'); check(page.locator('#special').input_value() == 'NONE' and bool(page.locator('#endDate').input_value()), 'defaults are filled in')
+    page.select_option('#special', 'HOUSING'); page.click('button:has-text("More options")'); check(text(page, '[data-changed]') == '1 changed', 'closed button says one choice was changed')
+    page.click('button:has-text("More options")'); page.select_option('#special', 'NONE'); page.click('button:has-text("More options")'); check(page.locator('[data-changed]').count() == 0, 'putting it back removes the hint')
     check(body(bodies, 'campaign-drafts/generate') is None, 'nothing built before approval')
     page.screenshot(path='/tmp/claude-0/cc_recommend.png')
     page.click('button:has-text("Approve & build")'); page.wait_for_selector('#review')
@@ -90,6 +94,11 @@ with sync_playwright() as p:
     page.screenshot(path='/tmp/claude-0/cc_done.png')
     check(not errs, f'no page errors {errs[:2]}')
     ctx.close()
+
+    print('Meta: a bad end date reopens the hidden options')
+    ctx, calls, bodies = new(b); page = ctx.new_page(); page.goto(BASE + '/ads/create'); meta_goal(page); page.click('button:has-text("Get my recommendation")'); page.wait_for_selector('#recommendation'); page.wait_for_function("document.querySelector('#pageId').value === '7'")
+    page.click('button:has-text("More options")'); page.fill('#endDate', '2020-01-01'); page.click('button:has-text("More options")'); check(page.locator('#endDate').count() == 0 and text(page, '[data-changed]') == '1 changed', 'closed, with a hint')
+    page.click('button:has-text("Approve & build")'); page.wait_for_selector('#endDate'); check('end date' in page.inner_text('#recommendation').lower() and body(bodies, 'campaign-drafts/generate') is None, 'the error opens the options and nothing is built'); ctx.close()
 
     print('Meta: start over / reject, change goal')
     ctx, calls, bodies = new(b); page = ctx.new_page(); page.goto(BASE + '/ads/create'); meta_goal(page); page.click('button:has-text("Get my recommendation")'); page.wait_for_selector('#recommendation')

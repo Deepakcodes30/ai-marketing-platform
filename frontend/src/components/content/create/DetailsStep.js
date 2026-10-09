@@ -1,6 +1,7 @@
-import { useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
+import Advanced from '../../common/Advanced';
+import { contentAdvancedChanged } from '../../../utils/disclosure';
 import { CONTENT_TYPES, GOALS, PLATFORMS, TONES, HOOK_STYLES, VIDEO_TYPES, TOPIC_LIMITS, promoProblem, canSubmit } from '../../../utils/createContent';
 
 const ARCHETYPES = { editorial: 'Editorial', educational: 'Educational', product_led: 'Product-led', comparison: 'Comparison', storytelling: 'Storytelling', data: 'Data', contrarian: 'Contrarian', before_after: 'Before / After', list: 'List', founder_pov: 'Founder POV' };
@@ -9,7 +10,6 @@ const chip = (on) => `rounded-full px-3 py-1.5 text-xs font-medium transition ${
 
 // Goal, what is being promoted, the audience (taken from what the app already knows), and the optional extras behind "Advanced".
 export default function DetailsStep({ form, set, personas, pillars, products, busy, error, onBack, onSubmit }) {
-  const [advanced, setAdvanced] = useState(false);
   const type = CONTENT_TYPES.find((t) => t.key === form.type);
   const limit = TOPIC_LIMITS[form.type];
   const problem = form.promo ? promoProblem(form.type, form.promo) : null;
@@ -54,11 +54,8 @@ export default function DetailsStep({ form, set, personas, pillars, products, bu
         <p className="mt-0.5">{personas.length > 0 ? `Written for your customers (${personas.slice(0, 3).map((p) => p.name).join(', ')}${personas.length > 3 ? ' and more' : ''}), using your Business Brain and what has worked before.` : 'Written for your customers, using your Business Brain and what has worked before. Add a persona in Settings to sharpen this.'} Nothing to set up here.</p>
       </div>
 
-      <button type="button" aria-expanded={advanced} onClick={() => setAdvanced((v) => !v)} className="mt-5 inline-flex items-center gap-1 text-sm font-medium text-primary-600 hover:underline">
-        Advanced settings <ChevronDown size={14} className={advanced ? 'rotate-180' : ''} />
-      </button>
-      {advanced && (
-        <div id="advanced" className="mt-3 grid gap-4 rounded-xl border border-gray-100 bg-white p-4 sm:grid-cols-2">
+      <Advanced changed={contentAdvancedChanged(form).length}>
+        <div className="mt-3 grid gap-4 rounded-xl border border-gray-100 bg-white p-4 sm:grid-cols-2">
           {form.type === 'post' && (
             <div className="sm:col-span-2"><span className="text-xs font-medium text-gray-500">Platform</span>
               <div className="mt-1.5 flex flex-wrap gap-2">{PLATFORMS.map((p) => <button key={p} type="button" aria-pressed={form.platforms.includes(p)} onClick={() => togglePlatform(p)} className={`${chip(form.platforms.includes(p))} capitalize`}>{p}</button>)}</div>
@@ -98,7 +95,7 @@ export default function DetailsStep({ form, set, personas, pillars, products, bu
             </>
           )}
         </div>
-      )}
+      </Advanced>
 
       {error && <p role="alert" className="mt-4 text-sm text-danger-500">{error}</p>}
       <div className="mt-6 flex items-center gap-3">

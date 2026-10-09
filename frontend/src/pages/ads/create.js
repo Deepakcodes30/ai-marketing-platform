@@ -4,12 +4,14 @@ import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import AdsPage from '../../components/ads/AdsPage';
 import PlatformSwitch, { usePlatform } from '../../components/ads/PlatformSwitch';
+import Advanced from '../../components/common/Advanced';
 import BudgetFields from '../../components/common/BudgetFields';
 import { useGetMetaAdAccountsQuery } from '../../store/api/metaAdsApi';
 import { useGetGoogleAdAccountsQuery } from '../../store/api/googleAdsApi';
 import { useGenerateCampaignPlanMutation } from '../../store/api/campaignPlannerApi';
 import { useGenerateGoogleCampaignPlanMutation } from '../../store/api/googleCampaignPlannerApi';
 import { useGenerateCampaignDraftMutation, useApproveCampaignDraftMutation, useRejectCampaignDraftMutation, useGetEligiblePagesQuery } from '../../store/api/campaignBuilderApi';
+import { campaignExtrasChanged } from '../../utils/disclosure';
 import { platformLabel, MANAGE_HREF } from '../../utils/ads';
 import {
   STEPS, stepIndex, goalError, planPayload, connectedAccounts, accountLabel, recommendationRows, recommendationHeadline, defaultPage, SPECIAL_CATEGORIES,
@@ -174,11 +176,13 @@ export default function CreateCampaignPage() {
                       {eligible.map((p) => <option key={p.id} value={String(p.id)}>{p.accountName || p.platformAccountId}</option>)}
                     </select></div>
                 )}
-                <div className="flex flex-wrap gap-4">
-                  <div><label htmlFor="endDate" className="block text-sm font-medium text-gray-700">Run until</label><input id="endDate" type="date" min={minEndDate()} value={endDate} onChange={(e) => setEndDate(e.target.value)} className={`${FIELD} mt-1.5`} /></div>
+                <Advanced id="more-options" label="More options" className="" changed={campaignExtrasChanged({ endDate, special }, defaultEndDate()).length} forceOpen={Boolean(message) && /end date/i.test(message)}>
+                  <div className="mt-3 flex flex-wrap gap-4">
+                    <div><label htmlFor="endDate" className="block text-sm font-medium text-gray-700">Run until</label><input id="endDate" type="date" min={minEndDate()} value={endDate} onChange={(e) => setEndDate(e.target.value)} className={`${FIELD} mt-1.5`} /></div>
                   <div><label htmlFor="special" className="block text-sm font-medium text-gray-700">Special ad category</label>
                     <select id="special" value={special} onChange={(e) => setSpecial(e.target.value)} className={`${FIELD} mt-1.5`}>{SPECIAL_CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
                 </div>
+                </Advanced>
                 <p className="text-xs text-gray-500">Nothing is created on Meta yet. You review the finished campaign first.</p>
               </div>
             ) : (

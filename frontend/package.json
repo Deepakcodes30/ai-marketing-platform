@@ -11,7 +11,7 @@
     "test:session": "node --import ./tests/helpers/register.mjs --test tests/session.test.mjs",
     "test:navigation": "node --import ./tests/helpers/register.mjs --test tests/navigation.test.mjs",
     "test:home": "node --import ./tests/helpers/register.mjs --test tests/home.test.mjs",
-    "test": "npm run test:security && npm run test:session && npm run test:navigation && npm run test:home && npm run test:content && npm run test:create && npm run test:generated && npm run test:strategy && npm run test:brandhub && npm run test:ads && npm run test:createcampaign && npm run test:creativeinsights && npm run test:insights && npm run test:analytics && npm run test:health && npm run test:weekly && npm run test:experiments",
+    "test": "npm run test:security && npm run test:session && npm run test:navigation && npm run test:home && npm run test:content && npm run test:create && npm run test:generated && npm run test:strategy && npm run test:brandhub && npm run test:ads && npm run test:createcampaign && npm run test:creativeinsights && npm run test:insights && npm run test:analytics && npm run test:health && npm run test:weekly && npm run test:experiments && npm run test:disclosure",
     "test:content": "node --import ./tests/helpers/register.mjs --test tests/content.test.mjs",
     "test:create": "node --import ./tests/helpers/register.mjs --test tests/create.test.mjs",
     "test:generated": "node --import ./tests/helpers/register.mjs --test tests/generated.test.mjs",
@@ -24,7 +24,8 @@
     "test:analytics": "node --import ./tests/helpers/register.mjs --test tests/analytics.test.mjs",
     "test:health": "node --import ./tests/helpers/register.mjs --test tests/health.test.mjs",
     "test:weekly": "node --import ./tests/helpers/register.mjs --test tests/weekly.test.mjs",
-    "test:experiments": "node --import ./tests/helpers/register.mjs --test tests/experiments.test.mjs"
+    "test:experiments": "node --import ./tests/helpers/register.mjs --test tests/experiments.test.mjs",
+    "test:disclosure": "node --import ./tests/helpers/register.mjs --test tests/disclosure.test.mjs"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.2.7",

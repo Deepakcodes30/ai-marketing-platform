@@ -104,5 +104,5 @@ describe('component contracts and scope', () => {
   });
   test('the old generators are still pages of their own', () => { for (const p of ['hooks', 'captions', 'scripts', 'carousels', 'videos', 'content-batches']) assert.ok(read(`pages/${p}/index.js`).length > 500, p); });
   test('the video path keeps the honest "not photorealistic" note', () => { assert.match(read('components/content/create/DetailsStep.js'), /not photorealistic/); });
-  test('advanced settings are hidden until asked for', () => { assert.match(read('components/content/create/DetailsStep.js'), /\{advanced && \(/); });
+  test('advanced settings are hidden until asked for', () => { assert.match(read('components/content/create/DetailsStep.js'), /<Advanced /); assert.match(read('components/common/Advanced.js'), /useState\(false\)/); });
 });
