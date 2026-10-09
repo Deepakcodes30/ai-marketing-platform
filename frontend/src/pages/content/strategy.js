@@ -17,7 +17,7 @@ const part = (key) => STRATEGY_PARTS.find((p) => p.key === key);
 function Card({ spec, state, children, empty }) {
   const loading = state.isLoading; const failed = state.isError && !loading;
   return (
-    <section id={spec.key} aria-labelledby={`${spec.key}-title`} className="rounded-2xl bg-white p-5 shadow-sm">
+    <section id={spec.key} aria-labelledby={`${spec.key}-title`} className="border-t border-gray-200 pt-4">
       <div className="flex items-baseline justify-between gap-3">
         <h2 id={`${spec.key}-title`} className="font-display text-base font-semibold text-ink-900">{spec.title}</h2>
         <Link href={spec.href} className="shrink-0 text-xs font-medium text-primary-600 hover:underline">{empty ? spec.create : spec.manage}</Link>
@@ -52,7 +52,7 @@ export default function StrategyAndVoicePage() {
   return (
     <AppLayout>
       <PageHeader title="Strategy & voice" description="These shape everything the AI writes. You set them once; you do not need to choose them each time you create content." />
-      {line && <p id="readiness" className="rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600">{line}</p>}
+      {line && <p id="readiness" className="text-sm text-gray-600">{line}</p>}
       <div className="mt-6 grid gap-4 lg:grid-cols-3">
         <Card spec={part('strategy')} state={strategies} empty={st && st.state === 'empty'}>
           {st && (st.state === 'empty' ? <p className="text-gray-400">No strategy yet.</p> : <><p>Latest from {st.updated || 'an earlier date'}.</p>{st.frequency && <p className="mt-1 text-gray-600">{st.frequency}</p>}</>)}

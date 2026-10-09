@@ -12,19 +12,18 @@ import { useGetContentDnaQuery, useRefreshContentDnaMutation } from '../store/ap
 import { overview, emptyText } from '../utils/insights';
 
 const msg = (r) => (r && r.error && ((r.error.data && r.error.data.message) || 'Something went wrong. Please try again.')) || null;
-const AREA = { Content: 'bg-primary-50 text-primary-700', 'Meta ads': 'bg-blue-50 text-blue-700', 'Google ads': 'bg-emerald-50 text-emerald-700' };
 
 function InsightCard({ i }) {
   return (
-    <li data-insight={i.id} className="rounded-2xl bg-white p-5 shadow-sm">
-      <div className="flex flex-wrap items-center gap-2"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${AREA[i.area] || 'bg-gray-100 text-gray-600'}`}>{i.area}</span>{i.source && <span className="text-xs text-gray-400">{i.source}</span>}</div>
+    <li data-insight={i.id} className="py-5 first:pt-0">
+      <div className="flex flex-wrap items-center gap-2"><span className="text-xs font-semibold uppercase tracking-wide text-gray-500">{i.area}</span>{i.source && <span className="text-xs text-gray-400">{i.source}</span>}</div>
       <p className="mt-3 text-xs font-medium uppercase tracking-wide text-gray-400">AI learned</p>
       <p className="mt-0.5 text-sm text-ink-900">{i.learned}</p>
       {i.evidence && <p className="mt-1 text-xs text-gray-500">{i.evidence}</p>}
       <p className="mt-3 text-xs font-medium uppercase tracking-wide text-gray-400">Recommended action</p>
       <div className="mt-0.5 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm font-medium text-ink-900">{i.action}</p>
-        {i.href && <Link href={i.href} className="rounded-lg bg-primary-500 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-primary-600">{i.ctaLabel}</Link>}
+        {i.href && <Link href={i.href} className="shrink-0 text-sm font-medium text-primary-600 hover:underline">{i.ctaLabel} →</Link>}
       </div>
       {i.note && <p className="mt-2 text-xs text-gray-400">{i.note}</p>}
     </li>
@@ -71,15 +70,15 @@ export default function AiInsightsPage() {
 
         <Section id="learned" title="What the AI learned" state={both} lines={4} empty={data.items.length === 0 && !both.isLoading ? emptyText : undefined}>
           {data.headline && <p className="mb-3 text-sm text-ink-900">{data.headline}</p>}
-          <ul className="flex flex-col gap-3">{data.items.map((i) => <InsightCard key={i.id} i={i} />)}</ul>
+          <ul className="divide-y divide-gray-100">{data.items.map((i) => <InsightCard key={i.id} i={i} />)}</ul>
           {data.hidden > 0 && <p className="mt-2 text-xs text-gray-400">{data.hidden} more in the full evidence below.</p>}
         </Section>
 
         {data.ideas.length > 0 && (
           <Section id="ideas" title="Worth testing" state={{ isLoading: ledger.isLoading, isError: false }} lines={2}>
             <p className="mb-2 text-sm text-gray-500">Seen only once, so these are not guiding anything yet.</p>
-            <ul className="flex flex-col gap-2">{data.ideas.map((i) => (
-              <li key={i.id} data-idea={i.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-100 bg-white px-4 py-3">
+            <ul className="divide-y divide-gray-100">{data.ideas.map((i) => (
+              <li key={i.id} data-idea={i.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
                 <p className="text-sm text-ink-900">{i.learned}</p><Link href={i.href} className="text-xs font-medium text-primary-600 hover:underline">{i.ctaLabel}</Link>
               </li>))}</ul>
           </Section>

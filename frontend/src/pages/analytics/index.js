@@ -36,9 +36,9 @@ export default function AnalyticsOverviewPage() {
         <HealthBlock organizationId={organizationId} />
 
         <Section id="ai-found" title="What the AI found" link={{ href: '/insights', label: 'All insights' }} state={foundState} lines={3} empty={found.length === 0 && !foundState.isLoading ? 'Nothing learned yet. Insights appear once your posts and campaigns have enough real results behind them.' : undefined}>
-          <ul className="flex flex-col gap-2">
+          <ul className="divide-y divide-gray-100">
             {found.map((i) => (
-              <li key={i.id} data-found={i.id} className="rounded-xl border border-gray-100 bg-white px-4 py-3">
+              <li key={i.id} data-found={i.id} className="py-3 first:pt-0">
                 <p className="text-sm text-ink-900">{i.learned}</p><p className="mt-0.5 text-xs text-gray-500">{i.action}</p>
               </li>
             ))}
@@ -46,10 +46,10 @@ export default function AnalyticsOverviewPage() {
         </Section>
 
         <section id="go-deeper" aria-label="Go deeper">
-          <h2 className="mb-3 font-display text-base font-semibold text-ink-900">Go deeper</h2>
-          <ul className="grid gap-3 sm:grid-cols-2">
+          <h2 className="mb-2 font-display text-base font-semibold text-ink-900">Go deeper</h2>
+          <ul className="flex flex-wrap gap-x-6 gap-y-2">
             {SECTION_LINKS.map((s) => (
-              <li key={s.key}><Link href={s.href} data-deeper={s.key} className="block rounded-2xl bg-white p-4 shadow-sm transition hover:shadow"><p className="text-sm font-semibold text-ink-900">{s.label}</p><p className="mt-1 text-xs text-gray-500">{s.body}</p></Link></li>
+              <li key={s.key}><Link href={s.href} data-deeper={s.key} title={s.body} className="text-sm font-medium text-primary-600 hover:underline">{s.label} →</Link></li>
             ))}
           </ul>
         </section>

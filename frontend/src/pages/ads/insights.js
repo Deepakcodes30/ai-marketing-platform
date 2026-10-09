@@ -39,14 +39,14 @@ export default function AdsInsightsPage() {
           </Section>
         </div>
         <div className="flex flex-col gap-6">
-          <section id="optimization" aria-label="Optimization" className="rounded-2xl bg-white p-5 shadow-sm">
+          <section id="optimization" aria-label="Optimization" className="border-t border-gray-200 pt-4">
             <h2 className="font-display text-base font-semibold text-ink-900">Optimization</h2>
             <p className="mt-1 text-sm text-gray-500">Changes the AI suggests to budgets and bids. Nothing is applied without your approval.</p>
             <p className="mt-3 text-sm text-ink-900">{home.isLoading ? 'Loading…' : pending > 0 ? `${pending} ${pending === 1 ? 'suggestion is' : 'suggestions are'} waiting for your review.` : 'Nothing is waiting for review.'}</p>
             <Link href="/optimization" className="mt-3 inline-block text-sm font-medium text-primary-600 hover:underline">Open Optimization</Link>
           </section>
           {platform === 'google' && (
-            <section id="search-intelligence" aria-label="Search intelligence" className="rounded-2xl bg-white p-5 shadow-sm">
+            <section id="search-intelligence" aria-label="Search intelligence" className="border-t border-gray-200 pt-4">
               <h2 className="font-display text-base font-semibold text-ink-900">Search intelligence</h2>
               <p className="mt-1 text-sm text-gray-500">What people search for before they find you, and where your spend goes.</p>
               <Link href="/google-intelligence" className="mt-3 inline-block text-sm font-medium text-primary-600 hover:underline">Open Search intelligence</Link>

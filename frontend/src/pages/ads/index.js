@@ -13,7 +13,7 @@ const DOT = { connected: 'bg-emerald-500', partial: 'bg-amber-500', reconnect: '
 function PlatformCard({ platform, label, conn, tiles, state }) {
   const failed = state.isError && !state.isLoading;
   return (
-    <section id={`platform-${platform}`} aria-label={`${label} overview`} className="rounded-2xl bg-white p-5 shadow-sm">
+    <section id={`platform-${platform}`} aria-label={`${label} overview`} className="border-t border-gray-100 pt-5">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-display text-base font-semibold text-ink-900">{label}</h2>
         <Link href={conn.state === 'none' || conn.state === 'reconnect' ? MANAGE_HREF[platform] : `/ads/campaigns?platform=${platform}`} className="text-xs font-medium text-primary-600 hover:underline">
@@ -46,7 +46,7 @@ export default function AdsOverviewPage() {
 
   return (
     <AdsPage title="Ads" intro="Your Meta and Google advertising in one place." platform="meta">
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
         <PlatformCard platform="meta" label="Meta" conn={conn.meta} state={metaAccounts} tiles={platformTiles('meta', { summary: metaDash.data?.summary, currency: accountCurrency(metaList) })} />
         <PlatformCard platform="google" label="Google" conn={conn.google} state={googleAccounts} tiles={platformTiles('google', { campaigns: googleCampaigns.data?.campaigns, currency: accountCurrency(googleList) })} />
       </div>

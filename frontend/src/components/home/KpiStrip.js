@@ -4,7 +4,7 @@ import { useGetContentDnaQuery } from '../../store/api/contentDnaApi';
 import { kpiTiles } from '../../utils/home';
 import { Skeleton } from './Section';
 
-// Four numbers, not twenty. One bordered strip with dividers instead of four cards; each number opens the page that explains it.
+// Four numbers, not twenty. One strip with hairline dividers instead of four cards; each number opens the page that explains it.
 export default function KpiStrip({ organizationId }) {
   const skip = { skip: !organizationId };
   const dash = useGetMarketingDashboardQuery({ organizationId, days: 30 }, skip);
@@ -14,7 +14,7 @@ export default function KpiStrip({ organizationId }) {
   const tiles = kpiTiles(dash.data?.dashboard, dna.data);
   return (
     <section aria-label="Marketing overview">
-      <div className="grid grid-cols-2 divide-x divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-100 bg-white lg:grid-cols-4 lg:divide-y-0">
+      <div className="grid grid-cols-2 divide-x divide-y divide-gray-100 border-y border-gray-100 lg:grid-cols-4 lg:divide-y-0">
         {tiles.map((t) => (
           <Link key={t.key} href={t.href} className="block p-4 transition hover:bg-gray-50">
             <p className="text-xs font-medium uppercase tracking-wide text-gray-400">{t.label}</p>

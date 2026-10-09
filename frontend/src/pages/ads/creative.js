@@ -78,7 +78,7 @@ export default function AdsCreativePage() {
         </div>
 
         {items.length > 0 && (
-          <div id="create-more" className="mt-6 rounded-2xl bg-white p-5 shadow-sm">
+          <div id="create-more" className="mt-6 border-t border-gray-200 pt-5">
             <h2 className="font-display text-base font-semibold text-ink-900">Create more like this</h2>
             <p className="mt-1 text-sm text-gray-500">Start a {label} campaign built on what already works for you.</p>
             <div className="mt-3 flex flex-wrap items-center gap-4">
@@ -112,12 +112,12 @@ export default function AdsCreativePage() {
 
         <div className="mt-8">
           <Section id="creative-tools" title="More detail" state={{ isLoading: home.isLoading, isError: false }} lines={2}>
-            <ul className="grid gap-3 sm:grid-cols-2">
+            <ul className="grid gap-x-10 sm:grid-cols-2">
               {cards.map((c) => (
                 <li key={c.key} data-card={c.key}>
-                  <Link href={c.href} className="block h-full rounded-2xl bg-white p-4 shadow-sm transition hover:shadow">
+                  <Link href={c.href} className="block border-t border-gray-100 py-3 hover:text-primary-700">
                     <p className="text-sm font-semibold text-ink-900">{c.title}</p><p className="mt-1 text-xs text-gray-500">{c.body}</p>
-                    {c.note && <p className="mt-2 inline-block rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">{c.note}</p>}
+                    {c.note && <p className="mt-1 text-xs font-medium text-amber-700">{c.note}</p>}
                   </Link>
                 </li>
               ))}

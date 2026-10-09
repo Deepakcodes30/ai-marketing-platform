@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import AnalyticsPage from '../../components/analytics/AnalyticsPage';
+import Figures from '../../components/common/Figures';
 import Section from '../../components/home/Section';
 import { useGetContentDnaQuery, useGetContentDnaPostsQuery } from '../../store/api/contentDnaApi';
 import { contentSummary } from '../../utils/analytics';
@@ -21,15 +22,13 @@ export default function AnalyticsContentPage() {
           {s.headline && <p id="headline" className="text-sm text-ink-900">{s.headline}</p>}
           {s.statement && <p id="statement" className="mt-2 text-sm text-gray-600">{s.statement}</p>}
           {s.verdicts && s.verdicts.finalPosts > 0 && (
-            <dl id="verdicts" className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[['Posts judged', s.verdicts.finalPosts], ['Better', s.verdicts.better], ['Similar', s.verdicts.similar], ['Worse', s.verdicts.worse]].map(([k, v]) => <div key={k} className="rounded-xl border border-gray-100 bg-white p-4"><dt className="text-xs uppercase tracking-wide text-gray-400">{k}</dt><dd className="mt-1 font-display text-xl font-semibold text-ink-900">{v}</dd></div>)}
-            </dl>
+            <div className="mt-5"><Figures id="verdicts" items={[['Posts judged', s.verdicts.finalPosts], ['Better', s.verdicts.better], ['Similar', s.verdicts.similar], ['Worse', s.verdicts.worse]].map(([k, v]) => ({ key: k, label: k, value: v }))} attr="data-verdict" /></div>
           )}
         </Section>
         <Section id="top-posts" title="Your best posts" state={posts} lines={3} empty={s.top.length === 0 && !posts.isLoading ? 'No measured posts yet.' : undefined}>
-          <ul className="flex flex-col gap-2">
+          <ul className="divide-y divide-gray-100">
             {s.top.map((p) => (
-              <li key={p.id} data-post className="rounded-xl border border-gray-100 bg-white px-4 py-3">
+              <li key={p.id} data-post className="py-3 first:pt-0">
                 <p className="text-sm text-ink-900">{p.text}</p>
                 <p className="mt-0.5 text-xs text-gray-500">{[p.platform, p.date, p.rate, p.saves !== null && p.saves !== undefined && `${p.saves} saves`, p.verdict].filter(Boolean).join(' · ')}</p>
               </li>

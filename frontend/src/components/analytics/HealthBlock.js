@@ -31,7 +31,7 @@ export default function HealthBlock({ organizationId }) {
             <button type="button" id="health-why-toggle" aria-expanded={open} aria-controls="health-why" onClick={() => setOpen((o) => !o)} className="text-sm font-medium text-primary-600 hover:underline">{open ? 'Hide' : 'Why?'}</button>
           </div>
           {open && (
-            <div id="health-why" className="mt-4 flex flex-col gap-5 rounded-2xl bg-white p-4 shadow-sm">
+            <div id="health-why" className="mt-4 flex flex-col gap-5 border-l-2 border-gray-100 pl-4">
               <Group id="health-strengths" title="Strengths" empty="No area is at 70 or more yet." items={w.strengths}>{(s) => <li key={s.key} className="text-sm text-ink-900">{s.text}</li>}</Group>
               <Group id="health-weaknesses" title="Weaknesses" empty="Nothing is holding the score back." items={w.weaknesses}>{(s) => <li key={s.key} className="text-sm text-ink-900">{s.text}</li>}</Group>
               <Group id="health-changes" title="What changed" empty="Nothing to compare with yet. Changes show once there are two scores." items={w.changes}>{(c) => <li key={c.key} className={`text-sm ${c.delta > 0 ? 'text-emerald-700' : c.delta < 0 ? 'text-danger-600' : 'text-ink-900'}`}>{c.text}</li>}</Group>

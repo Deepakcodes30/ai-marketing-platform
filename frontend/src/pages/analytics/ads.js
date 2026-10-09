@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import AnalyticsPage from '../../components/analytics/AnalyticsPage';
+import Figures from '../../components/common/Figures';
 import Section from '../../components/home/Section';
 import { useGetMarketingDashboardQuery } from '../../store/api/marketingDashboardApi';
 import { adsTiles, hasAnyNumber } from '../../utils/analytics';
@@ -9,9 +10,7 @@ function PlatformBlock({ id, label, query, manageHref }) {
   const tiles = adsTiles(query.data && query.data.dashboard);
   return (
     <Section id={id} title={label} link={{ href: manageHref, label: 'Manage' }} state={query} lines={4} empty={query.data && !hasAnyNumber(tiles) ? `No ${label} results yet. Connect an ad account and run a campaign to see them here.` : undefined}>
-      <dl className="grid grid-cols-2 gap-3">
-        {tiles.map((t) => <div key={t.key} data-tile={t.key} className="rounded-xl border border-gray-100 bg-white p-4"><dt className="text-xs uppercase tracking-wide text-gray-400">{t.label}</dt><dd className="mt-1 font-display text-lg font-semibold text-ink-900">{t.value === null ? <span className="text-sm font-normal text-gray-400">Not yet</span> : t.value}</dd></div>)}
-      </dl>
+      <Figures items={tiles} className="grid-cols-2 sm:grid-cols-3" />
     </Section>
   );
 }

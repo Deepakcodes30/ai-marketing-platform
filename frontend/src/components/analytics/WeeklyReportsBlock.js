@@ -17,15 +17,15 @@ export default function WeeklyReportsBlock({ organizationId }) {
   return (
     <Section id="weekly" title="Weekly reports" state={state} lines={4} empty={!r.latest && !state.isLoading ? 'No weekly report yet. One is written automatically each week, or generate one now.' : undefined}>
       {r.latest && (
-        <div id="weekly-latest" className="rounded-2xl bg-white p-4 shadow-sm">
+        <div id="weekly-latest">
           <p className="text-xs font-medium text-gray-400">Latest · {r.latest.period}</p>
           <Parts parts={r.latest.parts} />
         </div>
       )}
       {r.earlier.length > 0 && (
-        <ul id="weekly-earlier" className="mt-3 flex flex-col gap-2">
+        <ul id="weekly-earlier" className="mt-5 divide-y divide-gray-100 border-t border-gray-100">
           {r.earlier.map((e) => (
-            <li key={e.id} data-weekly className="rounded-xl border border-gray-100 bg-white px-4 py-3">
+            <li key={e.id} data-weekly className="py-3">
               <button type="button" aria-expanded={openId === e.id} onClick={() => setOpenId(openId === e.id ? null : e.id)} className="flex w-full items-baseline justify-between gap-3 text-left">
                 <span><span className="block text-xs font-medium text-gray-400">{e.period}</span>{e.headline && <span className="mt-0.5 block text-sm text-ink-900">{e.headline}</span>}</span>
                 <span className="shrink-0 text-xs font-medium text-primary-600">{openId === e.id ? 'Hide' : 'Read'}</span>
