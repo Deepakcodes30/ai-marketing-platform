@@ -1,0 +1,122 @@
+// The Ads workspace as plain functions (no React, no network). It only reshapes data the Meta and Google ad pages already fetch; nothing is invented, and a
+// number that is not known stays null so the page says "not yet" instead of showing zero.
+import { attentionItems } from './home';
+
+export const AD_PLATFORMS = [{ key: 'meta', label: 'Meta' }, { key: 'google', label: 'Google' }];
+export const platformFrom = (value) => { const v = Array.isArray(value) ? value[0] : value; return v === 'google' ? 'google' : 'meta'; };
+export const platformLabel = (key) => (AD_PLATFORMS.find((p) => p.key === key) || AD_PLATFORMS[0]).label;
+export const MANAGE_HREF = { meta: '/meta-ads', google: '/google-ads' };
+// The one way to start a campaign. The Builder asks the platform question itself, so the person never picks between "planner" and "builder" here.
+export const createHref = (platform) => `/campaign-builder?platform=${platformFrom(platform)}`;
+
+const num = (v) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+export const money = (value, currency) => {
+  const n = num(value); if (n === null) return null;
+  try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency || 'USD', maximumFractionDigits: n >= 100 ? 0 : 2 }).format(n); } catch (e) { return String(Math.round(n * 100) / 100); }
+};
+const count = (v) => { const n = num(v); return n === null ? null : new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(n); };
+
+// ------------------------------------------------------------------ connection
+// accounts: [{ status }] or null when not loaded. A revoked account is a problem; no accounts is just "not connected".
+export const connection = (accounts) => {
+  if (!Array.isArray(accounts)) return { state: 'unknown', connected: 0 };
+  const connected = accounts.filter((a) => a && a.status === 'connected').length;
+  const revoked = accounts.filter((a) => a && a.status === 'revoked').length;
+  if (revoked > 0 && connected === 0) return { state: 'reconnect', connected, revoked };
+  if (connected > 0) return { state: revoked > 0 ? 'partial' : 'connected', connected, revoked };
+  return { state: 'none', connected: 0, revoked };
+};
+export const connectionText = (c, label) => ({
+  connected: `${label} connected`, partial: `${label} connected - one account lost access`, reconnect: `${label} lost access - reconnect it`, none: `${label} is not connected`, unknown: '',
+}[c.state]);
+
+export const accountCurrency = (accounts) => { const a = (Array.isArray(accounts) ? accounts : []).find((x) => x && (x.currencyCode || x.currency)); return a ? (a.currencyCode || a.currency) : null; };
+
+// ------------------------------------------------------------------ campaigns
+const ACTIVE = /^(active|enabled|running)$/i;
+export const isActive = (status) => ACTIVE.test(String(status || ''));
+
+// One row shape for both platforms. `spend` is the last-30-days figure when the platform page already has it.
+export const campaignRows = (platform, campaigns) => (Array.isArray(campaigns) ? campaigns : []).filter(Boolean).map((c) => {
+  const insight = Array.isArray(c.insights) ? c.insights[0] : null;
+  const currency = c.adAccount && (c.adAccount.currencyCode || c.adAccount.currency);
+  return {
+    id: c.id,
+    name: c.name || c.metaCampaignId || c.googleCampaignId || `Campaign ${c.id}`,
+    status: String(c.status || 'unknown'),
+    detail: platform === 'google' ? (c.advertisingChannelType || '') : (c.objective || ''),
+    budget: money(c.dailyBudget, currency),
+    spend: insight ? money(insight.spend, currency) : null,
+    conversions: insight ? count(insight.conversions) : null,
+    active: isActive(c.status),
+  };
+}).sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
+
+export const campaignSummary = (rows) => {
+  const active = rows.filter((r) => r.active).length;
+  if (rows.length === 0) return 'No campaigns yet.';
+  return `${rows.length} ${rows.length === 1 ? 'campaign' : 'campaigns'}, ${active} running.`;
+};
+
+// ------------------------------------------------------------------ numbers
+// Meta: the dashboard summary the Meta page already shows. Google: totals of the 30-day insight on each campaign (Google has no separate summary).
+export const googleTotals = (campaigns) => {
+  let spend = 0; let clicks = 0; let conversions = 0; let withData = 0; let currency = null;
+  for (const c of Array.isArray(campaigns) ? campaigns : []) {
+    const i = Array.isArray(c && c.insights) ? c.insights[0] : null; if (!i) continue;
+    withData += 1; spend += num(i.spend) || 0; clicks += num(i.clicks) || 0; conversions += num(i.conversions) || 0;
+    currency = currency || (c.adAccount && (c.adAccount.currencyCode || c.adAccount.currency)) || null;
+  }
+  return withData === 0 ? null : { spend, clicks, conversions, currency, campaignsWithData: withData };
+};
+
+// Tiles for one platform; null when there is nothing measured yet.
+export const platformTiles = (platform, { summary, campaigns, currency }) => {
+  if (platform === 'meta') {
+    const s = summary; if (!s || !(s.campaignsWithData > 0)) return null;
+    return [
+      { key: 'spend', label: 'Spend', value: money(s.spend, currency) },
+      { key: 'revenue', label: 'Revenue', value: money(s.revenue, currency) },
+      { key: 'roas', label: 'ROAS', value: num(s.roas) !== null ? `${num(s.roas).toFixed(2)}x` : null },
+      { key: 'conversions', label: 'Conversions', value: count(s.conversions) },
+    ];
+  }
+  const g = googleTotals(campaigns); if (!g) return null;
+  return [
+    { key: 'spend', label: 'Spend', value: money(g.spend, g.currency || currency) },
+    { key: 'clicks', label: 'Clicks', value: count(g.clicks) },
+    { key: 'conversions', label: 'Conversions', value: count(g.conversions) },
+  ];
+};
+
+// ------------------------------------------------------------------ needs attention (ads only)
+const ADS_KEYS = ['draftCampaignCount', 'googleDraftCampaignCount', 'pendingOptimizationCount', 'activeAnomalyCount', 'unanalyzedAdCount', 'unanalyzedGoogleAdCount', 'readyForDnaReport', 'readyForGoogleAdDnaReport'];
+export const adsAttention = (attn, connections = {}) => {
+  const only = {}; for (const k of ADS_KEYS) if (attn && attn[k]) only[k] = attn[k];
+  const problems = [];
+  if (connections.meta && connections.meta.state === 'reconnect') problems.push({ key: 'meta-reconnect', kind: 'flag', label: 'Meta lost access to your ad account', href: '/meta-ads', cta: 'Reconnect' });
+  if (connections.google && connections.google.state === 'reconnect') problems.push({ key: 'google-reconnect', kind: 'flag', label: 'Google Ads lost access to your ad account', href: '/google-ads', cta: 'Reconnect' });
+  return [...problems, ...attentionItems(only, {})];
+};
+
+// ------------------------------------------------------------------ creative
+// The tools for one platform, each with a line saying whether there is something to do. Counts come from the same needs-attention data Home uses.
+export const creativeCards = (platform, attn = {}) => {
+  const a = attn || {};
+  if (platform === 'google') {
+    return [
+      { key: 'google-copy', title: 'Ad copy intelligence', href: '/google-creative-intelligence', body: 'What your Google ad headlines and descriptions are doing, and what to write next.',
+        note: a.unanalyzedGoogleAdCount ? `${a.unanalyzedGoogleAdCount} ${a.unanalyzedGoogleAdCount === 1 ? 'ad is' : 'ads are'} ready to analyze` : (a.readyForGoogleAdDnaReport ? 'Enough data for a DNA report' : null) },
+    ];
+  }
+  return [
+    { key: 'meta-intel', title: 'Creative intelligence', href: '/creative-intelligence', body: 'Which of your Meta ads work, and why.', note: a.unanalyzedAdCount ? `${a.unanalyzedAdCount} ${a.unanalyzedAdCount === 1 ? 'ad is' : 'ads are'} ready to analyze` : null },
+    { key: 'meta-dna', title: 'Creative DNA', href: '/creative-dna', body: 'The patterns behind your best-performing ads.', note: a.readyForDnaReport ? 'Enough data for a report' : null },
+    { key: 'meta-copy', title: 'Ad copy', href: '/ad-copy', body: 'Write ad copy for a campaign.', note: null },
+  ];
+};
+
+// ------------------------------------------------------------------ insights
+export const anomaliesFor = (platform, anomalies) => (Array.isArray(anomalies) ? anomalies : []).filter((x) => x && (platform === 'google' ? x.platform === 'google' : x.platform !== 'google'));
+export const SEVERITY_RANK = { high: 0, critical: 0, medium: 1, warning: 1, low: 2, info: 2 };
+export const topAnomalies = (list, n = 3) => list.slice().sort((x, y) => (SEVERITY_RANK[x.severity] ?? 3) - (SEVERITY_RANK[y.severity] ?? 3)).slice(0, n);

@@ -15,7 +15,7 @@ SIDEBAR = ['Home', 'Content', 'Ads', 'Inbox', 'Analytics', 'Settings']
 ROUTES = {
   '/dashboard': 'Home', '/cmo': 'Home', '/brand-setup': 'Home', '/marketing-goals': 'Home', '/marketing-goals/5': 'Home', '/marketing-strategy': 'Home', '/marketing-audit': 'Home',
   '/content': 'Content', '/content/drafts': 'Content', '/content/scheduled': 'Content', '/content/published': 'Content', '/content/create': 'Content', '/content/strategy': 'Content', '/content-calendar': 'Content', '/content-batches': 'Content', '/scheduler': 'Content', '/past-posts': 'Content', '/creatives': 'Content', '/hooks': 'Content', '/captions': 'Content', '/scripts': 'Content', '/carousels': 'Content', '/videos': 'Content',
-  '/meta-ads': 'Ads', '/google-ads': 'Ads', '/campaign-planner': 'Ads', '/campaign-builder': 'Ads', '/campaign-builder?platform=google': 'Ads', '/optimization': 'Ads', '/ad-copy': 'Ads', '/creative-intelligence': 'Ads', '/creative-dna': 'Ads', '/google-creative-intelligence': 'Ads', '/google-intelligence': 'Ads',
+  '/ads': 'Ads', '/ads/campaigns': 'Ads', '/ads/creative': 'Ads', '/ads/insights': 'Ads', '/meta-ads': 'Ads', '/google-ads': 'Ads', '/campaign-planner': 'Ads', '/campaign-builder': 'Ads', '/campaign-builder?platform=google': 'Ads', '/optimization': 'Ads', '/ad-copy': 'Ads', '/creative-intelligence': 'Ads', '/creative-dna': 'Ads', '/google-creative-intelligence': 'Ads', '/google-intelligence': 'Ads',
   '/inbox': 'Inbox',
   '/marketing-dashboard': 'Analytics', '/weekly-reports': 'Analytics', '/health-score': 'Analytics', '/experiments': 'Analytics', '/learning': 'Analytics', '/content-dna': 'Analytics',
   '/settings': 'Settings', '/brand': 'Settings', '/products': 'Settings', '/products/new': 'Settings', '/products/3/edit': 'Settings', '/social-accounts': 'Settings', '/profile': 'Settings', '/brand-voice': 'Content', '/business-brain': 'Settings',
@@ -116,8 +116,8 @@ with sync_playwright() as p:
     page.go_back(); page.wait_for_url('**/content-calendar'); check(active_row(page, 'aside') == 'Content', 'back works and keeps the highlight')
     page.go_forward(); page.wait_for_url('**/hooks'); check(active_row(page, 'aside') == 'Content', 'forward works')
     page.reload(); page.wait_for_selector('aside nav[aria-label="Main"]'); check(page.url.endswith('/hooks') and active_row(page, 'aside') == 'Content', 'refresh keeps the page and the highlight')
-    page.click('aside nav[aria-label="Main"] a:has-text("Ads")'); page.wait_for_url('**/meta-ads'); page.wait_for_selector('aside nav a[aria-current="page"]:has-text("Ads")'); check(active_row(page, 'aside') == 'Ads', 'Ads row opens Meta Campaigns and highlights')
-    page.click('main nav[aria-label="Ads pages"] a:has-text("Google Campaigns")'); page.wait_for_url('**/google-ads')
+    page.click('aside nav[aria-label="Main"] a:has-text("Ads")'); page.wait_for_url('**/ads'); page.wait_for_selector('aside nav a[aria-current="page"]:has-text("Ads")'); check(active_row(page, 'aside') == 'Ads', 'Ads row opens the Ads overview and highlights')
+    page.click('main nav[aria-label="Ads pages"] button:has-text("More")'); page.click('[role=menu] a:has-text("Google Campaigns")'); page.wait_for_url('**/google-ads')
     page.click('aside nav[aria-label="Main"] a:has-text("Analytics")'); page.wait_for_url('**/marketing-dashboard')
     check('Experiments' in page.inner_text('main nav[aria-label="Analytics pages"]'), 'Experiments are under Analytics')
     check(page.locator('main nav[aria-label="Ads pages"]').count() == 0 and 'Experiments' not in sidebar_labels(page), 'Experiments are not a top-level item and not under Ads')
@@ -166,7 +166,7 @@ with sync_playwright() as p:
     check(page.evaluate('document.activeElement.getAttribute("aria-label")') == 'Open navigation', 'focus returns to the menu button')
     page.click('header button[aria-label="Open navigation"]'); page.mouse.click(380, 400); page.wait_for_timeout(150); check(page.locator('[role=dialog]').count() == 0, 'tapping the backdrop closes it')
     page.click('header button[aria-label="Open navigation"]'); page.click('[role=dialog] button[aria-label="Close navigation"]'); check(page.locator('[role=dialog]').count() == 0, 'the close button closes it')
-    page.click('header button[aria-label="Open navigation"]'); page.click('[role=dialog] nav a:has-text("Ads")'); page.wait_for_url('**/meta-ads'); page.wait_for_timeout(150)
+    page.click('header button[aria-label="Open navigation"]'); page.click('[role=dialog] nav a:has-text("Ads")'); page.wait_for_url('**/ads'); page.wait_for_timeout(150)
     check(page.locator('[role=dialog]').count() == 0, 'choosing a row navigates and closes the drawer'); check(page.evaluate('document.body.style.overflow') != 'hidden', 'scroll unlocked after navigating')
     page.click('header button[aria-label="Open navigation"]'); page.go_back(); page.wait_for_url('**/content-calendar'); page.wait_for_timeout(150)
     check(page.locator('[role=dialog]').count() == 0, 'browser back closes an open drawer')
