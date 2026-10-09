@@ -72,6 +72,7 @@ db.OptimizationSetting = require('./optimizationSetting.model')(sequelize, DataT
 db.OptimizationAction = require('./optimizationAction.model')(sequelize, DataTypes);
 db.WeeklyReport = require('./weeklyReport.model')(sequelize, DataTypes);
 db.MarketingHealthScore = require('./marketingHealthScore.model')(sequelize, DataTypes);
+db.UsageEvent = require('./usageEvent.model')(sequelize, DataTypes);
 db.GoogleAdAccount = require('./googleAdAccount.model')(sequelize, DataTypes);
 db.GoogleCampaign = require('./googleCampaign.model')(sequelize, DataTypes);
 db.GoogleAdGroup = require('./googleAdGroup.model')(sequelize, DataTypes);

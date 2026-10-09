@@ -112,6 +112,7 @@ export const NAV_SECTIONS = [
       { href: '/competitors', label: 'Competitors', more: true },
       { href: '/customer-language', label: 'Customer Language', more: true },
       { href: '/workspace', label: 'Your businesses', more: true },
+      { href: '/settings/usage', label: 'Page usage', more: true },
     ],
   },
 ];

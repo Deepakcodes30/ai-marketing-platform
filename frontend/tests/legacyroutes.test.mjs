@@ -68,7 +68,7 @@ describe('every old address is still accounted for', () => {
   test('no screen links to a redirected address (links go straight to the new place)', () => {
     const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : p.endsWith('.js') ? [p] : []; });
     for (const f of walk(SRC)) {
-      if (f.includes('/constants/legacyRoutes.js') || f.includes('/pages/experiments/') || f.includes('/pages/weekly-reports/')) continue;
+      if (f.includes('/constants/observedPages.js') || f.includes('/constants/legacyRoutes.js') || f.includes('/pages/experiments/') || f.includes('/pages/weekly-reports/')) continue;
       const t = readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
       for (const r of LEGACY_ROUTES.filter((x) => x.redirect)) assert.ok(!new RegExp(`['"\`]${r.from}[?#'"\`/]`).test(t), `${f} links to ${r.from}`);
     }

@@ -2,6 +2,7 @@ import { configureStore } from '@reduxjs/toolkit';
 import authReducer from './slices/authSlice';
 import workspaceReducer from './slices/workspaceSlice';
 import { baseApi } from './api/baseApi';
+import { usageMiddleware } from './usageMiddleware';
 
 export const store = configureStore({
   reducer: {
@@ -9,5 +10,5 @@ export const store = configureStore({
     workspace: workspaceReducer,
     [baseApi.reducerPath]: baseApi.reducer,
   },
-  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(baseApi.middleware),
+  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(baseApi.middleware, usageMiddleware),
 });
