@@ -169,7 +169,8 @@ describe('the Home page itself', () => {
     assert.match(page, /greeting\(new Date\(\)\.getHours\(\), user\?\.name\)/); assert.match(page, /Here's what/); assert.match(page, /<PageHeader /);
   });
   test('every block takes the organization, and queries are skipped until there is one (workspace isolation)', () => {
-    for (const [f, src] of Object.entries(comps)) { if (f === 'Section.js') continue; assert.match(src, /organizationId/, f); assert.ok(/skip/.test(src), `${f} skips its queries without an organization`); }
+    for (const [f, src] of Object.entries(comps)) { if (f === 'Section.js') continue; assert.match(src, /organizationId/, f); assert.ok(/skip/.test(src) || /useNeedsAttention\(organizationId\)/.test(src), `${f} skips its queries without an organization`); }
+    assert.match(read('hooks/useNeedsAttention.js'), /skip: !organizationId/);
   });
   test('the detailed pages are still linked from the block that summarises them', () => {
     assert.match(comps['Recommendations.js'], /href: '\/cmo'/); assert.match(comps['Health.js'], /\/analytics#health/); assert.match(comps['Report.js'], /\/analytics\/reports/); assert.match(comps['AuditFindings.js'], /\/marketing-audit/); assert.match(comps['Learned.js'], /\/insights/); assert.match(comps['Learned.js'], /\/content-dna/);

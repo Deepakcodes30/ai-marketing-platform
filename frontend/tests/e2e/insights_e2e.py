@@ -55,7 +55,7 @@ with sync_playwright() as p:
 
     print('empty, failures, home, org switch, old pages, mobile')
     ctx, calls = new(b, EMPTY); page = ctx.new_page(); page.goto(BASE + '/insights'); page.wait_for_selector('#learned:has-text("Nothing learned yet")')
-    check(page.locator('[data-insight]').count() == 0 and page.locator('#ideas').count() == 0, 'nothing is made up'); check('Nothing to judge yet' in text(page, '#working'), 'honest is-it-working'); ctx.close()
+    check(page.locator('[data-insight]').count() == 0 and page.locator('#ideas').count() == 0, 'nothing is made up'); page.wait_for_selector('#working:has-text("Nothing to judge yet")', timeout=8000); check('Nothing to judge yet' in text(page, '#working'), 'honest is-it-working'); ctx.close()
     ctx, calls = new(b, RICH, fail=('content-dna',)); page = ctx.new_page(); page.goto(BASE + '/insights'); page.wait_for_selector('[data-insight]')
     check(page.locator('[data-insight^="ads:"]').count() == 2 and page.locator('[data-insight^="content:"]').count() == 0, 'if Content DNA fails the ads insights still show'); ctx.close()
     ctx, calls = new(b, RICH, fail=('learning/ledger', 'content-dna')); page = ctx.new_page(); page.goto(BASE + '/insights'); page.wait_for_selector('#learned:has-text("could not be loaded")'); check(page.locator('#learned button:has-text("Try again")').count() == 1, 'both failing: error with Try again'); ctx.close()

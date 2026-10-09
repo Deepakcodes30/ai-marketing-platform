@@ -10,6 +10,7 @@ import { PRIMARY_SECTION_KEYS, FOOTER_SECTION_KEYS, sectionsByKeys, sectionForPa
 import WorkspaceSwitcher from './WorkspaceSwitcher';
 import SectionNav from './SectionNav';
 import CreateMenu from './CreateMenu';
+import AttentionBell from './AttentionBell';
 import { showQuickCreate } from '../../utils/quickCreate';
 
 // One sidebar, seven rows: the five places the person works in, a divider, then Settings. Everything else is a page inside one of them (SectionNav), so no page
@@ -116,7 +117,7 @@ export default function AppLayout({ children, user }) {
       {/* desktop: the persistent sidebar */}
       <aside className="hidden h-full w-56 shrink-0 flex-col border-r border-gray-200 bg-white md:flex">
         <div className="shrink-0 border-b border-gray-100 p-4">
-          <Brand />
+          <div className="flex items-center justify-between gap-2"><Brand /><AttentionBell organizationId={activeOrganizationId} className="shrink-0" /></div>
           <WorkspaceSwitcher />
           {quickCreate && <CreateMenu className="mt-3" />}
         </div>
@@ -140,7 +141,10 @@ export default function AppLayout({ children, user }) {
             {urgentInboxCount > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-danger-500" />}
           </button>
           <Brand />
-          {quickCreate && <CreateMenu compact className="ml-auto" />}
+          <div className="ml-auto flex items-center gap-1">
+            <AttentionBell organizationId={activeOrganizationId} />
+            {quickCreate && <CreateMenu compact />}
+          </div>
         </header>
 
         <main className="min-h-0 flex-1 overflow-y-auto">
