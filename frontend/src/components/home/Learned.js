@@ -14,7 +14,7 @@ export default function Learned({ organizationId }) {
   const { headline, items } = learned(ledger.data, dna.data);
   const state = { isLoading: ledger.isLoading && dna.isLoading, isError: ledger.isError && dna.isError, refetch: () => { ledger.refetch(); dna.refetch(); } };
   return (
-    <Section id="learned" title="What the AI has learned" link={{ href: '/learning', label: 'See the evidence' }} state={state} lines={3}
+    <Section id="learned" title="What the AI has learned" link={{ href: '/insights', label: 'See all insights' }} state={state} lines={3}
       empty={!headline && items.length === 0 ? 'Nothing learned yet. Learnings appear once your posts and campaigns have enough real results behind them.' : null}>
       {headline && <p className="mb-3 text-sm text-ink-900">{headline}</p>}
       <ul className="divide-y divide-gray-100">

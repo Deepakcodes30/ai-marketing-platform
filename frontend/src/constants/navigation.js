@@ -82,6 +82,7 @@ export const NAV_SECTIONS = [
     href: '/marketing-dashboard',
     items: [
       { href: '/marketing-dashboard', label: 'Marketing Dashboard' },
+      { href: '/insights', label: 'AI Insights' },
       { href: '/weekly-reports', label: 'AI Weekly Report' },
       { href: '/health-score', label: 'Marketing Health Score' },
       { href: '/experiments', label: 'Experiments' },
