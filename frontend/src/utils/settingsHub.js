@@ -1,0 +1,49 @@
+// The Settings areas that are not Brand & Business, as plain functions of data the app already has. Settings holds configuration, not marketing work: every row says
+// what is set and opens the page where it is changed. Nothing is invented - team invites, permissions, usage, credits, invoices and notification preferences do not
+// exist in the product yet, so nothing here pretends they do.
+import { connection, connectionText } from './ads';
+
+const PLATFORM_NAMES = { facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn', twitter: 'X', x: 'X', tiktok: 'TikTok', youtube: 'YouTube' };
+const pname = (p) => PLATFORM_NAMES[String(p || '').toLowerCase()] || (p ? String(p).charAt(0).toUpperCase() + String(p).slice(1) : 'Social account');
+
+const adRow = (key, label, list, href) => {
+  const c = connection(list);
+  return { key, label, group: 'ads', state: c.state, detail: c.state === 'unknown' ? '' : connectionText(c, label), href, action: c.state === 'none' ? 'Connect' : c.state === 'reconnect' || c.state === 'partial' ? 'Reconnect' : 'Manage' };
+};
+// A paused social account was paused on purpose, so it is "paused", not a problem.
+const socialState = (a) => (a.status === 'connected' ? 'connected' : a.status === 'paused' ? 'paused' : 'reconnect');
+
+// Connected Accounts: Meta ads, Google ads, and each social account, with a way to connect, reconnect or manage it on the page that already does that.
+export const accountsOverview = ({ social, meta, google }) => {
+  const soc = Array.isArray(social) ? social.filter(Boolean) : null;
+  const rows = [
+    { ...adRow('meta', 'Meta ads', meta, '/meta-ads'), manageIn: 'Ads' },
+    { ...adRow('google', 'Google ads', google, '/google-ads'), manageIn: 'Ads' },
+  ];
+  if (soc === null) rows.push({ key: 'social', label: 'Social accounts', group: 'social', state: 'unknown', detail: '', href: '/social-accounts', action: 'Manage' });
+  else if (soc.length === 0) rows.push({ key: 'social', label: 'Social accounts', group: 'social', state: 'none', detail: 'No social account is connected', href: '/social-accounts', action: 'Connect' });
+  else for (const a of soc) rows.push({ key: `social:${a.id || a.platform}`, label: pname(a.platform), group: 'social', state: socialState(a), detail: `${a.accountName || 'Account'}${a.status === 'paused' ? ' - paused' : a.status !== 'connected' ? ' - needs reconnecting' : ''}`, href: '/social-accounts', action: socialState(a) === 'reconnect' ? 'Reconnect' : 'Manage' });
+  return rows;
+};
+export const needsReconnect = (rows) => rows.filter((r) => r.state === 'reconnect' || r.state === 'partial').length;
+
+// Workspace: the business, who the person is in it, and the plan. `plan` is undefined while unknown, null when the organization has none.
+export const workspaceOverview = (org, plan) => {
+  if (!org) return null;
+  return {
+    name: org.name || '', industry: org.industry || null, country: org.country || null,
+    role: org.role ? String(org.role).charAt(0).toUpperCase() + String(org.role).slice(1) : null,
+    plan: plan === undefined ? undefined : plan === null ? { name: null, detail: 'No plan limits are set, so every feature is available.' } : { name: plan.name || 'Plan', detail: plan.description || null, features: Array.isArray(plan.features) ? plan.features.map((f) => f.name || f.key).filter(Boolean) : [] },
+  };
+};
+
+// Preferences: how much the AI may do on its own for each kind of ad optimization (the existing approval levels), summed up in one line per level.
+const LEVELS = [['manual', 'Manual'], ['ai_recommends', 'AI recommends'], ['ai_executes', 'AI executes']];
+export const autonomySummary = (settings) => {
+  if (!Array.isArray(settings)) return null;
+  const rows = settings.filter((s) => s && s.actionType);
+  if (rows.length === 0) return { total: 0, levels: [], line: 'No automated actions are set up yet.' };
+  const levels = LEVELS.map(([value, label]) => ({ value, label, count: rows.filter((s) => (s.approvalLevel || 'manual') === value).length })).filter((l) => l.count > 0);
+  const line = levels.length === 1 && levels[0].value === 'manual' ? 'Everything is manual: you approve every action yourself.' : levels.map((l) => `${l.count} ${l.label}`).join(' · ');
+  return { total: rows.length, levels, line };
+};

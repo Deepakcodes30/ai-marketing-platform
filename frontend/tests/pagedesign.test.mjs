@@ -8,7 +8,7 @@ const read = (p) => readFileSync(join(SRC, p), 'utf8');
 const H1 = /<h1 className="font-display text-2xl font-bold text-ink-900"/;
 
 // Every primary workspace page, by the file that draws its header.
-const HEADERED = ['pages/dashboard.js', 'pages/content/index.js', 'pages/content/strategy.js', 'pages/content/create.js', 'components/content/ContentTab.js', 'components/ads/AdsPage.js', 'components/analytics/AnalyticsPage.js', 'pages/insights.js', 'pages/inbox/index.js', 'pages/brand/index.js', 'pages/settings.js'];
+const HEADERED = ['pages/dashboard.js', 'pages/content/index.js', 'pages/content/strategy.js', 'pages/content/create.js', 'components/content/ContentTab.js', 'components/ads/AdsPage.js', 'components/analytics/AnalyticsPage.js', 'pages/insights.js', 'pages/inbox/index.js', 'pages/brand/index.js', 'pages/settings.js', 'components/settings/SettingsPage.js'];
 
 describe('one page header', () => {
   test('every primary workspace draws its header with PageHeader, not its own h1', () => {

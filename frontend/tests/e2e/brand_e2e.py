@@ -41,7 +41,7 @@ with sync_playwright() as p:
     check(row(page, 'voice').locator('a').inner_text().strip().endswith('Set') and row(page, 'competitors').locator('a').inner_text().strip().endswith('Add'), 'empty rows offer a first step')
     check(page.locator('aside nav a[aria-current="page"]').inner_text().strip().endswith('Settings'), 'sidebar highlights Settings')
     check(page.locator('main nav[aria-label="Settings pages"] a[aria-current="page"]').inner_text() == 'Brand & Business', 'its tab is current')
-    check([a.inner_text() for a in page.locator('main nav[aria-label="Settings pages"] a').all()] == ['Brand & Business', 'Brand profile', 'Products', 'Connected Accounts', 'Profile'], 'Settings tabs')
+    check([a.inner_text() for a in page.locator('main nav[aria-label="Settings pages"] a').all()] == ['Brand & Business', 'Connected accounts', 'Workspace', 'Preferences', 'Profile'], 'Settings tabs')
     check(not any(m not in ('GET', 'OPTIONS') and ('/organizations/' in pth or 'brand-profile' in pth) for m, pth in calls), 'the page only reads')
     check(noscroll(page), 'no horizontal scroll'); page.screenshot(path='/tmp/claude-0/brand_desktop.png', full_page=True)
     page.click('[data-row="personas"] a'); page.wait_for_url('**/personas'); page.wait_for_selector('main nav[aria-label="Settings pages"] a[aria-current="page"]:text-is("Personas")', timeout=10000); check(True, 'a row opens the existing editor, still inside Settings')
@@ -51,7 +51,7 @@ with sync_playwright() as p:
     ctx, calls = new(b, RICH); page = ctx.new_page(); page.goto(BASE + '/dashboard'); page.wait_for_selector('aside nav[aria-label="Main"]')
     page.click('aside nav[aria-label="Main"] a:has-text("Settings")'); page.wait_for_url('**/settings'); page.wait_for_selector('#progress'); check(True, 'the Settings row opens Brand & Business')
     check(len(page.locator('aside nav[aria-label="Main"] a').all()) == 6, 'sidebar still six rows')
-    page.click('main nav[aria-label="Settings pages"] a:has-text("Brand profile")'); page.wait_for_url('**/brand'); check(True, 'Brand profile tab still opens /brand')
+    page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); page.click('[role=menu] a[href="/brand"]'); page.wait_for_url('**/brand'); check(True, 'Brand profile (under More) still opens /brand')
     page.goto(BASE + '/settings'); page.wait_for_selector('main nav[aria-label="Settings pages"]'); page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); more = page.locator('[role=menu] a').all_inner_texts()
     check(all(x in more for x in ['Business Brain', 'Personas', 'Competitors', 'Customer Language']), f'Business Brain, Personas, Competitors, Customer Language are under More: {more}'); ctx.close()
 

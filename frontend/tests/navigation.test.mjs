@@ -12,7 +12,7 @@ const walk = (dir) => readdirSync(dir).flatMap((f) => { const p = join(dir, f); 
 const routeOf = (file) => { const r = `/${relative(PAGES, file).replace(/\\/g, '/').replace(/\.js$/, '').replace(/\/index$/, '').replace(/^index$/, '')}`; return r === '/' ? '/' : r.replace(/\/$/, ''); };
 const files = walk(PAGES).filter((f) => !f.endsWith('_app.js'));
 const routes = files.map(routeOf);
-const usesShell = (f) => /AppLayout|ContentTab|AdsPage|AnalyticsPage/.test(readFileSync(f, 'utf8'));
+const usesShell = (f) => /AppLayout|ContentTab|AdsPage|AnalyticsPage|SettingsPage/.test(readFileSync(f, 'utf8'));
 
 // The sidebar before Step 2: all 34 links (+ Profile). Every one must still be reachable.
 const OLD_SIDEBAR = ['/dashboard', '/cmo', '/brand-setup', '/content-calendar', '/social-accounts', '/past-posts', '/content-dna', '/scheduler', '/inbox', '/meta-ads', '/google-ads', '/google-creative-intelligence', '/google-intelligence', '/learning', '/campaign-planner', '/campaign-builder', '/creative-intelligence', '/creative-dna', '/experiments', '/optimization', '/marketing-dashboard', '/weekly-reports', '/health-score', '/hooks', '/captions', '/scripts', '/ad-copy', '/creatives', '/carousels', '/videos', '/products', '/business-brain', '/marketing-audit', '/profile'];
@@ -64,7 +64,7 @@ describe('no route is lost, none is duplicated, no link is dead', () => {
   });
   test('labels are unchanged from the old sidebar where a page had one', () => {
     const label = (h) => NAV_SECTIONS.flatMap((s) => s.items).find((i) => i.href === h).label;
-    assert.equal(label('/content-calendar'), 'Calendar'); assert.equal(label('/optimization'), 'Automated Optimization'); assert.equal(label('/learning'), 'Learning Loop'); assert.equal(label('/social-accounts'), 'Connected Accounts');
+    assert.equal(label('/content-calendar'), 'Calendar'); assert.equal(label('/optimization'), 'Automated Optimization'); assert.equal(label('/learning'), 'Learning Loop'); assert.equal(label('/social-accounts'), 'Social accounts');
   });
 });
 
@@ -89,7 +89,7 @@ describe('highlighting: nested pages belong to their section', () => {
     for (const p of ['/nope', '/', '', undefined, null, '/login', '/dashboardx']) assert.equal(sectionForPath(p), null, String(p));
   });
   test('the section of each old page is the one the audit planned', () => {
-    const expect = { home: ['/dashboard', '/cmo', '/brand-setup', '/marketing-audit'], content: ['/content/strategy', '/content-strategy', '/content-pillars', '/brand-voice', '/content', '/content/drafts', '/content/scheduled', '/content/published', '/content/create', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/ads', '/ads/campaigns', '/ads/creative', '/ads/insights', '/ads/experiments', '/experiments', '/ads/create', '/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/analytics', '/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics/reports', '/marketing-dashboard', '/insights', '/weekly-reports', '/health-score', '/learning', '/content-dna'], settings: ['/settings', '/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
+    const expect = { home: ['/dashboard', '/cmo', '/brand-setup', '/marketing-audit'], content: ['/content/strategy', '/content-strategy', '/content-pillars', '/brand-voice', '/content', '/content/drafts', '/content/scheduled', '/content/published', '/content/create', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/ads', '/ads/campaigns', '/ads/creative', '/ads/insights', '/ads/experiments', '/experiments', '/ads/create', '/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/analytics', '/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics/reports', '/marketing-dashboard', '/insights', '/weekly-reports', '/health-score', '/learning', '/content-dna'], settings: ['/settings', '/settings/accounts', '/settings/workspace', '/settings/preferences', '/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
     for (const [k, list] of Object.entries(expect)) for (const h of list) assert.equal(sectionForPath(h).key, k, h);
   });
 });

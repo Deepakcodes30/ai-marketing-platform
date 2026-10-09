@@ -77,7 +77,7 @@ describe('navigation', () => {
   test('Settings opens on Brand & Business; it is the first tab and a real page of the section', () => { assert.equal(settings.href, '/settings'); assert.deepEqual(settings.items[0], { href: '/settings', label: 'Brand & Business' }); assert.equal(nav.sectionForPath('/settings').key, 'settings'); });
   test('the rest of Settings is unchanged: Brand Business Brain, Personas, Competitors, Customer Language are still reachable pages', () => {
     for (const h of ['/brand', '/products', '/social-accounts', '/profile', '/business-brain', '/personas', '/competitors', '/customer-language', '/workspace']) assert.ok(settings.items.some((i) => i.href === h), h);
-    assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.label), ['Brand & Business', 'Brand profile', 'Products', 'Connected Accounts', 'Profile']);
+    assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.label), ['Brand & Business', 'Connected accounts', 'Workspace', 'Preferences', 'Profile']);
   });
   test('Business Brain, Personas, Customer Language and Competitors are not tabs or sidebar rows', () => {
     for (const h of ['/business-brain', '/personas', '/customer-language', '/competitors']) assert.equal(settings.items.find((i) => i.href === h).more, true, h);
