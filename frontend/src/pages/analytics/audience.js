@@ -16,7 +16,7 @@ export default function AnalyticsAudiencePage() {
   const dash = useGetMarketingDashboardQuery({ organizationId, days: 30 }, skip);
   const s = audienceSummary({ personas: personas.data && personas.data.personas, dna: dna.data && dna.data.reports, dashboard: dash.data && dash.data.dashboard });
   return (
-    <AnalyticsPage title="Audience" intro="Who you reach and how they respond." actions={<Link href="/personas" className="text-sm font-medium text-primary-600 hover:underline">Manage personas</Link>}>
+    <AnalyticsPage title="Audience" intro="Who you reach and how they respond." secondary={[{ label: 'Manage personas', href: '/personas' }]}>
       <div className="flex flex-col gap-8">
         <Section id="responding" title="Who responds best" state={dna} lines={2} empty={!s.winningAudience && !dna.isLoading ? 'Not enough ad results yet to say which audience responds best.' : undefined}>
           <p id="winning-audience" className="rounded-xl border border-gray-100 bg-white px-4 py-3 text-sm text-ink-900">Your best-performing Meta ads reached: <span className="font-medium">{s.winningAudience}</span></p>

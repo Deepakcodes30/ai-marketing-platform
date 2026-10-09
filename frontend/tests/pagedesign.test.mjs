@@ -1,0 +1,42 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const SRC = join(import.meta.dirname, '..', 'src');
+const read = (p) => readFileSync(join(SRC, p), 'utf8');
+const H1 = /<h1 className="font-display text-2xl font-bold text-ink-900"/;
+
+// Every primary workspace page, by the file that draws its header.
+const HEADERED = ['pages/dashboard.js', 'pages/content/index.js', 'pages/content/strategy.js', 'pages/content/create.js', 'components/content/ContentTab.js', 'components/ads/AdsPage.js', 'components/analytics/AnalyticsPage.js', 'pages/insights.js', 'pages/inbox/index.js', 'pages/brand/index.js', 'pages/settings.js'];
+
+describe('one page header', () => {
+  test('every primary workspace draws its header with PageHeader, not its own h1', () => {
+    for (const f of HEADERED) { const s = read(f); assert.match(s, /<PageHeader /, f); assert.ok(!H1.test(s), `${f} still has its own h1`); }
+  });
+  test('PageHeader has a title, a description, at most one primary action and a More actions menu', () => {
+    const h = read('components/common/PageHeader.js'); assert.match(h, /<h1 /); assert.match(h, /data-page-description/); assert.match(h, /data-primary-action/); assert.match(h, /aria-label="More actions"/); assert.match(h, /role="menu"/); assert.match(h, /Escape/);
+    assert.equal((h.match(/data-primary-action/g) || []).length, 2); // the link form and the button form of the same single action
+  });
+  test('the frames pass the standard props through', () => {
+    assert.match(read('components/ads/AdsPage.js'), /primary=\{hideCreate \? null/); assert.match(read('components/analytics/AnalyticsPage.js'), /secondary=\{secondary\}/);
+  });
+  test('Inbox: one primary action, the rest in the menu; Analytics: All metrics moved into the menu', () => {
+    const i = read('pages/inbox/index.js'); assert.match(i, /primary=\{\{ label: 'Sync now'/); assert.match(i, /secondary=\{\[\{ label: 'Import to Customer Language Intelligence'/);
+    assert.match(read('pages/analytics/index.js'), /secondary=\{\[\{ label: 'All metrics/);
+  });
+  test('the old pages keep working: Weekly Reports, Health Score, Marketing Dashboard are untouched by the header change', () => { for (const p of ['weekly-reports/index.js', 'health-score/index.js', 'marketing-dashboard/index.js']) assert.ok(read(`pages/${p}`).length > 500, p); });
+});
+
+describe('one set of loading, empty and error states', () => {
+  const st = read('components/common/states.js');
+  test('states exist with the same wording everywhere', () => { assert.match(st, /export function Skeleton/); assert.match(st, /export function EmptyState/); assert.match(st, /export function ErrorState/); assert.match(st, /This could not be loaded\./); assert.match(st, /Try again/); });
+  test('Section, Content lists, Experiments, Campaigns and Strategy use them instead of their own markup', () => {
+    assert.match(read('components/home/Section.js'), /ErrorState/); assert.match(read('components/home/Section.js'), /EmptyState/);
+    for (const f of ['components/content/ContentTab.js', 'components/ads/ExperimentsView.js', 'pages/ads/campaigns.js', 'pages/content/strategy.js']) { const s = read(f); assert.match(s, /common\/states/, f); assert.ok(!/animate-pulse/.test(s), `${f} has its own skeleton`); assert.ok(!/This could not be loaded/.test(s), `${f} has its own error text`); }
+  });
+  test('an empty block can say what to do next', () => {
+    assert.match(read('components/home/Section.js'), /emptyAction/); assert.match(st, /data-empty-action/);
+    assert.match(read('components/analytics/HealthBlock.js'), /label: calculating \? 'Calculating…' : 'Calculate now'/); assert.match(read('components/content/ContentTab.js'), /label: 'Create content', href: '\/content\/create'/);
+  });
+});

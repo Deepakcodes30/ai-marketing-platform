@@ -73,7 +73,7 @@ describe('the page', () => {
     for (const q of ['useGetContentStrategiesQuery', 'useGetContentPillarsQuery', 'useGetBrandVoiceQuery']) assert.match(page, new RegExp(q));
     assert.doesNotMatch(page, /Mutation|useState|localStorage/); assert.match(page, /skip: !organizationId/); assert.match(page, /useAuthGuard/); assert.match(page, /useWorkspaceGuard/);
   });
-  test('each failing card is local and offers "Try again"', () => { assert.match(page, /state\.refetch\(\)/); assert.match(page, /This could not be loaded/); });
+  test('each failing card is local and offers "Try again"', () => { assert.match(page, /state\.refetch\(\)/); assert.match(page, /<ErrorState onRetry/); });
   test('the original three pages are untouched (still the editors)', () => {
     assert.match(read('pages/content-strategy/index.js'), /useGenerateContentStrategyMutation/); assert.match(read('pages/brand-voice/index.js'), /useUpsertBrandVoiceMutation/); assert.ok(read('pages/content-pillars/index.js').length > 500);
   });

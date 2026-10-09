@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
+import PageHeader from '../components/common/PageHeader';
 import AppLayout from '../components/layout/AppLayout';
 import Spinner from '../components/common/Spinner';
 import { useAuthGuard } from '../hooks/useAuthGuard';
@@ -34,9 +35,8 @@ export default function BrandAndBusinessPage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Brand &amp; Business</h1>
-      <p className="mt-1 text-sm text-gray-500">What the AI knows about your business. You set it up once; every piece of content, plan and report uses it automatically.</p>
-      {line && <p id="progress" className="mt-4 rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600">{line}</p>}
+      <PageHeader title="Brand & Business" description="What the AI knows about your business. You set it up once; every piece of content, plan and report uses it automatically." />
+      {line && <p id="progress" className="rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600">{line}</p>}
       {failed.length > 0 && <p id="load-error" className="mt-4 text-sm text-gray-500">Some of this could not be loaded. <button type="button" onClick={() => failed.forEach((q) => q.refetch())} className="font-medium text-primary-600 hover:underline">Try again</button></p>}
 
       <div className="mt-6 flex flex-col gap-6">

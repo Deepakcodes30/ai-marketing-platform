@@ -12,7 +12,7 @@ import { useGetMetaCampaignsQuery, useGetMetaCampaignQuery } from '../../store/a
 import { useGetGoogleCampaignsQuery, useGetGoogleCampaignAdGroupsQuery } from '../../store/api/googleAdsApi';
 import Notice from '../common/Notice';
 import FormError from '../common/FormError';
-import { Skeleton } from '../home/Section';
+import { Skeleton, ErrorState, EmptyState } from '../common/states';
 
 const STATUS_STYLES = {
   draft: 'bg-gray-100 text-gray-600',
@@ -211,12 +211,12 @@ export default function ExperimentsView() {
       {adding && <NewExperiment key={seed?.learningId || 'blank'} organizationId={organizationId} seed={seed} onDone={() => { setAdding(false); setSeed(null); }} />}
 
       {list.isLoading ? <div className="mt-6"><Skeleton lines={3} /></div> : list.isError ? (
-        <p className="mt-6 text-sm text-gray-500">This could not be loaded. <button type="button" onClick={() => list.refetch()} className="font-medium text-primary-600 hover:underline">Try again</button></p>
+        <div className="mt-6"><ErrorState onRetry={() => list.refetch()} /></div>
       ) : (
         <>
           <div id="experiment-open" className="mt-6 flex flex-col gap-3">
             {open.map((e) => <ExperimentCard key={e.id} experiment={e} organizationId={organizationId} />)}
-            {experiments.length === 0 && <p className="text-sm text-gray-500">No experiments yet.</p>}
+            {experiments.length === 0 && <EmptyState action={{ label: 'New experiment', onClick: () => { setSeed(null); setAdding(true); } }}>No experiments yet.</EmptyState>}
           </div>
           {done.length > 0 && (
             <div id="experiment-done">

@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
+import { Skeleton, ErrorState } from '../../components/common/states';
+import PageHeader from '../../components/common/PageHeader';
 import AppLayout from '../../components/layout/AppLayout';
 import Spinner from '../../components/common/Spinner';
 import Section from '../../components/home/Section';
@@ -22,8 +24,8 @@ function Card({ spec, state, children, empty }) {
       </div>
       <p className="mt-1 text-sm text-gray-500">{spec.usedFor}</p>
       <div className="mt-3 text-sm text-ink-900">
-        {loading ? <div className="animate-pulse space-y-2" role="status" aria-label="Loading"><div className="h-3.5 w-2/3 rounded bg-gray-100" /></div>
-          : failed ? <p className="text-gray-500">This could not be loaded. <button type="button" onClick={() => state.refetch()} className="font-medium text-primary-600 hover:underline">Try again</button></p>
+        {loading ? <Skeleton lines={1} />
+          : failed ? <ErrorState onRetry={() => state.refetch()} />
             : children}
       </div>
     </section>
@@ -49,9 +51,8 @@ export default function StrategyAndVoicePage() {
 
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">Strategy &amp; voice</h1>
-      <p className="mt-1 text-sm text-gray-500">These shape everything the AI writes. You set them once; you do not need to choose them each time you create content.</p>
-      {line && <p id="readiness" className="mt-4 rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600">{line}</p>}
+      <PageHeader title="Strategy & voice" description="These shape everything the AI writes. You set them once; you do not need to choose them each time you create content." />
+      {line && <p id="readiness" className="rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600">{line}</p>}
       <div className="mt-6 grid gap-4 lg:grid-cols-3">
         <Card spec={part('strategy')} state={strategies} empty={st && st.state === 'empty'}>
           {st && (st.state === 'empty' ? <p className="text-gray-400">No strategy yet.</p> : <><p>Latest from {st.updated || 'an earlier date'}.</p>{st.frequency && <p className="mt-1 text-gray-600">{st.frequency}</p>}</>)}

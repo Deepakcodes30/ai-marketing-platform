@@ -166,7 +166,7 @@ describe('the Home page itself', () => {
   const comps = Object.fromEntries(readdirSync(join(SRC, 'components', 'home')).map((f) => [f, read(`components/home/${f}`)]));
   test('answers the five questions with one block each, in a calm order', () => {
     for (const c of ['NeedsAttention', 'KpiStrip', 'Recommendations', 'NextActions', 'Learned', 'Health', 'Report']) assert.match(page, new RegExp(`<${c} organizationId`), c);
-    assert.match(page, /greeting\(new Date\(\)\.getHours\(\), user\?\.name\)/); assert.match(page, /Here's what/);
+    assert.match(page, /greeting\(new Date\(\)\.getHours\(\), user\?\.name\)/); assert.match(page, /Here's what/); assert.match(page, /<PageHeader /);
   });
   test('every block takes the organization, and queries are skipped until there is one (workspace isolation)', () => {
     for (const [f, src] of Object.entries(comps)) { if (f === 'Section.js') continue; assert.match(src, /organizationId/, f); assert.ok(/skip/.test(src), `${f} skips its queries without an organization`); }
@@ -176,7 +176,7 @@ describe('the Home page itself', () => {
   });
   test('each block has its own loading, error and empty handling through Section', () => {
     for (const f of ['NeedsAttention', 'Recommendations', 'NextActions', 'Learned', 'Health', 'Report', 'AuditFindings']) assert.match(comps[`${f}.js`], /<Section /, f);
-    assert.match(comps['Section.js'], /Try again/); assert.match(comps['Section.js'], /refetch/); assert.match(comps['Section.js'], /animate-pulse/);
+    assert.match(comps['Section.js'], /ErrorState/); assert.match(comps['Section.js'], /refetch/); assert.match(comps['Section.js'], /Skeleton/); assert.match(read('components/common/states.js'), /Try again/); assert.match(read('components/common/states.js'), /animate-pulse/);
   });
   test('no new endpoint, no data store: Home only uses API clients that already existed', () => {
     const used = new Set(); for (const src of [page, ...Object.values(comps)]) for (const m of src.matchAll(/store\/api\/(\w+)'/g)) used.add(m[1]);

@@ -9,6 +9,7 @@ import {
   useEscalateInboxItemMutation,
   useImportInboxToLanguageIntelMutation,
 } from '../../store/api/inboxApi';
+import PageHeader from '../../components/common/PageHeader';
 import AppLayout from '../../components/layout/AppLayout';
 import SelectField from '../../components/common/SelectField';
 import Button from '../../components/common/Button';
@@ -212,25 +213,9 @@ export default function InboxPage() {
 
   return (
     <AppLayout>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Social inbox</h1>
-          <p className="mt-1 text-base text-gray-500">Comments, messages, and mentions from your connected accounts.</p>
-        </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={handleImport}
-            disabled={importing}
-            className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50"
-          >
-            Import to Customer Language Intelligence
-          </button>
-          <Button type="button" onClick={() => syncNow(activeOrganizationId)} isLoading={syncing} className="text-sm">
-            Sync now
-          </Button>
-        </div>
-      </div>
+      <PageHeader title="Social inbox" description="Comments, messages, and mentions from your connected accounts."
+        primary={{ label: 'Sync now', loadingLabel: 'Syncing…', loading: syncing, onClick: () => syncNow(activeOrganizationId) }}
+        secondary={[{ label: 'Import to Customer Language Intelligence', disabled: importing, onClick: handleImport }]} />
       {importMessage && <div className="mt-3"><Notice message={importMessage} /></div>}
       <Notice message="Complaints are automatically assessed for severity. Suggested replies are drafted from your Business Brain and always reviewable before sending — nothing is ever sent automatically." />
 

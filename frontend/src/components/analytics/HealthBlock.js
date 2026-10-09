@@ -21,7 +21,7 @@ export default function HealthBlock({ organizationId }) {
   const [open, setOpen] = useState(false);
   const w = healthWhy(state.data && state.data.scores);
   return (
-    <Section id="health" title={w ? w.headline : 'Marketing Health'} state={state} lines={2} empty={!w ? 'No score yet. It is calculated from your real data once there is enough of it.' : null}>
+    <Section id="health" title={w ? w.headline : 'Marketing Health'} state={state} lines={2} empty={!w ? 'No score yet. It is calculated from your real data once there is enough of it.' : null} emptyAction={{ label: calculating ? 'Calculating…' : 'Calculate now', onClick: () => calculate(organizationId), disabled: calculating }}>
       {w && (
         <>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

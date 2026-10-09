@@ -1,7 +1,7 @@
-import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import AppLayout from '../layout/AppLayout';
 import Spinner from '../common/Spinner';
+import PageHeader from '../common/PageHeader';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
 import { createHref } from '../../utils/ads';
@@ -13,15 +13,9 @@ export default function AdsPage({ title, intro, platform, children, switcher, hi
   if (authLoading || workspaceLoading) return <div className="flex min-h-screen items-center justify-center bg-gray-50"><Spinner /></div>;
   return (
     <AppLayout>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">{title}</h1>
-          <p className="mt-1 text-sm text-gray-500">{intro}</p>
-        </div>
-        {!hideCreate && <Link href={createHref(platform)} className="inline-flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600"><Plus size={15} />Create campaign</Link>}
-      </div>
-      {switcher && <div className="mt-5">{switcher}</div>}
-      <div className="mt-6">{children}</div>
+      <PageHeader title={title} description={intro} primary={hideCreate ? null : { label: 'Create campaign', href: createHref(platform), icon: Plus }} />
+      {switcher && <div className="mb-5">{switcher}</div>}
+      <div>{children}</div>
     </AppLayout>
   );
 }

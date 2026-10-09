@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
+import PageHeader from '../common/PageHeader';
+import { Skeleton, EmptyState, ErrorState } from '../common/states';
 import AppLayout from '../layout/AppLayout';
 import Spinner from '../common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
@@ -25,12 +27,11 @@ export default function ContentTab({ tab }) {
   const list = cfg.pick(groupPosts(posts.data?.posts));
   return (
     <AppLayout>
-      <h1 className="font-display text-2xl font-bold text-ink-900">{cfg.title}</h1>
-      <p className="mt-1 text-sm text-gray-500">{cfg.intro}</p>
-      <div className="mt-5" id="content-list">
-        {posts.isLoading ? <div className="animate-pulse space-y-2.5" role="status" aria-label="Loading">{[0, 1, 2].map((i) => <div key={i} className="h-16 rounded-xl bg-gray-100" />)}</div>
-          : posts.isError ? <p className="text-sm text-gray-500">This could not be loaded. <button type="button" onClick={() => posts.refetch()} className="font-medium text-primary-600 hover:underline">Try again</button></p>
-            : list.length === 0 ? <p className="text-sm text-gray-400">{cfg.empty}</p>
+      <PageHeader title={cfg.title} description={cfg.intro} />
+      <div id="content-list">
+        {posts.isLoading ? <Skeleton lines={3} />
+          : posts.isError ? <ErrorState onRetry={() => posts.refetch()} />
+            : list.length === 0 ? <EmptyState action={{ label: 'Create content', href: '/content/create' }}>{cfg.empty}</EmptyState>
               : <PostList posts={list} organizationId={organizationId} actions={tab !== 'published'} />}
       </div>
       {tab === 'published' && <p className="mt-6 text-sm text-gray-500">Posts you published elsewhere are under <Link href="/past-posts" className="font-medium text-primary-600 hover:underline">Past posts</Link>.</p>}

@@ -22,9 +22,9 @@ export default function AnalyticsOverviewPage() {
   const foundState = { isLoading: ledger.isLoading && dna.isLoading, isError: ledger.isError && dna.isError, refetch: () => { ledger.refetch(); dna.refetch(); } };
 
   return (
-    <AnalyticsPage title="Analytics" intro="How your marketing is doing, and what the AI has learned." actions={<Link href="/marketing-dashboard" className="text-sm font-medium text-primary-600 hover:underline">All metrics</Link>}>
+    <AnalyticsPage title="Analytics" intro="How your marketing is doing, and what the AI has learned." secondary={[{ label: 'All metrics (Marketing Dashboard)', href: '/marketing-dashboard' }]}>
       <div className="flex flex-col gap-8">
-        <Section id="performance" title="Last 30 days" state={dash} lines={3} empty={d && !hasAnyNumber(tiles) ? 'No results yet. Numbers appear once your accounts are connected and your campaigns or posts have run.' : undefined}>
+        <Section id="performance" title="Last 30 days" state={dash} lines={3} empty={d && !hasAnyNumber(tiles) ? 'No results yet. Numbers appear once your accounts are connected and your campaigns or posts have run.' : undefined} emptyAction={{ label: 'Connect your accounts', href: '/social-accounts' }}>
           <Tiles tiles={tiles} id="overview-tiles" />
           {attention.length > 0 && (
             <ul id="attention" className="mt-4 divide-y divide-amber-100 overflow-hidden rounded-xl border border-amber-200 bg-amber-50/40">

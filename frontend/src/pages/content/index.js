@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import { Plus } from 'lucide-react';
+import PageHeader from '../../components/common/PageHeader';
 import AppLayout from '../../components/layout/AppLayout';
 import Spinner from '../../components/common/Spinner';
 import Section from '../../components/home/Section';
@@ -32,15 +33,9 @@ export default function ContentOverviewPage() {
 
   return (
     <AppLayout>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Content</h1>
-          <p className="mt-1 text-sm text-gray-500">Plan it, create it, approve it, and see what went out.</p>
-        </div>
-        <Link href="/content/create" className="inline-flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600"><Plus size={15} />Create content</Link>
-      </div>
+      <PageHeader title="Content" description="Plan it, create it, approve it, and see what went out." primary={{ label: 'Create content', href: '/content/create', icon: Plus }} />
 
-      <section aria-label="Content overview" className="mt-6 grid grid-cols-2 divide-x divide-gray-100 overflow-hidden rounded-2xl border border-gray-100 bg-white md:grid-cols-4">
+      <section aria-label="Content overview" className="grid grid-cols-2 divide-x divide-gray-100 overflow-hidden rounded-2xl border border-gray-100 bg-white md:grid-cols-4">
         {overviewCounts(g).map((c) => (
           <Link key={c.key} href={c.href} className="px-4 py-3.5 hover:bg-gray-50">
             <p className="text-xs uppercase tracking-wide text-gray-400">{c.label}</p>

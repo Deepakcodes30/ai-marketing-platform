@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
+import { Skeleton, ErrorState } from '../../components/common/states';
 import AdsPage from '../../components/ads/AdsPage';
 import PlatformSwitch, { usePlatform } from '../../components/ads/PlatformSwitch';
 import { useGetMetaAdAccountsQuery, useGetMetaCampaignsQuery } from '../../store/api/metaAdsApi';
@@ -28,8 +29,8 @@ export default function AdsCampaignsPage() {
   return (
     <AdsPage title="Campaigns" intro="Everything that is running, and what you have drafted." platform={platform} switcher={<PlatformSwitch />}>
       <div id="campaign-list" className="max-w-4xl">
-        {loading ? <div className="animate-pulse space-y-2.5" role="status" aria-label="Loading">{[0, 1, 2].map((i) => <div key={i} className="h-16 rounded-xl bg-gray-100" />)}</div>
-          : failed ? <p className="text-sm text-gray-500">This could not be loaded. <button type="button" onClick={() => { accounts.refetch(); campaigns.refetch(); }} className="font-medium text-primary-600 hover:underline">Try again</button></p>
+        {loading ? <Skeleton lines={3} />
+          : failed ? <ErrorState onRetry={() => { accounts.refetch(); campaigns.refetch(); }} />
             : conn.state === 'none' ? (
               <div className="rounded-2xl bg-white p-6 shadow-sm"><p className="font-display text-base font-semibold text-ink-900">{label} is not connected</p><p className="mt-1 text-sm text-gray-500">Connect an ad account to see and manage your {label} campaigns here.</p><Link href={MANAGE_HREF[platform]} className="mt-4 inline-block rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">Connect {label}</Link></div>
             ) : (

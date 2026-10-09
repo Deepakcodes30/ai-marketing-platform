@@ -9,6 +9,7 @@ import {
   useUploadBrandLogoMutation,
 } from '../../store/api/brandProfileApi';
 import { useGetOrganizationQuery } from '../../store/api/organizationApi';
+import PageHeader from '../../components/common/PageHeader';
 import AppLayout from '../../components/layout/AppLayout';
 import TextField from '../../components/common/TextField';
 import TextArea from '../../components/common/TextArea';
@@ -140,26 +141,10 @@ export default function BrandProfilePage() {
 
   return (
     <AppLayout workspaceName={orgData?.organization?.name}>
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-ink-900">Brand profile</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            This is what every AI feature will use to understand your brand. Fill in what you can
-            now — you can always come back and add more later.
-          </p>
-        </div>
-        {!isEditing && (
-          <button
-            type="button"
-            onClick={handleEdit}
-            className="shrink-0 rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:border-primary-300"
-          >
-            Edit
-          </button>
-        )}
-      </div>
+      <PageHeader title="Brand profile" description="This is what every AI feature will use to understand your brand. Fill in what you can now — you can always come back and add more later."
+        primary={!isEditing ? { label: 'Edit', onClick: handleEdit } : null} />
 
-      <div className="mt-8">
+      <div>
         <WebsiteImportPanel organizationId={activeOrganizationId} defaultUrl={form.website} />
       </div>
 

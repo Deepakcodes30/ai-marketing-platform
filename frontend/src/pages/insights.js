@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
+import PageHeader from '../components/common/PageHeader';
 import AppLayout from '../components/layout/AppLayout';
 import Spinner from '../components/common/Spinner';
 import Section from '../components/home/Section';
@@ -60,11 +61,8 @@ export default function AiInsightsPage() {
 
   return (
     <AppLayout>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="font-display text-2xl font-bold text-ink-900">AI Insights</h1><p className="mt-1 text-gray-500">What the AI has learned from your real posts and campaigns, and what to do next.</p></div>
-        <button type="button" onClick={update} disabled={updating || !organizationId} className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50">{updating ? 'Updating…' : 'Update insights'}</button>
-      </div>
-      {problem && <p id="update-problem" role="alert" className="mt-3 text-sm text-danger-600">{problem}</p>}
+      <PageHeader title="AI Insights" description="What the AI has learned from your real posts and campaigns, and what to do next." primary={{ label: 'Update insights', loadingLabel: 'Updating…', loading: updating || !organizationId, onClick: update }} />
+      {problem && <p id="update-problem" role="alert" className="mb-4 text-sm text-danger-600">{problem}</p>}
 
       <div className="mt-6 flex max-w-4xl flex-col gap-8">
         <Section id="working" title="Is it working?" state={loop} lines={2} empty={data.statements.length === 0 && !loop.isLoading ? 'Nothing to judge yet.' : undefined}>

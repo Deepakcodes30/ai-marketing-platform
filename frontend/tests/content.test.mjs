@@ -100,7 +100,7 @@ describe('component contracts', () => {
   test('Overview reads existing endpoints only, scoped to the active organization, and links to Create', () => {
     const s = read('pages/content/index.js');
     for (const h of ['useGetSocialPostsQuery', 'useGetCalendarEntriesQuery', 'useGetContentBatchesQuery']) assert.match(s, new RegExp(h));
-    assert.match(s, /skip: !organizationId/); assert.match(s, /href="\/content\/create"/); assert.match(s, /useAuthGuard/); assert.match(s, /useWorkspaceGuard/);
+    assert.match(s, /skip: !organizationId/); assert.match(s, /href: '\/content\/create'/); assert.match(s, /useAuthGuard/); assert.match(s, /useWorkspaceGuard/);
   });
   test('Drafts, Scheduled and Published are thin pages over one component, and approve/reject use the Scheduler\'s endpoints', () => {
     for (const t of ['drafts', 'scheduled', 'published']) assert.match(read(`pages/content/${t}.js`), new RegExp(`tab="${t}"`));

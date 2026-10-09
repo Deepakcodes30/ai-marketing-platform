@@ -1,6 +1,7 @@
 import { useSelector } from 'react-redux';
 import { useGetMeQuery } from '../store/api/userApi';
 import { useGetOrganizationQuery } from '../store/api/organizationApi';
+import PageHeader from '../components/common/PageHeader';
 import AppLayout from '../components/layout/AppLayout';
 import Spinner from '../components/common/Spinner';
 import { useAuthGuard } from '../hooks/useAuthGuard';
@@ -35,10 +36,9 @@ export default function HomePage() {
   const organization = orgData?.organization;
   return (
     <AppLayout user={user} workspaceName={organization?.name}>
-      <h1 className="font-display text-2xl font-bold text-ink-900">{greeting(new Date().getHours(), user?.name)}</h1>
-      <p className="mt-1 text-gray-500">Here's what {organization?.name ? `${organization.name} needs` : 'your marketing needs'} today.</p>
+      <PageHeader title={greeting(new Date().getHours(), user?.name)} description={`Here's what ${organization?.name ? `${organization.name} needs` : 'your marketing needs'} today.`} />
 
-      <div className="mt-6 flex flex-col gap-8">
+      <div className="flex flex-col gap-8">
         <SetupChecklist organizationId={organizationId} />
         <NeedsAttention organizationId={organizationId} />
         <KpiStrip organizationId={organizationId} />
