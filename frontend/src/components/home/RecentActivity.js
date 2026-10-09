@@ -6,7 +6,7 @@ import { recentPublished } from '../../utils/home';
 // What went out lately: the latest posts that were really published, from the posts the app already lists. Nothing else is called "activity" until it is recorded.
 export default function RecentActivity({ organizationId }) {
   const state = useGetSocialPostsQuery(organizationId, { skip: !organizationId });
-  const posts = recentPublished(state.data && state.data.posts);
+  const posts = recentPublished(state.currentData && state.currentData.posts);
   return (
     <Section id="recent-activity" title="Recent activity" link={{ href: '/content/published', label: 'All published' }} state={state} lines={3} empty={posts.length === 0 && !state.isLoading ? 'Nothing has been published yet.' : undefined}>
       <ul className="divide-y divide-gray-100">

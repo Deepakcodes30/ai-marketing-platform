@@ -9,7 +9,7 @@ const TONE_WORD = { good: 'Healthy', fair: 'Fair', poor: 'Needs work' };
 // A compact reading of the Marketing Health Score. "Why?" opens the full breakdown in Analytics.
 export default function Health({ organizationId }) {
   const state = useGetHealthScoresQuery(organizationId, { skip: !organizationId });
-  const h = healthSummary(state.data?.scores);
+  const h = healthSummary(state.currentData?.scores);
   return (
     <Section id="health" title="Marketing health" state={state} lines={2} empty={!h ? 'No score yet. It is calculated from your real data once there is enough of it.' : null}>
       {h && (

@@ -280,8 +280,8 @@ describe('generate: the generators receive what worked', () => {
   test('recording provenance failing does not fail the post', async () => {
     const ws = await workspace(); await seed(ws); env.quality.enabled = false; console.error = () => {};
     say((a) => (capSys(a) ? JSON.stringify({ captions: [{ platform: 'instagram', text: 'A caption', hashtags: [] }] }) : 'x'));
-    const orig = learning.recordApplications; require.cache[require.resolve('../../src/models')].exports.LearningApplication.findOrCreate = async () => { throw new Error('db down'); };
-    try { const item = await run(ws, await bat(ws), e('Subject zzz quendar')); assert.notEqual(item.status, 'generating'); assert.equal(await h.models.Caption.count({ where: { contentBatchItemId: item.id } }), 1); } finally { delete h.models.LearningApplication.findOrCreate; assert.ok(orig); }
+    const orig = learning.recordApplications; require.cache[require.resolve('../../src/models')].exports.LearningApplication.bulkCreate = async () => { throw new Error('db down'); };
+    try { const item = await run(ws, await bat(ws), e('Subject zzz quendar')); assert.notEqual(item.status, 'generating'); assert.equal(await h.models.Caption.count({ where: { contentBatchItemId: item.id } }), 1); } finally { delete h.models.LearningApplication.bulkCreate; assert.ok(orig); }
   });
   test('scheduling a reviewed item links each post back to its calendar entry, so its result can be traced', async () => {
     const ws = await workspace(); env.quality.enabled = false; const acct = await account(ws, 'instagram', 'IG1');

@@ -8,7 +8,7 @@ const day = (d) => (d ? new Date(d).toLocaleDateString(undefined, { month: 'shor
 // The latest weekly report in three sentences. The full report (and the older ones) lives in Analytics → Reports.
 export default function Report({ organizationId }) {
   const state = useGetWeeklyReportsQuery(organizationId, { skip: !organizationId });
-  const r = reportSummary(state.data?.reports);
+  const r = reportSummary(state.currentData?.reports);
   return (
     <Section id="report" title="This week's AI report" link={r ? { href: '/analytics/reports', label: 'Full report' } : null} state={state} lines={3}
       empty={!r ? 'No report yet. One is written automatically each week.' : null}>

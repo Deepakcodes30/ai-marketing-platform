@@ -11,7 +11,7 @@ export default function Learned({ organizationId }) {
   const skip = { skip: !organizationId };
   const ledger = useGetLearningLedgerQuery(organizationId, skip);
   const dna = useGetContentDnaQuery(organizationId, skip);
-  const { headline, items } = learned(ledger.data, dna.data);
+  const { headline, items } = learned(ledger.currentData, dna.currentData);
   const state = { isLoading: ledger.isLoading && dna.isLoading, isError: ledger.isError && dna.isError, refetch: () => { ledger.refetch(); dna.refetch(); } };
   return (
     <Section id="learned" title="What the AI has learned" link={{ href: '/insights', label: 'See all insights' }} state={state} lines={3}

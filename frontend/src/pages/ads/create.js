@@ -11,6 +11,7 @@ import { useGetGoogleAdAccountsQuery } from '../../store/api/googleAdsApi';
 import { useGenerateCampaignPlanMutation } from '../../store/api/campaignPlannerApi';
 import { useGenerateGoogleCampaignPlanMutation } from '../../store/api/googleCampaignPlannerApi';
 import { useGenerateCampaignDraftMutation, useApproveCampaignDraftMutation, useRejectCampaignDraftMutation, useGetEligiblePagesQuery } from '../../store/api/campaignBuilderApi';
+import { useRetryLearningProvenanceMutation } from '../../store/api/learningApi';
 import { campaignExtrasChanged } from '../../utils/disclosure';
 import { platformLabel, MANAGE_HREF } from '../../utils/ads';
 import {
@@ -33,6 +34,23 @@ function Progress({ step }) {
 }
 
 function ErrorLine({ message }) { return message ? <p role="alert" className="mt-3 text-sm text-danger-600">{message}</p> : null; }
+
+// The draft is kept either way. If saving which learnings it was given failed, say so (it is not the same as "given none") and let the person retry.
+function ProvenanceNotice({ organizationId, draft }) {
+  const [retry, { isLoading, error }] = useRetryLearningProvenanceMutation();
+  const [fixed, setFixed] = useState(null);
+  const p = fixed || draft.learningProvenance;
+  if (!p || p.status === 'recorded' || p.status === 'legacy') return null;
+  if (p.status === 'unavailable') return <p id="provenance-note" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">What we have learned could not be read just now, so this draft was built without it. Nothing else is affected.</p>;
+  const again = async () => { const r = await retry({ organizationId, targetType: 'meta_campaign_draft', targetId: draft.id }); if (r.data && r.data.provenance) setFixed(r.data.provenance); };
+  return (
+    <div id="provenance-note" role="alert" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">
+      <p>Your draft is saved. We could not record which learnings it was given, so the Learning Loop will not count this campaign until that is saved. It does not mean it was built without learnings.</p>
+      {error && <p className="mt-1 text-danger-600">{error.data?.message || 'Still could not save it.'}</p>}
+      <button type="button" onClick={again} disabled={isLoading} className="mt-1 font-medium underline">{isLoading ? 'Saving…' : 'Try saving again'}</button>
+    </div>
+  );
+}
 
 export default function CreateCampaignPage() {
   const platform = usePlatform();
@@ -210,6 +228,7 @@ export default function CreateCampaignPage() {
               <div><dt className="text-xs uppercase tracking-wide text-gray-400">Facebook Page</dt><dd className="text-ink-900">{sum.page || '-'}</dd></div>
               <div><dt className="text-xs uppercase tracking-wide text-gray-400">Structure</dt><dd className="text-ink-900">{sum.adSets} ad {sum.adSets === 1 ? 'set' : 'sets'}, {sum.ads} {sum.ads === 1 ? 'ad' : 'ads'}</dd></div>
             </dl>
+            {draft && <ProvenanceNotice organizationId={organizationId} draft={draft} />}
             {step === 'review' && sum.editable && <p className="mt-4 rounded-lg border border-primary-100 bg-primary-50 px-3.5 py-2.5 text-sm text-primary-700">The build checks passed. Nothing exists on Meta yet, and everything is created paused even after you approve.</p>}
             {sum.created && <p id="created-note" className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800">Created paused on Meta. Switch it on in Meta Ads Manager when you are ready to spend.</p>}
             {sum.failed && <p id="failed-note" role="alert" className="mt-4 text-sm text-danger-600">{sum.error || 'Creation failed.'} <button type="button" onClick={approveDraft} disabled={approving} className="font-medium underline">Try again</button></p>}

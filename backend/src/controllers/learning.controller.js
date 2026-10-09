@@ -14,4 +14,6 @@ const assessCampaigns = catchAsync(async (req, res) => {
 const scorecard = catchAsync(async (req, res) => success(res, await service.getScorecard(org(req), req.user.id)));
 const applications = catchAsync(async (req, res) => success(res, await service.getApplications(org(req), req.user.id, { targetType: req.query.targetType, targetId: Number(req.query.targetId) })));
 
-module.exports = { ledger, refresh, assessCampaigns, scorecard, applications };
+const retryProvenance = catchAsync(async (req, res) => success(res, await service.retryProvenance(org(req), req.user.id, { targetType: req.body.targetType, targetId: req.body.targetId })));
+
+module.exports = { ledger, refresh, assessCampaigns, scorecard, applications, retryProvenance };

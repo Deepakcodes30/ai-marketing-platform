@@ -6,12 +6,14 @@ import {
   useGetLearningApplicationsQuery,
   useRefreshLearningLedgerMutation,
   useAssessCampaignsMutation,
+  useRetryLearningProvenanceMutation,
 } from '../store/api/learningApi';
 import AppLayout from '../components/layout/AppLayout';
 import PageHeader from '../components/common/PageHeader';
 import Notice from '../components/common/Notice';
 import FormError from '../components/common/FormError';
 import Spinner from '../components/common/Spinner';
+import { refreshOutcomes, unavailableSources } from '../utils/learning';
 import { useAuthGuard } from '../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../hooks/useWorkspaceGuard';
 
@@ -37,9 +39,22 @@ function Badge({ cls, children, title }) {
 
 // What a campaign was actually given when it was built.
 function Provenance({ organizationId, targetType, targetId }) {
-  const { data, isFetching } = useGetLearningApplicationsQuery({ organizationId, targetType, targetId });
+  const { currentData: data, isFetching, isError } = useGetLearningApplicationsQuery({ organizationId, targetType, targetId });
+  const [retry, { isLoading: retrying, error: retryError }] = useRetryLearningProvenanceMutation();
   if (isFetching) return <p className="text-xs text-gray-500">Loading…</p>;
-  const apps = data?.applications || [];
+  if (isError || !data) return <p className="text-xs text-red-600">We could not load what this campaign was given. Close and open it again to retry.</p>;
+  const apps = data.applications || [];
+  const prov = data.provenance || {};
+  if (prov.status === 'failed') {
+    return (
+      <div className="rounded bg-amber-50 p-2 text-xs text-amber-900">
+        <p><b>We could not save which learnings this campaign was given</b> ({prov.error || 'unknown error'}). That does not mean it got none - the record is just missing, and this campaign is left out of the scorecard until it is saved.</p>
+        {retryError && <p className="mt-1 text-red-700">{retryError.data?.message || 'Still could not save it.'}</p>}
+        <button type="button" disabled={retrying} onClick={() => retry({ organizationId, targetType, targetId })} className="mt-1 rounded bg-amber-600 px-2 py-1 text-white disabled:opacity-60">{retrying ? 'Saving…' : 'Try saving again'}</button>
+      </div>
+    );
+  }
+  if (prov.status === 'unavailable') return <p className="text-xs text-amber-800">The learning ledger could not be read when this campaign was built, so it was built without learnings - that is a temporary fault, not a judgement that nothing was known.</p>;
   if (!apps.length) return <p className="text-xs text-gray-500">This campaign was built without any learnings (the ledger had nothing it could stand behind yet).</p>;
   return (
     <ul className="list-disc pl-5 text-xs text-ink-900">
@@ -56,7 +71,7 @@ function CampaignRow({ a, organizationId }) {
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-sm font-medium text-ink-900">{a.name}</p>
         <Badge cls={cls}>{label}</Badge>
-        <span className="text-xs text-gray-500">{a.learningsApplied > 0 ? `built with ${a.learningsApplied} learning${a.learningsApplied === 1 ? '' : 's'}` : 'built without learnings'}</span>
+        <span className="text-xs text-gray-500">{a.provenanceUnresolved ? 'record of what it was given not saved yet' : a.learningsApplied > 0 ? `built with ${a.learningsApplied} learning${a.learningsApplied === 1 ? '' : 's'}` : 'built without learnings'}</span>
       </div>
       {a.reasons.map((r) => <p key={r} className="mt-1 text-xs text-gray-600">{r}</p>)}
       {a.campaignWindow?.start && <p className="text-xs text-gray-400">First 14 serving days: {a.campaignWindow.start} to {a.campaignWindow.end} - compared with {a.baselineCampaigns.length} earlier campaign{a.baselineCampaigns.length === 1 ? '' : 's'}.</p>}
@@ -97,6 +112,7 @@ export default function LearningPage() {
   const [tab, setTab] = useState('loop');
   const [error, setError] = useState(null);
   const [report, setReport] = useState(null);
+  const [assessment, setAssessment] = useState(null);
   const { data: score, isLoading } = useGetLearningScorecardQuery(organizationId, { skip: !organizationId });
   const { data: ledger } = useGetLearningLedgerQuery(organizationId, { skip: !organizationId });
   const [refresh, { isLoading: refreshing }] = useRefreshLearningLedgerMutation();
@@ -104,7 +120,8 @@ export default function LearningPage() {
 
   if (authLoading || workspaceLoading) return <AppLayout><Spinner /></AppLayout>;
   const learnings = ledger?.learnings || [];
-  const run = async (fn, set) => { setError(null); const r = await fn(organizationId); if (r.error) setError(r.error.data?.message || 'That did not work.'); else set?.(r.data); };
+  const run = async (fn, set) => { setError(null); const r = await fn(organizationId); if (r.error) setError(r.error.data?.message || 'That did not work.'); else set?.(r.data); return r; };
+  const runAssess = async () => { setError(null); setAssessment(null); const r = await assess(organizationId); setAssessment(r.error ? { ...(r.error.data || {}), state: 'failed', message: r.error.data?.message || 'The assessment did not work.' } : r.data); };
   const groups = [
     ['Worked', (l) => l.kind === 'WORKED' && ['confirmed', 'supported'].includes(l.status), 'Used to steer new campaigns'],
     ['Failed', (l) => l.kind === 'FAILED' && ['confirmed', 'supported'].includes(l.status), 'New campaigns are told to avoid or downplay these'],
@@ -115,12 +132,23 @@ export default function LearningPage() {
   return (
     <AppLayout>
       <div className="mx-auto flex max-w-4xl flex-col gap-4 p-4">
-        <PageHeader title="Learning Loop" description="What your real campaigns showed worked and failed - given to the next campaign - and whether that campaign did better than the ones before it. Everything here is an association measured in your own data, not a proven cause." primary={{ label: 'Update learnings from my data', onClick: () => run(refresh, setReport), loading: refreshing }} secondary={[{ label: 'Assess my launched campaigns', onClick: () => run(assess), disabled: assessing }]} />
+        <PageHeader title="Learning Loop" description="What your real campaigns showed worked and failed - given to the next campaign - and whether that campaign did better than the ones before it. Everything here is an association measured in your own data, not a proven cause." primary={{ label: 'Update learnings from my data', onClick: () => run(refresh, setReport), loading: refreshing }} secondary={[{ label: 'Assess my launched campaigns', onClick: runAssess, disabled: assessing }]} />
         <FormError message={error} />
         {report && (
           <div className="rounded-lg bg-gray-50 p-3 text-xs text-gray-600">
             <p>{report.created} new, {report.replicated} seen again, {report.contradicted} reversed, {report.retired} retired. Counted once per independent 30-day period - updating twice in a month does not add evidence.</p>
-            <ul className="mt-1 list-disc pl-5">{Object.entries(report.sources).map(([k, v]) => <li key={k}>{k.replace(/_/g, ' ')}: {v}</li>)}</ul>
+            <ul className="mt-1 list-disc pl-5">{refreshOutcomes(report).map((o) => <li key={o.key} className={o.status === 'unavailable' ? 'text-amber-800' : ''}>{o.label}: {o.status === 'success' ? 'updated' : o.status === 'insufficient_data' ? `not enough data yet${o.note ? ` (${o.note})` : ''}` : `could not be reached${o.note ? ` (${o.note})` : ''}`}</li>)}</ul>
+            {unavailableSources(report).length > 0 && <p className="mt-1 text-amber-800">{unavailableSources(report).length === 1 ? 'One source was' : `${unavailableSources(report).length} sources were`} unavailable, so what we already learned from {unavailableSources(report).length === 1 ? 'it' : 'them'} was left as it was - it has not been treated as wrong. Update again later.</p>}
+          </div>
+        )}
+        {assessment && (
+          <div className={`rounded-lg p-3 text-xs ${assessment.state === 'failed' ? 'bg-red-50 text-red-800' : assessment.state === 'partial' ? 'bg-amber-50 text-amber-900' : 'bg-gray-50 text-gray-600'}`} role="status" data-testid="assessment-result">
+            <p className="font-medium">{{ failed: 'The assessment did not work', partial: 'Partly assessed - some of it did not work', succeeded: 'Assessment finished', none: 'Nothing to assess yet' }[assessment.state] || 'Assessment'}</p>
+            <ul className="mt-1 list-disc pl-5">
+              {Object.values(assessment.outcomes || {}).map((o) => (
+                <li key={o.platform} data-testid={`assessment-${o.platform}`}>{o.message}{o.errors?.length > 1 && <ul className="list-[circle] pl-4">{o.errors.map((e) => <li key={e.draftId}>Campaign {e.draftId}: {e.message}</li>)}</ul>}</li>
+              ))}
+            </ul>
           </div>
         )}
         <div className="flex gap-2 border-b border-gray-200">

@@ -2,6 +2,7 @@ import { Provider } from 'react-redux';
 import { store } from '../store/store';
 import AuthBootstrap from '../components/auth/AuthBootstrap';
 import UsageTracker from '../components/common/UsageTracker';
+import OrganizationBoundary from '../components/layout/OrganizationBoundary';
 import '../styles/globals.css';
 
 export default function App({ Component, pageProps }) {
@@ -23,7 +24,9 @@ export default function App({ Component, pageProps }) {
     <Provider store={store}>
       <AuthBootstrap>
         <UsageTracker />
-        <Component {...pageProps} />
+        <OrganizationBoundary>
+          <Component {...pageProps} />
+        </OrganizationBoundary>
       </AuthBootstrap>
     </Provider>
   );

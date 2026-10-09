@@ -7,8 +7,8 @@ const METRIC_LABELS = { revenue: 'Revenue', customers: 'Customers', leads: 'Lead
 // What the old Dashboard already showed that is still worth a place: goals with their progress, and the next scheduled posts.
 export default function ThisWeek({ organizationId }) {
   const state = useGetHomeSummaryQuery(organizationId, { skip: !organizationId });
-  const goals = (state.data?.summary?.goals || []).slice(0, 3);
-  const posts = (state.data?.summary?.upcomingPosts || []).slice(0, 3);
+  const goals = (state.currentData?.summary?.goals || []).slice(0, 3);
+  const posts = (state.currentData?.summary?.upcomingPosts || []).slice(0, 3);
   if (!state.isLoading && !state.isError && goals.length === 0 && posts.length === 0) return null;
   return (
     <div className="grid gap-8 md:grid-cols-2">

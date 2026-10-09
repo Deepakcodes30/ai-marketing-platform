@@ -1,8 +1,7 @@
 import { useRouter } from 'next/router';
 import { useDispatch, useSelector } from 'react-redux';
 import { useGetOrganizationsQuery } from '../../store/api/organizationApi';
-import { useSetActiveOrganizationMutation } from '../../store/api/userApi';
-import { setActiveOrganization } from '../../store/slices/workspaceSlice';
+import { switchOrganization } from '../../store/switchWorkspace';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import AppLayout from '../../components/layout/AppLayout';
 import PageHeader from '../../components/common/PageHeader';
@@ -13,7 +12,6 @@ export default function WorkspaceSwitcherPage() {
   const dispatch = useDispatch();
   const { isLoading: authLoading, status } = useAuthGuard();
   const { data, isLoading } = useGetOrganizationsQuery(undefined, { skip: status !== 'authenticated' });
-  const [persistActiveOrganization] = useSetActiveOrganizationMutation();
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
 
   if (authLoading || isLoading) {
@@ -27,8 +25,7 @@ export default function WorkspaceSwitcherPage() {
   const organizations = data?.organizations || [];
 
   const handleSelect = (id) => {
-    dispatch(setActiveOrganization(id));
-    persistActiveOrganization({ organizationId: id }).catch(() => {});
+    dispatch(switchOrganization(id));
     router.push('/dashboard');
   };
 

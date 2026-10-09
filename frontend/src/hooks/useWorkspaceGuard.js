@@ -2,8 +2,8 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { useSelector, useDispatch } from 'react-redux';
 import { useGetOrganizationsQuery } from '../store/api/organizationApi';
-import { useGetMeQuery, useSetActiveOrganizationMutation } from '../store/api/userApi';
-import { setActiveOrganization } from '../store/slices/workspaceSlice';
+import { useGetMeQuery } from '../store/api/userApi';
+import { switchOrganization } from '../store/switchWorkspace';
 
 export function useWorkspaceGuard() {
   const router = useRouter();
@@ -22,8 +22,6 @@ export function useWorkspaceGuard() {
     isSuccess: meLoaded,
     isError: meErrored,
   } = useGetMeQuery(undefined, { skip: authStatus !== 'authenticated' });
-
-  const [persistActiveOrganization] = useSetActiveOrganizationMutation();
 
   useEffect(() => {
     // No session, no workspace. Without this, the guard of a page that is still mounted while the person logs out can run once more with the
@@ -49,10 +47,8 @@ export function useWorkspaceGuard() {
     const serverPreferredValid = organizations.some((org) => org.id === serverPreferredId);
     const nextId = serverPreferredValid ? serverPreferredId : organizations[0].id;
 
-    dispatch(setActiveOrganization(nextId));
-    if (!serverPreferredValid) {
-      persistActiveOrganization({ organizationId: nextId }).catch(() => {});
-    }
+    // only tell the server when it had nothing valid to remember
+    dispatch(switchOrganization(nextId, { remember: !serverPreferredValid }));
   }, [
     authStatus,
     orgsLoaded,
@@ -63,7 +59,6 @@ export function useWorkspaceGuard() {
     activeOrganizationId,
     dispatch,
     router,
-    persistActiveOrganization,
   ]);
 
   return {

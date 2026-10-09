@@ -10,8 +10,13 @@ import { useWorkspaceGuard } from '../hooks/useWorkspaceGuard';
 import { useGetLearningLedgerQuery, useGetLearningScorecardQuery, useRefreshLearningLedgerMutation, useAssessCampaignsMutation } from '../store/api/learningApi';
 import { useGetContentDnaQuery, useRefreshContentDnaMutation } from '../store/api/contentDnaApi';
 import { overview, emptyText } from '../utils/insights';
+import { unavailableSources } from '../utils/learning';
 
-const msg = (r) => (r && r.error && ((r.error.data && r.error.data.message) || 'Something went wrong. Please try again.')) || null;
+const msg = (r) => (r && r.error && ((r.error.data && r.error.data.message) || 'Something went wrong. Please try again.'))
+  // a request that "worked" but only partly: say so rather than showing nothing
+  || (r && r.data && r.data.state === 'partial' && r.data.message)
+  || (r && r.data && r.data.sources && unavailableSources(r.data).length > 0 && `Some sources could not be reached (${unavailableSources(r.data).map((o) => o.label).join(', ')}); what was learned from them before is unchanged. Try again later.`)
+  || null;
 
 function InsightCard({ i }) {
   return (
@@ -47,7 +52,7 @@ export default function AiInsightsPage() {
 
   if (authLoading || workspaceLoading) return <div className="flex min-h-screen items-center justify-center bg-gray-50"><Spinner /></div>;
 
-  const data = overview({ ledger: ledger.data, dna: dna.data, score: score.data });
+  const data = overview({ ledger: ledger.currentData, dna: dna.currentData, score: score.currentData });
   const both = { isLoading: ledger.isLoading && dna.isLoading, isError: ledger.isError && dna.isError, refetch: () => { ledger.refetch(); dna.refetch(); } };
   const loop = { isLoading: score.isLoading && dna.isLoading, isError: score.isError && dna.isError, refetch: () => { score.refetch(); dna.refetch(); } };
 

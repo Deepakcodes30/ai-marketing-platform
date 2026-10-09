@@ -2130,13 +2130,19 @@ const approveDraft = async (organizationId, userId, draftId) => {
 // result can later be measured against them. A learning that is unproven is only ever offered as "worth testing", and nothing here is ever described to the AI as proven.
 const generateDraft = async (organizationId, userId, data) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
+  // If the ledger cannot be read the campaign really is built without learnings - and the record says that is why, rather than leaving it to look as if there were none to give.
   const learning = await learningLoop.getLearningContext(organizationId, 'google').catch((err) => {
     console.error('[googleBuilder] could not read the learning ledger:', err.message);
-    return { text: null, selections: [] };
+    return { text: null, selections: [], ledgerError: err };
   });
   const draft = await generateDraftCore(organizationId, userId, data, learning);
-  await learningLoop.recordApplications({ organizationId, platform: 'google', targetType: 'google_campaign_draft', targetId: draft.id, selections: learning.selections }).catch((err) => console.error('[googleBuilder] could not record the learnings used:', err.message));
-  return draft;
+  // The draft is saved and is returned whatever happens next. A failure to record what it was given is reported on the draft (learningProvenance) and can be retried
+  // (POST .../learning/provenance/retry); it is never swallowed and never causes the draft to be generated or saved a second time.
+  const target = { organizationId, platform: 'google', targetType: 'google_campaign_draft', targetId: draft.id };
+  const learningProvenance = learning.ledgerError
+    ? await learningLoop.recordLedgerUnavailable({ ...target, error: learning.ledgerError })
+    : await learningLoop.recordProvenance({ ...target, selections: learning.selections });
+  return { ...(typeof draft.toJSON === 'function' ? draft.toJSON() : draft), learningProvenance };
 };
 
 module.exports = {

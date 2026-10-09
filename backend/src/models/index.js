@@ -84,6 +84,7 @@ db.GoogleLandingPagePerformance = require('./googleLandingPagePerformance.model'
 db.GoogleSearchTermProposal = require('./googleSearchTermProposal.model')(sequelize, DataTypes);
 db.MarketingLearning = require('./marketingLearning.model')(sequelize, DataTypes);
 db.LearningApplication = require('./learningApplication.model')(sequelize, DataTypes);
+db.LearningProvenance = require('./learningProvenance.model')(sequelize, DataTypes);
 db.BusinessBrainVersion = require('./businessBrainVersion.model')(sequelize, DataTypes);
 db.AiDecisionRecord = require('./aiDecisionRecord.model')(sequelize, DataTypes);
 db.GoogleCampaignDailyInsight = require('./googleCampaignDailyInsight.model')(sequelize, DataTypes);

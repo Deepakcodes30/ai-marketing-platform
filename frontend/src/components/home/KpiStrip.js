@@ -11,7 +11,7 @@ export default function KpiStrip({ organizationId }) {
   const dna = useGetContentDnaQuery(organizationId, skip);
   const loading = dash.isLoading || dna.isLoading;
   // each half degrades on its own: a failed Content DNA read leaves the three ad and audience numbers in place
-  const tiles = kpiTiles(dash.data?.dashboard, dna.data);
+  const tiles = kpiTiles(dash.currentData?.dashboard, dna.currentData);
   return (
     <section aria-label="Marketing overview">
       <div className="grid grid-cols-2 divide-x divide-y divide-gray-100 border-y border-gray-100 lg:grid-cols-4 lg:divide-y-0">

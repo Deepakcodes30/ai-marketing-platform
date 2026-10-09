@@ -3,8 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useDispatch, useSelector } from 'react-redux';
 import { useGetOrganizationsQuery } from '../../store/api/organizationApi';
-import { useSetActiveOrganizationMutation } from '../../store/api/userApi';
-import { setActiveOrganization } from '../../store/slices/workspaceSlice';
+import { switchOrganization } from '../../store/switchWorkspace';
 
 export default function WorkspaceSwitcher() {
   const [open, setOpen] = useState(false);
@@ -14,7 +13,6 @@ export default function WorkspaceSwitcher() {
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
 
   const { data } = useGetOrganizationsQuery();
-  const [persistActiveOrganization] = useSetActiveOrganizationMutation();
 
   const organizations = data?.organizations || [];
   const activeOrg = organizations.find((org) => org.id === activeOrganizationId);
@@ -31,8 +29,7 @@ export default function WorkspaceSwitcher() {
 
   const handleSelect = (id) => {
     if (id !== activeOrganizationId) {
-      dispatch(setActiveOrganization(id));
-      persistActiveOrganization({ organizationId: id }).catch(() => {});
+      dispatch(switchOrganization(id));
     }
     setOpen(false);
     router.push('/dashboard');

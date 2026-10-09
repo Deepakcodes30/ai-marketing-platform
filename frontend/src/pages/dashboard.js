@@ -27,7 +27,7 @@ export default function HomePage() {
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
   const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const { data: userData } = useGetMeQuery(undefined, { skip: status !== 'authenticated' });
-  const { data: orgData } = useGetOrganizationQuery(organizationId, { skip: !organizationId });
+  const { currentData: orgData } = useGetOrganizationQuery(organizationId, { skip: !organizationId });
 
   if (authLoading || workspaceLoading) {
     return <div className="flex min-h-screen items-center justify-center bg-gray-50"><Spinner /></div>;

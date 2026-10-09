@@ -11,7 +11,7 @@ export default function NextActions({ organizationId }) {
   const summary = useGetHomeSummaryQuery(organizationId, skip);
   const checklist = useGetSetupChecklistQuery(organizationId, skip);
   const plan = useGetCmoPlanQuery(organizationId, skip);
-  const items = nextActions({ attn: summary.data?.summary?.needsAttention, checklist: checklist.data?.checklist, plan: plan.data?.plan });
+  const items = nextActions({ attn: summary.currentData?.summary?.needsAttention, checklist: checklist.currentData?.checklist, plan: plan.currentData?.plan });
   return (
     <Section id="next-actions" title="Next best actions" state={{ isLoading: summary.isLoading && checklist.isLoading }} lines={3}>
       <ul className="flex flex-col gap-1">

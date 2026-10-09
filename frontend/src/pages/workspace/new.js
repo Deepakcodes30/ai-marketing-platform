@@ -5,8 +5,7 @@ import {
   useCreateOrganizationMutation,
   useGetOrganizationOptionsQuery,
 } from '../../store/api/organizationApi';
-import { useSetActiveOrganizationMutation } from '../../store/api/userApi';
-import { setActiveOrganization } from '../../store/slices/workspaceSlice';
+import { switchOrganization } from '../../store/switchWorkspace';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import AuthLayout from '../../components/layout/AuthLayout';
 import TextField from '../../components/common/TextField';
@@ -37,7 +36,6 @@ export default function NewWorkspacePage() {
   });
   const [form, setForm] = useState(initialForm);
   const [createOrganization, { isLoading, error }] = useCreateOrganizationMutation();
-  const [persistActiveOrganization] = useSetActiveOrganizationMutation();
 
   if (authLoading || optionsLoading || !options) {
     return (
@@ -53,8 +51,7 @@ export default function NewWorkspacePage() {
     e.preventDefault();
     try {
       const data = await createOrganization(form).unwrap();
-      dispatch(setActiveOrganization(data.organization.id));
-      persistActiveOrganization({ organizationId: data.organization.id }).catch(() => {});
+      dispatch(switchOrganization(data.organization.id));
       router.push('/dashboard');
     } catch {
       // surfaced via `error` below
