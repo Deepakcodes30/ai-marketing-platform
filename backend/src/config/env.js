@@ -72,6 +72,8 @@ module.exports = {
   port: process.env.PORT || 5000,
   appUrl: process.env.APP_URL || 'http://localhost:5000',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:3000',
+  // The plan a newly created business starts on (by name, e.g. "Pro"). Empty = no plan, which denies every plan-gated feature until someone assigns one.
+  defaultPlanName: (process.env.DEFAULT_PLAN_NAME || '').trim(),
 
   db: {
     host: process.env.DB_HOST,

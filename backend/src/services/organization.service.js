@@ -1,4 +1,5 @@
-const { Organization, OrganizationMember, sequelize } = require('../models');
+const { Organization, OrganizationMember, Plan, sequelize } = require('../models');
+const env = require('../config/env');
 const AppError = require('../errors/AppError');
 const normalizeWebsite = require('../utils/normalizeWebsite.util');
 const { assertMembership } = require('./organizationAccess.service');
@@ -7,7 +8,10 @@ const createOrganization = async (userId, data) => {
   const payload = { ...data, website: normalizeWebsite(data.website) };
 
   return sequelize.transaction(async (transaction) => {
-    const organization = await Organization.create(payload, { transaction });
+    // A business with no plan is denied every plan-gated feature (access fails closed), so a new one starts on the configured default plan (DEFAULT_PLAN_NAME).
+    // Not set, or no active plan of that name: unchanged behaviour (no plan).
+    const plan = env.defaultPlanName ? await Plan.findOne({ where: { name: env.defaultPlanName, isActive: true }, transaction }) : null;
+    const organization = await Organization.create(plan ? { ...payload, planId: plan.id } : payload, { transaction });
 
     await OrganizationMember.create(
       { organizationId: organization.id, userId, role: 'owner' },

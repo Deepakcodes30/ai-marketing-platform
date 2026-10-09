@@ -59,6 +59,9 @@ function PostOption({ caption, hookText, defaultCta, accounts, organizationId, m
         </div>
       )}
       {(saveError || postError) && <p role="alert" className="mt-2 text-xs text-danger-500">{errText(saveError || postError)}</p>}
+      {postError && !saveError && caption.platform === 'instagram' && (
+        <p className="mt-1 text-xs text-gray-500">Your caption is kept in <Link href="/captions" className="font-medium text-primary-600 hover:underline">Captions</Link>. Add an image or video in the <Link href="/scheduler" className="font-medium text-primary-600 hover:underline">Scheduler</Link> to post it.</p>
+      )}
     </li>
   );
 }
