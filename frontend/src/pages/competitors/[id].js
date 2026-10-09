@@ -7,7 +7,6 @@ import {
 } from '../../store/api/competitorApi';
 import AppLayout from '../../components/layout/AppLayout';
 import PageHeader from '../../components/common/PageHeader';
-import Button from '../../components/common/Button';
 import FormError from '../../components/common/FormError';
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';

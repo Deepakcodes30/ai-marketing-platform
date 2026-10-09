@@ -1,0 +1,42 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+const SRC = join(import.meta.dirname, '..', 'src');
+const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
+const files = walk(SRC).filter((f) => f.endsWith('.js'));
+
+// Regression checks added in Step 30 (the final regression pass of the UX consolidation).
+describe('every component a page draws is imported or defined', () => {
+  // Found by the lint pass: Creative Studio used <TextField> without importing it, so ticking "Plan the picture first" crashed the page.
+  test('no JSX tag is used without an import or a definition', () => {
+    const bad = [];
+    for (const f of files) {
+      const s = readFileSync(f, 'utf8');
+      const tags = new Set([...s.matchAll(/<([A-Z][A-Za-z0-9]*)[\s/>.]/g)].map((m) => m[1]));
+      for (const t of tags) {
+        const defined = new RegExp(`import\\s+(?:${t}\\b|[^;]*[{,\\s]${t}\\s*[,}]|[^;]*\\bas\\s+${t}\\b)|(?:function|const|let|class|var)\\s+${t}\\b|import\\s*\\*\\s*as\\s+${t}\\b`).test(s);
+        if (!defined && !(t === 'Component' && f.endsWith('_app.js'))) bad.push(`${relative(SRC, f)}: <${t}>`);
+      }
+    }
+    assert.deepEqual(bad, []);
+  });
+  test('the Creative Studio brief fields are imported', () => { assert.match(readFileSync(join(SRC, 'pages/creatives/index.js'), 'utf8'), /import TextField from/); });
+});
+
+describe('the screens still talk to endpoints the server really has', () => {
+  const BE = join(import.meta.dirname, '..', '..', '..', 'be', 'backend', 'src', 'routes');
+  const have = existsSync(BE);
+  test('every API root used by the frontend clients is registered on the backend (skipped when the backend folder is not next to this one)', { skip: !have }, () => {
+    const routes = readdirSync(BE).map((f) => readFileSync(join(BE, f), 'utf8')).join('\n');
+    const missing = new Set();
+    for (const f of walk(join(SRC, 'store/api')).filter((x) => x.endsWith('.js'))) {
+      for (const m of readFileSync(f, 'utf8').matchAll(/[`'"](\/[a-zA-Z0-9\-_/${}.?=&]+)/g)) {
+        const u = m[1].replace(/^\/organizations\/\$\{[^}]+\}\/?/, ''); const first = u.replace(/^\//, '').split(/[/?$]/)[0];
+        if (first && !first.startsWith('{') && first !== 'organizations' && !new RegExp(`['"/]${first.replace(/[-]/g, '\\-')}\\b`).test(routes)) missing.add(`${relative(SRC, f)}: ${first}`);
+      }
+    }
+    assert.deepEqual([...missing], []);
+  });
+});
