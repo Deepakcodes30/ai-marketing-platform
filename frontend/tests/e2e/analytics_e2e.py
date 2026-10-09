@@ -65,9 +65,9 @@ with sync_playwright() as p:
     check(any(pth.endswith('/marketing-dashboard') for m, pth in calls), 'uses the existing dashboard endpoint'); page.screenshot(path='/tmp/claude-0/an_ads.png', full_page=True)
     page.click('main nav a:has-text("Audience")'); page.wait_for_url('**/analytics/audience'); page.wait_for_selector('[data-persona]')
     check('Parents 28-40' in text(page, '#winning-audience'), 'winning audience'); check('+140 followers' in text(page, '#growth-line'), 'growth'); check(page.locator('[data-persona]').count() == 2 and page.locator('[data-persona="1"] a').get_attribute('href') == '/personas/1', 'personas link to their pages')
-    page.click('main nav a:has-text("Reports")'); page.wait_for_url('**/analytics/reports'); page.wait_for_selector('[data-weekly]')
-    check('Reach grew 12%.' in text(page, '#weekly') and 'More text' not in text(page, '#weekly') and 'Post more carousels!' in text(page, '#weekly'), 'weekly summary is one sentence'); check('61/100' in text(page, '#audits'), 'audit score')
-    check(page.locator('#weekly a:has-text("Open reports")').get_attribute('href') == '/weekly-reports' and page.locator('#audits a:has-text("Open audits")').get_attribute('href') == '/marketing-audit', 'full pages one click away')
+    page.click('main nav a:has-text("Reports")'); page.wait_for_url('**/analytics/reports'); page.wait_for_selector('#weekly-latest')
+    check('Reach grew 12%. More text.' in text(page, '#weekly') and 'Post more carousels!' in text(page, '#weekly'), 'latest weekly report is shown in full'); check('61/100' in text(page, '#audits'), 'audit score')
+    check(page.locator('#weekly a[href="/weekly-reports"]').count() == 0 and page.locator('#audits a:has-text("Open audits")').get_attribute('href') == '/marketing-audit', 'weekly reports no longer sends you elsewhere; audits one click away')
     page.click('main nav a:has-text("AI Insights")'); page.wait_for_url('**/insights'); check(True, 'AI Insights tab opens')
     ctx.close()
 

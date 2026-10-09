@@ -172,7 +172,7 @@ describe('the Home page itself', () => {
     for (const [f, src] of Object.entries(comps)) { if (f === 'Section.js') continue; assert.match(src, /organizationId/, f); assert.ok(/skip/.test(src), `${f} skips its queries without an organization`); }
   });
   test('the detailed pages are still linked from the block that summarises them', () => {
-    assert.match(comps['Recommendations.js'], /href: '\/cmo'/); assert.match(comps['Health.js'], /\/analytics#health/); assert.match(comps['Report.js'], /\/weekly-reports/); assert.match(comps['AuditFindings.js'], /\/marketing-audit/); assert.match(comps['Learned.js'], /\/insights/); assert.match(comps['Learned.js'], /\/content-dna/);
+    assert.match(comps['Recommendations.js'], /href: '\/cmo'/); assert.match(comps['Health.js'], /\/analytics#health/); assert.match(comps['Report.js'], /\/analytics\/reports/); assert.match(comps['AuditFindings.js'], /\/marketing-audit/); assert.match(comps['Learned.js'], /\/insights/); assert.match(comps['Learned.js'], /\/content-dna/);
   });
   test('each block has its own loading, error and empty handling through Section', () => {
     for (const f of ['NeedsAttention', 'Recommendations', 'NextActions', 'Learned', 'Health', 'Report', 'AuditFindings']) assert.match(comps[`${f}.js`], /<Section /, f);

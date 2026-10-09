@@ -72,5 +72,13 @@ export const reportsSummary = ({ weekly, audits }) => ({
   audits: (Array.isArray(audits) ? audits : []).filter(Boolean).slice(0, 3).map((a) => ({ id: a.id, date: day(a.createdAt), score: num(a.overallScore) })),
 });
 
+// The weekly reports in full, as the report itself words them (four parts, empty parts left out). The latest is shown open; earlier ones are listed closed.
+export const REPORT_PARTS = [['whatHappened', "Here's what happened"], ['why', "Here's why"], ['whatWeLearned', "Here's what we learned"], ['whatToDoNext', "Here's what to do next"]];
+const reportCard = (r) => ({ id: r.id, period: [day(r.periodStart), day(r.periodEnd)].filter(Boolean).join(' to ') || day(r.createdAt) || 'Undated', headline: sentence(r.whatHappened), parts: REPORT_PARTS.map(([k, label]) => ({ key: k, label, text: String(r[k] || '').trim() })).filter((x) => x.text) });
+export const weeklyReports = (reports, { earlier = 8 } = {}) => {
+  const list = (Array.isArray(reports) ? reports : []).filter(Boolean);
+  return { latest: list[0] ? reportCard(list[0]) : null, earlier: list.slice(1, 1 + earlier).map(reportCard) };
+};
+
 // ------------------------------------------------------------------ overview: what the AI found
 export const aiFound = (data, n = 3) => topInsights(data, n);

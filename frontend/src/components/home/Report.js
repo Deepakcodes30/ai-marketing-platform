@@ -5,12 +5,12 @@ import Section from './Section';
 
 const day = (d) => (d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
 
-// The latest weekly report in three sentences. The full report (and the older ones) stays on its own page.
+// The latest weekly report in three sentences. The full report (and the older ones) lives in Analytics → Reports.
 export default function Report({ organizationId }) {
   const state = useGetWeeklyReportsQuery(organizationId, { skip: !organizationId });
   const r = reportSummary(state.data?.reports);
   return (
-    <Section id="report" title="This week's AI report" link={r ? { href: '/weekly-reports', label: 'Full report' } : null} state={state} lines={3}
+    <Section id="report" title="This week's AI report" link={r ? { href: '/analytics/reports', label: 'Full report' } : null} state={state} lines={3}
       empty={!r ? 'No report yet. One is written automatically each week.' : null}>
       {r && (
         <>
