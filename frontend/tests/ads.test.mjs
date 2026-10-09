@@ -89,7 +89,8 @@ describe('navigation and untouched pages', () => {
   });
   test('Experiments stay under Analytics', () => { assert.ok(NAV_SECTIONS.find((s) => s.key === 'analytics').items.some((i) => i.href === '/experiments')); assert.ok(!ads.items.some((i) => i.href === '/experiments')); });
   test('the hubs only read: no mutations are imported', () => {
-    for (const f of ['pages/ads/index.js', 'pages/ads/campaigns.js', 'pages/ads/creative.js', 'pages/ads/insights.js', 'components/ads/AdsPage.js']) { const s = read(f); assert.ok(!/use\w+Mutation/.test(s), `${f} has no mutation`); assert.ok(!/Mutation\b/.test(s), f); }
+    // Creative has one deliberate action (update what is working); its own tests check that nothing is approved from there.
+    for (const f of ['pages/ads/index.js', 'pages/ads/campaigns.js', 'pages/ads/insights.js', 'components/ads/AdsPage.js']) { const s = read(f); assert.ok(!/use\w+Mutation/.test(s), `${f} has no mutation`); assert.ok(!/Mutation\b/.test(s), f); }
   });
   test('the single Create campaign button goes to the guided flow; the frame guards the page', () => {
     const s = read('components/ads/AdsPage.js'); assert.match(s, /createHref\(platform\)/); assert.match(s, /useAuthGuard/); assert.match(s, /useWorkspaceGuard/);

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import AdsPage from '../../components/ads/AdsPage';
@@ -59,6 +60,13 @@ export default function CreateCampaignPage() {
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState(null);
   const [touched, setTouched] = useState(false);
+  // Arriving from "Create more like this": the goal is suggested once, and the person can change it.
+  const router = useRouter();
+  useEffect(() => {
+    if (!router.isReady) return;
+    const g = Array.isArray(router.query.goal) ? router.query.goal[0] : router.query.goal;
+    if (typeof g === 'string' && g.trim()) setGoal((prev) => prev || g.slice(0, 1000));
+  }, [router.isReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const accountsQuery = platform === 'google' ? googleAccounts : metaAccounts;
   const accounts = connectedAccounts(accountsQuery.data && accountsQuery.data.adAccounts);

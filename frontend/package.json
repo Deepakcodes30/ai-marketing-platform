@@ -11,14 +11,15 @@
     "test:session": "node --import ./tests/helpers/register.mjs --test tests/session.test.mjs",
     "test:navigation": "node --import ./tests/helpers/register.mjs --test tests/navigation.test.mjs",
     "test:home": "node --import ./tests/helpers/register.mjs --test tests/home.test.mjs",
-    "test": "npm run test:security && npm run test:session && npm run test:navigation && npm run test:home && npm run test:content && npm run test:create && npm run test:generated && npm run test:strategy && npm run test:brandhub && npm run test:ads && npm run test:createcampaign",
+    "test": "npm run test:security && npm run test:session && npm run test:navigation && npm run test:home && npm run test:content && npm run test:create && npm run test:generated && npm run test:strategy && npm run test:brandhub && npm run test:ads && npm run test:createcampaign && npm run test:creativeinsights",
     "test:content": "node --import ./tests/helpers/register.mjs --test tests/content.test.mjs",
     "test:create": "node --import ./tests/helpers/register.mjs --test tests/create.test.mjs",
     "test:generated": "node --import ./tests/helpers/register.mjs --test tests/generated.test.mjs",
     "test:strategy": "node --import ./tests/helpers/register.mjs --test tests/strategy.test.mjs",
     "test:brandhub": "node --import ./tests/helpers/register.mjs --test tests/brandhub.test.mjs",
     "test:ads": "node --import ./tests/helpers/register.mjs --test tests/ads.test.mjs",
-    "test:createcampaign": "node --import ./tests/helpers/register.mjs --test tests/createcampaign.test.mjs"
+    "test:createcampaign": "node --import ./tests/helpers/register.mjs --test tests/createcampaign.test.mjs",
+    "test:creativeinsights": "node --import ./tests/helpers/register.mjs --test tests/creativeinsights.test.mjs"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.2.7",
