@@ -28,9 +28,9 @@ describe('the sidebar', () => {
   test('each row opens one of its own pages, and that page exists', () => {
     for (const s of NAV_SECTIONS) { assert.ok(s.items.some((i) => i.href === s.href), `${s.key}: its landing page is one of its pages`); assert.ok(routes.includes(s.href), `${s.href} is a real page`); }
   });
-  test('Experiments are under Analytics only, and there are no placeholders for things that do not exist', () => {
-    assert.equal(sectionForPath('/experiments').key, 'analytics');
-    assert.deepEqual(NAV_SECTIONS.filter((s) => s.items.some((i) => i.href === '/experiments')).map((s) => s.key), ['analytics']);
+  test('Experiments are under Ads only, and there are no placeholders for things that do not exist', () => {
+    assert.equal(sectionForPath('/experiments').key, 'ads'); assert.equal(sectionForPath('/ads/experiments').key, 'ads');
+    assert.deepEqual(NAV_SECTIONS.filter((s) => s.items.some((i) => i.href === '/experiments')).map((s) => s.key), ['ads']);
     for (const s of NAV_SECTIONS) for (const i of s.items) assert.ok(!/soon|billing|invoice|credit|team|roles|permission|notification|autonomy|approval settings/i.test(i.label), i.label);
   });
 });
@@ -89,7 +89,7 @@ describe('highlighting: nested pages belong to their section', () => {
     for (const p of ['/nope', '/', '', undefined, null, '/login', '/dashboardx']) assert.equal(sectionForPath(p), null, String(p));
   });
   test('the section of each old page is the one the audit planned', () => {
-    const expect = { home: ['/dashboard', '/cmo', '/brand-setup', '/marketing-audit'], content: ['/content/strategy', '/content-strategy', '/content-pillars', '/brand-voice', '/content', '/content/drafts', '/content/scheduled', '/content/published', '/content/create', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/ads', '/ads/campaigns', '/ads/creative', '/ads/insights', '/ads/create', '/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/analytics', '/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics/reports', '/marketing-dashboard', '/insights', '/weekly-reports', '/health-score', '/learning', '/content-dna', '/experiments'], settings: ['/settings', '/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
+    const expect = { home: ['/dashboard', '/cmo', '/brand-setup', '/marketing-audit'], content: ['/content/strategy', '/content-strategy', '/content-pillars', '/brand-voice', '/content', '/content/drafts', '/content/scheduled', '/content/published', '/content/create', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/ads', '/ads/campaigns', '/ads/creative', '/ads/insights', '/ads/experiments', '/experiments', '/ads/create', '/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/analytics', '/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics/reports', '/marketing-dashboard', '/insights', '/weekly-reports', '/health-score', '/learning', '/content-dna'], settings: ['/settings', '/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
     for (const [k, list] of Object.entries(expect)) for (const h of list) assert.equal(sectionForPath(h).key, k, h);
   });
 });

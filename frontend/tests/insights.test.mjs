@@ -40,7 +40,7 @@ describe('ads insights', () => {
     const f = i.adsInsights(ledger).find((x) => x.id === 'ads:2'); assert.equal(f.href, null); assert.match(f.action, /^Avoid/); assert.equal(f.area, 'Google ads');
     assert.equal(i.adsInsights(ledger).find((x) => x.id === 'ads:6').source, 'Measured in a controlled test'); assert.equal(i.adsInsights(ledger)[0].source, null);
   });
-  test('seen-once ideas become "worth testing", pointing at Experiments', () => { const t = i.testIdeas(ledger); assert.deepEqual(t.map((x) => x.id), ['idea:3']); assert.equal(t[0].href, '/experiments'); });
+  test('seen-once ideas become "worth testing", pointing at Experiments', () => { const t = i.testIdeas(ledger); assert.deepEqual(t.map((x) => x.id), ['idea:3']); assert.equal(t[0].href, '/ads/experiments'); });
   test('nothing in, nothing out', () => { assert.deepEqual(i.adsInsights(null), []); assert.deepEqual(i.adsInsights({}), []); assert.deepEqual(i.testIdeas(undefined), []); });
 });
 

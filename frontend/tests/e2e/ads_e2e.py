@@ -29,7 +29,7 @@ with sync_playwright() as p:
     ctx, calls = new(b, RICH); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(BASE + '/ads'); page.wait_for_selector('#platform-meta dl')
     check(page.locator('h1').inner_text() == 'Ads', 'title is Ads')
-    check([x.inner_text() for x in page.locator('main nav[aria-label="Ads pages"] a').all()][:4] == ['Overview', 'Campaigns', 'Creative', 'Insights'], 'four tabs in order')
+    check([x.inner_text() for x in page.locator('main nav[aria-label="Ads pages"] a').all()][:5] == ['Overview', 'Campaigns', 'Creative', 'Insights', 'Experiments'], 'five tabs in order')
     check(page.locator('main nav[aria-label="Ads pages"] a[aria-current="page"]').inner_text() == 'Overview', 'Overview is current')
     mt = text(page, '#platform-meta'); gt = text(page, '#platform-google')
     check('Meta connected' in mt and '$320' in mt and '$960' in mt and '3.00x' in mt, 'Meta card shows connection and numbers')
@@ -72,7 +72,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"]')
     page.click('main nav[aria-label="Ads pages"] button:has-text("More")')
     labels = [x.inner_text() for x in page.locator('[role=menu] a').all()]
-    check(labels == ['Create campaign', 'Meta Campaigns', 'Google Campaigns', 'AI Campaign Planner', 'AI Campaign Builder', 'Automated Optimization', 'Ad Copy', 'Creative Intelligence', 'Creative DNA', 'Google Ad Copy Intelligence', 'Google Search Intelligence'], f'More lists Create campaign and the 10 old pages {labels}')
+    check(labels == ['Experiments (old address)', 'Create campaign', 'Meta Campaigns', 'Google Campaigns', 'AI Campaign Planner', 'AI Campaign Builder', 'Automated Optimization', 'Ad Copy', 'Creative Intelligence', 'Creative DNA', 'Google Ad Copy Intelligence', 'Google Search Intelligence'], f'More lists Create campaign and the 10 old pages {labels}')
     for r in ['/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder?platform=google', '/optimization']:
         pg = ctx.new_page(); resp = pg.goto(BASE + r); pg.wait_for_timeout(600); check(resp.status == 200 and 'could not be found' not in pg.inner_text('body'), f'{r} resolves'); pg.close()
     ctx.close()

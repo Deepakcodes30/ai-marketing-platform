@@ -59,7 +59,7 @@ describe('navigation and the old pages', () => {
     assert.equal(an.href, '/analytics'); assert.deepEqual(an.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports']);
   });
   test('every old Analytics page is still listed, under More', () => {
-    const more = an.items.filter((i) => i.more).map((i) => i.href); for (const h of ['/marketing-dashboard', '/experiments', '/weekly-reports', '/health-score', '/learning', '/content-dna']) assert.ok(more.includes(h), h);
+    const more = an.items.filter((i) => i.more).map((i) => i.href); for (const h of ['/marketing-dashboard', '/weekly-reports', '/health-score', '/learning', '/content-dna']) assert.ok(more.includes(h), h);
   });
   test('Home metric tiles open the matching Analytics tab', () => { const h = read('utils/home.js'); for (const p of ['/analytics/content', '/analytics/ads', '/analytics/audience']) assert.ok(h.includes(`href: '${p}'`), p); });
   test('the pages only read; no mutation is imported', () => { for (const f of ['overview', 'content', 'ads', 'audience', 'reports']) { const s = read(f === 'overview' ? 'pages/analytics/index.js' : `pages/analytics/${f}.js`); assert.ok(!/Mutation/.test(s), f); } assert.ok(!/Mutation/.test(read('components/analytics/AnalyticsPage.js'))); });

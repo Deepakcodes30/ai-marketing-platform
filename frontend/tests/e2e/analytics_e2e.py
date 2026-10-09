@@ -89,8 +89,8 @@ with sync_playwright() as p:
         sw.first.click(); page.click('[role=menuitem]:has-text("Business 2"), [role=option]:has-text("Business 2"), button:has-text("Business 2")'); page.wait_for_timeout(800)
         check(any(c[1].startswith('/organizations/2/marketing-dashboard') for c in calls), 'switching business reloads Analytics')
     page.goto(BASE + '/analytics'); page.wait_for_selector('main nav[aria-label="Analytics pages"] button:has-text("More")'); page.click('main nav[aria-label="Analytics pages"] button:has-text("More")')
-    labels = [x.inner_text() for x in page.locator('[role=menu] a').all()]; check(labels == ['Marketing Dashboard', 'Experiments', 'AI Weekly Report', 'Marketing Health Score', 'Learning Loop', 'Content DNA'], f'old pages are under More {labels}'); page.keyboard.press('Escape')
-    for r in ['/marketing-dashboard', '/experiments', '/weekly-reports', '/health-score', '/learning', '/content-dna']:
+    labels = [x.inner_text() for x in page.locator('[role=menu] a').all()]; check(labels == ['Marketing Dashboard', 'AI Weekly Report', 'Marketing Health Score', 'Learning Loop', 'Content DNA'], f'old pages are under More {labels}'); page.keyboard.press('Escape')
+    for r in ['/marketing-dashboard', '/weekly-reports', '/health-score', '/learning', '/content-dna']:
         pg = ctx.new_page(); resp = pg.goto(BASE + r); pg.wait_for_timeout(500); check(resp.status == 200 and 'could not be found' not in pg.inner_text('body'), f'{r} still resolves'); pg.close()
     page.goto(BASE + '/dashboard'); page.wait_for_selector('#kpis, [data-kpi]') if False else page.wait_for_timeout(800)
     ctx.close()
