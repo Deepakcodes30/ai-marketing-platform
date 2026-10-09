@@ -25,7 +25,7 @@ describe('one page header', () => {
     const i = read('pages/inbox/index.js'); assert.match(i, /primary=\{\{ label: 'Sync now'/); assert.match(i, /secondary=\{\[\{ label: 'Import to Customer Language Intelligence'/);
     assert.match(read('pages/analytics/index.js'), /secondary=\{\[\{ label: 'All metrics/);
   });
-  test('the old pages keep working: Weekly Reports, Health Score, Marketing Dashboard are untouched by the header change', () => { for (const p of ['weekly-reports/index.js', 'health-score/index.js', 'marketing-dashboard/index.js']) assert.ok(read(`pages/${p}`).length > 500, p); });
+  test('the old pages keep working: Health Score, Marketing Dashboard are untouched by the header change', () => { for (const p of ['health-score/index.js', 'marketing-dashboard/index.js']) assert.ok(read(`pages/${p}`).length > 500, p); });
 });
 
 describe('one set of loading, empty and error states', () => {

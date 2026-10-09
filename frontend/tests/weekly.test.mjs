@@ -31,9 +31,9 @@ describe('placement', () => {
     assert.match(page, /<WeeklyReportsBlock organizationId=\{organizationId\}/); assert.match(page, /<GenerateReport organizationId=\{organizationId\}/);
   });
   test('Home latest-report summary stays and now opens Analytics → Reports', () => { const h = read('components/home/Report.js'); assert.match(h, /useGetWeeklyReportsQuery/); assert.match(h, /href: '\/analytics\/reports'/); assert.ok(!/href: '\/weekly-reports'/.test(h)); });
-  test('Weekly Reports is not a primary item: Reports is a tab, the old page is only under More and still exists', () => {
+  test('Weekly Reports is not a primary item: Reports is a tab; the old address still exists and redirects there', () => {
     const an = NAV_SECTIONS.find((s) => s.key === 'analytics'); assert.ok(an.items.some((i) => i.href === '/analytics/reports' && !i.more));
-    const old = an.items.find((i) => i.href === '/weekly-reports'); assert.ok(old && old.more); assert.ok(read('pages/weekly-reports/index.js').length > 500);
+    assert.ok(!an.items.some((i) => i.href === '/weekly-reports')); assert.match(read('pages/weekly-reports/index.js'), /<LegacyRedirect from="\/weekly-reports" \/>/);
     for (const s of NAV_SECTIONS.filter((x) => x.key !== 'analytics')) assert.ok(!s.items.some((i) => i.href === '/weekly-reports'));
   });
 });

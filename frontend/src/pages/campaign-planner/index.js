@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { useState } from 'react';
 import { useSelector } from 'react-redux';
 import {
@@ -239,6 +240,7 @@ export default function CampaignPlannerPage() {
     <AppLayout>
       <h1 className="font-display text-2xl font-bold text-ink-900">AI Campaign Planner</h1>
       <p className="mt-1 text-base text-gray-500">Describe your budget and goal — get a grounded, reviewable plan.</p>
+      <p data-new-flow className="mt-2 text-sm text-gray-500">Creating a new campaign? The <Link href="/ads?create=campaign" className="font-medium text-primary-600 hover:underline">guided flow in Ads</Link> takes you from goal to draft in one place. This page keeps your saved plans.</p>
       <Notice message="This only produces a recommendation to review — nothing here creates a real campaign or spends money. That's a separate, later step you'll explicitly approve." />
       {dnaData?.reports?.length > 0 && (
         <div className="mt-3">

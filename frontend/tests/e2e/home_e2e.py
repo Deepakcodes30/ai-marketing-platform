@@ -185,7 +185,7 @@ with sync_playwright() as p:
     for route, h1 in (('/cmo', 'AI CMO'), ('/health-score', 'Marketing Health Score'), ('/weekly-reports', 'AI Weekly Report'), ('/marketing-audit', 'Marketing audit'), ('/marketing-dashboard', 'Marketing Dashboard'), ('/learning', 'Learning Loop'), ('/content-dna', 'Content DNA')):
         resp = page.goto(BASE + route); page.wait_for_timeout(1500)
         check(resp.status == 200 and 'This page could not be found' not in page.locator('body').inner_text(), f'{route} still resolves (no 404)')
-    for route, h1 in (('/cmo', 'AI CMO'), ('/health-score', 'Marketing Health Score'), ('/weekly-reports', 'AI Weekly Report')):
+    for route, h1 in (('/cmo', 'AI CMO'), ('/health-score', 'Marketing Health Score'), ('/weekly-reports', 'Reports')):
         page.goto(BASE + route); ok = True
         try: page.wait_for_selector(f'h1:has-text("{h1}")', timeout=8000)
         except Exception: ok = False

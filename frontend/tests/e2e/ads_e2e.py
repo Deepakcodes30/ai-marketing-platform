@@ -72,7 +72,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"]')
     page.click('main nav[aria-label="Ads pages"] button:has-text("More")')
     labels = [x.inner_text() for x in page.locator('[role=menu] a').all()]
-    check(labels == ['Experiments (old address)', 'Create campaign', 'Meta Campaigns', 'Google Campaigns', 'AI Campaign Planner', 'AI Campaign Builder', 'Automated Optimization', 'Ad Copy', 'Creative Intelligence', 'Creative DNA', 'Google Ad Copy Intelligence', 'Google Search Intelligence'], f'More lists Create campaign and the 10 old pages {labels}')
+    check(labels == ['Create campaign', 'Meta Campaigns', 'Google Campaigns', 'AI Campaign Planner', 'AI Campaign Builder', 'Automated Optimization', 'Ad Copy', 'Creative Intelligence', 'Creative DNA', 'Google Ad Copy Intelligence', 'Google Search Intelligence'], f'More lists Create campaign and the 10 old pages {labels}')
     for r in ['/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder?platform=google', '/optimization']:
         pg = ctx.new_page(); resp = pg.goto(BASE + r); pg.wait_for_timeout(600); check(resp.status == 200 and 'could not be found' not in pg.inner_text('body'), f'{r} resolves'); pg.close()
     ctx.close()

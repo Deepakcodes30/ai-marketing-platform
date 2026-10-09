@@ -54,7 +54,7 @@ with sync_playwright() as p:
     print('home link, old page, phone')
     ctx, calls = new(b, data(R3)); page = ctx.new_page(); page.goto(BASE + '/dashboard'); page.wait_for_selector('#report >> text=Reach grew 30%.')
     check('Reach grew 30%.' in text(page, '#report') and 'Extra detail' not in text(page, '#report'), 'Home still shows the latest summary'); page.click('#report a:has-text("Full report")'); page.wait_for_url('**/analytics/reports'); page.wait_for_selector('#weekly-latest'); check(True, 'Home link opens Analytics → Reports')
-    pg = ctx.new_page(); resp = pg.goto(BASE + '/weekly-reports'); pg.wait_for_selector('h1:has-text("AI Weekly Report")'); check(resp.status == 200, '/weekly-reports still resolves'); pg.close(); ctx.close()
+    pg = ctx.new_page(); resp = pg.goto(BASE + '/weekly-reports'); pg.wait_for_url('**/analytics/reports'); check(resp.status == 200, '/weekly-reports still resolves and redirects to Analytics → Reports'); pg.close(); ctx.close()
     ctx, calls = new(b, data(R3), vp=(375, 800)); page = ctx.new_page(); page.goto(BASE + '/analytics/reports'); page.wait_for_selector('#weekly-latest'); page.click('[data-weekly] >> nth=0 >> button'); check(noscroll(page), 'no horizontal scroll on a phone'); page.screenshot(path='/tmp/claude-0/weekly_m.png', full_page=True); ctx.close()
     b.close()
 print(f'\n{checks} checks, {len(fails)} failed'); sys.exit(1 if fails else 0)

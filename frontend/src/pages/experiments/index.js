@@ -1,7 +1,6 @@
-import AdsPage from '../../components/ads/AdsPage';
-import ExperimentsView from '../../components/ads/ExperimentsView';
+import LegacyRedirect from '../../components/common/LegacyRedirect';
 
-// The original address, kept so old links and bookmarks still work. It shows the same Experiments view as Ads → Experiments.
+// The original address, kept so old links and bookmarks still work: it opens Ads → Experiments (see constants/legacyRoutes.js).
 export default function ExperimentsPage() {
-  return <AdsPage title="Experiments" intro="Test one change at a time. A winner is only called when the evidence is real, and what is learned flows into the Learning Loop." hideCreate><ExperimentsView /></AdsPage>;
+  return <LegacyRedirect from="/experiments" />;
 }

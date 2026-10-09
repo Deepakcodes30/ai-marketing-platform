@@ -38,9 +38,9 @@ with sync_playwright() as p:
 
     print('old address, More, links')
     ctx, calls = new(b, data(EXPS)); page = ctx.new_page(); page.goto(BASE + '/experiments'); page.wait_for_selector('#experiment-open [class*=rounded-2xl]', timeout=8000)
-    check(page.locator('main nav[aria-label="Ads pages"]').count() == 1 and 'Question hook test' in text(page, '#experiment-open'), '/experiments still works, inside Ads')
+    check(page.locator('main nav[aria-label="Ads pages"]').count() == 1 and 'Question hook test' in text(page, '#experiment-open'), '/experiments redirects into Ads → Experiments'); check(page.url.endswith('/ads/experiments'), f'and the address is the new one: {page.url}')
     page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"] button:has-text("More")'); page.click('main nav[aria-label="Ads pages"] button:has-text("More")')
-    check('Experiments (old address)' in page.locator('[role=menu]').inner_text(), 'old address listed under More'); page.keyboard.press('Escape')
+    check('Experiments (old address)' not in page.locator('[role=menu]').inner_text(), 'old address no longer in the menu (it redirects)'); page.keyboard.press('Escape')
     page.goto(BASE + '/analytics'); page.wait_for_selector('main nav[aria-label="Analytics pages"] button:has-text("More")'); page.click('main nav[aria-label="Analytics pages"] button:has-text("More")'); check('Experiments' not in page.locator('[role=menu]').inner_text(), 'gone from Analytics More'); page.keyboard.press('Escape')
     page.goto(BASE + '/insights'); page.wait_for_timeout(1500); ctx.close()
 

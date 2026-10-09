@@ -185,6 +185,6 @@ describe('the Home page itself', () => {
     assert.ok(used.size >= 10);
   });
   test('the old pages Home draws on are untouched and still exist', () => {
-    for (const p of ['cmo/index.js', 'health-score/index.js', 'weekly-reports/index.js', 'marketing-audit/index.js', 'marketing-dashboard/index.js', 'learning.js', 'content-dna/index.js']) assert.ok(read(`pages/${p}`).length > 500, p);
+    for (const p of ['cmo/index.js', 'health-score/index.js', 'marketing-audit/index.js', 'marketing-dashboard/index.js', 'learning.js', 'content-dna/index.js']) assert.ok(read(`pages/${p}`).length > 500, p);
   });
 });

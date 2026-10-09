@@ -5,6 +5,7 @@ import { join, relative } from 'node:path';
 
 const nav = await import('../src/constants/navigation.js');
 const { NAV_SECTIONS, PRIMARY_SECTION_KEYS, FOOTER_SECTION_KEYS, locate, sectionForPath, subNavFor, sectionsByKeys } = nav;
+const { LEGACY_ROUTES } = await import('../src/constants/legacyRoutes.js');
 
 const PAGES = join(import.meta.dirname, '..', 'src', 'pages');
 const walk = (dir) => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
@@ -29,8 +30,8 @@ describe('the sidebar', () => {
     for (const s of NAV_SECTIONS) { assert.ok(s.items.some((i) => i.href === s.href), `${s.key}: its landing page is one of its pages`); assert.ok(routes.includes(s.href), `${s.href} is a real page`); }
   });
   test('Experiments are under Ads only, and there are no placeholders for things that do not exist', () => {
-    assert.equal(sectionForPath('/experiments').key, 'ads'); assert.equal(sectionForPath('/ads/experiments').key, 'ads');
-    assert.deepEqual(NAV_SECTIONS.filter((s) => s.items.some((i) => i.href === '/experiments')).map((s) => s.key), ['ads']);
+    assert.equal(sectionForPath('/experiments'), null); assert.equal(sectionForPath('/ads/experiments').key, 'ads');
+    assert.deepEqual(NAV_SECTIONS.filter((s) => s.items.some((i) => i.href === '/ads/experiments')).map((s) => s.key), ['ads']);
     for (const s of NAV_SECTIONS) for (const i of s.items) assert.ok(!/soon|billing|invoice|credit|team|roles|permission|notification|autonomy|approval settings/i.test(i.label), i.label);
   });
 });
@@ -49,7 +50,8 @@ describe('no route is lost, none is duplicated, no link is dead', () => {
   });
   test('all 34 old sidebar pages are still reachable from the new navigation', () => {
     const listed = new Set(NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.href)));
-    for (const href of OLD_SIDEBAR) assert.ok(listed.has(href), `${href} is reachable`);
+    const moved = new Set(LEGACY_ROUTES.filter((r) => r.redirect).map((r) => r.from));
+    for (const href of OLD_SIDEBAR) assert.ok(listed.has(href) || moved.has(href), `${href} is reachable (in the navigation, or redirected to where it moved)`);
     assert.equal(OLD_SIDEBAR.length, 34);
   });
   test('every page that uses the app shell sits inside a section (so it highlights and has its second-level bar); pages outside the shell are not claimed ("/workspace/new" uses the sign-up style layout but sits under "/workspace", which is harmless)', () => {
@@ -89,7 +91,7 @@ describe('highlighting: nested pages belong to their section', () => {
     for (const p of ['/nope', '/', '', undefined, null, '/login', '/dashboardx']) assert.equal(sectionForPath(p), null, String(p));
   });
   test('the section of each old page is the one the audit planned', () => {
-    const expect = { home: ['/dashboard', '/cmo', '/brand-setup', '/marketing-audit'], content: ['/content/strategy', '/content-strategy', '/content-pillars', '/brand-voice', '/content', '/content/drafts', '/content/scheduled', '/content/published', '/content/create', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/ads', '/ads/campaigns', '/ads/creative', '/ads/insights', '/ads/experiments', '/experiments', '/ads/create', '/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/analytics', '/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics/reports', '/marketing-dashboard', '/insights', '/weekly-reports', '/health-score', '/learning', '/content-dna'], settings: ['/settings', '/settings/accounts', '/settings/workspace', '/settings/preferences', '/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
+    const expect = { home: ['/dashboard', '/cmo', '/brand-setup', '/marketing-audit'], content: ['/content/strategy', '/content-strategy', '/content-pillars', '/brand-voice', '/content', '/content/drafts', '/content/scheduled', '/content/published', '/content/create', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/ads', '/ads/campaigns', '/ads/creative', '/ads/insights', '/ads/experiments', '/ads/create', '/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/analytics', '/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics/reports', '/marketing-dashboard', '/insights', '/health-score', '/learning', '/content-dna'], settings: ['/settings', '/settings/accounts', '/settings/workspace', '/settings/preferences', '/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
     for (const [k, list] of Object.entries(expect)) for (const h of list) assert.equal(sectionForPath(h).key, k, h);
   });
 });

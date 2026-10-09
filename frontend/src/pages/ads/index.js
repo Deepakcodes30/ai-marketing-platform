@@ -1,5 +1,9 @@
 import Link from 'next/link';
+import { useEffect } from 'react';
+import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
+import Spinner from '../../components/common/Spinner';
+import { createIntentTarget } from '../../utils/legacyRoutes';
 import AdsPage from '../../components/ads/AdsPage';
 import Section from '../../components/home/Section';
 import { useGetMetaAdAccountsQuery, useGetMetaAdsDashboardQuery } from '../../store/api/metaAdsApi';
@@ -31,6 +35,9 @@ function PlatformCard({ platform, label, conn, tiles, state }) {
 
 // The front page of Ads: are the accounts connected, how are they doing, and what needs a decision. Both platforms side by side; the other tabs go deeper.
 export default function AdsOverviewPage() {
+  const router = useRouter();
+  const createTarget = router.isReady ? createIntentTarget(router.query) : null;
+  useEffect(() => { if (createTarget) router.replace(createTarget); }, [createTarget]); // eslint-disable-line react-hooks/exhaustive-deps
   const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const skip = { skip: !organizationId };
   const metaAccounts = useGetMetaAdAccountsQuery(organizationId, skip);
@@ -44,6 +51,7 @@ export default function AdsOverviewPage() {
   const conn = { meta: connection(metaList), google: connection(googleList) };
   const attn = adsAttention(home.data?.summary?.needsAttention, conn);
 
+  if (createTarget) return <div data-create-forward className="flex min-h-screen items-center justify-center bg-gray-50"><Spinner /></div>;
   return (
     <AdsPage title="Ads" intro="Your Meta and Google advertising in one place." platform="meta">
       <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
