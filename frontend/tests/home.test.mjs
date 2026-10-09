@@ -46,7 +46,7 @@ describe('the four numbers', () => {
   const dna = { analysis: { postsMeasured: 24, sufficientData: true }, recommendations: [{ type: 'avoid', text: 'Go easier on x' }, { type: 'lean_into', text: 'Lean into problem-led hooks', value: 'problem_led' }] };
   const tile = (t, k) => t.find((x) => x.key === k);
   test('four tiles, each opens an existing page', () => {
-    const t = h.kpiTiles(dash, dna); assert.deepEqual(t.map((x) => x.key), ['content', 'ads', 'audience', 'revenue']); assert.deepEqual(t.map((x) => x.href), ['/content-dna', '/marketing-dashboard', '/marketing-dashboard', '/marketing-dashboard']);
+    const t = h.kpiTiles(dash, dna); assert.deepEqual(t.map((x) => x.key), ['content', 'ads', 'audience', 'revenue']); assert.deepEqual(t.map((x) => x.href), ['/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics']);
   });
   test('values and details', () => {
     const t = h.kpiTiles(dash, dna);

@@ -77,25 +77,25 @@ export const kpiTiles = (dashboard, dna) => {
   const best = dna && Array.isArray(dna.recommendations) ? dna.recommendations.find((r) => r.type === 'lean_into') : null;
   return [
     {
-      key: 'content', label: 'Content', href: '/content-dna',
+      key: 'content', label: 'Content', href: '/analytics/content',
       value: measured ? `${fmtInt(measured)} post${measured === 1 ? '' : 's'} measured` : null,
       detail: measured ? (best ? `Doing best: ${bestPhrase(best)}` : a.sufficientData ? 'Your posts perform much alike' : 'Too few posts to see a pattern yet') : null,
       empty: 'No published posts measured yet',
     },
     {
-      key: 'ads', label: 'Ads', href: '/marketing-dashboard',
+      key: 'ads', label: 'Ads', href: '/analytics/ads',
       value: roas !== null ? `${roas.toFixed(2)}x ROAS` : null,
       detail: spend !== null ? `${fmtCompact(spend)} spent, last ${days} days` : null,
       empty: 'No ad data yet',
     },
     {
-      key: 'audience', label: 'Audience', href: '/marketing-dashboard',
+      key: 'audience', label: 'Audience', href: '/analytics/audience',
       value: growth !== null ? `${growth > 0 ? '+' : ''}${fmtInt(growth)} followers` : null,
       detail: growth !== null ? `Last ${days} days${leads !== null ? ` · ${fmtInt(leads)} lead${leads === 1 ? '' : 's'} in your inbox` : ''}` : (leads !== null && leads > 0 ? `${fmtInt(leads)} lead${leads === 1 ? '' : 's'} in your inbox` : null),
       empty: 'No follower history yet',
     },
     {
-      key: 'revenue', label: 'Revenue', href: '/marketing-dashboard',
+      key: 'revenue', label: 'Revenue', href: '/analytics',
       value: revenue !== null ? `${fmtCompact(revenue)} tracked` : null,
       detail: revenue !== null ? `Through connected ad platforms${conv !== null ? ` · ${conv.toFixed(1)}% of clicks convert` : ''}` : null,
       empty: 'No tracked revenue yet',

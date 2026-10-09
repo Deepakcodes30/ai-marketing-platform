@@ -17,7 +17,7 @@ ROUTES = {
   '/content': 'Content', '/content/drafts': 'Content', '/content/scheduled': 'Content', '/content/published': 'Content', '/content/create': 'Content', '/content/strategy': 'Content', '/content-calendar': 'Content', '/content-batches': 'Content', '/scheduler': 'Content', '/past-posts': 'Content', '/creatives': 'Content', '/hooks': 'Content', '/captions': 'Content', '/scripts': 'Content', '/carousels': 'Content', '/videos': 'Content',
   '/ads': 'Ads', '/ads/campaigns': 'Ads', '/ads/creative': 'Ads', '/ads/insights': 'Ads', '/ads/create': 'Ads', '/meta-ads': 'Ads', '/google-ads': 'Ads', '/campaign-planner': 'Ads', '/campaign-builder': 'Ads', '/campaign-builder?platform=google': 'Ads', '/optimization': 'Ads', '/ad-copy': 'Ads', '/creative-intelligence': 'Ads', '/creative-dna': 'Ads', '/google-creative-intelligence': 'Ads', '/google-intelligence': 'Ads',
   '/inbox': 'Inbox',
-  '/marketing-dashboard': 'Analytics', '/weekly-reports': 'Analytics', '/health-score': 'Analytics', '/experiments': 'Analytics', '/learning': 'Analytics', '/insights': 'Analytics', '/content-dna': 'Analytics',
+  '/analytics': 'Analytics', '/analytics/content': 'Analytics', '/analytics/ads': 'Analytics', '/analytics/audience': 'Analytics', '/analytics/reports': 'Analytics', '/marketing-dashboard': 'Analytics', '/weekly-reports': 'Analytics', '/health-score': 'Analytics', '/experiments': 'Analytics', '/learning': 'Analytics', '/insights': 'Analytics', '/content-dna': 'Analytics',
   '/settings': 'Settings', '/brand': 'Settings', '/products': 'Settings', '/products/new': 'Settings', '/products/3/edit': 'Settings', '/social-accounts': 'Settings', '/profile': 'Settings', '/brand-voice': 'Content', '/business-brain': 'Settings',
   '/personas': 'Settings', '/personas/new': 'Settings', '/personas/9': 'Settings', '/competitors': 'Settings', '/competitors/4': 'Settings', '/customer-language': 'Settings', '/content-strategy': 'Content',
   '/content-pillars': 'Content', '/content-pillars/new': 'Content', '/content-pillars/2': 'Content', '/workspace': 'Settings',
@@ -118,8 +118,8 @@ with sync_playwright() as p:
     page.reload(); page.wait_for_selector('aside nav[aria-label="Main"]'); check(page.url.endswith('/hooks') and active_row(page, 'aside') == 'Content', 'refresh keeps the page and the highlight')
     page.click('aside nav[aria-label="Main"] a:has-text("Ads")'); page.wait_for_url('**/ads'); page.wait_for_selector('aside nav a[aria-current="page"]:has-text("Ads")'); check(active_row(page, 'aside') == 'Ads', 'Ads row opens the Ads overview and highlights')
     page.click('main nav[aria-label="Ads pages"] button:has-text("More")'); page.click('[role=menu] a:has-text("Google Campaigns")'); page.wait_for_url('**/google-ads')
-    page.click('aside nav[aria-label="Main"] a:has-text("Analytics")'); page.wait_for_url('**/marketing-dashboard')
-    check('Experiments' in page.inner_text('main nav[aria-label="Analytics pages"]'), 'Experiments are under Analytics')
+    page.click('aside nav[aria-label="Main"] a:has-text("Analytics")'); page.wait_for_url('**/analytics')
+    page.click('main nav[aria-label="Analytics pages"] button:has-text("More")'); check('Experiments' in page.locator('[role=menu]').inner_text(), 'Experiments are under Analytics (More)'); page.keyboard.press('Escape')
     check(page.locator('main nav[aria-label="Ads pages"]').count() == 0 and 'Experiments' not in sidebar_labels(page), 'Experiments are not a top-level item and not under Ads')
     page.click('aside nav[aria-label="Main"] a:has-text("Settings")'); page.wait_for_url('**/settings')
     page.goto(BASE + '/personas/9'); page.wait_for_selector('aside nav'); check(active_row(page, 'aside') == 'Settings' and page.locator('main nav[aria-label="Settings pages"] a[aria-current="page"]').inner_text() == 'Personas', 'a nested page highlights its section and its parent page')
