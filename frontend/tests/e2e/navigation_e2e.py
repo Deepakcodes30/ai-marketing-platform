@@ -18,7 +18,7 @@ ROUTES = {
   '/meta-ads': 'Ads', '/google-ads': 'Ads', '/campaign-planner': 'Ads', '/campaign-builder': 'Ads', '/campaign-builder?platform=google': 'Ads', '/optimization': 'Ads', '/ad-copy': 'Ads', '/creative-intelligence': 'Ads', '/creative-dna': 'Ads', '/google-creative-intelligence': 'Ads', '/google-intelligence': 'Ads',
   '/inbox': 'Inbox',
   '/marketing-dashboard': 'Analytics', '/weekly-reports': 'Analytics', '/health-score': 'Analytics', '/experiments': 'Analytics', '/learning': 'Analytics', '/content-dna': 'Analytics',
-  '/brand': 'Settings', '/products': 'Settings', '/products/new': 'Settings', '/products/3/edit': 'Settings', '/social-accounts': 'Settings', '/profile': 'Settings', '/brand-voice': 'Content', '/business-brain': 'Settings',
+  '/settings': 'Settings', '/brand': 'Settings', '/products': 'Settings', '/products/new': 'Settings', '/products/3/edit': 'Settings', '/social-accounts': 'Settings', '/profile': 'Settings', '/brand-voice': 'Content', '/business-brain': 'Settings',
   '/personas': 'Settings', '/personas/new': 'Settings', '/personas/9': 'Settings', '/competitors': 'Settings', '/competitors/4': 'Settings', '/customer-language': 'Settings', '/content-strategy': 'Content',
   '/content-pillars': 'Content', '/content-pillars/new': 'Content', '/content-pillars/2': 'Content', '/workspace': 'Settings',
 }
@@ -121,7 +121,7 @@ with sync_playwright() as p:
     page.click('aside nav[aria-label="Main"] a:has-text("Analytics")'); page.wait_for_url('**/marketing-dashboard')
     check('Experiments' in page.inner_text('main nav[aria-label="Analytics pages"]'), 'Experiments are under Analytics')
     check(page.locator('main nav[aria-label="Ads pages"]').count() == 0 and 'Experiments' not in sidebar_labels(page), 'Experiments are not a top-level item and not under Ads')
-    page.click('aside nav[aria-label="Main"] a:has-text("Settings")'); page.wait_for_url('**/brand')
+    page.click('aside nav[aria-label="Main"] a:has-text("Settings")'); page.wait_for_url('**/settings')
     page.goto(BASE + '/personas/9'); page.wait_for_selector('aside nav'); check(active_row(page, 'aside') == 'Settings' and page.locator('main nav[aria-label="Settings pages"] a[aria-current="page"]').inner_text() == 'Personas', 'a nested page highlights its section and its parent page')
     print('desktop: organization switching')
     page.goto(BASE + '/hooks'); page.wait_for_selector('aside nav'); page.click('aside button:has-text("Business 1")'); page.click('aside button:has-text("Business 2")'); page.wait_for_url('**/dashboard')

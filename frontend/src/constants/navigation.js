@@ -87,8 +87,9 @@ export const NAV_SECTIONS = [
   {
     key: 'settings',
     label: 'Settings',
-    href: '/brand',
+    href: '/settings',
     items: [
+      { href: '/settings', label: 'Brand & Business' },
       { href: '/brand', label: 'Brand profile' },
       { href: '/products', label: 'Products' },
       { href: '/social-accounts', label: 'Connected Accounts' },
