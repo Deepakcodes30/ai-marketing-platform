@@ -16,6 +16,7 @@ import Learned from '../components/home/Learned';
 import Health from '../components/home/Health';
 import Report from '../components/home/Report';
 import AuditFindings from '../components/home/AuditFindings';
+import RecentActivity from '../components/home/RecentActivity';
 import ThisWeek from '../components/home/ThisWeek';
 
 // Home: the old Dashboard and the AI CMO brought together to answer five questions - what is happening, what is going well, what needs me, what should I do next, what has
@@ -56,6 +57,7 @@ export default function HomePage() {
         </div>
 
         <ThisWeek organizationId={organizationId} />
+        <RecentActivity organizationId={organizationId} />
         <AuditFindings organizationId={organizationId} />
       </div>
     </AppLayout>

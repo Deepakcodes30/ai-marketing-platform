@@ -16,7 +16,7 @@ with sync_playwright() as p:
     page.wait_for_selector('aside [data-attention-count]'); c = int(text(page, 'aside [data-attention-count]'))
     check(n > 3 and f'{n} things need your attention' in head, f'Home lists {n}: {head!r}'); check(c == min(n, 9) or (n > 9 and text(page, 'aside [data-attention-count]') == '9+'), f'bell badge {c} agrees with Home {n}')
     check(f'Needs attention: {n}' in bell(page).get_attribute('aria-label'), 'the bell is labelled with the count')
-    for r in ['/content', '/ads', '/analytics', '/inbox', '/settings', '/insights', '/ads/experiments']:
+    for r in ['/content', '/ads', '/analytics', '/inbox', '/settings', '/insights', '/analytics/experiments']:
         page.goto(BASE + r); page.wait_for_selector('aside [data-attention] button'); check(page.locator('aside [data-attention-count]').count() == 1, f'{r}: bell with a count')
     print('the list')
     page.goto(BASE + '/analytics'); page.wait_for_selector('aside [data-attention-count]'); check(page.locator('[data-attention-panel]').count() == 0, 'closed to begin with')

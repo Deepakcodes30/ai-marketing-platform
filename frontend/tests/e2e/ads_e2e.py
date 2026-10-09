@@ -29,7 +29,7 @@ with sync_playwright() as p:
     ctx, calls = new(b, RICH); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(BASE + '/ads'); page.wait_for_selector('#platform-meta dl')
     check(page.locator('h1').inner_text() == 'Ads', 'title is Ads')
-    check([x.inner_text() for x in page.locator('main nav[aria-label="Ads pages"] a').all()][:5] == ['Overview', 'Campaigns', 'Creative', 'Insights', 'Experiments'], 'five tabs in order')
+    check([x.inner_text() for x in page.locator('main nav[aria-label="Ads pages"] a').all()][:4] == ['Overview', 'Campaigns', 'Creative', 'Insights'], 'four tabs in order')
     check(page.locator('main nav[aria-label="Ads pages"] a[aria-current="page"]').inner_text() == 'Overview', 'Overview is current')
     mt = text(page, '#platform-meta'); gt = text(page, '#platform-google')
     check('Meta connected' in mt and '$320' in mt and '$960' in mt and '3.00x' in mt, 'Meta card shows connection and numbers')

@@ -52,12 +52,12 @@ describe('preferences', () => {
 
 describe('Settings navigation and pages', () => {
   test('tabs are configuration; marketing pages stay under More; Business Brain is not a tab', () => {
-    assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.href), ['/settings', '/settings/accounts', '/settings/workspace', '/settings/preferences', '/profile']);
-    for (const h of ['/brand', '/products', '/social-accounts', '/business-brain', '/personas', '/competitors', '/customer-language', '/workspace']) assert.equal(settings.items.find((i) => i.href === h).more, true, h);
+    assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.href), ['/settings', '/settings/accounts', '/settings/workspace', '/settings/billing', '/settings/preferences']);
+    for (const h of ['/profile', '/brand', '/products', '/social-accounts', '/business-brain', '/personas', '/competitors', '/customer-language', '/workspace']) assert.equal(settings.items.find((i) => i.href === h).more, true, h);
     assert.ok(subNavFor('/settings/accounts'));
   });
   test('no label promises something the product does not have', () => {
-    for (const i of settings.items) assert.ok(!/team|roles|permission|billing|invoice|credit|notification/i.test(i.label), i.label);
+    for (const i of settings.items) assert.ok(!/team|roles|permission|invoice|credit|notification/i.test(i.label), i.label);
   });
   test('the pages use the shared frame, sections and existing queries only', () => {
     for (const f of ['pages/settings/accounts.js', 'pages/settings/workspace.js', 'pages/settings/preferences.js']) { const t = read(f); assert.match(t, /<SettingsPage /, f); assert.match(t, /<Section /, f); assert.ok(!/(^|[^a-zA-Z])fetch\(|axios/.test(t), f); }

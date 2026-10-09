@@ -12,7 +12,7 @@ const pageFile = (route) => ['index.js', ''].map((x) => join(SRC, 'pages', route
 
 describe('query strings and sections survive a redirect', () => {
   test('the old query is kept; the target\'s own parameters win', () => {
-    assert.equal(u.withQuery('/ads/experiments', { status: 'running', page: '2' }), '/ads/experiments?status=running&page=2');
+    assert.equal(u.withQuery('/analytics/experiments', { status: 'running', page: '2' }), '/analytics/experiments?status=running&page=2');
     assert.equal(u.withQuery('/ads?create=campaign', { create: 'x', platform: 'google' }), '/ads?create=campaign&platform=google');
     assert.equal(u.withQuery('/x', { tag: ['a', 'b'], none: undefined }), '/x?tag=a&tag=b');
     assert.equal(u.withQuery('/x', {}), '/x'); assert.equal(u.withQuery('/x', null), '/x');
@@ -22,7 +22,7 @@ describe('query strings and sections survive a redirect', () => {
     assert.equal(u.withQuery('/analytics#health', {}, '#other'), '/analytics#health');
   });
   test('only redirected addresses have a redirect target', () => {
-    assert.equal(u.redirectTarget('/experiments', { id: '7' }, ''), '/ads/experiments?id=7');
+    assert.equal(u.redirectTarget('/experiments', { id: '7' }, ''), '/analytics/experiments?id=7'); assert.equal(u.redirectTarget('/ads/experiments', { id: '7' }, ''), '/analytics/experiments?id=7');
     assert.equal(u.redirectTarget('/weekly-reports', {}, '#r3'), '/analytics/reports#r3');
     assert.equal(u.redirectTarget('/campaign-planner', {}, ''), null); assert.equal(u.redirectTarget('/nope', {}, ''), null);
   });
@@ -53,7 +53,7 @@ describe('every old address is still accounted for', () => {
   test('a redirected address is a thin redirect page, has a destination that exists, and is no longer in the navigation', () => {
     for (const r of LEGACY_ROUTES.filter((x) => x.redirect)) {
       assert.match(readFileSync(pageFile(r.from), 'utf8'), new RegExp(`<LegacyRedirect from="${r.from}" />`), r.from);
-      assert.equal(locate(r.from), null, `${r.from} must not be a navigation item`);
+      assert.ok(!NAV_SECTIONS.some((sec) => sec.items.some((i) => i.href === r.from)), `${r.from} must not be a navigation item`);
       const dest = r.to.split(/[?#]/)[0]; assert.ok(pageFile(dest), `${dest} exists`);
       assert.ok(locate(dest), `${dest} is in the navigation`);
     }
@@ -68,12 +68,12 @@ describe('every old address is still accounted for', () => {
   test('no screen links to a redirected address (links go straight to the new place)', () => {
     const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : p.endsWith('.js') ? [p] : []; });
     for (const f of walk(SRC)) {
-      if (f.includes('/constants/observedPages.js') || f.includes('/constants/legacyRoutes.js') || f.includes('/pages/experiments/') || f.includes('/pages/weekly-reports/')) continue;
+      if (f.includes('/constants/observedPages.js') || f.includes('/constants/legacyRoutes.js') || f.includes('/pages/experiments/') || f.includes('/pages/ads/experiments.js') || f.includes('/pages/weekly-reports/')) continue;
       const t = readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
       for (const r of LEGACY_ROUTES.filter((x) => x.redirect)) assert.ok(!new RegExp(`['"\`]${r.from}[?#'"\`/]`).test(t), `${f} links to ${r.from}`);
     }
   });
-  test('legacyRoute finds entries and nothing else', () => { assert.equal(legacyRoute('/experiments').to, '/ads/experiments'); assert.equal(legacyRoute('/ads'), null); });
+  test('legacyRoute finds entries and nothing else', () => { assert.equal(legacyRoute('/experiments').to, '/analytics/experiments'); assert.equal(legacyRoute('/ads'), null); });
 });
 
 describe('the new workflow entry points', () => {

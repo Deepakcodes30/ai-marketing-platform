@@ -47,7 +47,7 @@ export const adsInsights = (ledger) => ((ledger && ledger.learnings) || [])
 
 // Seen once: not guidance, so never presented as learned. The honest action is to test it.
 export const testIdeas = (ledger) => ((ledger && ledger.learnings) || []).filter((l) => l && l.claim && l.status === 'hypothesis').slice(0, 5).map((l) => ({
-  id: `idea:${l.id}`, area: platformFrom(l.platform) === 'google' ? 'Google ads' : 'Meta ads', learned: l.claim, action: 'Worth testing before you rely on it', href: '/ads/experiments', ctaLabel: 'Run an experiment',
+  id: `idea:${l.id}`, area: platformFrom(l.platform) === 'google' ? 'Google ads' : 'Meta ads', learned: l.claim, action: 'Worth testing before you rely on it', href: '/analytics/experiments', ctaLabel: 'Run an experiment',
 }));
 
 // ------------------------------------------------------------------ is it working

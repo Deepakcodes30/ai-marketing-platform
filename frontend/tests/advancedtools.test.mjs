@@ -16,7 +16,7 @@ describe('Advanced tools is a directory of pages that exist', () => {
     for (const t of tools) { assert.ok(locate(t.href), `${t.href} is in the navigation`); assert.ok(!redirected.has(t.href), `${t.href} is not a redirect`); assert.ok(!seen.has(t.href), `${t.href} listed twice`); seen.add(t.href); assert.ok(t.does && t.does.length > 15, t.href); }
   });
   test('it covers what the plan names: experiments, optimization, detailed intelligence, research and diagnostics', () => {
-    for (const h of ['/ads/experiments', '/optimization', '/content-dna', '/creative-dna', '/creative-intelligence', '/google-intelligence', '/competitors', '/settings/usage']) assert.ok(tools.some((t) => t.href === h), h);
+    for (const h of ['/analytics/experiments', '/optimization', '/content-dna', '/creative-dna', '/creative-intelligence', '/google-intelligence', '/competitors', '/settings/usage']) assert.ok(tools.some((t) => t.href === h), h);
     assert.ok(ADVANCED_GROUPS.length <= 6);
   });
   test('nothing is invented: no technical-diagnostics page that does not exist', () => { assert.ok(ADVANCED_GROUPS.find((g) => g.key === 'diagnostics').tools.every((t) => locate(t.href))); });

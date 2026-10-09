@@ -30,7 +30,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/analytics'); page.wait_for_selector('#health >> text=Marketing Health: 78/100', timeout=8000)
     h = text(page, '#health'); check('Healthy' in h and '▲ 8 since last time' in h and 'Based on 4 of 6' in h, f'summary {h!r}')
     check(page.locator('#health-why').count() == 0, 'details are closed until asked')
-    check(page.locator('main nav[aria-label="Analytics pages"] a').count() == 6 and page.locator('a[href="/health-score"]').count() == 0, 'no new tab and no health link in the shell')
+    check(page.locator('main nav[aria-label="Analytics pages"] a').count() == 7 and page.locator('a[href="/health-score"]').count() == 0, 'no new tab and no health link in the shell')
     page.click('#health-why-toggle'); page.wait_for_selector('#health-why')
     check(page.locator('#health-why-toggle').get_attribute('aria-expanded') == 'true', 'toggle is accessible')
     check(page.url.endswith('/analytics'), 'Why? stays on the same page')

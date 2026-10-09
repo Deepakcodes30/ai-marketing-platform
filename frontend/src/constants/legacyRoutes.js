@@ -3,7 +3,8 @@
 //   redirect: false - the old page still does something the new places do not (the reason says what), so it stays as a page; `use` is where new work should start
 // Nothing is deleted: an entry with redirect:false is still reachable from the navigation (see constants/navigation.js).
 export const LEGACY_ROUTES = [
-  { from: '/experiments', to: '/ads/experiments', redirect: true, label: 'Experiments' },
+  { from: '/experiments', to: '/analytics/experiments', redirect: true, label: 'Experiments' },
+  { from: '/ads/experiments', to: '/analytics/experiments', redirect: true, label: 'Experiments' },
   { from: '/weekly-reports', to: '/analytics/reports', redirect: true, label: 'AI Weekly Report' },
   { from: '/campaign-planner', use: '/ads?create=campaign', redirect: false, reason: 'keeps the saved plans list and deleting a plan, which the guided flow does not have' },
   { from: '/campaign-builder', use: '/ads?create=campaign', redirect: false, reason: 'holds draft review, approval and publishing of every campaign draft' },

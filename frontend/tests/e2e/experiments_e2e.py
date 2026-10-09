@@ -1,4 +1,4 @@
-# Browser checks for Experiments under Ads (Step 16). Run against `next start -p 3100`; the API is mocked.
+# Browser checks for Experiments under Analytics (Steps 16 and 27). Run against `next start -p 3100`; the API is mocked.
 import sys, json, re
 from playwright.sync_api import sync_playwright
 src = open(__file__.replace('experiments_e2e.py', 'home_e2e.py')).read().split("with sync_playwright() as p:")[0]
@@ -17,12 +17,12 @@ def new(b, d, vp=(1280, 900), fail=()):
 
 with sync_playwright() as p:
     b = p.chromium.launch()
-    print('Ads → Experiments')
+    print('Analytics → Experiments')
     ctx, calls = new(b, data(EXPS)); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
-    page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"]')
-    tabs = [x.inner_text() for x in page.locator('main nav[aria-label="Ads pages"] a').all()]; check(tabs[:5] == ['Overview', 'Campaigns', 'Creative', 'Insights', 'Experiments'], f'tabs {tabs}')
-    page.click('main nav[aria-label="Ads pages"] a:has-text("Experiments")'); page.wait_for_url('**/ads/experiments'); page.wait_for_selector('#experiment-open [class*=rounded-2xl]', timeout=8000)
-    check(page.locator('main nav[aria-label="Ads pages"] a[aria-current="page"]').inner_text() == 'Experiments', 'Experiments tab is current'); check(page.locator('aside nav a[aria-current="page"]').inner_text() == 'Ads', 'sidebar highlights Ads')
+    page.goto(BASE + '/analytics'); page.wait_for_selector('main nav[aria-label="Analytics pages"]')
+    tabs = [x.inner_text() for x in page.locator('main nav[aria-label="Analytics pages"] a').all()]; check(tabs[-1] == 'Experiments' and len(tabs) == 7, f'tabs {tabs}')
+    page.click('main nav[aria-label="Analytics pages"] a:has-text("Experiments")'); page.wait_for_url('**/analytics/experiments'); page.wait_for_selector('#experiment-open [class*=rounded-2xl]', timeout=8000)
+    check(page.locator('main nav[aria-label="Analytics pages"] a[aria-current="page"]').inner_text() == 'Experiments', 'Experiments tab is current'); check(page.locator('aside nav a[aria-current="page"]').inner_text() == 'Analytics', 'sidebar highlights Analytics')
     check('Experiments' not in [x.inner_text() for x in page.locator('aside nav a').all()], 'not a sidebar item')
     o = text(page, '#experiment-open'); check('Question hook test' in o and 'CTA wording' in o and 'Old offer test' not in o, 'open experiments'); check('Old offer test' in text(page, '#experiment-done') and 'Winner found' in text(page, '#experiment-done'), 'finished experiments')
     check('Start experiment' in o and 'Check results now' in o and 'Stop without a result' in o, 'actions kept'); check('Impressions: 500 of 1,000' in o, 'running needs shown')
@@ -38,23 +38,24 @@ with sync_playwright() as p:
 
     print('old address, More, links')
     ctx, calls = new(b, data(EXPS)); page = ctx.new_page(); page.goto(BASE + '/experiments'); page.wait_for_selector('#experiment-open [class*=rounded-2xl]', timeout=8000)
-    check(page.locator('main nav[aria-label="Ads pages"]').count() == 1 and 'Question hook test' in text(page, '#experiment-open'), '/experiments redirects into Ads → Experiments'); check(page.url.endswith('/ads/experiments'), f'and the address is the new one: {page.url}')
+    check(page.locator('main nav[aria-label="Analytics pages"]').count() == 1 and 'Question hook test' in text(page, '#experiment-open'), '/experiments redirects into Analytics → Experiments'); check(page.url.endswith('/analytics/experiments'), f'and the address is the new one: {page.url}')
+    page.goto(BASE + '/ads/experiments?x=1'); page.wait_for_url('**/analytics/experiments?x=1', timeout=10000); check(True, 'the Ads address redirects too, keeping its query')
     page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"] button:has-text("More")'); page.click('main nav[aria-label="Ads pages"] button:has-text("More")')
-    check('Experiments (old address)' not in page.locator('[role=menu]').inner_text(), 'old address no longer in the menu (it redirects)'); page.keyboard.press('Escape')
-    page.goto(BASE + '/analytics'); page.wait_for_selector('main nav[aria-label="Analytics pages"] button:has-text("More")'); page.click('main nav[aria-label="Analytics pages"] button:has-text("More")'); check('Experiments' not in page.locator('[role=menu]').inner_text(), 'gone from Analytics More'); page.keyboard.press('Escape')
+    check('Experiments' not in page.locator('[role=menu]').inner_text() and 'Experiments' not in [x.inner_text() for x in page.locator('main nav[aria-label="Ads pages"] a').all()], 'Experiments is no longer anywhere in Ads'); page.keyboard.press('Escape')
+    page.goto(BASE + '/analytics'); page.wait_for_selector('main nav[aria-label="Analytics pages"] button:has-text("More")'); page.click('main nav[aria-label="Analytics pages"] button:has-text("More")'); check('Experiments' not in page.locator('[role=menu]').inner_text(), 'not duplicated in Analytics More'); page.keyboard.press('Escape')
     page.goto(BASE + '/insights'); page.wait_for_timeout(1500); ctx.close()
 
     print('empty, failure, org switch, phone')
-    ctx, calls = new(b, data([], {'suggestions': []})); page = ctx.new_page(); page.goto(BASE + '/ads/experiments'); page.wait_for_selector('text=No experiments yet'); check(page.locator('#experiment-ideas').count() == 0 and page.locator('#experiment-new').count() == 1, 'empty state'); ctx.close()
-    ctx, calls = new(b, data(EXPS), fail=('experiments',)); page = ctx.new_page(); page.goto(BASE + '/ads/experiments'); page.wait_for_selector('text=could not be loaded', timeout=8000); check(page.locator('#experiment-new').count() == 1, 'failed list: page still usable')
+    ctx, calls = new(b, data([], {'suggestions': []})); page = ctx.new_page(); page.goto(BASE + '/analytics/experiments'); page.wait_for_selector('text=No experiments yet'); check(page.locator('#experiment-ideas').count() == 0 and page.locator('#experiment-new').count() == 1, 'empty state'); ctx.close()
+    ctx, calls = new(b, data(EXPS), fail=('experiments',)); page = ctx.new_page(); page.goto(BASE + '/analytics/experiments'); page.wait_for_selector('text=could not be loaded', timeout=8000); check(page.locator('#experiment-new').count() == 1, 'failed list: page still usable')
     n = len([c for c in calls if c[1].endswith('/experiments')]); page.click('text=Try again'); page.wait_for_timeout(800); check(len([c for c in calls if c[1].endswith('/experiments')]) > n, 'Try again re-requests'); ctx.close()
-    ctx, calls = new(b, data(EXPS)); page = ctx.new_page(); page.goto(BASE + '/ads/experiments'); page.wait_for_selector('#experiment-open [class*=rounded-2xl]'); sw = page.locator('aside button:has-text("Business 1")')
+    ctx, calls = new(b, data(EXPS)); page = ctx.new_page(); page.goto(BASE + '/analytics/experiments'); page.wait_for_selector('#experiment-open [class*=rounded-2xl]'); sw = page.locator('aside button:has-text("Business 1")')
     if sw.count():
         sw.first.click(); page.click('[role=menuitem]:has-text("Business 2"), [role=option]:has-text("Business 2"), button:has-text("Business 2")'); page.wait_for_timeout(800); check(any(c[1].startswith('/organizations/2/experiments') for c in calls), 'switching business reloads experiments')
     ctx.close()
     ctx, calls = new(b, data(EXPS), vp=(375, 800)); page = ctx.new_page()
-    for r in ['/ads', '/ads/experiments', '/experiments']:
+    for r in ['/ads', '/analytics/experiments', '/experiments', '/ads/experiments']:
         page.goto(BASE + r); page.wait_for_selector('h1'); page.wait_for_timeout(600); check(noscroll(page), f'{r} has no horizontal scroll on a phone')
-    page.goto(BASE + '/ads/experiments'); page.wait_for_selector('#experiment-open [class*=rounded-2xl]'); page.screenshot(path='/tmp/claude-0/exp_m.png', full_page=True); ctx.close()
+    page.goto(BASE + '/analytics/experiments'); page.wait_for_selector('#experiment-open [class*=rounded-2xl]'); page.screenshot(path='/tmp/claude-0/exp_m.png', full_page=True); ctx.close()
     b.close()
 print(f'\n{checks} checks, {len(fails)} failed'); sys.exit(1 if fails else 0)

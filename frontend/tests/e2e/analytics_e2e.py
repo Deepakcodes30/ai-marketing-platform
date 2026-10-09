@@ -39,7 +39,7 @@ with sync_playwright() as p:
     print('overview')
     ctx, calls = new(b, RICH); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(BASE + '/analytics'); page.wait_for_selector('#overview-tiles [data-tile]')
-    tabs = [x.inner_text() for x in page.locator('main nav[aria-label="Analytics pages"] a').all()]; check(tabs == ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports'], f'six tabs in order {tabs}')
+    tabs = [x.inner_text() for x in page.locator('main nav[aria-label="Analytics pages"] a').all()]; check(tabs == ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments'], f'seven tabs in order {tabs}')
     check(page.locator('main nav[aria-label="Analytics pages"] a[aria-current="page"]').inner_text() == 'Overview', 'Overview is current')
     check(page.locator('aside nav a[aria-current="page"]').inner_text() == 'Analytics', 'sidebar highlights Analytics')
     tiles = {x.get_attribute('data-tile'): x.inner_text().lower() for x in page.locator('#overview-tiles [data-tile]').all()}

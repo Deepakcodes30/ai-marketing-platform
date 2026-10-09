@@ -56,7 +56,7 @@ describe('audience and reports', () => {
 describe('navigation and the old pages', () => {
   const an = NAV_SECTIONS.find((s) => s.key === 'analytics');
   test('Analytics opens on Overview with Content, Ads, Audience, AI Insights and Reports', () => {
-    assert.equal(an.href, '/analytics'); assert.deepEqual(an.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports']);
+    assert.equal(an.href, '/analytics'); assert.deepEqual(an.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments']);
   });
   test('every old Analytics page is still reachable (under More, or redirected to Analytics → Reports)', () => {
     const more = an.items.filter((i) => i.more).map((i) => i.href); for (const h of ['/marketing-dashboard', '/health-score', '/learning', '/content-dna']) assert.ok(more.includes(h), h);

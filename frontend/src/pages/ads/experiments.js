@@ -1,7 +1,6 @@
-import AdsPage from '../../components/ads/AdsPage';
-import ExperimentsView from '../../components/ads/ExperimentsView';
+import LegacyRedirect from '../../components/common/LegacyRedirect';
 
-// Experiments compare ads inside a Meta or Google campaign, so they sit with Ads. Advanced: nothing here is needed to run campaigns.
+// Experiments moved to Analytics → Experiments (Step 27). This address is kept so links and bookmarks still work (see constants/legacyRoutes.js).
 export default function AdsExperimentsPage() {
-  return <AdsPage title="Experiments" intro="Test one change at a time. A winner is only called when the evidence is real, and what is learned flows into the Learning Loop." hideCreate><ExperimentsView /></AdsPage>;
+  return <LegacyRedirect from="/ads/experiments" />;
 }

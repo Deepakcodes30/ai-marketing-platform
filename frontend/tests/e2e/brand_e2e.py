@@ -41,7 +41,7 @@ with sync_playwright() as p:
     check(row(page, 'voice').locator('a').inner_text().strip().endswith('Set') and row(page, 'competitors').locator('a').inner_text().strip().endswith('Add'), 'empty rows offer a first step')
     check(page.locator('aside nav a[aria-current="page"]').inner_text().strip().endswith('Settings'), 'sidebar highlights Settings')
     check(page.locator('main nav[aria-label="Settings pages"] a[aria-current="page"]').inner_text() == 'Brand & Business', 'its tab is current')
-    check([a.inner_text() for a in page.locator('main nav[aria-label="Settings pages"] a').all()] == ['Brand & Business', 'Connected accounts', 'Workspace', 'Preferences', 'Profile'], 'Settings tabs')
+    check([a.inner_text() for a in page.locator('main nav[aria-label="Settings pages"] a').all()] == ['Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Preferences'], 'Settings tabs')
     check(not any(m not in ('GET', 'OPTIONS') and ('/organizations/' in pth or 'brand-profile' in pth) for m, pth in calls), 'the page only reads')
     check(noscroll(page), 'no horizontal scroll'); page.screenshot(path='/tmp/claude-0/brand_desktop.png', full_page=True)
     page.click('[data-row="personas"] a'); page.wait_for_url('**/personas'); page.wait_for_selector('main nav[aria-label="Settings pages"] a[aria-current="page"]:text-is("Personas")', timeout=10000); check(True, 'a row opens the existing editor, still inside Settings')

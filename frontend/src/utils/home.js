@@ -1,3 +1,4 @@
+import { groupPosts } from './content';
 // What the Home page says, as plain functions of data the app already fetches (no React, no network), so every sentence and ordering rule can be tested.
 // Nothing here invents a number: a value that is not known stays null and the page shows an honest "not yet" instead.
 
@@ -198,3 +199,10 @@ export const auditFindings = (audits, { max = 3 } = {}) => {
   dims.sort((x, y) => x.score - y.score);
   return { score: toNum(a.overallScore), date: a.createdAt || null, findings: dims.slice(0, max), scored: a.categoriesScored != null ? a.categoriesScored : dims.length };
 };
+
+// Recent activity on Home: the latest posts that were really published (status "published"), newest first, from the posts the app already lists.
+export const recentPublished = (posts, max = 5) => groupPosts(posts).published.slice(0, max).map((p) => {
+  const d = new Date(p.publishedAt || p.scheduledAt || p.createdAt || '');
+  const caption = String(p.caption || '').replace(/\s+/g, ' ').trim();
+  return { id: p.id, where: (p.socialAccount && p.socialAccount.accountName) || p.platform || 'a connected account', when: Number.isNaN(d.getTime()) ? 'recently' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), caption: caption.length > 100 ? `${caption.slice(0, 100).trimEnd()}…` : caption };
+});

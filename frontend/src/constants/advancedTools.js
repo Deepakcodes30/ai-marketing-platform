@@ -3,7 +3,7 @@
 // only the one-line description is written here. A normal person never needs to open this.
 export const ADVANCED_GROUPS = [
   { key: 'optimization', title: 'Experiments and optimization', tools: [
-    { href: '/ads/experiments', does: 'Test one change at a time and see when a winner is real.' },
+    { href: '/analytics/experiments', does: 'Test one change at a time and see when a winner is real.' },
     { href: '/optimization', does: 'The full list of automatic ad changes, their approval levels and history.' },
   ] },
   { key: 'intelligence', title: 'Detailed intelligence', tools: [

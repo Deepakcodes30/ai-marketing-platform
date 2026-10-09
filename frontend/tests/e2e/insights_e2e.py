@@ -36,7 +36,7 @@ with sync_playwright() as p:
     c = page.locator('[data-insight="content:format:carousel"]'); check('Carousels earned 2.1x' in c.inner_text() and 'Lean into carousels' in c.inner_text() and c.locator('a').get_attribute('href') == '/content/create', 'content insight and its action')
     check(page.locator('[data-insight="ads:2"] a').count() == 0 and 'avoid' in page.locator('[data-insight="ads:2"]').inner_text().lower(), 'a failed lesson says avoid, no button')
     check('Reversed lesson' not in page.inner_text('main') and 'Seen only once idea' in text(page, '#ideas'), 'reversed is hidden; seen-once is only under Worth testing')
-    check(page.locator('[data-idea] a').get_attribute('href') == '/ads/experiments', 'idea points at Experiments')
+    check(page.locator('[data-idea] a').get_attribute('href') == '/analytics/experiments', 'idea points at Experiments')
     check('educational carousels win' in text(page, '#learned'), 'Content DNA headline')
     body_text = page.inner_text('main')
     check('Learning Loop' in body_text and body_text.count('Learning Loop') == 1, 'the technical name appears once, as a link to the evidence')

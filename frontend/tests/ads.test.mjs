@@ -81,13 +81,13 @@ describe('creative and insights', () => {
 describe('navigation and untouched pages', () => {
   const ads = NAV_SECTIONS.find((s) => s.key === 'ads');
   test('Ads opens on Overview with Campaigns, Creative and Insights beside it', () => {
-    assert.equal(ads.href, '/ads'); assert.deepEqual(ads.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Campaigns', 'Creative', 'Insights', 'Experiments']);
+    assert.equal(ads.href, '/ads'); assert.deepEqual(ads.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Campaigns', 'Creative', 'Insights']);
   });
   test('every old Ads page is still listed (under More)', () => {
     const more = ads.items.filter((i) => i.more).map((i) => i.href);
     for (const h of ['/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-intelligence', '/creative-dna', '/google-creative-intelligence', '/google-intelligence']) assert.ok(more.includes(h), h);
   });
-  test('Experiments live under Ads', () => { assert.ok(ads.items.some((i) => i.href === '/ads/experiments' && !i.more)); assert.ok(!NAV_SECTIONS.find((s) => s.key === 'analytics').items.some((i) => /experiments/.test(i.href))); });
+  test('Experiments live under Analytics, not Ads (final target navigation)', () => { assert.ok(!ads.items.some((i) => /experiments/.test(i.href))); assert.ok(NAV_SECTIONS.find((s) => s.key === 'analytics').items.some((i) => i.href === '/analytics/experiments' && !i.more)); });
   test('the hubs only read: no mutations are imported', () => {
     // Creative has one deliberate action (update what is working); its own tests check that nothing is approved from there.
     for (const f of ['pages/ads/index.js', 'pages/ads/campaigns.js', 'pages/ads/insights.js', 'components/ads/AdsPage.js']) { const s = read(f); assert.ok(!/use\w+Mutation/.test(s), `${f} has no mutation`); assert.ok(!/Mutation\b/.test(s), f); }

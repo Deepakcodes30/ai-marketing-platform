@@ -31,7 +31,7 @@ with sync_playwright() as p:
     check(page.locator('[data-weekly]').count() == 2 and 'Extra detail 2' not in text(page, '#weekly-earlier'), 'earlier reports listed closed')
     page.click('[data-weekly] >> nth=1 >> button'); page.wait_for_timeout(200); e = text(page, '#weekly-earlier'); check('Carousels win 1.' in e and "Here's why" not in e.split('Sep 15')[1] if 'Sep 15' in e else 'Carousels win 1.' in e, 'earlier report opens; empty part omitted')
     page.click('[data-weekly] >> nth=1 >> button'); check('Carousels win 1.' not in text(page, '#weekly-earlier'), 'and closes')
-    check(page.locator('a[href="/weekly-reports"]').count() == 0, 'no link back out to the old page'); check(page.locator('main nav[aria-label="Analytics pages"] a').count() == 6, 'no new tab')
+    check(page.locator('a[href="/weekly-reports"]').count() == 0, 'no link back out to the old page'); check(page.locator('main nav[aria-label="Analytics pages"] a').count() == 7, 'no new tab beyond Experiments')
     check(all(m == 'GET' for m, pth in calls if pth.startswith('/organizations')), 'only reads until Generate is pressed'); check(noscroll(page), 'no horizontal scroll'); page.screenshot(path='/tmp/claude-0/weekly.png', full_page=True)
     print('generate')
     page.click('#weekly-generate'); page.wait_for_selector('#weekly-latest >> text=Oct 6, 2026 to Oct 12, 2026', timeout=8000)
