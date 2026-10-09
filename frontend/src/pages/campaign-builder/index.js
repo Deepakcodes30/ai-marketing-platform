@@ -12,6 +12,7 @@ import {
   useUpdateDraftAdCreativeMutation,
   useGetEligiblePagesQuery,
 } from '../../store/api/campaignBuilderApi';
+import { prefillFromQuery } from '../../utils/createCampaign';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetMetaAdAccountsQuery } from '../../store/api/metaAdsApi';
 import { useGetCampaignPlansQuery } from '../../store/api/campaignPlannerApi';
@@ -2368,6 +2369,19 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   const [squareIds, setSquareIds] = useState([]);
   const [themesText, setThemesText] = useState('');
   const toggleId = (setter) => (id) => setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= 5 ? prev : [...prev, id]));
+
+  // Arriving from Create campaign: the recommendation, goal, budget and account are already decided - fill them in once, never overwrite later edits.
+  const router = useRouter();
+  const [prefilled, setPrefilled] = useState(false);
+  useEffect(() => {
+    if (prefilled || !router.isReady) return;
+    setPrefilled(true);
+    const f = prefillFromQuery(router.query);
+    if (f.planId) setCampaignPlanId(f.planId);
+    if (f.adAccountId) setAdAccountId(f.adAccountId);
+    if (f.budgetAmount) setBudgetAmount(f.budgetAmount);
+    if (f.goal) setGoalDescription(f.goal);
+  }, [router.isReady, router.query, prefilled]);
 
   const { data: draftsData, isLoading: draftsLoading } = useGetGoogleCampaignDraftsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: accountsData } = useGetGoogleAdAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });

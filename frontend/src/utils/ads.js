@@ -6,8 +6,8 @@ export const AD_PLATFORMS = [{ key: 'meta', label: 'Meta' }, { key: 'google', la
 export const platformFrom = (value) => { const v = Array.isArray(value) ? value[0] : value; return v === 'google' ? 'google' : 'meta'; };
 export const platformLabel = (key) => (AD_PLATFORMS.find((p) => p.key === key) || AD_PLATFORMS[0]).label;
 export const MANAGE_HREF = { meta: '/meta-ads', google: '/google-ads' };
-// The one way to start a campaign. The Builder asks the platform question itself, so the person never picks between "planner" and "builder" here.
-export const createHref = (platform) => `/campaign-builder?platform=${platformFrom(platform)}`;
+// The one way to start a campaign: the guided Create campaign flow (it uses the planner and the builder behind the scenes).
+export const createHref = (platform) => `/ads/create?platform=${platformFrom(platform)}`;
 
 const num = (v) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
 export const money = (value, currency) => {

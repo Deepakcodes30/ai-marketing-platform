@@ -14,7 +14,7 @@ describe('platform and create entry', () => {
     assert.equal(a.platformLabel('google'), 'Google'); assert.equal(a.platformLabel('x'), 'Meta');
   });
   test('there is one way to create a campaign, and it carries the platform', () => {
-    assert.equal(a.createHref('google'), '/campaign-builder?platform=google'); assert.equal(a.createHref(), '/campaign-builder?platform=meta'); assert.equal(a.createHref('junk'), '/campaign-builder?platform=meta');
+    assert.equal(a.createHref('google'), '/ads/create?platform=google'); assert.equal(a.createHref(), '/ads/create?platform=meta'); assert.equal(a.createHref('junk'), '/ads/create?platform=meta');
   });
 });
 
@@ -91,9 +91,9 @@ describe('navigation and untouched pages', () => {
   test('the hubs only read: no mutations are imported', () => {
     for (const f of ['pages/ads/index.js', 'pages/ads/campaigns.js', 'pages/ads/creative.js', 'pages/ads/insights.js', 'components/ads/AdsPage.js']) { const s = read(f); assert.ok(!/use\w+Mutation/.test(s), `${f} has no mutation`); assert.ok(!/Mutation\b/.test(s), f); }
   });
-  test('the single Create campaign button goes to the builder; the frame guards the page', () => {
+  test('the single Create campaign button goes to the guided flow; the frame guards the page', () => {
     const s = read('components/ads/AdsPage.js'); assert.match(s, /createHref\(platform\)/); assert.match(s, /useAuthGuard/); assert.match(s, /useWorkspaceGuard/);
   });
   test('platform is kept in the address, not in state', () => { const s = read('components/ads/PlatformSwitch.js'); assert.match(s, /router\.replace/); assert.match(s, /shallow: true/); assert.ok(!/useState/.test(s)); });
-  test('the existing ad pages were not changed to know about the hub', () => { for (const f of ['pages/meta-ads/index.js', 'pages/google-ads/index.js', 'pages/campaign-builder/index.js', 'pages/campaign-planner/index.js']) assert.ok(!/utils\/ads['"]/.test(read(f)), f); });
+  test('the existing ad pages were not changed to know about the hub', () => { for (const f of ['pages/meta-ads/index.js', 'pages/google-ads/index.js', 'pages/campaign-planner/index.js']) assert.ok(!/utils\/ads['"]/.test(read(f)), f); });
 });

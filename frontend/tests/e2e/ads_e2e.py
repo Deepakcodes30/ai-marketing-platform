@@ -38,7 +38,7 @@ with sync_playwright() as p:
     page.wait_for_selector('#ads-attention li')
     at = text(page, '#ads-attention')
     check(page.locator('#ads-attention li').count() == 3 and 'approval' not in at.lower() and 'Home' not in at, 'attention lists only ads items (3), not content ones')
-    check(page.locator('a:has-text("Create campaign")').count() == 1 and page.locator('a:has-text("Create campaign")').get_attribute('href') == '/campaign-builder?platform=meta', 'one Create campaign button')
+    check(page.locator('a:has-text("Create campaign")').count() == 1 and page.locator('a:has-text("Create campaign")').get_attribute('href') == '/ads/create?platform=meta', 'one Create campaign button')
     check(noscroll(page), 'no horizontal scroll'); page.screenshot(path='/tmp/claude-0/ads_overview.png')
     check(all(m == 'GET' for m, pth in calls if 'ads' in pth or 'anomal' in pth), 'only reads')
     check(not errs, f'no page errors {errs[:2]}')
@@ -50,7 +50,7 @@ with sync_playwright() as p:
     check(page.locator('[role=tab][aria-selected=true]').inner_text() == 'Meta', 'Meta selected by default')
     page.click('[role=tab]:has-text("Google")'); page.wait_for_selector('[data-campaign="7"]')
     check('platform=google' in page.url and page.locator('[data-campaign]').count() == 1, 'switch to Google keeps it in the address')
-    check(page.locator('a:has-text("Create campaign")').get_attribute('href') == '/campaign-builder?platform=google', 'Create follows the platform')
+    check(page.locator('a:has-text("Create campaign")').get_attribute('href') == '/ads/create?platform=google', 'Create follows the platform')
     check('SEARCH' in text(page, '[data-campaign="7"]') and '$25.00' in text(page, '[data-campaign="7"]'), 'Google row shows channel and budget')
     page.reload(); page.wait_for_selector('[data-campaign="7"]'); check(page.locator('[role=tab][aria-selected=true]').inner_text() == 'Google', 'refresh keeps Google')
     page.click('[data-campaign="7"] a:has-text("Manage")'); page.wait_for_url('**/google-ads'); check(True, 'Manage opens the Google page')
@@ -72,7 +72,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"]')
     page.click('main nav[aria-label="Ads pages"] button:has-text("More")')
     labels = [x.inner_text() for x in page.locator('[role=menu] a').all()]
-    check(labels == ['Meta Campaigns', 'Google Campaigns', 'AI Campaign Planner', 'AI Campaign Builder', 'Automated Optimization', 'Ad Copy', 'Creative Intelligence', 'Creative DNA', 'Google Ad Copy Intelligence', 'Google Search Intelligence'], f'More lists the 10 old pages {labels}')
+    check(labels == ['Create campaign', 'Meta Campaigns', 'Google Campaigns', 'AI Campaign Planner', 'AI Campaign Builder', 'Automated Optimization', 'Ad Copy', 'Creative Intelligence', 'Creative DNA', 'Google Ad Copy Intelligence', 'Google Search Intelligence'], f'More lists Create campaign and the 10 old pages {labels}')
     for r in ['/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder?platform=google', '/optimization']:
         pg = ctx.new_page(); resp = pg.goto(BASE + r); pg.wait_for_timeout(600); check(resp.status == 200 and 'could not be found' not in pg.inner_text('body'), f'{r} resolves'); pg.close()
     ctx.close()

@@ -57,6 +57,7 @@ export const NAV_SECTIONS = [
       { href: '/ads/campaigns', label: 'Campaigns' },
       { href: '/ads/creative', label: 'Creative' },
       { href: '/ads/insights', label: 'Insights' },
+      { href: '/ads/create', label: 'Create campaign', more: true },
       { href: '/meta-ads', label: 'Meta Campaigns', more: true },
       { href: '/google-ads', label: 'Google Campaigns', more: true },
       { href: '/campaign-planner', label: 'AI Campaign Planner', more: true },
