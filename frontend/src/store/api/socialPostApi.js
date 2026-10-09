@@ -12,7 +12,7 @@ export const socialPostApi = baseApi.injectEndpoints({
         method: 'POST',
         body: formData,
       }),
-      invalidatesTags: ['SocialPost'],
+      invalidatesTags: ['SocialPost', 'HomeSummary'],
     }),
     createSocialPostFromCaption: builder.mutation({
       query: ({ organizationId, captionId, socialAccountId, scheduledAt }) => ({
@@ -20,7 +20,7 @@ export const socialPostApi = baseApi.injectEndpoints({
         method: 'POST',
         body: { socialAccountId, scheduledAt },
       }),
-      invalidatesTags: ['SocialPost'],
+      invalidatesTags: ['SocialPost', 'HomeSummary'],
     }),
     updateSocialPost: builder.mutation({
       query: ({ organizationId, postId, formData }) => ({
@@ -28,35 +28,35 @@ export const socialPostApi = baseApi.injectEndpoints({
         method: 'PATCH',
         body: formData,
       }),
-      invalidatesTags: ['SocialPost'],
+      invalidatesTags: ['SocialPost', 'HomeSummary'],
     }),
     approveSocialPost: builder.mutation({
       query: ({ organizationId, postId }) => ({
         url: `/organizations/${organizationId}/social-posts/${postId}/approve`,
         method: 'PATCH',
       }),
-      invalidatesTags: ['SocialPost'],
+      invalidatesTags: ['SocialPost', 'HomeSummary'],
     }),
     rejectSocialPost: builder.mutation({
       query: ({ organizationId, postId }) => ({
         url: `/organizations/${organizationId}/social-posts/${postId}/reject`,
         method: 'PATCH',
       }),
-      invalidatesTags: ['SocialPost'],
+      invalidatesTags: ['SocialPost', 'HomeSummary'],
     }),
     publishSocialPostNow: builder.mutation({
       query: ({ organizationId, postId }) => ({
         url: `/organizations/${organizationId}/social-posts/${postId}/publish-now`,
         method: 'POST',
       }),
-      invalidatesTags: ['SocialPost'],
+      invalidatesTags: ['SocialPost', 'HomeSummary'],
     }),
     deleteSocialPost: builder.mutation({
       query: ({ organizationId, postId }) => ({
         url: `/organizations/${organizationId}/social-posts/${postId}`,
         method: 'DELETE',
       }),
-      invalidatesTags: ['SocialPost'],
+      invalidatesTags: ['SocialPost', 'HomeSummary'],
     }),
   }),
 });

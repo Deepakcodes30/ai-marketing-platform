@@ -35,6 +35,7 @@ describe('groupPosts', () => {
   test('awaiting approval means a draft that is pending - a pending scheduled/published/failed post is not', () => {
     assert.equal(c.isAwaitingApproval(P(1, 'draft')), true); assert.equal(c.isAwaitingApproval(P(1, 'failed')), false); assert.equal(c.isAwaitingApproval(P(1, 'scheduled')), false);
     assert.equal(c.isAwaitingApproval(P(1, 'draft', { approvalStatus: 'approved' })), false);
+    assert.equal(c.blockedByApproval(P(1, 'scheduled')), true); assert.equal(c.blockedByApproval(P(1, 'scheduled', { approvalStatus: 'approved' })), false); assert.equal(c.blockedByApproval(P(1, 'draft')), false); assert.equal(c.blockedByApproval(P(1, 'published')), false);
   });
   test('missing or odd data does not throw', () => {
     for (const bad of [undefined, null, [], 'x', {}]) { const r = c.groupPosts(bad); assert.deepEqual([r.drafts.length, r.scheduled.length, r.published.length], [0, 0, 0]); }
@@ -108,6 +109,6 @@ describe('component contracts', () => {
     assert.match(read('components/content/ContentTab.js'), /skip: !organizationId/);
   });
   test('only pending drafts get Approve/Reject; published and upcoming rows are read-only', () => {
-    const l = read('components/content/PostList.js'); assert.match(l, /isAwaitingApproval\(post\) && \(/); assert.match(read('components/content/ContentTab.js'), /actions=\{tab !== 'published'\}/);
+    const l = read('components/content/PostList.js'); assert.match(l, /needsApproval && \(/); assert.match(l, /blockedByApproval\(post\)/); assert.match(l, /data-blocked/); assert.match(read('components/content/ContentTab.js'), /actions=\{tab !== 'published'\}/);
   });
 });

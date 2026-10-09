@@ -12,7 +12,7 @@ export const customerLanguageApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['CustomerLanguageEntry'],
+      invalidatesTags: ['CustomerLanguageEntry', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     bulkCreateCustomerLanguageEntries: builder.mutation({
       query: ({ organizationId, sourceType, contents }) => ({
@@ -20,14 +20,14 @@ export const customerLanguageApi = baseApi.injectEndpoints({
         method: 'POST',
         body: { sourceType, contents },
       }),
-      invalidatesTags: ['CustomerLanguageEntry'],
+      invalidatesTags: ['CustomerLanguageEntry', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     deleteCustomerLanguageEntry: builder.mutation({
       query: ({ organizationId, entryId }) => ({
         url: `/organizations/${organizationId}/customer-language/entries/${entryId}`,
         method: 'DELETE',
       }),
-      invalidatesTags: ['CustomerLanguageEntry'],
+      invalidatesTags: ['CustomerLanguageEntry', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     analyzeCustomerLanguage: builder.mutation({
       query: (organizationId) => ({

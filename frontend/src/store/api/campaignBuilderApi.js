@@ -16,7 +16,7 @@ export const campaignBuilderApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['CampaignDraft'],
+      invalidatesTags: ['CampaignDraft', 'HomeSummary'],
     }),
     updateDraftAdSet: builder.mutation({
       query: ({ organizationId, adSetId, ...body }) => ({
@@ -24,7 +24,7 @@ export const campaignBuilderApi = baseApi.injectEndpoints({
         method: 'PATCH',
         body,
       }),
-      invalidatesTags: ['CampaignDraft'],
+      invalidatesTags: ['CampaignDraft', 'HomeSummary'],
     }),
     // The person's budget decision (type and/or amount). The ad-set shares are re-split from it; the AI is not involved.
     updateDraftBudget: builder.mutation({
@@ -33,21 +33,21 @@ export const campaignBuilderApi = baseApi.injectEndpoints({
         method: 'PATCH',
         body,
       }),
-      invalidatesTags: ['CampaignDraft'],
+      invalidatesTags: ['CampaignDraft', 'HomeSummary'],
     }),
     rejectCampaignDraft: builder.mutation({
       query: ({ organizationId, draftId }) => ({
         url: `/organizations/${organizationId}/campaign-drafts/${draftId}/reject`,
         method: 'POST',
       }),
-      invalidatesTags: ['CampaignDraft'],
+      invalidatesTags: ['CampaignDraft', 'HomeSummary'],
     }),
     approveCampaignDraft: builder.mutation({
       query: ({ organizationId, draftId }) => ({
         url: `/organizations/${organizationId}/campaign-drafts/${draftId}/approve`,
         method: 'POST',
       }),
-      invalidatesTags: ['CampaignDraft'],
+      invalidatesTags: ['CampaignDraft', 'HomeSummary', 'MetaCampaign'],
     }),
     getAvailableCreatives: builder.query({
       query: (organizationId) => `/organizations/${organizationId}/campaign-drafts/available-creatives`,
@@ -67,7 +67,7 @@ export const campaignBuilderApi = baseApi.injectEndpoints({
         method: 'PATCH',
         body,
       }),
-      invalidatesTags: ['CampaignDraft'],
+      invalidatesTags: ['CampaignDraft', 'HomeSummary'],
     }),
   }),
 });

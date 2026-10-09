@@ -20,21 +20,21 @@ export const socialAccountApi = baseApi.injectEndpoints({
         url: `/organizations/${organizationId}/social-accounts/${accountId}/pause`,
         method: 'PATCH',
       }),
-      invalidatesTags: ['SocialAccount'],
+      invalidatesTags: ['SocialAccount', 'HomeSummary', 'BrandSetup'],
     }),
     resumeSocialAccount: builder.mutation({
       query: ({ organizationId, accountId }) => ({
         url: `/organizations/${organizationId}/social-accounts/${accountId}/resume`,
         method: 'PATCH',
       }),
-      invalidatesTags: ['SocialAccount'],
+      invalidatesTags: ['SocialAccount', 'HomeSummary', 'BrandSetup'],
     }),
     disconnectSocialAccount: builder.mutation({
       query: ({ organizationId, accountId }) => ({
         url: `/organizations/${organizationId}/social-accounts/${accountId}`,
         method: 'DELETE',
       }),
-      invalidatesTags: ['SocialAccount'],
+      invalidatesTags: ['SocialAccount', 'HomeSummary', 'BrandSetup'],
     }),
   }),
 });

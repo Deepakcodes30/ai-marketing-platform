@@ -17,21 +17,21 @@ export const competitorApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['Competitor'],
+      invalidatesTags: ['Competitor', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     deleteCompetitor: builder.mutation({
       query: ({ organizationId, competitorId }) => ({
         url: `/organizations/${organizationId}/competitors/${competitorId}`,
         method: 'DELETE',
       }),
-      invalidatesTags: ['Competitor'],
+      invalidatesTags: ['Competitor', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     analyzeCompetitor: builder.mutation({
       query: ({ organizationId, competitorId }) => ({
         url: `/organizations/${organizationId}/competitors/${competitorId}/analyze`,
         method: 'POST',
       }),
-      invalidatesTags: (result, error, { competitorId }) => [{ type: 'Competitor', id: competitorId }, 'Competitor'],
+      invalidatesTags: (result, error, { competitorId }) => [{ type: 'Competitor', id: competitorId }, 'Competitor', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     suggestCompetitors: builder.mutation({
       query: (organizationId) => ({
@@ -45,7 +45,7 @@ export const competitorApi = baseApi.injectEndpoints({
         method: 'POST',
         body: { competitors },
       }),
-      invalidatesTags: ['Competitor'],
+      invalidatesTags: ['Competitor', 'BrandSetup', 'BusinessBrainVersions'],
     }),
   }),
 });

@@ -19,7 +19,7 @@ export const productApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['Product'],
+      invalidatesTags: ['Product', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     updateProduct: builder.mutation({
       query: ({ organizationId, productId, ...body }) => ({
@@ -27,14 +27,14 @@ export const productApi = baseApi.injectEndpoints({
         method: 'PATCH',
         body,
       }),
-      invalidatesTags: (result, error, { productId }) => [{ type: 'Product', id: productId }, 'Product'],
+      invalidatesTags: (result, error, { productId }) => [{ type: 'Product', id: productId }, 'Product', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     deleteProduct: builder.mutation({
       query: ({ organizationId, productId }) => ({
         url: `/organizations/${organizationId}/products/${productId}`,
         method: 'DELETE',
       }),
-      invalidatesTags: ['Product'],
+      invalidatesTags: ['Product', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     uploadProductImage: builder.mutation({
       query: ({ organizationId, productId, formData }) => ({
@@ -42,7 +42,7 @@ export const productApi = baseApi.injectEndpoints({
         method: 'POST',
         body: formData,
       }),
-      invalidatesTags: (result, error, { productId }) => [{ type: 'Product', id: productId }],
+      invalidatesTags: (result, error, { productId }) => [{ type: 'Product', id: productId }, 'BrandSetup', 'BusinessBrainVersions'],
     }),
     removeProductImage: builder.mutation({
       query: ({ organizationId, productId, url }) => ({
@@ -50,7 +50,7 @@ export const productApi = baseApi.injectEndpoints({
         method: 'DELETE',
         body: { url },
       }),
-      invalidatesTags: (result, error, { productId }) => [{ type: 'Product', id: productId }],
+      invalidatesTags: (result, error, { productId }) => [{ type: 'Product', id: productId }, 'BrandSetup', 'BusinessBrainVersions'],
     }),
     previewProductImport: builder.mutation({
       query: ({ organizationId, websiteUrl }) => ({
@@ -65,7 +65,7 @@ export const productApi = baseApi.injectEndpoints({
         method: 'POST',
         body: { products },
       }),
-      invalidatesTags: ['Product'],
+      invalidatesTags: ['Product', 'BrandSetup', 'BusinessBrainVersions'],
     }),
   }),
 });

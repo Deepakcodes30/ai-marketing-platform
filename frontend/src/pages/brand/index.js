@@ -121,10 +121,12 @@ export default function BrandProfilePage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    // First-time setup carries on to Home; changing an existing profile (usually from Settings > Brand & Business) goes back to where it was opened from.
+    const wasSet = hasMeaningfulProfile(profileData?.brandProfile);
     try {
       await updateBrandProfile({ organizationId: activeOrganizationId, ...form }).unwrap();
       setIsEditing(false);
-      setTimeout(() => router.push('/dashboard'), 1200);
+      setTimeout(() => router.push(wasSet ? '/settings' : '/dashboard'), 1200);
     } catch {
       // stays in edit mode; saveError below shows what went wrong
     }

@@ -12,14 +12,14 @@ export const brandVoiceApi = baseApi.injectEndpoints({
         method: 'PUT',
         body,
       }),
-      invalidatesTags: ['BrandVoice'],
+      invalidatesTags: ['BrandVoice', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     generateBrandVoice: builder.mutation({
       query: (organizationId) => ({
         url: `/organizations/${organizationId}/brand-voice/generate`,
         method: 'POST',
       }),
-      invalidatesTags: ['BrandVoice'],
+      invalidatesTags: ['BrandVoice', 'BrandSetup', 'BusinessBrainVersions'],
     }),
   }),
 });

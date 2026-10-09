@@ -12,6 +12,8 @@ const byTime = (key, dir) => (a, b) => {
 
 // Drafts: posts not yet approved or scheduled, plus posts that failed to publish (they need another look). Awaiting approval first, then failed, then the rest, newest first.
 export const isAwaitingApproval = (p) => p.status === 'draft' && p.approvalStatus === 'pending';
+// Scheduled but not approved: the Scheduler only publishes approved posts, so this one will pass its time without going out unless someone approves it.
+export const blockedByApproval = (p) => p.status === 'scheduled' && p.approvalStatus === 'pending';
 export const groupPosts = (posts = []) => {
   const list = Array.isArray(posts) ? posts : [];
   const rank = (p) => (isAwaitingApproval(p) ? 0 : p.status === 'failed' ? 1 : 2);

@@ -24,14 +24,14 @@ export const inboxApi = baseApi.injectEndpoints({
         url: `/organizations/${organizationId}/inbox/sync-now`,
         method: 'POST',
       }),
-      invalidatesTags: ['InboxItem'],
+      invalidatesTags: ['InboxItem', 'HomeSummary'],
     }),
     suggestReply: builder.mutation({
       query: ({ organizationId, itemId }) => ({
         url: `/organizations/${organizationId}/inbox/${itemId}/suggest-reply`,
         method: 'POST',
       }),
-      invalidatesTags: ['InboxItem'],
+      invalidatesTags: ['InboxItem', 'HomeSummary'],
     }),
     sendReply: builder.mutation({
       query: ({ organizationId, itemId, reply }) => ({
@@ -39,14 +39,14 @@ export const inboxApi = baseApi.injectEndpoints({
         method: 'POST',
         body: { reply },
       }),
-      invalidatesTags: ['InboxItem'],
+      invalidatesTags: ['InboxItem', 'HomeSummary'],
     }),
     escalateInboxItem: builder.mutation({
       query: ({ organizationId, itemId }) => ({
         url: `/organizations/${organizationId}/inbox/${itemId}/escalate`,
         method: 'PATCH',
       }),
-      invalidatesTags: ['InboxItem'],
+      invalidatesTags: ['InboxItem', 'HomeSummary'],
     }),
     updateInboxItemStatus: builder.mutation({
       query: ({ organizationId, itemId, status }) => ({
@@ -54,7 +54,7 @@ export const inboxApi = baseApi.injectEndpoints({
         method: 'PATCH',
         body: { status },
       }),
-      invalidatesTags: ['InboxItem'],
+      invalidatesTags: ['InboxItem', 'HomeSummary'],
     }),
   }),
 });

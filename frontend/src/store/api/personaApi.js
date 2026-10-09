@@ -16,7 +16,7 @@ export const personaApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['Persona'],
+      invalidatesTags: ['Persona', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     updatePersona: builder.mutation({
       query: ({ organizationId, personaId, ...body }) => ({
@@ -24,14 +24,14 @@ export const personaApi = baseApi.injectEndpoints({
         method: 'PATCH',
         body,
       }),
-      invalidatesTags: (result, error, { personaId }) => [{ type: 'Persona', id: personaId }, 'Persona'],
+      invalidatesTags: (result, error, { personaId }) => [{ type: 'Persona', id: personaId }, 'Persona', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     deletePersona: builder.mutation({
       query: ({ organizationId, personaId }) => ({
         url: `/organizations/${organizationId}/personas/${personaId}`,
         method: 'DELETE',
       }),
-      invalidatesTags: ['Persona'],
+      invalidatesTags: ['Persona', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     generatePersonas: builder.mutation({
       query: (organizationId) => ({
@@ -45,7 +45,7 @@ export const personaApi = baseApi.injectEndpoints({
         method: 'POST',
         body: { personas },
       }),
-      invalidatesTags: ['Persona'],
+      invalidatesTags: ['Persona', 'BrandSetup', 'BusinessBrainVersions'],
     }),
   }),
 });

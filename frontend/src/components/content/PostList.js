@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { useApproveSocialPostMutation, useRejectSocialPostMutation } from '../../store/api/socialPostApi';
-import { isAwaitingApproval, snippet } from '../../utils/content';
+import { isAwaitingApproval, blockedByApproval, snippet } from '../../utils/content';
 
 const STATUS = { draft: 'bg-gray-100 text-gray-500', scheduled: 'bg-amber-50 text-amber-700', published: 'bg-emerald-50 text-emerald-700', failed: 'bg-danger-50 text-danger-600' };
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : null);
@@ -10,22 +10,25 @@ function Row({ post, organizationId, actions }) {
   const [approve, { isLoading: approving, error: approveError }] = useApproveSocialPostMutation();
   const [reject, { isLoading: rejecting, error: rejectError }] = useRejectSocialPostMutation();
   const busy = approving || rejecting;
+  const blocked = blockedByApproval(post);
+  const needsApproval = isAwaitingApproval(post) || blocked;
   const date = post.status === 'published' ? when(post.publishedAt || post.scheduledAt) : when(post.scheduledAt);
   return (
     <li className="rounded-xl border border-gray-100 bg-white p-4">
       <div className="mb-1.5 flex flex-wrap items-center gap-2">
         <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium text-primary-600">{post.socialAccount?.accountName || post.platform}</span>
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS[post.status] || STATUS.draft}`}>{post.status}</span>
-        {isAwaitingApproval(post) && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">awaiting approval</span>}
+        {needsApproval && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">awaiting approval</span>}
         {post.approvalStatus === 'rejected' && <span className="rounded-full bg-danger-50 px-2 py-0.5 text-xs font-medium text-danger-500">rejected</span>}
         {date && <span className="text-xs text-gray-400">{date}</span>}
       </div>
       <p className="text-sm text-gray-700">{snippet(post.caption) || <span className="text-gray-400">No caption</span>}</p>
+      {blocked && <p className="mt-1.5 text-xs text-amber-700" data-blocked>It will not be published at its time until you approve it.</p>}
       {post.status === 'failed' && post.errorMessage && <p className="mt-1.5 text-xs text-danger-500">{post.errorMessage}</p>}
       {(approveError || rejectError) && <p className="mt-1.5 text-xs text-danger-500" role="alert">That did not go through. Try again.</p>}
       {actions !== false && (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
-          {isAwaitingApproval(post) && (
+          {needsApproval && (
             <>
               <button type="button" disabled={busy} onClick={() => approve({ organizationId, postId: post.id })} className="rounded-lg bg-primary-500 px-3 py-1.5 font-medium text-white hover:bg-primary-600 disabled:opacity-50">{approving ? 'Approving…' : 'Approve'}</button>
               <button type="button" disabled={busy} onClick={() => reject({ organizationId, postId: post.id })} className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-600 hover:border-gray-300 disabled:opacity-50">{rejecting ? 'Rejecting…' : 'Reject'}</button>

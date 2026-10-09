@@ -12,14 +12,14 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['GoogleCampaignDraft'],
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
     rejectGoogleCampaignDraft: builder.mutation({
       query: ({ organizationId, draftId }) => ({
         url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/reject`,
         method: 'POST',
       }),
-      invalidatesTags: ['GoogleCampaignDraft'],
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
     // The finished 16:9 and 1:1 creatives a person can choose from for Performance Max.
     getEligibleGoogleCreatives: builder.query({
@@ -32,7 +32,7 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
         method: 'PATCH',
         body,
       }),
-      invalidatesTags: ['GoogleCampaignDraft'],
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
     // Performance Max: the account's own audiences (to attach as signals), a check of pasted YouTube videos, and a retry of the asset automation check.
     getGoogleAudiences: builder.query({
@@ -43,7 +43,7 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
     }),
     retryGoogleAssetAutomation: builder.mutation({
       query: ({ organizationId, draftId }) => ({ url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/retry-asset-automation`, method: 'POST' }),
-      invalidatesTags: ['GoogleCampaignDraft'],
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
     // Re-run the AI Max setup for an approved draft whose setup failed.
     retryGoogleAiMax: builder.mutation({
@@ -51,7 +51,7 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
         url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/retry-ai-max`,
         method: 'POST',
       }),
-      invalidatesTags: ['GoogleCampaignDraft'],
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
     // Add a keyword to a saved draft's ad group, or take one out. Additions are vetted like generated keywords.
     updateGoogleDraftKeywords: builder.mutation({
@@ -60,7 +60,7 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
         method: 'PATCH',
         body,
       }),
-      invalidatesTags: ['GoogleCampaignDraft'],
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
     // Accept a suggested negative keyword, take an applied one out, or add your own (risks must be acknowledged).
     updateGoogleNegativeKeywords: builder.mutation({
@@ -69,7 +69,7 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
         method: 'PATCH',
         body,
       }),
-      invalidatesTags: ['GoogleCampaignDraft'],
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
     // Searches Google's real places (countries, states, cities, postal areas) - for the "where do you sell?" step.
     getGoogleLocationSearch: builder.query({
@@ -108,7 +108,7 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
         url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/retry-conversion-goal`,
         method: 'POST',
       }),
-      invalidatesTags: ['GoogleCampaignDraft'],
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
     // Shows what was removed on Google (confirm: false), or after confirmation resets those parts so the next approval builds them again.
     rebuildRemovedGoogleCampaignParts: builder.mutation({
@@ -117,14 +117,14 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
         method: 'POST',
         body: { confirm: Boolean(confirm) },
       }),
-      invalidatesTags: ['GoogleCampaignDraft'],
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
     approveGoogleCampaignDraft: builder.mutation({
       query: ({ organizationId, draftId }) => ({
         url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/approve`,
         method: 'POST',
       }),
-      invalidatesTags: ['GoogleCampaignDraft'],
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
   }),
 });

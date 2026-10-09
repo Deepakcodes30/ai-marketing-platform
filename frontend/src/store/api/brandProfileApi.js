@@ -15,7 +15,7 @@ export const brandProfileApi = baseApi.injectEndpoints({
         method: 'PUT',
         body,
       }),
-      invalidatesTags: (result, error, { organizationId }) => [{ type: 'BrandProfile', id: organizationId }],
+      invalidatesTags: (result, error, { organizationId }) => [{ type: 'BrandProfile', id: organizationId }, 'HomeSummary', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     uploadBrandLogo: builder.mutation({
       query: ({ organizationId, formData }) => ({
@@ -23,7 +23,7 @@ export const brandProfileApi = baseApi.injectEndpoints({
         method: 'POST',
         body: formData, // fetchBaseQuery passes FormData through untouched
       }),
-      invalidatesTags: (result, error, { organizationId }) => [{ type: 'BrandProfile', id: organizationId }],
+      invalidatesTags: (result, error, { organizationId }) => [{ type: 'BrandProfile', id: organizationId }, 'HomeSummary', 'BrandSetup', 'BusinessBrainVersions'],
     }),
   }),
 });

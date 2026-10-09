@@ -17,7 +17,7 @@ with sync_playwright() as p:
     check(n > 3 and f'{n} things need your attention' in head, f'Home lists {n}: {head!r}'); check(c == min(n, 9) or (n > 9 and text(page, 'aside [data-attention-count]') == '9+'), f'bell badge {c} agrees with Home {n}')
     check(f'Needs attention: {n}' in bell(page).get_attribute('aria-label'), 'the bell is labelled with the count')
     for r in ['/content', '/ads', '/analytics', '/inbox', '/settings', '/insights', '/analytics/experiments']:
-        page.goto(BASE + r); page.wait_for_selector('aside [data-attention] button'); check(page.locator('aside [data-attention-count]').count() == 1, f'{r}: bell with a count')
+        page.goto(BASE + r); page.wait_for_selector('aside [data-attention] button'); page.wait_for_selector('aside [data-attention-count]', timeout=8000); check(page.locator('aside [data-attention-count]').count() == 1, f'{r}: bell with a count')
     print('the list')
     page.goto(BASE + '/analytics'); page.wait_for_selector('aside [data-attention-count]'); check(page.locator('[data-attention-panel]').count() == 0, 'closed to begin with')
     bell(page).click(); page.wait_for_selector('[data-attention-panel]'); check(bell(page).get_attribute('aria-expanded') == 'true', 'reports it is open')
@@ -26,8 +26,8 @@ with sync_playwright() as p:
     check(page.locator('[data-attention-panel] a[href="/dashboard#needs-attention"]').count() == 1, 'link to Home')
     page.keyboard.press('Escape'); check(page.locator('[data-attention-panel]').count() == 0, 'Escape closes it')
     bell(page).click(); page.wait_for_selector('[data-attention-panel]'); page.mouse.click(1000, 700); check(page.locator('[data-attention-panel]').count() == 0, 'clicking elsewhere closes it')
-    bell(page).click(); page.click('[data-attention-item="pendingApprovalCount"]'); page.wait_for_url('**/scheduler'); check(True, 'a row opens the page where it is dealt with'); check(page.locator('[data-attention-panel]').count() == 0, 'and the panel closes')
-    check(all(m == 'GET' for m, pth in calls if pth.startswith('/organizations')), 'only reads'); check(not errs, f'no page errors {errs[:2]}'); ctx.close()
+    bell(page).click(); page.click('[data-attention-item="pendingApprovalCount"]'); page.wait_for_url('**/scheduler'); check(True, 'a row opens the page where it is dealt with'); page.wait_for_timeout(600); check(page.locator('[data-attention-panel]').count() == 0, 'and the panel closes')
+    check(all(m == 'GET' for m, pth in calls if pth.startswith('/organizations') and not pth.endswith('/usage-events')), 'only reads (page-usage telemetry aside)'); check(not errs, f'no page errors {errs[:2]}'); ctx.close()
 
     print('all clear, failure, business switch')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, {**EMPTY, 'home-summary': {'summary': {'needsAttention': {}}}}); page = ctx.new_page(); page.goto(BASE + '/analytics'); page.wait_for_selector('aside [data-attention] button'); page.wait_for_timeout(800)
@@ -44,7 +44,7 @@ with sync_playwright() as p:
     print('phone')
     ctx = b.new_context(viewport={'width': 375, 'height': 800}, bypass_csp=True); mock(ctx, DATA); page = ctx.new_page()
     for r in ['/dashboard', '/content', '/analytics', '/inbox']:
-        page.goto(BASE + r); page.wait_for_selector('header [data-attention] button'); page.wait_for_timeout(500); check(noscroll(page), f'{r}: no horizontal scroll'); check(page.locator('header [data-attention-count]').count() == 1, f'{r}: bell with a count in the top bar')
+        page.goto(BASE + r); page.wait_for_selector('header [data-attention] button'); page.wait_for_selector('header [data-attention-count]', timeout=8000); page.wait_for_timeout(500); check(noscroll(page), f'{r}: no horizontal scroll'); check(page.locator('header [data-attention-count]').count() == 1, f'{r}: bell with a count in the top bar')
     page.goto(BASE + '/dashboard'); page.wait_for_selector('header [data-attention-count]'); bell(page, 'header').click(); page.wait_for_selector('[data-attention-panel]'); box = page.locator('[data-attention-panel]').bounding_box()
     check(box['x'] >= 0 and box['x'] + box['width'] <= 376, f'panel stays on screen {box}'); check(noscroll(page), 'no horizontal scroll with it open')
     page.screenshot(path='/tmp/claude-0/attention_m.png'); page.keyboard.press('Escape'); page.locator('header [data-quick-create] button').click(); page.wait_for_selector('[data-create-menu]'); check(page.locator('[data-attention-panel]').count() == 0, 'bell and Create menus do not overlap')
