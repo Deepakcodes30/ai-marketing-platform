@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+const T = { pillars: 3, postsPerMonth: 12, roas: 3, conversionRate: 3, leadsPerMonth: 10 };
 const w = await import('../src/utils/healthWhy.js');
 const { NAV_SECTIONS } = await import('../src/constants/navigation.js');
 const SRC = join(import.meta.dirname, '..', 'src');
@@ -10,7 +11,7 @@ const read = (p) => readFileSync(join(SRC, p), 'utf8');
 
 const newest = {
   overallScore: 78, createdAt: '2026-10-05T10:00:00Z', contentScore: 90, adsScore: 55, conversionScore: null, retentionScore: null, brandScore: 33, customerAcquisitionScore: 20,
-  supportingData: { dimensionsIncludedInOverall: 4, content: { pillarCount: 2, publishedCount: 12 }, ads: { roas: 1.5, highAnomalies: 1, mediumAnomalies: 1, hasCreativeDna: false, hasGoogleAdDna: false }, brand: { filledFields: 3, totalFields: 9 }, customerAcquisition: { leadCount: 4, hasConversions: false } },
+  supportingData: { targets: T, dimensionsIncludedInOverall: 4, content: { pillarCount: 2, publishedCount: 12 }, ads: { roas: 1.5, highAnomalies: 1, mediumAnomalies: 1, hasCreativeDna: false, hasGoogleAdDna: false }, brand: { filledFields: 3, totalFields: 9 }, customerAcquisition: { leadCount: 4, hasConversions: false } },
 };
 const older = { overallScore: 70, createdAt: '2026-09-28T10:00:00Z', contentScore: 80, adsScore: 55, conversionScore: null, brandScore: 40, customerAcquisitionScore: null };
 
@@ -44,20 +45,20 @@ describe('Marketing Health in Analytics', () => {
     for (const x of r.recommendations) assert.match(x.href, /^\//);
   });
   test('thresholds match the backend: nothing is advised when the target is already met', () => {
-    const full = { overallScore: 95, contentScore: 100, adsScore: 100, conversionScore: 100, brandScore: 100, customerAcquisitionScore: 100, supportingData: { content: { pillarCount: 3, publishedCount: 12 }, ads: { roas: 3, highAnomalies: 0, mediumAnomalies: 0, hasCreativeDna: true, hasGoogleAdDna: false }, conversion: { conversionRate: 3 }, brand: { filledFields: 9, totalFields: 9 }, customerAcquisition: { leadCount: 10, hasConversions: true } } };
+    const full = { overallScore: 95, contentScore: 100, adsScore: 100, conversionScore: 100, brandScore: 100, customerAcquisitionScore: 100, supportingData: { targets: T, content: { pillarCount: 3, publishedCount: 12 }, ads: { roas: 3, highAnomalies: 0, mediumAnomalies: 0, hasCreativeDna: true, hasGoogleAdDna: false }, conversion: { conversionRate: 3 }, brand: { filledFields: 9, totalFields: 9 }, customerAcquisition: { leadCount: 10, hasConversions: true } } };
     const r = w.healthWhy([full]); assert.deepEqual(r.recommendations, []); assert.deepEqual(r.weaknesses.map((x) => x.key), ['retention']);
   });
   test('Creative DNA advice only when neither platform has it', () => {
-    const base = (ads) => w.healthWhy([{ overallScore: 50, adsScore: 50, supportingData: { ads: { roas: 3, highAnomalies: 0, mediumAnomalies: 0, ...ads } } }]).recommendations.map((x) => x.href);
+    const base = (ads) => w.healthWhy([{ overallScore: 50, adsScore: 50, supportingData: { targets: T, ads: { roas: 3, highAnomalies: 0, mediumAnomalies: 0, ...ads } } }]).recommendations.map((x) => x.href);
     assert.ok(base({ hasCreativeDna: false, hasGoogleAdDna: false }).includes('/ads/creative')); assert.ok(!base({ hasCreativeDna: false, hasGoogleAdDna: true }).includes('/ads/creative'));
   });
   test('content advice names pillars and posts from the stored counts', () => {
-    const r = w.healthWhy([{ overallScore: 50, contentScore: 50, supportingData: { content: { pillarCount: 2, publishedCount: 5 } } }]).recommendations;
+    const r = w.healthWhy([{ overallScore: 50, contentScore: 50, supportingData: { targets: T, content: { pillarCount: 2, publishedCount: 5 } } }]).recommendations;
     assert.deepEqual(r.map((x) => x.href), ['/content-pillars', '/content/create']); assert.match(r[0].text, /2 content pillars/); assert.match(r[1].text, /5 posts published in the last 30 days/);
-    assert.equal(w.healthWhy([{ overallScore: 50, contentScore: 50, supportingData: { content: { pillarCount: 1, publishedCount: 12 } } }]).recommendations.length, 1);
+    assert.equal(w.healthWhy([{ overallScore: 50, contentScore: 50, supportingData: { targets: T, content: { pillarCount: 1, publishedCount: 12 } } }]).recommendations.length, 1);
   });
   test('missing supportingData does not crash and gives no invented advice', () => { const r = w.healthWhy([{ overallScore: 60, contentScore: 60 }]); assert.deepEqual(r.recommendations, []); assert.equal(r.basedOn, 1); });
-  test('a zero area is a real score: low, and advised', () => { const r = w.healthWhy([{ overallScore: 40, brandScore: 0, supportingData: { brand: { filledFields: 0, totalFields: 9 } } }]); assert.match(r.weaknesses[0].text, /Brand is low at 0/); assert.match(r.recommendations[0].text, /0 of 9/); });
+  test('a zero area is a real score: low, and advised', () => { const r = w.healthWhy([{ overallScore: 40, brandScore: 0, supportingData: { targets: T, brand: { filledFields: 0, totalFields: 9 } } }]); assert.match(r.weaknesses[0].text, /Brand is low at 0/); assert.match(r.recommendations[0].text, /0 of 9/); });
 });
 
 describe('placement', () => {
@@ -74,5 +75,19 @@ describe('placement', () => {
     const a = NAV_SECTIONS.find((s) => s.key === 'analytics'); assert.deepEqual(a.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports']);
     assert.ok(a.items.some((i) => i.href === '/health-score')); assert.ok(!a.items.some((i) => i.href === '/analytics/health')); assert.ok(read('pages/health-score/index.js').length > 500);
     assert.equal(NAV_SECTIONS.length, 6);
+  });
+});
+
+describe('no scoring rule is copied from the backend', () => {
+  test('targets come from the stored score: other targets give other advice; a score without targets gets no target-based advice', () => {
+    const base = (t) => w.healthWhy([{ overallScore: 50, contentScore: 50, supportingData: { ...(t ? { targets: t } : {}), content: { pillarCount: 4, publishedCount: 5 } } }]);
+    assert.equal(base({ ...T, pillars: 5 }).recommendations.length, 2); assert.match(base({ ...T, pillars: 5 }).recommendations[0].text, /5 or more/);
+    assert.equal(base({ ...T, postsPerMonth: 20 }).recommendations.some((r) => /20 or more/.test(r.text)), true);
+    const none = base(null); assert.equal(none.recommendations.length, 0); assert.equal(none.targetsKnown, false); assert.equal(base(T).targetsKnown, true);
+  });
+  test('the util holds no literal target and the block explains a score saved without targets', () => {
+    const u = readFileSync(join(SRC, 'utils/healthWhy.js'), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+    assert.ok(!/(pillars|posts|roas|\br\b|leads) < \d/.test(u), 'no threshold comparison with a literal');
+    assert.match(readFileSync(join(SRC, 'components/analytics/HealthBlock.js'), 'utf8'), /id="health-recalc-note"/);
   });
 });

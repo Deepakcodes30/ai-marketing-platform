@@ -6,7 +6,7 @@ sys.argv = sys.argv[:2] if len(sys.argv) > 1 else ['x']
 exec(src)  # BASE, CORS, check, mock, noscroll, text, fails, checks
 
 NEW = {'id': 2, 'overallScore': 78, 'createdAt': '2026-10-05T10:00:00Z', 'contentScore': 90, 'adsScore': 55, 'conversionScore': None, 'retentionScore': None, 'brandScore': 33, 'customerAcquisitionScore': 20,
-       'supportingData': {'dimensionsIncludedInOverall': 4, 'content': {'pillarCount': 2, 'publishedCount': 12}, 'ads': {'roas': 1.5, 'highAnomalies': 1, 'mediumAnomalies': 1, 'hasCreativeDna': False, 'hasGoogleAdDna': False}, 'brand': {'filledFields': 3, 'totalFields': 9}, 'customerAcquisition': {'leadCount': 4, 'hasConversions': False}}}
+       'supportingData': {'targets': {'pillars': 3, 'postsPerMonth': 12, 'roas': 3, 'conversionRate': 3, 'leadsPerMonth': 10}, 'dimensionsIncludedInOverall': 4, 'content': {'pillarCount': 2, 'publishedCount': 12}, 'ads': {'roas': 1.5, 'highAnomalies': 1, 'mediumAnomalies': 1, 'hasCreativeDna': False, 'hasGoogleAdDna': False}, 'brand': {'filledFields': 3, 'totalFields': 9}, 'customerAcquisition': {'leadCount': 4, 'hasConversions': False}}}
 OLD = {'id': 1, 'overallScore': 70, 'createdAt': '2026-09-28T10:00:00Z', 'contentScore': 80, 'adsScore': 55, 'conversionScore': None, 'retentionScore': None, 'brandScore': 40, 'customerAcquisitionScore': None}
 BASE_DATA = {'marketing-dashboard': {'dashboard': {'daysCovered': 30, 'spend': {'value': 100}, 'revenue': {'value': 300}, 'roas': {'value': 3}, 'leads': {'value': 4}, 'health': {}}}, 'content-dna': {'headline': None, 'recommendations': [], 'learnings': [], 'analysis': {}}, 'learning/ledger': {'learnings': []}}
 def data(scores): return {**BASE_DATA, 'health-scores': {'scores': scores}}
@@ -56,6 +56,11 @@ with sync_playwright() as p:
     check('Nothing to compare with yet' in text(page, '#health-changes'), 'one score: no invented change'); check('since last time' not in text(page, '#health'), 'no change arrow with one score'); ctx.close()
     ctx, calls = new(b, data([])); page = ctx.new_page(); page.goto(BASE + '/analytics'); page.wait_for_selector('#health >> text=No score yet')
     check(page.locator('#health-why-toggle').count() == 0 and 'Marketing Health' in text(page, '#health'), 'empty state, no Why?'); check(page.locator('#performance').count() == 1, 'rest of Overview still works'); ctx.close()
+    print('a score saved without targets')
+    LEG = {**NEW, 'supportingData': {k: v for k, v in NEW['supportingData'].items() if k != 'targets'}}
+    ctx, calls = new(b, data([LEG, OLD])); page = ctx.new_page(); page.goto(BASE + '/analytics'); page.wait_for_selector('#health-why-toggle'); page.click('#health-why-toggle'); page.wait_for_selector('#health-recalc-note')
+    rec = text(page, '#health-recommendations'); check('Recalculate to see what each area is measured against' in text(page, '#health-recalc-note'), 'says why target advice is missing'); check('leads' not in rec and '1.50x' not in rec and '3 of 9 brand details' in rec, f'only advice that needs no target remains: {rec!r}'); ctx.close()
+    ctx, calls = new(b, data([NEW, OLD])); page = ctx.new_page(); page.goto(BASE + '/analytics'); page.wait_for_selector('#health-why-toggle'); page.click('#health-why-toggle'); page.wait_for_selector('#health-recommendations'); check(page.locator('#health-recalc-note').count() == 0, 'no note when targets are stored'); ctx.close()
     ctx, calls = new(b, data([NEW, OLD]), fail=('health-scores',)); page = ctx.new_page(); page.goto(BASE + '/analytics'); page.wait_for_selector('#health >> text=could not be loaded', timeout=8000)
     check(page.locator('#overview-tiles [data-tile]').count() == 4, 'a failed health block leaves the rest of Overview working')
     n = len([c for c in calls if c[1].endswith('/health-scores')]); page.click('#health >> text=Try again'); page.wait_for_timeout(800); check(len([c for c in calls if c[1].endswith('/health-scores')]) > n, 'Try again re-requests'); ctx.close()

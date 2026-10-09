@@ -38,6 +38,7 @@ export default function HealthBlock({ organizationId }) {
               <Group id="health-recommendations" title="What to do" empty="No specific action to suggest right now." items={w.recommendations}>
                 {(r) => <li key={r.key} className="flex flex-wrap items-baseline justify-between gap-2 text-sm text-ink-900"><span>{r.text}</span><Link href={r.href} className="shrink-0 text-xs font-medium text-primary-600 hover:underline">{r.cta} →</Link></li>}
               </Group>
+              {!w.targetsKnown && <p id="health-recalc-note" className="text-xs text-gray-400">This score was saved before targets were recorded with it. Recalculate to see what each area is measured against.</p>}
               <div className="flex items-center gap-3 border-t border-gray-100 pt-3">
                 <button type="button" id="health-recalculate" disabled={calculating} onClick={() => calculate(organizationId)} className="text-sm font-medium text-primary-600 hover:underline disabled:opacity-50">{calculating ? 'Recalculating…' : 'Recalculate now'}</button>
                 {calcFailed && <span className="text-xs text-danger-500">Could not recalculate. Try again.</span>}

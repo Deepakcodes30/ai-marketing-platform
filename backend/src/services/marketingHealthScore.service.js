@@ -14,6 +14,10 @@ const { getCombinedAdsSummary } = require('./adPlatforms.service');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
+// The targets each dimension is scored against - the single source. They are stored with every score (supportingData.targets) so the app can explain a score
+// without keeping its own copy of these numbers.
+const HEALTH_TARGETS = { pillars: 3, postsPerMonth: 12, roas: 3, conversionRate: 3, leadsPerMonth: 10 };
+
 // Real, simple, documented thresholds - not fabricated precision. Each
 // dimension is scored from 1-3 concrete sub-metrics already available in
 // the platform, with the exact formula shown here rather than hidden
@@ -31,8 +35,8 @@ const scoreContent = async (organizationId) => {
   ]);
   if (pillarCount === 0 && publishedCount === 0) return { score: null, data: { pillarCount, publishedCount } };
 
-  const pillarScore = Math.min(pillarCount / 3, 1) * 30; // full marks at 3+ pillars
-  const publishingScore = Math.min(publishedCount / 12, 1) * 70; // full marks at 12+ posts/month (~3/week)
+  const pillarScore = Math.min(pillarCount / HEALTH_TARGETS.pillars, 1) * 30; // full marks at 3+ pillars
+  const publishingScore = Math.min(publishedCount / HEALTH_TARGETS.postsPerMonth, 1) * 70; // full marks at 12+ posts/month (~3/week)
   return { score: Math.round(pillarScore + publishingScore), data: { pillarCount, publishedCount } };
 };
 
@@ -45,7 +49,7 @@ const scoreAds = async (organizationId, userId) => {
   const summary = result?.combined;
   if (!summary || summary.campaignsWithData === 0) return { score: null, data: null };
 
-  const roasScore = summary.roas != null ? Math.min(summary.roas / 3, 1) * 50 : 0;
+  const roasScore = summary.roas != null ? Math.min(summary.roas / HEALTH_TARGETS.roas, 1) * 50 : 0;
   const [highAnomalies, mediumAnomalies, dnaReport, googleDnaReport] = await Promise.all([
     CampaignAnomaly.count({ where: { organizationId, status: 'active', severity: 'high' } }),
     CampaignAnomaly.count({ where: { organizationId, status: 'active', severity: 'medium' } }),
@@ -73,7 +77,7 @@ const scoreConversion = async (organizationId, userId) => {
   if (!summary || summary.campaignsWithData === 0 || summary.clicks === 0) return { score: null, data: null };
 
   const conversionRate = (summary.conversions / summary.clicks) * 100;
-  const score = Math.round(Math.min(conversionRate / 3, 1) * 100);
+  const score = Math.round(Math.min(conversionRate / HEALTH_TARGETS.conversionRate, 1) * 100);
   return { score, data: { conversionRate } };
 };
 
@@ -114,7 +118,7 @@ const scoreCustomerAcquisition = async (organizationId, userId) => {
   const hasConversions = adsResult?.combined && adsResult.combined.conversions > 0;
   if (leadCount === 0 && !hasConversions) return { score: null, data: { leadCount, hasConversions } };
 
-  const leadScore = Math.min(leadCount / 10, 1) * 50; // full marks at 10+ leads/month
+  const leadScore = Math.min(leadCount / HEALTH_TARGETS.leadsPerMonth, 1) * 50; // full marks at 10+ leads/month
   const conversionScore = hasConversions ? 50 : 0;
   return { score: Math.round(leadScore + conversionScore), data: { leadCount, hasConversions } };
 };
@@ -155,6 +159,7 @@ const calculateScore = async (organizationId, userId) => {
       brand: brand.data,
       customerAcquisition: customerAcquisition.data,
       dimensionsIncludedInOverall: available.length,
+      targets: HEALTH_TARGETS,
     },
   });
 };
@@ -164,4 +169,4 @@ const listScores = async (organizationId, userId) => {
   return MarketingHealthScore.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']], limit: 20 });
 };
 
-module.exports = { calculateScore, listScores };
+module.exports = { calculateScore, listScores, HEALTH_TARGETS };
