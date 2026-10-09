@@ -113,6 +113,7 @@ export const NAV_SECTIONS = [
       { href: '/customer-language', label: 'Customer Language', more: true },
       { href: '/workspace', label: 'Your businesses', more: true },
       { href: '/settings/usage', label: 'Page usage', more: true },
+      { href: '/settings/advanced', label: 'Advanced tools', more: true },
     ],
   },
 ];
