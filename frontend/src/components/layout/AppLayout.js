@@ -9,6 +9,8 @@ import { useGetHomeSummaryQuery } from '../../store/api/homeDashboardApi';
 import { PRIMARY_SECTION_KEYS, FOOTER_SECTION_KEYS, sectionsByKeys, sectionForPath } from '../../constants/navigation';
 import WorkspaceSwitcher from './WorkspaceSwitcher';
 import SectionNav from './SectionNav';
+import CreateMenu from './CreateMenu';
+import { showQuickCreate } from '../../utils/quickCreate';
 
 // One sidebar, seven rows: the five places the person works in, a divider, then Settings. Everything else is a page inside one of them (SectionNav), so no page
 // has lost its address or its link. The same list is used in the persistent desktop sidebar and in the slide-over drawer on small screens.
@@ -66,6 +68,8 @@ export default function AppLayout({ children, user }) {
   const urgentInboxCount =
     (summaryData?.summary?.needsAttention?.escalatedComplaintCount || 0) + (summaryData?.summary?.needsAttention?.unreadInboxCount || 0);
 
+  const currentSection = sectionForPath(router.pathname);
+  const quickCreate = !!currentSection && showQuickCreate(currentSection.key);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuButtonRef = useRef(null);
   const closeButtonRef = useRef(null);
@@ -114,6 +118,7 @@ export default function AppLayout({ children, user }) {
         <div className="shrink-0 border-b border-gray-100 p-4">
           <Brand />
           <WorkspaceSwitcher />
+          {quickCreate && <CreateMenu className="mt-3" />}
         </div>
         <NavList pathname={router.pathname} urgentInboxCount={urgentInboxCount} />
         {account}
@@ -135,6 +140,7 @@ export default function AppLayout({ children, user }) {
             {urgentInboxCount > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-danger-500" />}
           </button>
           <Brand />
+          {quickCreate && <CreateMenu compact className="ml-auto" />}
         </header>
 
         <main className="min-h-0 flex-1 overflow-y-auto">

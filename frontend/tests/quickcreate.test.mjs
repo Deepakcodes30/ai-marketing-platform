@@ -1,0 +1,36 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const q = await import('../src/utils/quickCreate.js');
+const { NAV_SECTIONS } = await import('../src/constants/navigation.js');
+const SRC = join(import.meta.dirname, '..', 'src');
+const read = (p) => readFileSync(join(SRC, p), 'utf8');
+
+describe('the Create shortcut', () => {
+  test('four doors: Content, Carousel, Video, Ad campaign', () => { assert.deepEqual(q.QUICK_CREATE.map((x) => x.label), ['Content', 'Carousel', 'Video', 'Ad campaign']); });
+  test('every door is a link into an existing workflow page', () => {
+    const pages = new Set(NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.href)));
+    for (const x of q.QUICK_CREATE) { const path = x.href.split('?')[0]; assert.ok(pages.has(path), `${path} is a real page`); assert.ok(read(`pages${path}.js`).length > 500, path); }
+  });
+  test('no little generators are offered globally', () => { for (const x of q.QUICK_CREATE) assert.ok(!/hook|caption|script/i.test(x.label + x.href), x.label); });
+  test('it appears on Home, Content and Ads only', () => {
+    for (const k of ['home', 'content', 'ads']) assert.equal(q.showQuickCreate(k), true, k); for (const k of ['inbox', 'analytics', 'settings', undefined]) assert.equal(q.showQuickCreate(k), false, String(k));
+  });
+  test('?type= is accepted only for the three content types', () => {
+    assert.equal(q.typeFromQuery('carousel'), 'carousel'); assert.equal(q.typeFromQuery(['video', 'post']), 'video'); assert.equal(q.typeFromQuery('post'), 'post');
+    for (const bad of ['ad', 'hook', '', undefined, null, '<script>', 'POST']) assert.equal(q.typeFromQuery(bad), null, String(bad));
+  });
+});
+
+describe('where it lives', () => {
+  const shell = read('components/layout/AppLayout.js'); const menu = read('components/layout/CreateMenu.js'); const page = read('pages/content/create.js');
+  test('the app shell shows it for those sections, in the sidebar and the phone top bar', () => { assert.equal((shell.match(/<CreateMenu/g) || []).length, 2); assert.match(shell, /showQuickCreate\(currentSection\.key\)/); });
+  test('the menu is accessible and closes on Escape, outside click and navigation', () => { assert.match(menu, /aria-haspopup="menu"/); assert.match(menu, /aria-expanded/); assert.match(menu, /role="menu"/); assert.match(menu, /Escape/); assert.match(menu, /mousedown/); assert.match(menu, /router\.asPath/); });
+  test('Create content opens past the first question once the accounts are known, and only once', () => {
+    assert.match(page, /typeFromQuery\(router\.query\.type\)/); assert.match(page, /presetDone/); assert.match(page, /accountsQuery\.isSuccess \|\| accountsQuery\.isError/);
+  });
+  test('the sidebar is unchanged: still six rows, and Create is not one of them', () => { assert.equal(NAV_SECTIONS.length, 6); assert.ok(!NAV_SECTIONS.some((s) => /create/i.test(s.label))); });
+  test('the generators and the existing Create pages are untouched', () => { for (const p of ['pages/hooks/index.js', 'pages/captions/index.js', 'pages/scripts/index.js', 'pages/ads/create.js', 'pages/creatives/index.js']) assert.ok(read(p).length > 500, p); });
+});

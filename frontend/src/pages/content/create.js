@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/router';
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import PageHeader from '../../components/common/PageHeader';
@@ -19,6 +20,7 @@ import { useGetPersonasQuery } from '../../store/api/personaApi';
 import { useGetContentPillarsQuery } from '../../store/api/contentPillarApi';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
+import { typeFromQuery } from '../../utils/quickCreate';
 import { defaultPlatforms, requestFor, captionsRequest, carouselCaptionRequest, videoFields, buildBrief } from '../../utils/createContent';
 import { hookOptions, hookToSave, scriptParts, scriptToSave, carouselParts } from '../../utils/generated';
 
@@ -36,7 +38,10 @@ export default function CreateContentPage() {
   const personas = useGetPersonasQuery(organizationId, skip).data?.personas || [];
   const pillars = useGetContentPillarsQuery(organizationId, skip).data?.pillars || [];
   const products = useGetProductsQuery(organizationId, skip).data?.products || [];
-  const accounts = useGetSocialAccountsQuery(organizationId, skip).data?.accounts || [];
+  const accountsQuery = useGetSocialAccountsQuery(organizationId, skip);
+  const accounts = accountsQuery.data?.accounts || [];
+  const router = useRouter();
+  const presetDone = useRef(false);
 
   const [form, setForm] = useState(BLANK);
   const [step, setStep] = useState('type');
@@ -54,6 +59,14 @@ export default function CreateContentPage() {
   const [saveScript, ss] = useCreateScriptMutation();
   const [genCarousel, k] = useGenerateCarouselMutation();
   const [genVideo, v] = useGenerateVideoMutation();
+  // Arriving from the global Create menu (?type=post|carousel|video): the first question is already answered. Once, and only after the connected accounts are known,
+  // so a post starts with the right platforms. Anything else in the address is ignored.
+  useEffect(() => {
+    if (presetDone.current || !router.isReady || !(accountsQuery.isSuccess || accountsQuery.isError)) return;
+    presetDone.current = true;
+    const t = typeFromQuery(router.query.type);
+    if (t) { setForm((f) => ({ ...BLANK, ...f, type: t, platforms: t === 'post' ? defaultPlatforms(accounts) : [] })); setStep('details'); }
+  }, [router.isReady, accountsQuery.isSuccess, accountsQuery.isError]); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = h.isLoading || sc.isLoading || k.isLoading || c.isLoading;
 
   if (authLoading || workspaceLoading) return <div className="flex min-h-screen items-center justify-center bg-gray-50"><Spinner /></div>;
