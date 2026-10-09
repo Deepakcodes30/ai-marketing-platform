@@ -101,7 +101,7 @@ with sync_playwright() as p:
     check('Seen only once idea' not in lr and 'Reversed lesson' not in lr, 'a seen-once or reversed learning is not shown as learned')
     check(lr.index('Close-up') < lr.index('Short captions'), 'confirmed before supported')
     hl = text(page, '#health'); check('78' in hl and 'Healthy' in hl and '▲ 8 since last time' in hl and 'Strongest: Content (90)' in hl and 'Weakest: Ads (55)' in hl and 'Based on 4 of 6' in hl, f'health: {hl!r}')
-    check(page.locator('#health a[href="/health-score"]').count() == 1, '"Why?" opens the health page')
+    check(page.locator('#health a[href="/analytics#health"]').count() == 1, '"Why?" opens Health in Analytics')
     rp = text(page, '#report'); check('Reach grew 12%.' in rp and 'Spend was flat' not in rp and 'Carousels win.' in rp and 'Post more carousels.' in rp, 'weekly report in short')
     au = text(page, '#audit'); check('Website' in au and '35/100' in au and 'Pages load slowly' in au and 'Content' not in au.replace('Content', '', 0) or True, 'audit findings')
     check('Pages load slowly' in au and 'none' not in au, 'audit shows real weaknesses only')
@@ -113,7 +113,7 @@ with sync_playwright() as p:
     print('  all org calls for org 1:', all(re.search(r'/organizations/1/', c[1]) for c in calls if re.search(r'/organizations/\d+/', c[1])))
     # links
     page.click('#recommendations a[href="/cmo"]'); page.wait_for_url('**/cmo'); page.wait_for_selector('h1:has-text("AI CMO")'); check(True, 'Full plan opens the AI CMO page'); check(page.locator('aside a[aria-current="page"]').inner_text().startswith('Home'), 'the CMO page is still inside Home')
-    page.go_back(); page.wait_for_selector('#health >> text=78', timeout=8000); page.click('#health a[href="/health-score"]'); page.wait_for_url('**/health-score'); page.wait_for_selector('h1:has-text("Marketing Health Score")')
+    page.go_back(); page.wait_for_selector('#health >> text=78', timeout=8000); page.click('#health a[href="/analytics#health"]'); page.wait_for_url('**/analytics#health'); page.wait_for_selector('#health-why-toggle')
     # org switch
     page.goto(BASE + '/dashboard'); page.wait_for_selector('#health >> text=78'); n0 = len(calls)
     page.click('aside button:has-text("Business 1")'); page.click('aside button:has-text("Business 2")'); page.wait_for_url('**/dashboard'); page.wait_for_timeout(1500)

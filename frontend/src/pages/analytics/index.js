@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import AnalyticsPage, { Tiles } from '../../components/analytics/AnalyticsPage';
 import Section from '../../components/home/Section';
+import HealthBlock from '../../components/analytics/HealthBlock';
 import { useGetMarketingDashboardQuery } from '../../store/api/marketingDashboardApi';
 import { useGetLearningLedgerQuery } from '../../store/api/learningApi';
 import { useGetContentDnaQuery } from '../../store/api/contentDnaApi';
@@ -31,6 +32,8 @@ export default function AnalyticsOverviewPage() {
             </ul>
           )}
         </Section>
+
+        <HealthBlock organizationId={organizationId} />
 
         <Section id="ai-found" title="What the AI found" link={{ href: '/insights', label: 'All insights' }} state={foundState} lines={3} empty={found.length === 0 && !foundState.isLoading ? 'Nothing learned yet. Insights appear once your posts and campaigns have enough real results behind them.' : undefined}>
           <ul className="flex flex-col gap-2">

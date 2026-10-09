@@ -6,7 +6,7 @@ import Section from './Section';
 const TONE = { good: 'text-emerald-600', fair: 'text-amber-600', poor: 'text-danger-500' };
 const TONE_WORD = { good: 'Healthy', fair: 'Fair', poor: 'Needs work' };
 
-// A compact reading of the Marketing Health Score. "Why?" opens the full breakdown on its own page.
+// A compact reading of the Marketing Health Score. "Why?" opens the full breakdown in Analytics.
 export default function Health({ organizationId }) {
   const state = useGetHealthScoresQuery(organizationId, { skip: !organizationId });
   const h = healthSummary(state.data?.scores);
@@ -26,7 +26,7 @@ export default function Health({ organizationId }) {
             </p>
           )}
           <p className="mt-1 text-xs text-gray-400">Based on {h.basedOn} of 6 areas with enough data.</p>
-          <Link href="/health-score" className="mt-2 inline-block text-xs font-medium text-primary-600 hover:underline">Why? →</Link>
+          <Link href="/analytics#health" className="mt-2 inline-block text-xs font-medium text-primary-600 hover:underline">Why? →</Link>
         </>
       )}
     </Section>
