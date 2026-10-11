@@ -3,6 +3,7 @@ import authReducer from './slices/authSlice';
 import workspaceReducer from './slices/workspaceSlice';
 import { baseApi } from './api/baseApi';
 import { usageMiddleware } from './usageMiddleware';
+import { workspaceCacheGuard } from './workspaceCacheGuard';
 
 export const store = configureStore({
   reducer: {
@@ -10,5 +11,5 @@ export const store = configureStore({
     workspace: workspaceReducer,
     [baseApi.reducerPath]: baseApi.reducer,
   },
-  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(baseApi.middleware, usageMiddleware),
+  middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(workspaceCacheGuard, baseApi.middleware, usageMiddleware),
 });

@@ -1,4 +1,3 @@
-import { baseApi } from './api/baseApi';
 import { userApi } from './api/userApi';
 import { setActiveOrganization } from './slices/workspaceSlice';
 
@@ -10,15 +9,7 @@ import { setActiveOrganization } from './slices/workspaceSlice';
 //      (its cache entry no longer exists);
 //   3. OrganizationBoundary remounts the page, so a query hook cannot keep showing "the last data it had" while the new business loads.
 // Queries that are about the person, not the business, survive: the list of businesses and the signed-in user.
-const GLOBAL_ENDPOINTS = new Set(['getOrganizations', 'getMe']);
-
-export const purgeOrganizationCache = (dispatch, getState) => {
-  const queries = getState()[baseApi.reducerPath]?.queries || {};
-  for (const [queryCacheKey, entry] of Object.entries(queries)) {
-    if (!entry || GLOBAL_ENDPOINTS.has(entry.endpointName)) continue;
-    dispatch(baseApi.internalActions.removeQueryResult({ queryCacheKey }));
-  }
-};
+// (Dropping the old business's cache is done by workspaceCacheGuard, a store middleware, on ANY change of the active business - not only through here.)
 
 // The server remembers the last business so a new device opens on it. Switching A -> B -> A quickly must leave A remembered, whichever reply
 // arrives last, so the saves run one at a time and a save that has already been overtaken by a newer choice is skipped.
@@ -37,6 +28,5 @@ const persistActiveOrganization = (dispatch, id) => {
 export const switchOrganization = (id, { remember = true } = {}) => (dispatch, getState) => {
   if (getState().workspace.activeOrganizationId === id) return Promise.resolve();
   dispatch(setActiveOrganization(id));
-  purgeOrganizationCache(dispatch, getState);
   return remember ? persistActiveOrganization(dispatch, id) : Promise.resolve();
 };

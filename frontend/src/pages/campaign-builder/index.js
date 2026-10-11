@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import ProvenanceNotice from '../../components/learning/ProvenanceNotice';
 import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import {
@@ -458,6 +459,7 @@ function DraftCard({ draft, organizationId }) {
 
   return (
     <div className="rounded-2xl bg-white p-6 shadow-sm">
+      <ProvenanceNotice organizationId={organizationId} targetType="meta_campaign_draft" targetId={draft.id} />
       <div className="mb-3 flex items-start justify-between">
         <div>
           <p className="text-sm font-medium text-ink-900">{draft.name}</p>
@@ -2141,6 +2143,7 @@ function GoogleDraftCard({ draft, organizationId }) {
 
   return (
     <div className="rounded-2xl bg-white p-6 shadow-sm">
+      <ProvenanceNotice organizationId={organizationId} targetType="google_campaign_draft" targetId={draft.id} />
       <div className="mb-3 flex items-start justify-between">
         <div>
           <p className="font-medium text-ink-900">{draft.name}</p>

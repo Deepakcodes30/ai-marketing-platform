@@ -358,55 +358,61 @@ const assessGoogleCampaigns = async (organizationId, userId, { adAccountId } = {
   const dailyCache = new Map();
 
   for (const draft of drafts) {
-    const existing = await CampaignAssessment.findOne({ where: { targetType: GOOGLE_DRAFT, targetId: draft.id, windowDays: assess.THRESHOLDS.WINDOW_DAYS } });
-    if (existing && ['BETTER', 'WORSE', 'SIMILAR'].includes(existing.verdict)) { results.push({ draftId: draft.id, verdict: existing.verdict, reused: true, learningsUpdated: await healDecided(existing, organizationId, GOOGLE_DRAFT, draft.id) }); continue; }
-
-    const account = await googleIntel.loadAccount(organizationId, draft.adAccountId);
-    if (!callsByAccount.has(account.id)) callsByAccount.set(account.id, await googleIntel.callsFor(account));
-    const { post } = callsByAccount.get(account.id);
-    // one read per campaign per run - a failure is cached too, so an unreadable campaign isn't retried for every draft
-    const daily = (id) => {
-      const key = `${account.id}:${id}`;
-      if (!dailyCache.has(key)) dailyCache.set(key, fetchDaily(post, id));
-      return dailyCache.get(key);
-    };
-    let judged;
+    // Everything about one campaign - finding its account, reading Google, saving the verdict - stays inside this try, so one campaign (or one disconnected account)
+    // that cannot be assessed is reported on its own and never costs the others their results.
     try {
-      const targetId = campaignIdOf(draft.googleCampaignId);
-      const targetDays = await googleIntel.guarded(account, () => daily(targetId));
-      const campaign = { ...assess.windowMetrics(targetDays, assess.THRESHOLDS.WINDOW_DAYS, today()) };
-      campaign.firstServing = campaign.start;
-      // the account's other campaigns of the same type are the baseline candidates
-      const others = await GoogleCampaign.findAll({ where: { adAccountId: account.id, advertisingChannelType: draft.advertisingChannelType, googleCampaignId: { [Op.ne]: targetId } }, order: [['createdAt', 'DESC']], limit: 12 });
-      const candidates = [];
-      const unreadable = [];
-      for (const o of others) {
-        let days;
-        try {
-          days = await googleIntel.guarded(account, () => daily(o.googleCampaignId));
-        } catch (err) {
-          // One earlier campaign that can't be read is left out of the baseline (and the verdict says so) - it must not stop every other campaign being assessed.
-          // A revoked token is different: every read would fail, so that aborts rather than quietly emptying the baseline.
-          if (err.code === 'GOOGLE_AUTH_REVOKED') throw err;
-          unreadable.push({ id: o.googleCampaignId, reason: "its performance couldn't be read from Google" });
-          continue;
+      const existing = await CampaignAssessment.findOne({ where: { targetType: GOOGLE_DRAFT, targetId: draft.id, windowDays: assess.THRESHOLDS.WINDOW_DAYS } });
+      if (existing && ['BETTER', 'WORSE', 'SIMILAR'].includes(existing.verdict)) { results.push({ draftId: draft.id, verdict: existing.verdict, reused: true, learningsUpdated: await healDecided(existing, organizationId, GOOGLE_DRAFT, draft.id) }); continue; }
+
+      const account = await googleIntel.loadAccount(organizationId, draft.adAccountId);
+      if (!callsByAccount.has(account.id)) callsByAccount.set(account.id, await googleIntel.callsFor(account));
+      const { post } = callsByAccount.get(account.id);
+      // one read per campaign per run - a failure is cached too, so an unreadable campaign isn't retried for every draft
+      const daily = (id) => {
+        const key = `${account.id}:${id}`;
+        if (!dailyCache.has(key)) dailyCache.set(key, fetchDaily(post, id));
+        return dailyCache.get(key);
+      };
+      let judged;
+      try {
+        const targetId = campaignIdOf(draft.googleCampaignId);
+        const targetDays = await googleIntel.guarded(account, () => daily(targetId));
+        const campaign = { ...assess.windowMetrics(targetDays, assess.THRESHOLDS.WINDOW_DAYS, today()) };
+        campaign.firstServing = campaign.start;
+        // the account's other campaigns of the same type are the baseline candidates
+        const others = await GoogleCampaign.findAll({ where: { adAccountId: account.id, advertisingChannelType: draft.advertisingChannelType, googleCampaignId: { [Op.ne]: targetId } }, order: [['createdAt', 'DESC']], limit: 12 });
+        const candidates = [];
+        const unreadable = [];
+        for (const o of others) {
+          let days;
+          try {
+            days = await googleIntel.guarded(account, () => daily(o.googleCampaignId));
+          } catch (err) {
+            // One earlier campaign that can't be read is left out of the baseline (and the verdict says so) - it must not stop every other campaign being assessed.
+            // A revoked token is different: every read would fail, so that aborts rather than quietly emptying the baseline.
+            if (err.code === 'GOOGLE_AUTH_REVOKED') throw err;
+            unreadable.push({ id: o.googleCampaignId, reason: "its performance couldn't be read from Google" });
+            continue;
+          }
+          const m = assess.windowMetrics(days, assess.THRESHOLDS.WINDOW_DAYS, today());
+          candidates.push({ id: o.googleCampaignId, name: o.name, firstServing: m.start, goal: goalByCampaign.get(String(o.googleCampaignId)) || null, metrics: m });
         }
-        const m = assess.windowMetrics(days, assess.THRESHOLDS.WINDOW_DAYS, today());
-        candidates.push({ id: o.googleCampaignId, name: o.name, firstServing: m.start, goal: goalByCampaign.get(String(o.googleCampaignId)) || null, metrics: m });
+        const picked = campaign.start ? assess.selectBaselines({ candidates, campaign, goal: draft.businessGoal }) : { used: [], excluded: [], goalUnknownCount: 0 };
+        const verdict = assess.judge({ goal: draft.businessGoal, campaign, baselines: picked.used.map((c) => c.metrics), goalUnknownCount: picked.goalUnknownCount });
+        judged = { ...verdict, campaignWindow: { start: campaign.start, end: campaign.end, impressions: campaign.impressions, clicks: campaign.clicks, cost: Math.round(campaign.cost * 100) / 100, conversions: Math.round(campaign.conversions * 100) / 100, value: Math.round(campaign.value * 100) / 100 }, baselineCampaigns: picked.used.map((c) => ({ id: c.id, name: c.name, goalKnown: !!c.goal, start: c.metrics.start })), excluded: [...picked.excluded, ...unreadable] };
+      } catch (err) {
+        results.push({ draftId: draft.id, error: err.message });
+        continue;
       }
-      const picked = campaign.start ? assess.selectBaselines({ candidates, campaign, goal: draft.businessGoal }) : { used: [], excluded: [], goalUnknownCount: 0 };
-      const verdict = assess.judge({ goal: draft.businessGoal, campaign, baselines: picked.used.map((c) => c.metrics), goalUnknownCount: picked.goalUnknownCount });
-      judged = { ...verdict, campaignWindow: { start: campaign.start, end: campaign.end, impressions: campaign.impressions, clicks: campaign.clicks, cost: Math.round(campaign.cost * 100) / 100, conversions: Math.round(campaign.conversions * 100) / 100, value: Math.round(campaign.value * 100) / 100 }, baselineCampaigns: picked.used.map((c) => ({ id: c.id, name: c.name, goalKnown: !!c.goal, start: c.metrics.start })), excluded: [...picked.excluded, ...unreadable] };
-    } catch (err) {
+      const prov = await settleProvenance(organizationId, GOOGLE_DRAFT, draft.id);
+      const applied = await LearningApplication.count({ where: { organizationId, targetType: GOOGLE_DRAFT, targetId: draft.id } });
+      const fields = { organizationId, platform: 'google', targetType: GOOGLE_DRAFT, targetId: draft.id, campaignResource: draft.googleCampaignId, goal: draft.businessGoal, windowDays: assess.THRESHOLDS.WINDOW_DAYS, metric: judged.metric || null, verdict: judged.verdict, z: judged.z ?? null, detail: prov.resolved ? judged : { ...judged, provenanceUnresolved: true }, learningsApplied: applied, assessedAt: new Date() };
+      const row = existing ? await existing.update(fields) : await CampaignAssessment.create(fields);
+      const updated = prov.resolved ? await feedBackToLearnings(row) : 0;
+      results.push({ draftId: draft.id, verdict: row.verdict, learningsUpdated: updated, ...(prov.resolved ? {} : { provenanceUnresolved: true }) });
+      } catch (err) {
       results.push({ draftId: draft.id, error: err.message });
-      continue;
     }
-    const prov = await settleProvenance(organizationId, GOOGLE_DRAFT, draft.id);
-    const applied = await LearningApplication.count({ where: { organizationId, targetType: GOOGLE_DRAFT, targetId: draft.id } });
-    const fields = { organizationId, platform: 'google', targetType: GOOGLE_DRAFT, targetId: draft.id, campaignResource: draft.googleCampaignId, goal: draft.businessGoal, windowDays: assess.THRESHOLDS.WINDOW_DAYS, metric: judged.metric || null, verdict: judged.verdict, z: judged.z ?? null, detail: prov.resolved ? judged : { ...judged, provenanceUnresolved: true }, learningsApplied: applied, assessedAt: new Date() };
-    const row = existing ? await existing.update(fields) : await CampaignAssessment.create(fields);
-    const updated = prov.resolved ? await feedBackToLearnings(row) : 0;
-    results.push({ draftId: draft.id, verdict: row.verdict, learningsUpdated: updated, ...(prov.resolved ? {} : { provenanceUnresolved: true }) });
   }
   return { assessed: results };
 };
@@ -420,9 +426,9 @@ const assessMetaCampaigns = async (organizationId, userId, { adAccountId } = {})
   const drafts = await CampaignDraft.findAll({ where: { organizationId, status: 'created', metaCampaignId: { [Op.ne]: null }, ...(adAccountId ? { adAccountId } : {}) }, order: [['approvedAt', 'ASC']] });
   const results = [];
   for (const draft of drafts) {
+    try {
     const existing = await CampaignAssessment.findOne({ where: { targetType: META_DRAFT, targetId: draft.id, windowDays: assess.THRESHOLDS.WINDOW_DAYS } });
     if (existing && ['BETTER', 'WORSE', 'SIMILAR'].includes(existing.verdict)) { results.push({ draftId: draft.id, verdict: existing.verdict, reused: true, learningsUpdated: await healDecided(existing, organizationId, META_DRAFT, draft.id) }); continue; }
-    try {
       const goal = metaDaily.goalFromObjective(draft.objective);
       let judged;
       const campaignRow = await MetaCampaign.findOne({ where: { adAccountId: draft.adAccountId, metaCampaignId: String(draft.metaCampaignId) } });

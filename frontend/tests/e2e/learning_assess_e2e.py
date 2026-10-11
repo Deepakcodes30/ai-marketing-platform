@@ -22,6 +22,7 @@ class State:
     refresh = None
     prov = {'status': 'failed', 'expected': 2, 'recorded': 0, 'attempts': 1, 'error': 'ER_LOCK_WAIT_TIMEOUT', 'retryable': True}
     retry_fails = False
+    prov_by_type = {}
     calls = []
 S = State()
 
@@ -37,7 +38,12 @@ def handler(route):
     if path == '/organizations/1': return reply({'organization': {'id': 1, 'name': 'Alpha Bags'}})
     if path.endswith('/learning/scorecard'): return reply(SCORE)
     if path.endswith('/learning/ledger'): return reply({'learnings': []})
-    if path.endswith('/learning/applications'): return reply({'provenance': S.prov, 'applications': []})
+    if path.endswith('/learning/applications'):
+        tt = (req.url.split('targetType=')[1].split('&')[0]) if 'targetType=' in req.url else ''
+        if tt in S.prov_by_type: return reply({'provenance': S.prov_by_type[tt], 'applications': []})
+        return reply({'provenance': S.prov, 'applications': []})
+    if path.endswith('/campaign-drafts'): return reply({'drafts': [{'id': 77, 'name': 'Meta draft', 'status': 'draft', 'objective': 'OUTCOME_TRAFFIC', 'adAccount': {'name': 'Acct'}, 'page': {'accountName': 'Pg'}, 'budgetType': 'DAILY', 'budgetAmount': 20, 'budgetStrategy': 'ABO', 'currency': 'USD', 'endDate': '2026-12-01', 'adSets': []}]})
+    if path.endswith('/google-campaign-drafts'): return reply({'drafts': [{'id': 88, 'name': 'Google draft', 'status': 'draft', 'advertisingChannelType': 'SEARCH', 'dailyBudget': 10, 'currency': 'USD', 'adAccount': {'name': 'GAcct'}, 'endDate': '2026-12-01', 'adGroups': [], 'assetGroups': []}]})
     if path.endswith('/learning/provenance/retry'):
         if S.retry_fails: return reply('The learnings this campaign used could not be recorded yet (still down). Nothing was lost - try again.', 503)
         S.prov = {'status': 'recorded', 'expected': 0, 'recorded': 0, 'attempts': 2, 'error': None, 'retryable': False}
@@ -94,6 +100,15 @@ def run(b):
     check('Nothing was lost' in body(page), 'a failed retry shows its error')
     S.retry_fails = False; click(page, 'Try saving again'); page.wait_for_timeout(1200); t = body(page)
     check('We could not save which learnings' not in t, 'after a successful retry the warning is gone')
+    # the notice on the campaign-builder draft cards (Meta and Google), read from the stored record, in all three states
+    S.prov_by_type = {'meta_campaign_draft': {'status': 'failed', 'expected': 2, 'recorded': 0, 'attempts': 1, 'error': 'ER_LOCK', 'retryable': True}, 'google_campaign_draft': {'status': 'unavailable', 'expected': 0, 'recorded': 0, 'attempts': 1, 'error': 'ledger down', 'retryable': False}}
+    page.goto(BASE + '/campaign-builder'); page.wait_for_timeout(2500); t = body(page)
+    check('Meta draft' in t and 'We could not record which learnings it was given' in t and 'does not mean it was built without learnings' in t, 'Meta draft card: a failed record is shown, and not as "no learnings"')
+    page.goto(BASE + '/campaign-builder?platform=google'); page.wait_for_timeout(2500); t = body(page)
+    check('Google draft' in t and 'could not be read when this draft was built' in t and 'We could not record which learnings' not in t, 'Google draft card: ledger-unavailable is its own message')
+    S.prov_by_type = {'meta_campaign_draft': {'status': 'recorded', 'expected': 0, 'recorded': 0, 'attempts': 1, 'error': None, 'retryable': False}, 'google_campaign_draft': {'status': 'recorded', 'expected': 3, 'recorded': 3, 'attempts': 1, 'error': None, 'retryable': False}}
+    page.goto(BASE + '/campaign-builder'); page.wait_for_timeout(2500); t = body(page)
+    check('Meta draft' in t and 'We could not record' not in t and 'could not be read when this draft' not in t, 'a recorded draft (even with zero learnings) shows no warning')
     check(not errs, f'no page errors {errs[:2]}'); ctx.close()
 
 with sync_playwright() as p:

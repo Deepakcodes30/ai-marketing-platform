@@ -108,6 +108,32 @@ describe('recording what a campaign was given', () => {
   });
 });
 
+describe('"no learnings were applied" is not the same as "the record could not be saved"', () => {
+  test('a campaign built when the ledger had nothing usable has a RECORDED record of zero, which is neither failed nor unavailable', async () => {
+    const s = await setup();
+    await q("UPDATE marketing_learnings SET status = 'hypothesis' WHERE organization_id = ?", [s.ws.org]); // seen once: not guidance
+    await q("DELETE FROM marketing_learnings WHERE organization_id = ?", [s.ws.org]);
+    const d = await generate(s);
+    assert.equal(d.learningProvenance.status, 'recorded');
+    assert.equal(d.learningProvenance.expected, 0);
+    const r = await srv.call('GET', `/organizations/${s.ws.org}/learning/applications?targetType=meta_campaign_draft&targetId=${d.id}`, { token: s.ws.owner.token });
+    assert.equal(r.json.data.provenance.status, 'recorded');
+    assert.deepEqual(r.json.data.applications, []);
+  });
+  test('the three states are three different answers from the same endpoint', async () => {
+    const s = await setup();
+    const ok = await generate(s);
+    failWrites();
+    const bad = await generate(s);
+    models.LearningApplication.bulkCreate = realBulkCreate;
+    const real = models.MarketingLearning.findAll;
+    models.MarketingLearning.findAll = async () => { throw new Error('ledger down'); };
+    let none;
+    try { none = await generate(s); } finally { models.MarketingLearning.findAll = real; }
+    assert.deepEqual([ok, bad, none].map((x) => x.learningProvenance.status), ['recorded', 'failed', 'unavailable']);
+  });
+});
+
 describe('retrying', () => {
   test('retry writes exactly what was selected when the campaign was built, even if the ledger has changed since', async () => {
     const s = await setup();

@@ -14,7 +14,7 @@ const { learningApi } = await import('../src/store/api/learningApi.js');
 await import('../src/store/api/organizationApi.js');
 await import('../src/store/api/userApi.js');
 const { setCredentials } = await import('../src/store/slices/authSlice.js');
-const { setActiveOrganization } = await import('../src/store/slices/workspaceSlice.js');
+const { setActiveOrganization, clearActiveOrganization } = await import('../src/store/slices/workspaceSlice.js');
 const { switchOrganization } = await import('../src/store/switchWorkspace.js');
 
 const A = 1; const B = 2;
@@ -136,5 +136,39 @@ describe('switching businesses', () => {
     await store.dispatch(switchOrganization(B, { remember: false }));
     assert.deepEqual(persisted, []);
     assert.equal(store.getState().workspace.activeOrganizationId, B);
+  });
+
+  test('EVERY path is covered: even the plain setActiveOrganization action (not the thunk) drops the old business\'s cache', async () => {
+    await loadAll(A);
+    store.dispatch(setActiveOrganization(B));
+    assert.doesNotMatch(names(), /Alpha/);
+  });
+
+  test('clearing the active business (sign-out, removed from a business) drops its cache too', async () => {
+    await loadAll(A);
+    store.dispatch(clearActiveOrganization());
+    assert.equal(Object.keys(store.getState().api.queries).filter((k) => k.startsWith('getProducts')).length, 0);
+    assert.doesNotMatch(names(), /Alpha/);
+  });
+
+  test('re-selecting the same business, or an unrelated action, keeps the cache', async () => {
+    await loadAll(A);
+    store.dispatch(setActiveOrganization(A));
+    store.dispatch({ type: 'something/else' });
+    assert.match(names(), /Alpha Bag/);
+  });
+
+  test('a business appearing for the first time (null -> A) and a switch made while a request for A is held both end with only A\'s data', async () => {
+    store.dispatch(clearActiveOrganization());
+    store.dispatch(setActiveOrganization(A));
+    await loadAll(A);
+    const release = gate(`${B}:personas`);
+    const slow = subscribe(personaApi, 'getPersonas', B);
+    store.dispatch(setActiveOrganization(A)); // no-op
+    await store.dispatch(switchOrganization(B));
+    await store.dispatch(switchOrganization(A));
+    release(); await slow;
+    await new Promise((r) => setTimeout(r, 10));
+    assert.doesNotMatch(names(), /Beta/);
   });
 });

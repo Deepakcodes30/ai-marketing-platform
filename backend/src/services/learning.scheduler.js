@@ -16,12 +16,20 @@ const ownerOf = async (organizationId) => {
   return m ? m.userId : null;
 };
 
+// Which organisations to refresh. Each place we look (Google accounts, Meta accounts, social accounts, the ledger itself) is read on its own: one of them being
+// unreadable today (a database or Google-table fault, say) must not stop the organisations the others can find - least of all stop everyone's Meta and organic learning.
 const organizationsToRefresh = async () => {
-  const google = await GoogleAdAccount.unscoped().findAll({ where: { status: 'connected' }, attributes: ['organizationId'] });
-  const meta = await MetaAdAccount.unscoped().findAll({ where: { status: 'connected' }, attributes: ['organizationId'] });
-  const social = await SocialAccount.unscoped().findAll({ where: { status: 'connected' }, attributes: ['organizationId'] });
-  const existing = await MarketingLearning.findAll({ attributes: ['organizationId'], group: ['organizationId'] });
-  return [...new Set([...google, ...meta, ...social, ...existing].map((r) => r.organizationId))];
+  const lookups = {
+    google: () => GoogleAdAccount.unscoped().findAll({ where: { status: 'connected' }, attributes: ['organizationId'] }),
+    meta: () => MetaAdAccount.unscoped().findAll({ where: { status: 'connected' }, attributes: ['organizationId'] }),
+    social: () => SocialAccount.unscoped().findAll({ where: { status: 'connected' }, attributes: ['organizationId'] }),
+    ledger: () => MarketingLearning.findAll({ attributes: ['organizationId'], group: ['organizationId'] }),
+  };
+  const found = [];
+  for (const [name, lookup] of Object.entries(lookups)) {
+    try { found.push(...(await lookup())); } catch (err) { console.error(`[learning.scheduler] could not list organisations from ${name}:`, err.message); }
+  }
+  return [...new Set(found.map((r) => r.organizationId))];
 };
 
 const runLearningRefresh = async (ctx) => {
