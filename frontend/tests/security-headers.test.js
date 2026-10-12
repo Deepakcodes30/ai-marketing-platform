@@ -20,13 +20,17 @@ describe('required headers', () => {
   });
   test('Permissions-Policy turns off powerful features entirely', () => {
     const p = header(PROD, 'Permissions-Policy');
-    for (const f of ['camera', 'microphone', 'geolocation', 'payment', 'usb']) assert.match(p, new RegExp(`${f}=\\(\\)`));
+    for (const f of ['camera', 'microphone', 'geolocation', 'usb']) assert.match(p, new RegExp(`${f}=\\(\\)`));
+  });
+  test('payment is allowed only for this app and Razorpay, and popups cannot reach back into the page', () => {
+    assert.match(header(PROD, 'Permissions-Policy'), /payment=\(self "https:\/\/api\.razorpay\.com" "https:\/\/checkout\.razorpay\.com"\)/);
+    assert.equal(header(PROD, 'Cross-Origin-Opener-Policy'), 'same-origin-allow-popups');
   });
 });
 
 describe('Content-Security-Policy in production', () => {
   test('scripts come only from our own origin: no inline, no eval, no wildcard', () => {
-    assert.deepEqual(csp(PROD)['script-src'], ["'self'"]);
+    assert.deepEqual(csp(PROD)['script-src'], ["'self'", 'https://checkout.razorpay.com']); // the one outside script: the payment window
   });
   test('nobody can frame the app, and plugins/base tags/foreign forms are shut off', () => {
     const c = csp(PROD);
@@ -34,11 +38,12 @@ describe('Content-Security-Policy in production', () => {
     assert.deepEqual(c['object-src'], ["'none'"]);
     assert.deepEqual(c['base-uri'], ["'self'"]);
     assert.deepEqual(c['form-action'], ["'self'"]);
-    assert.deepEqual(c['frame-src'], ["'none'"]);
+    assert.deepEqual(c['frame-src'], ['https://api.razorpay.com', 'https://checkout.razorpay.com']); // only the payment window may be framed
+    assert.ok(c['connect-src'].includes('https://lumberjack.razorpay.com'));
     assert.deepEqual(c['default-src'], ["'self'"]);
   });
   test('fetch/XHR may reach only the app and the API origin (derived from NEXT_PUBLIC_API_URL)', () => {
-    assert.deepEqual(csp(PROD)['connect-src'], ["'self'", 'https://api.example.com']);
+    assert.deepEqual(csp(PROD)['connect-src'], ["'self'", 'https://api.example.com', 'https://lumberjack.razorpay.com', 'https://api.razorpay.com']);
   });
   test('inline <style> elements are not allowed (only style attributes)', () => {
     const c = csp(PROD);
@@ -54,10 +59,10 @@ describe('Content-Security-Policy in production', () => {
   });
   test('an unusable API URL leaves the policy closed rather than open', () => {
     const c = csp({ isDev: false, apiUrl: 'not a url' });
-    assert.deepEqual(c['connect-src'], ["'self'"]);
+    assert.deepEqual(c['connect-src'], ["'self'", 'https://lumberjack.razorpay.com', 'https://api.razorpay.com']);
   });
   test('falls back to the local API when none is configured', () => {
-    assert.deepEqual(csp({ isDev: false })['connect-src'], ["'self'", 'http://localhost:5050']);
+    assert.deepEqual(csp({ isDev: false })['connect-src'], ["'self'", 'http://localhost:5050', 'https://lumberjack.razorpay.com', 'https://api.razorpay.com']);
   });
   test('no directive is a bare wildcard', () => {
     for (const [k, v] of Object.entries(csp(PROD))) assert.ok(!v.includes('*'), `${k} has a wildcard`);

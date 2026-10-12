@@ -98,6 +98,7 @@ db.BillingInvoice = require('./billingInvoice.model')(sequelize, DataTypes);
 db.InvoiceCounter = require('./invoiceCounter.model')(sequelize, DataTypes);
 db.BillingWebhookEvent = require('./billingWebhookEvent.model')(sequelize, DataTypes);
 db.CreditPack = require('./creditPack.model')(sequelize, DataTypes);
+db.BillingNotification = require('./billingNotification.model')(sequelize, DataTypes);
 db.BusinessBrainVersion = require('./businessBrainVersion.model')(sequelize, DataTypes);
 db.AiDecisionRecord = require('./aiDecisionRecord.model')(sequelize, DataTypes);
 db.GoogleCampaignDailyInsight = require('./googleCampaignDailyInsight.model')(sequelize, DataTypes);

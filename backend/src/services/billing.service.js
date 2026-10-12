@@ -156,6 +156,7 @@ const fulfil = async (paymentId) => {
   // step C
   await BillingPayment.update({ fulfilledAt: clock.now() }, { where: { id: todo.id, fulfilledAt: null } });
   log('payment_fulfilled', { paymentId: String(todo.id), kind: todo.kind });
+  try { await require('./billingNotify.service').receipt(todo.id); } catch (err) { /* a receipt problem must never undo or fail a delivered purchase */ }
   return true;
 };
 
@@ -261,8 +262,16 @@ const overview = async (organizationId, userId) => {
     plan: plan ? { slug: plan.slug, name: plan.name } : null,
     subscription: sub ? { plan: (await Plan.findByPk(sub.planId)).slug, status: sub.status, paidThrough: sub.paidThrough } : null,
     paymentsEnabled: env.payments.provider !== 'none',
+    sellerStateCode: env.seller.stateCode || null,
+    payments: await recentPayments(organizationId),
     catalog: cat,
   };
+};
+const recentPayments = async (organizationId) => {
+  const rows = await BillingPayment.findAll({ where: { organizationId: Number(organizationId), status: { [Op.ne]: 'created' } }, order: [['id', 'DESC']], limit: 20 });
+  const invoices = rows.length ? await BillingInvoice.findAll({ where: { paymentId: rows.map((r) => r.id) }, attributes: ['id', 'paymentId', 'number'] }) : [];
+  const byPayment = new Map(invoices.map((i) => [String(i.paymentId), i]));
+  return rows.map((r) => ({ id: r.id, kind: r.kind, item: r.item, months: r.months, credits: r.credits, status: r.status, totalPaise: r.totalPaise, createdAt: r.createdAt, paidAt: r.paidAt, invoiceId: byPayment.get(String(r.id))?.id || null, invoiceNumber: byPayment.get(String(r.id))?.number || null }));
 };
 const listInvoices = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
@@ -271,9 +280,17 @@ const listInvoices = async (organizationId, userId) => {
 };
 const getInvoice = async (organizationId, userId, invoiceId) => {
   await assertMembership(organizationId, userId);
+  if (!/^\d+$/.test(String(invoiceId))) throw new AppError('Invoice not found.', 404, 'NOT_FOUND');
   const inv = await BillingInvoice.findOne({ where: { id: invoiceId, organizationId: Number(organizationId) } });
   if (!inv) throw new AppError('Invoice not found.', 404, 'NOT_FOUND');
   return inv.document;
+};
+
+// One invoice's frozen document; the renderers draw it.
+const getInvoiceRendered = async (organizationId, userId, invoiceId, format) => {
+  const doc = await getInvoice(organizationId, userId, invoiceId);
+  const render = require('./invoiceRender.service');
+  return format === 'pdf' ? { type: 'application/pdf', body: await render.pdf(doc), filename: `${doc.number.replace(/\//g, '-')}.pdf` } : { type: 'text/html; charset=utf-8', body: render.html(doc), filename: null };
 };
 
 const setPlanPrice = async (slug, pricePaise) => {
@@ -287,4 +304,4 @@ const setPackPrice = async (slug, pricePaise) => {
   if (!n) throw new AppError(`No pack "${slug}".`, 404, 'NOT_FOUND');
 };
 
-module.exports = { clock, catalog, getProfile, saveProfile, startCheckout, confirmCheckout, handleWebhook, settle, fulfil, refund, sweep, overview, listInvoices, getInvoice, setPlanPrice, setPackPrice };
+module.exports = { getInvoiceRendered, clock, catalog, getProfile, saveProfile, startCheckout, confirmCheckout, handleWebhook, settle, fulfil, refund, sweep, overview, listInvoices, getInvoice, setPlanPrice, setPackPrice };

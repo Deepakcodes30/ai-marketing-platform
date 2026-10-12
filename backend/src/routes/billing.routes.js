@@ -16,5 +16,7 @@ router.post('/organizations/:organizationId/billing/checkout', authenticate, val
 router.post('/organizations/:organizationId/billing/confirm', authenticate, validate(confirmSchema), controller.confirm);
 router.get('/organizations/:organizationId/billing/invoices', authenticate, controller.invoices);
 router.get('/organizations/:organizationId/billing/invoices/:invoiceId', authenticate, controller.invoice);
+router.get('/organizations/:organizationId/billing/invoices/:invoiceId/html', authenticate, controller.invoiceHtml);
+router.get('/organizations/:organizationId/billing/invoices/:invoiceId/pdf', authenticate, controller.invoicePdf);
 
 module.exports = router;

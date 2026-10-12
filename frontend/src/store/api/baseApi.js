@@ -89,6 +89,7 @@ export const baseApi = createApi({
   tagTypes: [
     'Learning',
     'Credits',
+    'Billing',
     'GoogleIntelligence',
     'GoogleConversionSetup',
     'User',

@@ -37,7 +37,7 @@ describe('the final target navigation', () => {
 
 describe('Billing shows only what exists', () => {
   test('the plan comes from the account; usage, credits and invoices are said not to exist yet; Workspace no longer repeats the plan', () => {
-    const b = read('pages/settings/billing.js'); assert.match(b, /useGetPlanQuery/); assert.match(b, /Usage, credits and invoices are not available yet/); assert.ok(!/Mutation/.test(b));
+    const b = read('pages/settings/billing.js'); assert.match(b, /useGetBillingQuery/); assert.ok(!/Usage, credits and invoices are not available yet/.test(b)); assert.match(b, /runCheckout/);
     assert.ok(!/id="plan"/.test(read('pages/settings/workspace.js')) && !/useGetPlanQuery/.test(read('pages/settings/workspace.js')));
     assert.ok(locate('/profile').item.more);
   });

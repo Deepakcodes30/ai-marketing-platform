@@ -12,6 +12,7 @@
 //   node scripts/billing-admin.js history <orgId> [--limit 30]
 //   node scripts/billing-admin.js plan-price <planSlug> <rupees>   monthly price before GST, e.g. 999
 //   node scripts/billing-admin.js pack-price <packSlug> <rupees>
+//   node scripts/billing-admin.js overview <orgId>             plan, paid-through date and recent payments
 //   node scripts/billing-admin.js sweep                        release stale holds and expire old credits now
 require('dotenv').config();
 const credits = require('../src/services/credit.service');
@@ -42,6 +43,7 @@ const intArg = (v, what) => { const n = Number(need(v, what)); if (!Number.isInt
     case 'history': for (const t of await credits.history(intArg(a, 'orgId'), { limit: Number(flag('limit')) || 30 })) console.log(`${new Date(t.createdAt).toISOString()}  ${t.type.padEnd(7)}${String(t.amount).padStart(7)}  ${t.action || ''}  ${t.note || ''}`); break;
     case 'plan-price': await billing.setPlanPrice(need(a, 'planSlug'), Math.round(Number(need(b, 'rupees')) * 100)); console.log('price set'); break;
     case 'pack-price': await billing.setPackPrice(need(a, 'packSlug'), Math.round(Number(need(b, 'rupees')) * 100)); console.log('price set'); break;
+    case 'overview': { const o = await billing.overview(intArg(a, 'orgId'), (await require('../src/models').OrganizationMember.findOne({ where: { organizationId: intArg(a, 'orgId') } })).userId); console.log(JSON.stringify({ plan: o.plan, subscription: o.subscription, profile: o.profile && { legalName: o.profile.legalName, stateCode: o.profile.stateCode }, payments: o.payments }, null, 2)); break; }
     case 'sweep': console.log({ releasedHolds: await credits.sweepStaleHolds(), expiredLots: await credits.sweepExpired(), billing: await billing.sweep() }); break;
     default: console.log('Unknown command. See the usage at the top of scripts/billing-admin.js.'); process.exitCode = 1;
   }

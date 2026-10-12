@@ -17,7 +17,22 @@ def orgroutes(ctx, org, plan=None, plan_fail=False):
         if route.request.method == 'OPTIONS': return route.fulfill(status=204, headers={**CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*'})
         if plan_fail: return route.fulfill(status=500, content_type='application/json', body=json.dumps({'success': False, 'error': {'code': 'X', 'message': 'boom'}}), headers=CORS)
         route.fulfill(status=200, content_type='application/json', body=json.dumps({'success': True, 'data': {'plan': plan}}), headers=CORS)
-    ctx.route(re.compile(r'.*/api/v1/organizations/\d+$'), o); ctx.route(re.compile(r'.*/api/v1/plans/\d+$'), pl)
+    ctx.route(re.compile(r'.*/api/v1/organizations/\d+$'), o); ctx.route(re.compile(r'.*/api/v1/plans/\d+$'), pl); billing_routes(ctx, plan=plan is not None, fail=plan_fail)
+
+
+BILLING = {'profile': None, 'plan': {'slug': 'growth', 'name': 'Growth'}, 'subscription': None, 'paymentsEnabled': False, 'sellerStateCode': '27', 'payments': [], 'catalog': {'currency': 'INR', 'gstPercent': 18, 'months': [1, 3, 6, 12], 'plans': [], 'packs': []}}
+def billing_routes(ctx, plan=True, fail=False):
+    def h(route):
+        if route.request.method == 'OPTIONS': return route.fulfill(status=204, headers={**CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*'})
+        if fail: return route.fulfill(status=500, content_type='application/json', body=json.dumps({'success': False, 'error': {'code': 'X', 'message': 'boom'}}), headers=CORS)
+        route.fulfill(status=200, content_type='application/json', body=json.dumps({'success': True, 'data': {**BILLING, 'plan': BILLING['plan'] if plan else None}}), headers=CORS)
+    def c(route):
+        if route.request.method == 'OPTIONS': return route.fulfill(status=204, headers={**CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*'})
+        route.fulfill(status=200, content_type='application/json', body=json.dumps({'success': True, 'data': {'enabled': False, 'mode': 'off'}}), headers=CORS)
+    def t(route):
+        if route.request.method == 'OPTIONS': return route.fulfill(status=204, headers={**CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*'})
+        route.fulfill(status=200, content_type='application/json', body=json.dumps({'success': True, 'data': {'transactions': []}}), headers=CORS)
+    ctx.route(re.compile(r'.*/api/v1/organizations/\d+/billing$'), h); ctx.route(re.compile(r'.*/api/v1/organizations/\d+/credits$'), c); ctx.route(re.compile(r'.*/api/v1/organizations/\d+/credits/transactions.*'), t)
 
 ORG = {'id': 1, 'name': 'Acme Co', 'industry': 'Retail', 'country': 'India', 'role': 'owner', 'planId': 4}
 PLAN = {'id': 4, 'name': 'Growth', 'description': 'For growing teams', 'features': [{'name': 'Ads'}, {'name': 'Reports'}]}
@@ -46,7 +61,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/settings/workspace'); page.wait_for_selector('#org-name')
     check(text(page, '#org-name') == 'Acme Co' and text(page, '#org-role') == 'Owner', 'business and role'); check('Retail' in text(page, '#business') and 'India' in text(page, '#business'), 'industry and country')
     check(page.locator('#plan').count() == 0, 'the plan is no longer repeated on Workspace')
-    page.goto(BASE + '/settings/billing'); page.wait_for_selector('#plan-detail'); pd = text(page, '#plan-detail'); check('Growth' in pd and 'For growing teams' in pd and 'Ads, Reports' in pd, f'plan: {pd!r}'); check('Usage, credits and invoices are not available yet.' == text(page, '#billing-note'), 'honest about usage, credits and invoices')
+    page.goto(BASE + '/settings/billing'); page.wait_for_selector('#plan-detail'); pd = text(page, '#plan-detail'); check('Growth' in pd, f'plan: {pd!r}'); check('Nothing is on sale yet' in text(page, '#buy') and page.locator('#buy-block[data-block=closed]').count() == 1, 'honest that payment is not open'); check('Usage, credits and invoices are not available yet' not in page.content(), 'old note is gone')
     page.goto(BASE + '/settings/workspace'); page.wait_for_selector('#org-name')
     check('not available yet' in text(page, '#business'), 'honest about teammates and permissions'); check(page.locator('#business a[href="/workspace"]').count() == 1, 'link to switch or create a business')
     page.click('#business a[href="/workspace"]'); page.wait_for_url('**/workspace'); check(True, 'opens /workspace')
@@ -58,7 +73,7 @@ with sync_playwright() as p:
 
     print('no plan, all manual, empty')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, {**EMPTY, 'optimization/settings': {'settings': [{'actionType': 'a', 'approvalLevel': 'manual'}]}, 'social-accounts': {'accounts': []}, 'meta-ads/ad-accounts': {'adAccounts': []}, 'google-ads/ad-accounts': {'adAccounts': []}}); orgroutes(ctx, {**ORG, 'planId': None, 'role': 'member'}); page = ctx.new_page()
-    page.goto(BASE + '/settings/billing'); page.wait_for_selector('#plan-detail'); check('every feature is available' in text(page, '#plan-detail'), 'no plan says no limits'); page.goto(BASE + '/settings/workspace'); page.wait_for_selector('#org-role'); check(text(page, '#org-role') == 'Member', 'member role')
+    page.goto(BASE + '/settings/billing'); page.wait_for_selector('#plan-detail'); check('No plan' in text(page, '#plan-detail'), 'no plan says so'); page.goto(BASE + '/settings/workspace'); page.wait_for_selector('#org-role'); check(text(page, '#org-role') == 'Member', 'member role')
     page.goto(BASE + '/settings/preferences'); page.wait_for_selector('#autonomy-line'); check('Everything is manual' in text(page, '#autonomy-line'), 'all manual')
     page.goto(BASE + '/settings/accounts'); page.wait_for_selector('[data-account="social"]'); check(st('social') == 'none' and 'Connect' in text(page, '[data-account="social"]') and st('meta') == 'none', 'nothing connected offers Connect'); check(page.locator('#reconnect-note').count() == 0, 'no reconnect note'); ctx.close()
 
