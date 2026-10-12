@@ -215,7 +215,7 @@ describe('terms, upgrades and lapse', () => {
     assert.ok(second - first > 27 * 86400000 && second - first < 32 * 86400000, 'one more month on top of the existing term');
     const cr = (await credits.balance(ws.org));
     assert.equal(cr.balance, 300, 'renewing does not stack another 300 on top this month');
-    await confirm(ws, await buy(ws, { kind: 'plan', item: 'pro', months: 1 }), 'p3');
+    await confirm(ws, await buy(ws, { kind: 'plan', item: 'pro', months: 1, acknowledgeForfeit: true }), 'p3');
     const b = await credits.balance(ws.org);
     assert.equal(b.plan.slug, 'pro');
     assert.equal(b.balance, 1000, 'Starter credits removed, Pro credits granted');
@@ -225,7 +225,7 @@ describe('terms, upgrades and lapse', () => {
     const ws = await withProfile(await workspace());
     await confirm(ws, await buy(ws, { kind: 'plan', item: 'starter' }), 'q1');
     const { hold } = await credits.reserve({ organizationId: ws.org, actionKey: 'x', amount: 100 }); await credits.commit(hold.id);
-    await confirm(ws, await buy(ws, { kind: 'plan', item: 'pro' }), 'q2');
+    await confirm(ws, await buy(ws, { kind: 'plan', item: 'pro', acknowledgeForfeit: true }), 'q2');
     assert.equal(await bal(ws.org), 1000);
   });
   test('when a term ends the business drops to the trial plan: features stay, plan credits stop, top-ups survive', async () => {
@@ -252,14 +252,15 @@ describe('terms, upgrades and lapse', () => {
     await billing.sweep();
     assert.equal((await Organization.findByPk(ws.org)).planId, pro.id);
   });
-  test('checkouts nobody finished are closed after a day and can no longer be paid', async () => {
+  test('checkouts nobody finished are closed after a day; a capture that still arrives later is honoured, not lost', async () => {
     const ws = await withProfile(await workspace());
     const c = await buy(ws, { kind: 'plan', item: 'starter' });
     await BillingPayment.update({ createdAt: new Date(Date.now() - 25 * 3600000) }, { where: { organizationId: ws.org }, silent: true });
     assert.ok((await billing.sweep()).expiredCheckouts >= 1);
-    await confirm(ws, c, 'late');
     assert.equal((await BillingPayment.findOne({ where: { organizationId: ws.org } })).status, 'expired');
-    assert.equal(await BillingInvoice.count({ where: { organizationId: ws.org } }), 0);
+    await confirm(ws, c, 'late'); // the provider really captured it: taking the money and giving nothing would be the worse failure
+    assert.equal((await BillingPayment.findOne({ where: { organizationId: ws.org } })).status, 'paid');
+    assert.equal(await BillingInvoice.count({ where: { organizationId: ws.org } }), 1);
   });
 });
 

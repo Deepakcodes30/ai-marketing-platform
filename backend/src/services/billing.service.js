@@ -4,7 +4,7 @@
 //     the payment row is locked, the amount must match what was ordered, and the invoice number is allocated in the same transaction as the "paid" flag.
 //   * Delivering what was bought (plan, credits) is a separate, repeatable step (fulfil), so a failure part-way is finished by the next webhook retry, never lost or doubled.
 const { Op } = require('sequelize');
-const { sequelize, Organization, Plan, CreditPack, BillingProfile, BillingSubscription, BillingPayment, BillingInvoice, InvoiceCounter, BillingCreditNote, CreditNoteCounter, BillingWebhookEvent } = require('../models');
+const { sequelize, Organization, Plan, CreditPack, BillingProfile, BillingSubscription, BillingPayment, BillingInvoice, InvoiceCounter, BillingCreditNote, CreditNoteCounter, BillingWebhookEvent, CreditLot } = require('../models');
 const AppError = require('../errors/AppError');
 const env = require('../config/env');
 const payments = require('./payments');
@@ -13,7 +13,13 @@ const tax = require('./tax.service');
 const { assertMembership } = require('./organizationAccess.service');
 
 const MONTHS = [1, 3, 6, 12];
-const addMonths = (d, n) => { const r = new Date(d.getTime()); r.setUTCMonth(r.getUTCMonth() + n); return r; };
+// Calendar months, clamped to the end of the target month: one month from 31 Jan is 28/29 Feb (plain setUTCMonth would roll over to 3 March and give days that were not paid for).
+const addMonths = (d, n) => {
+  const r = new Date(d.getTime()); const day = r.getUTCDate();
+  r.setUTCDate(1); r.setUTCMonth(r.getUTCMonth() + n);
+  r.setUTCDate(Math.min(day, new Date(Date.UTC(r.getUTCFullYear(), r.getUTCMonth() + 1, 0)).getUTCDate()));
+  return r;
+};
 const clock = { now: () => new Date() };
 const orgId = (v) => { const n = Number(v); if (!Number.isInteger(n) || n <= 0) throw new AppError('Workspace not found.', 404, 'NOT_FOUND'); return n; };
 const log = (event, extra) => console.log(JSON.stringify({ event, ...extra }));
@@ -65,13 +71,29 @@ const priceItem = async ({ kind, item, months }) => {
   throw new AppError('kind must be plan or topup.', 422, 'VALIDATION_ERROR');
 };
 
-const startCheckout = async (organizationId, userId, { kind, item, months = 1 }) => {
+// What buying this plan does to a plan the business already has paid for. There is no proration: switching to a DIFFERENT plan starts a fresh term from now, so the unused
+// part of the current term and the unspent credits of the current plan are given up. That is allowed, but never silently: the buyer must acknowledge the exact amounts first.
+const planChangeEffect = async (organizationId, planSlug) => {
+  const sub = await BillingSubscription.findByPk(Number(organizationId));
+  const now = clock.now();
+  if (!sub || sub.status !== 'active' || sub.paidThrough <= now) return null;
+  const [current, next] = await Promise.all([Plan.findByPk(sub.planId), Plan.findOne({ where: { slug: planSlug } })]);
+  if (!current || !next || current.id === next.id) return null;
+  const lots = await CreditLot.findAll({ where: { organizationId: Number(organizationId), source: 'plan', remaining: { [Op.gt]: 0 }, [Op.or]: [{ expiresAt: null }, { expiresAt: { [Op.gt]: now } }] }, attributes: ['remaining'] });
+  return { currentPlan: current.slug, newPlan: next.slug, paidThrough: sub.paidThrough, daysRemaining: Math.max(0, Math.ceil((sub.paidThrough - now) / 86400000)), planCreditsRemaining: lots.reduce((n, l) => n + l.remaining, 0) };
+};
+
+const startCheckout = async (organizationId, userId, { kind, item, months = 1, acknowledgeForfeit = false }) => {
   await assertMembership(organizationId, userId, ['owner']);
   const provider = payments.get();
   assertSellerConfigured();
   const profile = await BillingProfile.findByPk(orgId(organizationId), { raw: true });
   if (!profile) throw new AppError('Add your billing details first.', 422, 'BILLING_PROFILE_REQUIRED');
   const priced = await priceItem({ kind, item, months });
+  if (kind === 'plan' && !acknowledgeForfeit) {
+    const effect = await planChangeEffect(organizationId, item);
+    if (effect) throw new AppError(`Switching from ${effect.currentPlan} to ${effect.newPlan} starts a new term today. The ${effect.daysRemaining} day(s) left on your current term and ${effect.planCreditsRemaining} unspent plan credit(s) are not carried over. Confirm to continue.`, 409, 'PLAN_CHANGE_NEEDS_CONFIRMATION', effect);
+  }
   const amounts = tax.computeGst({ subtotalPaise: priced.subtotalPaise, buyerStateCode: profile.stateCode, sellerStateCode: env.seller.stateCode, ratePercent: env.seller.gstRatePercent });
   const receipt = `o${organizationId}-${Date.now().toString(36)}`;
   const order = await provider.createOrder({ amountPaise: amounts.totalPaise, currency: 'INR', receipt, notes: { organizationId: String(organizationId), kind, item } });
@@ -118,7 +140,7 @@ const settle = async (paymentId, { providerPaymentId, amountPaise = null }) => {
       log('payment_amount_mismatch', { paymentId: String(payment.id), expected: payment.totalPaise, received: amountPaise });
       return { payment, changed: false };
     }
-    if (payment.status === 'mismatch' || payment.status === 'expired') return { payment, changed: false };
+    if (payment.status === 'mismatch') return { payment, changed: false }; // 'expired' is NOT final: a late capture of a checkout we gave up on is still real money, so it is honoured
     await payment.update({ status: 'paid', providerPaymentId, paidAt: clock.now() }, { transaction: t });
     await issueInvoice(payment, t);
     return { payment, changed: true };
@@ -167,7 +189,15 @@ const confirmCheckout = async (organizationId, userId, { orderId, paymentId, sig
   const payment = await BillingPayment.findOne({ where: { organizationId: Number(organizationId), provider: provider.name, providerOrderId: String(orderId) } });
   if (!payment) throw new AppError('Payment not found.', 404, 'NOT_FOUND');
   if (!provider.verifyCheckout({ orderId, paymentId, signature })) throw new AppError('The payment could not be verified.', 400, 'INVALID_SIGNATURE');
-  const { status } = await settle(payment.id, { providerPaymentId: String(paymentId) });
+  // The signature only proves the browser's callback is genuine. Ask the provider what really happened: only a captured payment, on this order, for exactly this amount, is settled here.
+  // Anything else is left pending for the signed webhook (or the recovery sweep) to settle, so a redirect alone can never grant anything.
+  const remote = await provider.fetchPayment(String(paymentId), { orderId: String(orderId) });
+  if (remote.orderId !== payment.providerOrderId || (remote.currency && remote.currency !== payment.currency)) {
+    log('payment_confirm_order_mismatch', { paymentId: String(payment.id) });
+    throw new AppError('The payment could not be verified.', 400, 'INVALID_SIGNATURE');
+  }
+  if (remote.status !== 'captured') return { status: (await BillingPayment.findByPk(payment.id, { attributes: ['status'] })).status }; // authorized / created: wait for capture
+  const { status } = await settle(payment.id, { providerPaymentId: String(paymentId), amountPaise: remote.amountPaise });
   return { status };
 };
 
@@ -193,11 +223,20 @@ const handleWebhook = async (providerName, raw, headers) => {
     const payment = event.orderId ? await BillingPayment.findOne({ where: { provider: provider.name, providerOrderId: String(event.orderId) } }) : null;
     let outcome = 'ignored';
     if (payment) {
-      if (event.type === 'payment.captured') { await settle(payment.id, { providerPaymentId: String(event.paymentId), amountPaise: event.amountPaise }); outcome = 'processed'; }
+      if (event.type === 'payment.captured') {
+        const r = await settle(payment.id, { providerPaymentId: String(event.paymentId), amountPaise: event.amountPaise });
+        outcome = r.status === 'mismatch' ? 'review' : 'processed'; // a wrong amount grants nothing and waits for a person
+      }
       else if (event.type === 'payment.failed') { await BillingPayment.update({ status: 'failed' }, { where: { id: payment.id, status: 'created' } }); outcome = 'processed'; }
     }
     if (event.type === 'payment.refunded' && event.paymentId) {
       const byPay = await BillingPayment.findOne({ where: { provider: provider.name, providerPaymentId: String(event.paymentId) } });
+      // Notifications can arrive out of order: a refund can be heard before the payment it refunds has been settled here. Saying "done" would drop it for good, so ask the provider
+      // to send it again (5xx) for a while; after that it is kept for a person (and the reconciliation report shows the refund as not recorded).
+      if (!byPay) {
+        if (Date.now() - new Date(row.createdAt).getTime() < 2 * 3600000) throw new AppError('The payment this refund belongs to is not settled yet.', 503, 'RETRY_LATER');
+        outcome = 'review';
+      }
       if (byPay) {
         const r = await refund(byPay.id, { amountPaise: event.refundAmountPaise, eventId: event.id });
         // A refund of only PART of the payment gets its credit note, but taking credits back or ending a term is a person's decision, so it is flagged for review.
@@ -322,8 +361,23 @@ const sweep = async () => {
     });
     await credits.syncPlanCredits(sub.organizationId);
   }
+  // Recovery: a payment marked paid whose delivery never finished (crash or error between the two commits) is delivered again; fulfil is keyed, so repeating is safe.
+  let recovered = 0;
+  const stuck = await BillingPayment.findAll({ where: { status: 'paid', fulfilledAt: null, paidAt: { [Op.lt]: new Date(clock.now().getTime() - 5 * 60000) } }, order: [['paidAt', 'ASC']], limit: 100, attributes: ['id'] });
+  for (const p of stuck) {
+    try { if (await fulfil(p.id)) recovered += 1; } catch (err) { console.error(JSON.stringify({ event: 'payment_recovery_failed', paymentId: String(p.id), errorType: err && err.name })); }
+  }
+  // Same for refunds: the payment is marked refunded in one commit and the credits are taken back after it. Repeating the take-back is a no-op once done.
+  let refundsReapplied = 0;
+  const refunded = await BillingPayment.findAll({ where: { status: 'refunded', updatedAt: { [Op.gt]: new Date(clock.now().getTime() - 7 * 86400000) } }, limit: 200, attributes: ['id', 'kind', 'organizationId'] });
+  for (const p of refunded) {
+    try {
+      if (p.kind === 'plan') await credits.syncPlanCredits(p.organizationId);
+      else refundsReapplied += (await credits.revokeLot(p.organizationId, `topup:payment:${p.id}`, 'payment refunded')) > 0 ? 1 : 0;
+    } catch (err) { console.error(JSON.stringify({ event: 'refund_recovery_failed', paymentId: String(p.id), errorType: err && err.name })); }
+  }
   const [stale] = await BillingPayment.update({ status: 'expired' }, { where: { status: 'created', createdAt: { [Op.lt]: new Date(clock.now().getTime() - 24 * 3600000) } } });
-  return { lapsed: due.length, expiredCheckouts: stale };
+  return { lapsed: due.length, expiredCheckouts: stale, recovered, refundsReapplied };
 };
 
 // ---- reading ------------------------------------------------------------------------------------------------------------------------------------------
@@ -403,4 +457,4 @@ const setPackPrice = async (slug, pricePaise) => {
   if (!n) throw new AppError(`No pack "${slug}".`, 404, 'NOT_FOUND');
 };
 
-module.exports = { backfillCreditNotes, listCreditNotes, getCreditNote, getCreditNoteRendered, getInvoiceRendered, clock, catalog, getProfile, saveProfile, startCheckout, confirmCheckout, handleWebhook, settle, fulfil, refund, sweep, overview, listInvoices, getInvoice, setPlanPrice, setPackPrice };
+module.exports = { addMonths, backfillCreditNotes, listCreditNotes, getCreditNote, getCreditNoteRendered, getInvoiceRendered, clock, catalog, getProfile, saveProfile, startCheckout, confirmCheckout, handleWebhook, settle, fulfil, refund, sweep, overview, listInvoices, getInvoice, setPlanPrice, setPackPrice };

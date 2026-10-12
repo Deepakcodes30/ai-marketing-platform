@@ -304,6 +304,18 @@ describe('grants, debits, free accounts', () => {
 });
 
 describe('housekeeping', () => {
+  test('a long-running request that keeps its heartbeat is NOT released by the sweeper, one that went silent is', async () => {
+    const org = await orgOn('pro');
+    const { hold: alive } = await credits.reserve({ organizationId: org, actionKey: 'x', amount: 7 });
+    const { hold: dead } = await credits.reserve({ organizationId: org, actionKey: 'x', amount: 7 });
+    await CreditHold.update({ createdAt: new Date(Date.now() - 3 * 3600000) }, { where: { id: [alive.id, dead.id] }, silent: true });
+    assert.equal(await credits.touch(alive.id), true);
+    assert.equal(await credits.sweepStaleHolds(), 1);
+    assert.equal((await CreditHold.findByPk(alive.id)).status, 'held');
+    assert.equal((await CreditHold.findByPk(dead.id)).status, 'released');
+    assert.equal(await credits.touch(dead.id), false); // a released hold cannot be revived
+    await credits.commit(alive.id);
+  });
   test('a hold abandoned by a crashed request is released by the sweeper; fresh and settled holds are left alone', async () => {
     const org = await orgOn('pro');
     const { hold: stale } = await credits.reserve({ organizationId: org, actionKey: 'x', amount: 30 });

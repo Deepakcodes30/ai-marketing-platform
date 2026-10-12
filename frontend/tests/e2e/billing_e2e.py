@@ -62,6 +62,8 @@ class Api:
             self.saved = json.loads(req.post_data); self.profile = {**self.saved, 'gstin': self.saved.get('gstin')}; self.log.append(('profile', self.saved)); return self.reply(route, {'profile': self.profile})
         if path == '/organizations/1/billing/checkout' and m == 'POST':
             body = json.loads(req.post_data); self.log.append(('checkout', body))
+            if getattr(self, 'needs_ack', False) and not body.get('acknowledgeForfeit'):
+                return self.reply(route, None, 409, {'code': 'PLAN_CHANGE_NEEDS_CONFIRMATION', 'message': 'Switching from starter to pro starts a new term today. The 19 day(s) left on your current term and 220 unspent plan credit(s) are not carried over. Confirm to continue.', 'details': {'currentPlan': 'starter', 'newPlan': 'pro', 'daysRemaining': 19, 'planCreditsRemaining': 220}})
             return self.reply(route, {'paymentId': 6, 'checkout': {'provider': 'razorpay', 'key': 'rzp_test_stub', 'orderId': 'order_E2E1', 'amount': 47082, 'currency': 'INR'}, 'amounts': {'totalPaise': 47082}, 'description': '100 credits'}, 201)
         if path == '/organizations/1/billing/confirm' and m == 'POST':
             body = json.loads(req.post_data); self.log.append(('confirm', body))
@@ -134,6 +136,24 @@ def run(b):
     check('do not need to pay again' in page.locator('#checkout-status').inner_text(), 'pending tells the person not to pay twice')
     check(len(calls(api, 'confirm')) >= 2, 'it looked more than once')
     pc = calls(api, 'checkout')[0]; check(pc == {'kind': 'plan', 'item': 'pro', 'months': 1}, f'plan choice sent as chosen ({pc})')
+    ctx.close()
+
+    # 2b. changing plan mid-term: the person is told exactly what is given up, and nothing is created until they agree ---------------
+    ctx, api, page, errs, csp = new(b)
+    api.needs_ack = True; msgs = []
+    page.on('dialog', lambda d: (msgs.append(d.message), d.dismiss()))
+    page.goto(BASE + '/settings/billing'); page.wait_for_selector('#plans'); page.evaluate("window.__rzMode = 'pay'")
+    page.click('[data-buy="plan:pro"]'); page.wait_for_selector('#checkout-status[data-step=cancelled]', timeout=10000)
+    check(len(msgs) == 1 and '19 day(s)' in msgs[0] and '220 unspent' in msgs[0], f'the exact effect is shown before anything is bought ({msgs})')
+    check(len(calls(api, 'checkout')) == 1 and not calls(api, 'confirm') and api.script_loads == 0, 'declining creates no order and never opens the payment window')
+    ctx.close()
+    ctx, api, page, errs, csp = new(b)
+    api.needs_ack = True
+    page.on('dialog', lambda d: d.accept())
+    page.goto(BASE + '/settings/billing'); page.wait_for_selector('#plans'); page.evaluate("window.__rzMode = 'pay'")
+    page.click('[data-buy="plan:pro"]'); page.wait_for_selector('#checkout-status[data-step=success]', timeout=10000)
+    ck = calls(api, 'checkout')
+    check(len(ck) == 2 and ck[1].get('acknowledgeForfeit') is True, f'after agreeing, the order is created with the acknowledgement ({ck})')
     ctx.close()
 
     # 3. not an owner / payments closed / no details --------------------------------------------------------------------

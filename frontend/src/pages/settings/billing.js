@@ -46,7 +46,8 @@ export default function BillingSettingsPage() {
     const orgAtStart = organizationId;
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await runCheckout({
-      start: () => startCheckout({ organizationId: orgAtStart, ...item }).unwrap(),
+      start: (extra) => startCheckout({ organizationId: orgAtStart, ...item, ...extra }).unwrap(),
+      ask: async (d, message) => (typeof window !== 'undefined' && window.confirm(message || 'Switching plans starts a new term today and the unused part of your current term is not carried over. Continue?')),
       open: (started) => openCheckout({ checkout: started.checkout, description: started.description, prefill: { email: (b && b.profile && b.profile.email) || (user && user.email) || undefined, name: (b && b.profile && b.profile.legalName) || undefined } }),
       confirm: (paid) => confirmCheckout({ organizationId: orgAtStart, ...paid }).unwrap(),
       wait,

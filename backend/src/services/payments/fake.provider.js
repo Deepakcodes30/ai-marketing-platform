@@ -5,17 +5,33 @@ const crypto = require('crypto');
 const KEY = 'fake-provider-signing-key';
 const hmac = (data) => crypto.createHmac('sha256', KEY).update(data).digest('hex');
 let n = 0;
+const orders = {}; // orderId -> amountPaise, so a default 'captured' answer matches the order
 
 module.exports = {
   name: 'fake',
   async createOrder({ amountPaise, currency, receipt }) {
     n += 1;
     const id = `order_fake_${Date.now().toString(36)}_${n}`;
+    orders[id] = amountPaise;
     return { providerOrderId: id, checkout: { provider: 'fake', orderId: id, amount: amountPaise, currency, receipt } };
   },
   // what the provider "has on record" for reconciliation tests: set module.exports.remote to an array of the same shape the real provider returns
   remote: [],
-  async listPayments() { return module.exports.remote.slice(); },
+  // optional per-item capturedAt (Date) lets tests exercise windowing; module.exports.pageLimit simulates the provider's cap (more than that in a window -> WINDOW_TRUNCATED)
+  pageLimit: Infinity,
+  async listPayments({ from, to } = {}) {
+    const items = module.exports.remote.filter((r) => !r.capturedAt || !from || (r.capturedAt >= from && r.capturedAt < to));
+    if (items.length > module.exports.pageLimit) throw new (require('../../errors/AppError'))('Too many payments in that window to check at once.', 422, 'WINDOW_TRUNCATED');
+    return items;
+  },
+  // what the provider says about one payment. Tests set module.exports.paymentStatus[paymentId] = { status, amountPaise, orderId } to simulate authorized / other-order / other-amount;
+  // otherwise it answers 'captured' for the hinted order at the order's own amount.
+  paymentStatus: {},
+  async fetchPayment(paymentId, hint = {}) {
+    const set = module.exports.paymentStatus[paymentId];
+    if (set && set.throws) throw new (require('../../errors/AppError'))('We could not confirm the payment with the provider yet.', 502, 'PAYMENT_PROVIDER_ERROR');
+    return { providerPaymentId: paymentId, orderId: hint.orderId || null, amountPaise: orders[hint.orderId] ?? null, currency: 'INR', status: 'captured', ...(set || {}) };
+  },
   // what the browser sends back after paying
   checkoutSignature: ({ orderId, paymentId }) => hmac(`${orderId}|${paymentId}`),
   verifyCheckout({ orderId, paymentId, signature }) {

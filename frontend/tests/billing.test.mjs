@@ -226,3 +226,15 @@ describe('the page itself', () => {
   });
   test('Billing is a declared cache tag', () => assert.match(read('store/api/baseApi.js'), /'Billing'/));
 });
+
+test('switching plans mid-term asks first, and only then creates the order with the acknowledgement', async () => {
+  const calls = []; const steps = [];
+  const start = async (extra) => { calls.push(extra); if (!extra.acknowledgeForfeit) throw { status: 409, data: { code: 'PLAN_CHANGE_NEEDS_CONFIRMATION', message: 'Switching ends your term.', details: { daysRemaining: 20 } } }; return { checkout: {}, amounts: {}, description: 'x' }; };
+  let asked = null;
+  const r = await runCheckout({ start, ask: async (d, m) => { asked = [d, m]; return true; }, open: async () => ({ orderId: 'o', paymentId: 'p', signature: 's' }), confirm: async () => ({ status: 'paid' }), wait: async () => {}, onStep: (s) => steps.push(s) });
+  assert.equal(r, 'success'); assert.deepEqual(calls, [{}, { acknowledgeForfeit: true }]); assert.equal(asked[0].daysRemaining, 20); assert.equal(asked[1], 'Switching ends your term.');
+  // declining creates nothing and charges nothing
+  let opened = false; calls.length = 0;
+  const r2 = await runCheckout({ start, ask: async () => false, open: async () => { opened = true; }, confirm: async () => ({}), wait: async () => {}, onStep: () => {} });
+  assert.equal(r2, 'cancelled'); assert.equal(opened, false); assert.deepEqual(calls, [{}]);
+});

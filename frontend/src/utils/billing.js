@@ -80,7 +80,7 @@ export const STEP_TEXT = {
   confirming: 'Confirming your payment…',
   success: 'Payment received. Your plan and credits are updated.',
   pending: 'We received your payment and are still applying it. This page will update by itself; you do not need to pay again.',
-  failed: 'The payment could not be confirmed. If money left your account it will be returned, or contact us with the payment details.',
+  failed: 'We could not confirm this payment automatically. Nothing has been applied to your account. If money left your account, contact us with the payment details and we will fix it or refund it.',
   cancelled: 'Payment cancelled. You have not been charged.',
   error: 'Something went wrong. You have not been charged.',
 };

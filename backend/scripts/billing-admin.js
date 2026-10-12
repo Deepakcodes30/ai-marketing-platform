@@ -37,7 +37,7 @@ const intArg = (v, what) => { const n = Number(need(v, what)); if (!Number.isInt
   switch (cmd) {
     case 'balance': console.log(JSON.stringify(await credits.balance(intArg(a, 'orgId')), null, 2)); break;
     case 'mode': {
-      const r = await readiness.switchMode(intArg(a, 'orgId'), need(b, 'mode'), { force: process.argv.includes('--force') });
+      const r = await readiness.switchMode(intArg(a, 'orgId'), need(b, 'mode'), { force: process.argv.includes('--force'), actor: process.env.BILLING_ADMIN_NAME || process.env.USER || 'cli' });
       if (r.changed) console.log('mode:', r.mode); else { console.log('NOT changed - this business would be locked out:'); r.reasons.forEach((x) => console.log(' -', x)); console.log('Use --force to switch anyway.'); process.exitCode = 1; }
       break;
     }
@@ -59,7 +59,7 @@ const intArg = (v, what) => { const n = Number(need(v, what)); if (!Number.isInt
     case 'backfill-credit-notes': console.log(await billing.backfillCreditNotes()); break;
     case 'reconcile': {
       const r = await require('../src/services/billingReconcile.service').reconcile({ days: Number(flag('days')) || 3, apply: process.argv.includes('--apply') });
-      console.log(`Checked ${r.providerPayments} provider payment(s) and ${r.ourPayments} of ours since ${r.window.from.toISOString()}.`);
+      console.log(`Checked ${r.providerPayments} provider payment(s) and ${r.ourPayments} of ours since ${r.window.from.toISOString()} (${r.slices} slice(s) read; ${r.complete ? 'COMPLETE coverage' : 'INCOMPLETE - see window_incomplete below'}).`);
       r.findings.forEach((f) => console.log(`[${f.severity}] ${f.code}${f.paymentId ? ` payment ${f.paymentId}` : ''}${f.repaired === true ? ' (repaired)' : f.repaired === false ? ' (repair failed)' : ''}: ${f.text}`));
       console.log(r.findings.length ? '' : 'Everything matches.');
       if (!r.ok) process.exitCode = 1;
@@ -70,7 +70,7 @@ const intArg = (v, what) => { const n = Number(need(v, what)); if (!Number.isInt
     case 'rollout': {
       const mode = need(a, 'mode'); const ids = need(b, 'orgIds').split(',').map((x) => intArg(x.trim(), 'orgId'));
       for (const id of ids) {
-        const r = await readiness.switchMode(id, mode, { force: process.argv.includes('--force') });
+        const r = await readiness.switchMode(id, mode, { force: process.argv.includes('--force'), actor: process.env.BILLING_ADMIN_NAME || process.env.USER || 'cli' });
         console.log(r.changed ? `org ${id}: ${mode}` : `org ${id}: NOT changed - ${r.reasons.join(' ')}`);
         if (!r.changed) process.exitCode = 1;
       }

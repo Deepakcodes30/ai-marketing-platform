@@ -112,7 +112,42 @@ describe('reconciliation with the provider', () => {
   });
 });
 
+describe('capped reads never pretend to be complete', () => {
+  afterEach(() => { fake.pageLimit = Infinity; });
+  test('a day with more payments than one read allows is split into smaller slices and still fully covered', async () => {
+    const ws = await workspace(); const { payment } = await paidThrough(ws);
+    const base = Date.now() - 6 * 3600000;
+    fake.remote = [remote(payment, { capturedAt: new Date(base) }), remote({ providerOrderId: 'o_a', totalPaise: 1 }, { capturedAt: new Date(base + 3600000 * 2) }), remote({ providerOrderId: 'o_b', totalPaise: 1 }, { capturedAt: new Date(base + 3600000 * 4) })];
+    fake.pageLimit = 2;
+    const r = await recon.reconcile({ days: 1 });
+    assert.equal(r.complete, true); assert.ok(r.slices > 1); assert.equal(r.providerPayments, 3);
+    assert.deepEqual(ours(r, payment), []);
+  });
+  test('when even the smallest slice is too big the result says INCOMPLETE, fails, and makes no "missing at provider" claim for that period', async () => {
+    const ws = await workspace(); const { payment } = await paidThrough(ws); // paid just now, but the provider list for this period cannot be read in full
+    const at = new Date(Date.now() - 600000);
+    fake.remote = [1, 2, 3].map((i) => remote({ providerOrderId: `o_${i}`, totalPaise: 1 }, { capturedAt: at }));
+    fake.pageLimit = 2;
+    const r = await recon.reconcile({ days: 1 });
+    assert.equal(r.complete, false); assert.equal(r.ok, false);
+    assert.ok(r.findings.some((f) => f.code === 'window_incomplete'));
+    assert.ok(!ours(r, payment).some((f) => f.code === 'paid_not_at_provider'));
+  });
+  test('asking for more than 31 days is reported, not silently shortened', async () => {
+    const r = await recon.reconcile({ days: 90 });
+    assert.ok(r.findings.some((f) => f.code === 'window_clamped'));
+  });
+});
+
 describe('the Razorpay side', () => {
+  test('read-only calls are retried on a temporary error; a too-big window is flagged for splitting', async () => {
+    stub(env.payments, 'razorpayKeyId', 'rzp_test_x'); stub(env.payments, 'razorpayKeySecret', 'sec');
+    let n = 0;
+    stub(axios, 'get', async () => { n += 1; if (n === 1) { const e = new Error('x'); e.response = { status: 503 }; throw e; } return { data: { items: [] } }; });
+    assert.deepEqual(await razorpay.listPayments({ from: new Date(0), to: new Date() }), []); assert.equal(n, 2);
+    stub(axios, 'get', async () => ({ data: { items: Array.from({ length: 100 }, (_, i) => ({ id: `p${i}`, amount: 1, status: 'captured' })) } }));
+    await assert.rejects(() => razorpay.listPayments({ from: new Date(0), to: new Date() }), (e) => e.code === 'WINDOW_TRUNCATED');
+  });
   test('it reads pages until one is short, maps fields, and never leaks provider errors', async () => {
     stub(env.payments, 'razorpayKeyId', 'rzp_test_x'); stub(env.payments, 'razorpayKeySecret', 'sec');
     const pages = [Array.from({ length: 100 }, (_, i) => ({ id: `pay_${i}`, order_id: `o${i}`, amount: 100, status: 'captured', amount_refunded: 0 })), [{ id: 'pay_last', order_id: null, amount: 5, status: 'refunded', amount_refunded: 5 }]];

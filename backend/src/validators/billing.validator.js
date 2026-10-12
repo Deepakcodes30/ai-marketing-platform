@@ -12,6 +12,7 @@ const checkoutSchema = Joi.object({
   kind: Joi.string().valid('plan', 'topup').required(),
   item: Joi.string().trim().max(40).required(),
   months: Joi.number().integer().valid(1, 3, 6, 12).default(1),
+  acknowledgeForfeit: Joi.boolean().default(false),
 });
 
 const confirmSchema = Joi.object({

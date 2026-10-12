@@ -7,11 +7,19 @@ import { STEP_TEXT } from './billing';
 //   wait(ms)         -> sleeps between confirmation checks
 // The server decides the amount and whether the payment is real; this only walks the steps and reports them through onStep({ step, text, ... }).
 // A payment the server has not finished applying yet ends as "pending" (not "failed"), so nobody is told to pay twice.
-export const runCheckout = async ({ start, open, confirm, wait, onStep, tries = 4, delayMs = 2000 }) => {
+export const runCheckout = async ({ start, open, confirm, wait, onStep, ask = async () => false, tries = 4, delayMs = 2000 }) => {
   const say = (step, extra = {}) => onStep({ step, text: STEP_TEXT[step], ...extra });
   let started;
   say('creating');
-  try { started = await start(); } catch (e) { say('error', { text: errorText(e) }); return 'error'; }
+  try {
+    try { started = await start({}); } catch (e) {
+      // Switching plan mid-term gives up the unused part of the current term. The server states the exact effect and waits for a yes before it creates any order.
+      const d = (e && (e.data || e)) || {};
+      if (d.code !== 'PLAN_CHANGE_NEEDS_CONFIRMATION') throw e;
+      if (!(await ask(d.details || {}, typeof d.message === 'string' ? d.message : ''))) { say('cancelled'); return 'cancelled'; }
+      started = await start({ acknowledgeForfeit: true });
+    }
+  } catch (e) { say('error', { text: errorText(e) }); return 'error'; }
   say('awaiting', { amounts: started.amounts, description: started.description });
   let paid;
   try { paid = await open(started); } catch (e) {

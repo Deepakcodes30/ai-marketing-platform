@@ -11,6 +11,7 @@ module.exports = (sequelize, DataTypes) => sequelize.define(
     idempotencyKey: { type: DataTypes.STRING(160), allowNull: true, field: 'idempotency_key' },
     requestId: { type: DataTypes.STRING(80), allowNull: true, field: 'request_id' },
     route: { type: DataTypes.STRING(160), allowNull: true },
+    heartbeatAt: { type: DataTypes.DATE, allowNull: true, field: 'heartbeat_at' },
     settledAt: { type: DataTypes.DATE, allowNull: true, field: 'settled_at' },
   },
   { tableName: 'credit_holds', underscored: true, timestamps: true, updatedAt: false }

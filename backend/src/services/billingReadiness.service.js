@@ -4,7 +4,9 @@ const { Op } = require('sequelize');
 const defaultEnv = require('../config/env');
 const tax = require('./tax.service');
 const credits = require('./credit.service');
-const { Plan, CreditPack, CreditAction, Organization, BillingAccount } = require('../models');
+const fs = require('fs');
+const path = require('path');
+const { Plan, CreditPack, CreditAction, Organization, BillingAccount, sequelize } = require('../models');
 
 const item = (level, id, text) => ({ level, id, text });
 
@@ -34,31 +36,60 @@ const configFindings = (cfg = defaultEnv) => {
   if (cfg.email.provider === 'console') out.push(item(prod ? 'fail' : 'warn', 'email', 'EMAIL_PROVIDER is "console": receipts, reminders and low-balance emails are not delivered.'));
   else out.push(item('ok', 'email', `Emails go out through ${cfg.email.provider}.`));
   if (prod && !/^https:\/\//.test(cfg.clientUrl || '')) out.push(item('fail', 'client-url', 'CLIENT_URL is not https: email links and the payment page need it.'));
+  if (prod && !cfg.encryptionKey) out.push(item('fail', 'encryption-key', 'ENCRYPTION_KEY is not set: stored provider tokens would not be protected.'));
+  // With billing "off" an owner can still pick any plan for free (PATCH /organizations/:id/plan), so taking real money while new businesses start "off" is a free-upgrade hole.
+  if (p.provider !== 'none' && cfg.billing.defaultMode !== 'enforce') out.push(item(prod && p.provider === 'razorpay' ? 'fail' : 'warn', 'default-mode-open', `Payments are open but new businesses start in "${cfg.billing.defaultMode}" mode: owners could still pick a paid plan for free, and purchases would not be spent against a balance.`));
   if (!cfg.billing.systemAiDailyCap) out.push(item('warn', 'system-cap', 'SYSTEM_AI_DAILY_CAP is not set: background upkeep has no daily limit per business.'));
   out.push(item('ok', 'default-mode', `New businesses start in "${cfg.billing.defaultMode}" mode.`));
   return out;
 };
 
 // Data checks (read the database).
-const dataFindings = async () => {
+const dataFindings = async (cfg = defaultEnv) => {
   const out = [];
   const plans = await Plan.findAll({ where: { isActive: true } });
   const unpriced = plans.filter((x) => x.pricePaise == null && !['trial', 'growth'].includes(x.slug) /* growth is the legacy plan: kept for existing businesses, deliberately not for sale */ && x.monthlyCredits > 0 && x.billingPeriod === 'monthly');
   out.push(unpriced.length ? item('warn', 'plan-prices', `Plans with credits but no price (cannot be bought): ${unpriced.map((x) => x.slug).join(', ')}.`) : item('ok', 'plan-prices', 'Every paid plan has a price.'));
   const placeholder = [999, 2999, 9999];
   const looksSeed = plans.filter((x) => placeholder.includes(x.pricePaise / 100 | 0) && x.pricePaise % 100 === 0 && ['starter', 'pro', 'agency'].includes(x.slug));
-  if (looksSeed.length) out.push(item('warn', 'seed-prices', `These plans still have the placeholder prices the system shipped with: ${looksSeed.map((x) => x.slug).join(', ')}. Confirm or change them.`));
+  if (looksSeed.length) out.push(item(cfg.payments.provider === 'razorpay' ? 'fail' : 'warn', 'seed-prices', `These plans still have the placeholder prices the system shipped with: ${looksSeed.map((x) => x.slug).join(', ')}. Confirm or change them.`));
   const packs = await CreditPack.findAll({ where: { isActive: true } });
   out.push(packs.length ? item('ok', 'packs', `${packs.length} credit pack(s) on sale.`) : item('warn', 'packs', 'No credit packs are on sale.'));
   const provisional = await CreditAction.count({ where: { provisional: true } });
-  out.push(provisional ? item('warn', 'action-prices', `${provisional} action price(s) are still provisional. Set them from the usage report before charging.`) : item('ok', 'action-prices', 'All action prices are confirmed.'));
+  out.push(provisional ? item(cfg.payments.provider === 'razorpay' && cfg.nodeEnv === 'production' ? 'fail' : 'warn', 'action-prices', `${provisional} action price(s) are still provisional. Set them from the usage report before charging.`) : item('ok', 'action-prices', 'All action prices are confirmed.'));
   const trial = plans.find((x) => x.slug === 'trial');
   out.push(trial ? item('ok', 'trial', 'The Trial plan exists.') : item('fail', 'trial', 'There is no active Trial plan: lapsed plans have nothing to fall back to.'));
+  out.push(...await schemaFindings());
+  return out;
+};
+
+// The database must be fully migrated and the uniqueness rules that money safety rests on must really exist (a missing one would let a duplicate through silently).
+const REQUIRED_UNIQUE = [
+  ['billing_payments', 'provider,provider_order_id'], ['billing_payments', 'provider,provider_payment_id'], ['billing_webhook_events', 'provider,event_id'],
+  ['billing_invoices', 'number'], ['billing_invoices', 'payment_id'], ['billing_credit_notes', 'number'], ['billing_credit_notes', 'source_event'],
+  ['credit_lots', 'idempotency_key'], ['credit_holds', 'idempotency_key'],
+];
+const schemaFindings = async () => {
+  const out = [];
+  try {
+    const dir = path.join(__dirname, '..', 'db', 'migrations');
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
+    const [done] = await sequelize.query('SELECT name FROM SequelizeMeta');
+    const have = new Set(done.map((r) => r.name));
+    const pending = files.filter((f) => !have.has(f));
+    out.push(pending.length ? item('fail', 'migrations', `${pending.length} migration(s) have not been applied (first: ${pending.sort()[0]}). Run the migrations before taking money.`) : item('ok', 'migrations', 'All migrations are applied.'));
+    const [idx] = await sequelize.query("SELECT table_name t, index_name i, GROUP_CONCAT(column_name ORDER BY seq_in_index) c FROM information_schema.statistics WHERE table_schema = DATABASE() AND non_unique = 0 GROUP BY table_name, index_name");
+    const present = new Set(idx.map((r) => `${r.t}:${r.c}`));
+    const missing = REQUIRED_UNIQUE.filter(([t, c]) => !present.has(`${t}:${c}`)).map(([t, c]) => `${t}(${c})`);
+    out.push(missing.length ? item('fail', 'unique-indexes', `Required unique index missing: ${missing.join(', ')}. Duplicate payments, invoices or grants could slip through.`) : item('ok', 'unique-indexes', 'All uniqueness rules that protect payments, invoices and credits are in place.'));
+  } catch (err) {
+    out.push(item('fail', 'schema-check', 'The database structure could not be checked.')); // fail closed
+  }
   return out;
 };
 
 const summarise = (items) => ({ ok: !items.some((i) => i.level === 'fail'), failures: items.filter((i) => i.level === 'fail').length, warnings: items.filter((i) => i.level === 'warn').length, items });
-const preflight = async (cfg = defaultEnv) => summarise([...configFindings(cfg), ...await dataFindings()]);
+const preflight = async (cfg = defaultEnv) => summarise([...configFindings(cfg), ...await dataFindings(cfg)]);
 
 // Can this business be switched to "enforce" without locking it out? It must already be measuring (shadow), have a plan, and have credits to spend.
 const enforceReadiness = async (organizationId) => {
@@ -87,13 +118,17 @@ const rolloutStatus = async () => {
 };
 
 // Switch one business, refusing "enforce" for one that would be locked out unless forced.
-const switchMode = async (organizationId, mode, { force = false } = {}) => {
+const switchMode = async (organizationId, mode, { force = false, actor = 'cli' } = {}) => {
   if (mode === 'enforce' && !force) {
     const r = await enforceReadiness(organizationId);
     if (!r.ready) return { changed: false, reasons: r.reasons };
   }
+  let skipped = [];
+  if (mode === 'enforce' && force) skipped = (await enforceReadiness(organizationId)).reasons;
   await credits.setMode(Number(organizationId), mode);
-  return { changed: true, mode };
+  // who/what/why is kept in the ledger itself (a zero-amount note), so an override can never be silent
+  await credits.recordAdminEvent(Number(organizationId), `mode -> ${mode}${force ? ' (FORCED' + (skipped.length ? ': ' + skipped.join(' ') : '') + ')' : ''}`.slice(0, 250), actor);
+  return { changed: true, mode, forced: !!force, overridden: skipped };
 };
 
 module.exports = { configFindings, dataFindings, preflight, enforceReadiness, rolloutStatus, switchMode };

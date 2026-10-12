@@ -51,34 +51,36 @@ const record = (call) => {
 };
 
 // A ceiling on what the system's OWN upkeep (learning refreshes, syncs, safety checks - work no customer asked for, so no credits are charged) may spend per business per day.
-// It protects the margin from a runaway job. It counts in this process (seeded from today's recorded calls the first time a business is seen), so with several workers the
-// real ceiling can be a little higher - it is a safety stop, not an accounting figure. Customer actions are never limited here; they are paid for with credits.
-const dayCounts = new Map();
+// It protects the margin from a runaway job. The count is one database row per business per day, taken under a row lock, so every server instance shares the same ceiling and two
+// calls at the same instant cannot both take the last slot. Customer actions are never limited here; they are paid for with credits. If the counter cannot be read the call is
+// refused (upkeep can wait; an unmetered runaway cannot).
 const utcDay = () => new Date().toISOString().slice(0, 10);
 const assertSystemBudget = async () => {
   const cap = env.billing && env.billing.systemAiDailyCap;
   if (!cap) return;
   const actor = getActor();
   if (actor.source !== 'system' || actor.organizationId == null) return;
-  const key = `${actor.organizationId}:${utcDay()}`;
-  let n = dayCounts.get(key);
-  if (n === undefined) {
-    if (dayCounts.size > 5000) dayCounts.clear();
-    n = 0;
-    try {
-      const { AiUsageEvent } = require('../../models');
-      const { Op } = require('sequelize');
-      const start = new Date(`${utcDay()}T00:00:00.000Z`);
-      n = await AiUsageEvent.count({ where: { organizationId: actor.organizationId, source: 'system', createdAt: { [Op.gte]: start } } });
-    } catch (err) { n = 0; }
+  const { sequelize } = require('../../models');
+  const AppError = require('../../errors/AppError');
+  const orgId = Number(actor.organizationId); const day = utcDay();
+  let allowed;
+  try {
+    // created outside the locking transaction: two racers inserting inside one can deadlock on the gap
+    await sequelize.query('INSERT IGNORE INTO system_ai_daily (organization_id, day, calls) VALUES (?, ?, 0)', { replacements: [orgId, day] });
+    allowed = await sequelize.transaction(async (t) => {
+      const [[row]] = await sequelize.query('SELECT calls FROM system_ai_daily WHERE organization_id = ? AND day = ? FOR UPDATE', { replacements: [orgId, day], transaction: t });
+      if (row.calls >= cap) return false;
+      await sequelize.query('UPDATE system_ai_daily SET calls = calls + 1 WHERE organization_id = ? AND day = ?', { replacements: [orgId, day], transaction: t });
+      return true;
+    });
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'system_ai_cap_unavailable', errorType: err && err.name }));
+    throw new AppError('Automatic AI work is paused for a moment. It will retry later.', 503, 'SYSTEM_AI_CAP_UNAVAILABLE');
   }
-  if (n >= cap) {
-    const AppError = require('../../errors/AppError');
-    throw new AppError('Automatic AI work for this business has reached its daily limit; it will resume tomorrow.', 429, 'SYSTEM_AI_CAP');
-  }
-  dayCounts.set(key, n + 1);
+  if (!allowed) throw new AppError('Automatic AI work for this business has reached its daily limit; it will resume tomorrow.', 429, 'SYSTEM_AI_CAP');
 };
-const resetSystemBudget = () => dayCounts.clear();
+// for tests: forget today's counts
+const resetSystemBudget = async () => { const { sequelize } = require('../../models'); await sequelize.query('DELETE FROM system_ai_daily WHERE day = ?', { replacements: [utcDay()] }); };
 
 // Resolves when every recording started so far has finished (for tests and for a clean shutdown).
 const flush = () => Promise.all([...pending]);

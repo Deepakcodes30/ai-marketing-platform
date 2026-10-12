@@ -34,19 +34,23 @@ const creditGate = (actionKey, { quantity } = {}) => async (req, res, next) => {
       organizationId, actionKey, amount, userId: req.user.id, requestId: req.id || null,
       route: getActor().route,
       // a client that retries a request it never saw the answer to sends the same key and is not charged twice
-      idempotencyKey: header ? `req:${organizationId}:${actionKey}:${String(header).slice(0, 80)}` : null,
+      idempotencyKey: header ? `req:${organizationId}:${actionKey}:${req.user.id}:${String(header).slice(0, 80)}` : null, // scoped to business, action AND person
     });
     if (reused) {
-      if (hold.status === 'committed') return next(); // this exact request was already paid for
+      // Already paid for AND already run. Running it again would use the AI provider a second time for nothing, so it is refused; the first run's result is what the person asked for.
+      if (hold.status === 'committed') throw new AppError('This request was already processed. Reload to see the result, or send a new request with a new Idempotency-Key.', 409, 'ALREADY_PROCESSED');
       throw new AppError('This request is already being processed. Please wait a moment.', 409, 'OPERATION_IN_PROGRESS');
     }
 
     res.setHeader('X-Credits-Charged', String(amount));
     let settled = false;
+    const beat = setInterval(() => { credits.touch(hold.id).catch(() => {}); }, 5 * 60000); // tells the cleanup job this request is still working
+    beat.unref();
     const end = res.end;
     res.end = function settleThenEnd(...args) {
       if (settled) return end.apply(this, args);
       settled = true;
+      clearInterval(beat);
       const ok = res.statusCode < 400;
       (ok ? credits.commit(hold.id) : credits.release(hold.id, `not completed (HTTP ${res.statusCode})`))
         .catch((err) => console.error(JSON.stringify({ event: 'credit_settle_failed', holdId: String(hold.id), errorType: err && err.name }))) // the sweeper gives the credits back

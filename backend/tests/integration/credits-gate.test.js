@@ -132,11 +132,14 @@ describe('enforce: pay on success, free on failure', () => {
 });
 
 describe('enforce: retries and concurrency over HTTP', () => {
-  test('a client retrying with the same Idempotency-Key after a success is not charged twice', async () => {
+  test('a client replaying the same Idempotency-Key after a success is not charged twice AND the action is not run a second time for free', async () => {
     const ws = await workspace(10);
     const headers = { 'Idempotency-Key': 'abc-123' };
+    let runs = 0; behaviour = async () => { runs += 1; return [{ text: 'ok' }]; };
     assert.equal((await gen(ws, { headers })).status, 200);
-    assert.equal((await gen(ws, { headers })).status, 200);
+    const again = await gen(ws, { headers });
+    assert.equal(again.status, 409); assert.equal(again.json.error.code, 'ALREADY_PROCESSED');
+    assert.equal(runs, 1);
     assert.equal(await bal(ws.org), 9);
   });
   test('after a failed attempt the same key can be retried and is charged normally', async () => {
@@ -236,7 +239,7 @@ describe('the credits API', () => {
 describe('the system\'s own upkeep is capped, customers are not', () => {
   test('background AI calls stop at the daily cap for that business only; the cap never blocks a customer\'s request', async () => {
     env.billing.systemAiDailyCap = 3;
-    meter.resetSystemBudget();
+    await meter.resetSystemBudget();
     const [a, b] = [await workspace(0), await workspace(0)];
     let made = 0;
     const call = (org) => runAs({ organizationId: org, job: 'learning.refresh' }, () => guardProviderCall({ kind: 'text', provider: 'p', model: 'm', operation: 'o' }, async () => { made += 1; }));
@@ -248,6 +251,6 @@ describe('the system\'s own upkeep is capped, customers are not', () => {
       // a customer's own request is not part of the upkeep cap
       await credits.grant({ organizationId: a.org, source: 'topup', amount: 5, idempotencyKey: `cap:${a.org}` });
       assert.equal((await gen(a)).status, 200);
-    } finally { env.billing.systemAiDailyCap = 0; meter.resetSystemBudget(); }
+    } finally { env.billing.systemAiDailyCap = 0; await meter.resetSystemBudget(); }
   });
 });

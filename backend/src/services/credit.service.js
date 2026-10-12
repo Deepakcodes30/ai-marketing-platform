@@ -62,6 +62,7 @@ const addLot = async (t, { organizationId, source, amount, expiresAt = null, ide
   const existing = await CreditLot.findOne({ where: { idempotencyKey }, transaction: t });
   if (existing) {
     if (existing.organizationId !== organizationId) throw new AppError('That grant key belongs to another business.', 409, 'IDEMPOTENCY_CONFLICT');
+    if (existing.source !== source || existing.granted !== amount) throw new AppError('That grant key was already used for a different grant.', 409, 'IDEMPOTENCY_CONFLICT');
     return { lot: existing, created: false };
   }
   const lot = await CreditLot.create({ organizationId, source, granted: amount, remaining: amount, expiresAt, idempotencyKey, note, createdBy }, { transaction: t });
@@ -169,6 +170,8 @@ const reserve = async ({ organizationId, actionKey, amount, userId = null, reque
       const prior = await CreditHold.findOne({ where: { idempotencyKey }, transaction: t });
       if (prior) {
         if (prior.organizationId !== Number(organizationId)) throw new AppError('That key belongs to another business.', 409, 'IDEMPOTENCY_CONFLICT');
+        // the same key must mean the same request: a different action or price under a known key is a client bug (or an attack), not a retry
+        if (prior.actionKey !== actionKey || Number(prior.amount) !== Number(amount)) throw new AppError('That Idempotency-Key was already used for a different request.', 409, 'IDEMPOTENCY_CONFLICT');
         return { hold: prior, reused: true };
       }
     }
@@ -270,7 +273,15 @@ const syncPlanCredits = async (organizationId) => withLock(organizationId, async
 // Takes back what is LEFT of one specific grant (a refunded top-up), not whatever expires soonest. Returns how many credits were taken. Safe to repeat.
 const revokeLot = async (organizationId, idempotencyKey, note) => withLock(organizationId, async (t) => {
   const lot = await CreditLot.findOne({ where: { organizationId: Number(organizationId), idempotencyKey }, transaction: t });
-  if (!lot || lot.remaining <= 0) return 0;
+  if (!lot) return 0;
+  // Credits of this grant that were already used (or expired) cannot be taken back. That is a real loss, so it is written down once, as a zero-amount line, instead of
+  // being forgotten or turned into a negative lot.
+  const gone = lot.granted - lot.remaining;
+  const noteKey = `unrecovered lot ${lot.id}`;
+  if (gone > 0 && !(await CreditTransaction.findOne({ where: { organizationId: Number(organizationId), lotId: lot.id, amount: 0, note: { [Op.like]: `${noteKey}%` } }, transaction: t }))) {
+    await log(t, { organizationId: Number(organizationId), type: 'adjust', amount: 0, lotId: lot.id, note: `${noteKey}: ${gone} of ${lot.granted} credits were already used or had expired, so they could not be taken back (${note})`.slice(0, 255) });
+  }
+  if (lot.remaining <= 0) return 0;
   const taken = lot.remaining;
   await log(t, { organizationId: Number(organizationId), type: 'adjust', amount: -taken, lotId: lot.id, note });
   await lot.update({ remaining: 0 }, { transaction: t });
@@ -309,11 +320,17 @@ const setPrice = async (actionKey, credits) => {
 // A hold left "held" long after its request must have ended means the process died before settling. The action's outcome is unknown, so the credits are given back.
 const sweepStaleHolds = async () => {
   const cutoff = new Date(clock.now().getTime() - env.billing.staleHoldMinutes * 60000);
-  const stale = await CreditHold.findAll({ where: { status: 'held', createdAt: { [Op.lt]: cutoff } }, attributes: ['id'], limit: 500 });
+  // "stale" = no sign of life since the cutoff: a running request refreshes heartbeatAt (see touch), so a long job is never released under it
+  const stale = await CreditHold.findAll({ where: { status: 'held', createdAt: { [Op.lt]: cutoff }, [Op.or]: [{ heartbeatAt: null }, { heartbeatAt: { [Op.lt]: cutoff } }] }, attributes: ['id'], limit: 500 });
   let released = 0;
   for (const h of stale) if (await release(h.id, 'released: request never finished')) released += 1;
   return released;
 };
+// A zero-amount ledger line that records an administrative action (who/what), so a mode change or override is never silent. It never changes a balance.
+const recordAdminEvent = (organizationId, note, actor = 'cli') => withLock(organizationId, (t) => log(t, { organizationId: Number(organizationId), type: 'adjust', amount: 0, note: `admin[${String(actor).slice(0, 30)}]: ${note}`.slice(0, 255) }));
+
+// Marks a hold as still in use. Cheap and lock-free (one row, never changes the balance).
+const touch = async (holdId) => { const [n] = await CreditHold.update({ heartbeatAt: clock.now() }, { where: { id: holdId, status: 'held' } }); return n > 0; };
 const sweepExpired = async () => {
   const rows = await CreditLot.findAll({ where: { remaining: { [Op.gt]: 0 }, expiresAt: { [Op.lte]: clock.now() } }, attributes: ['organizationId'], group: ['organization_id'], limit: 1000 });
   let lots = 0;
@@ -323,5 +340,5 @@ const sweepExpired = async () => {
 
 module.exports = {
   clock, MODES, getMode, resolveMode, priceOf, prices, balance, history,
-  reserve, commit, release, refund, grant, debit, setMode, setComp, revokeComp, setPrice, ensurePeriodGrant, syncPlanCredits, revokeLot, sweepStaleHolds, sweepExpired,
+  reserve, commit, release, touch, recordAdminEvent, refund, grant, debit, setMode, setComp, revokeComp, setPrice, ensurePeriodGrant, syncPlanCredits, revokeLot, sweepStaleHolds, sweepExpired,
 };
