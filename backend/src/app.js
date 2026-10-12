@@ -16,6 +16,8 @@ app.set('trust proxy', env.trustProxy);
 app.use(require('./middlewares/requestId.middleware'));
 app.use(helmet());
 app.use(cors({ origin: env.clientUrl, credentials: true }));
+// Payment webhooks are signed over the exact bytes sent, so their body must stay raw (this has to come before the JSON parser).
+app.use('/api/v1/billing/webhooks', express.raw({ type: '*/*', limit: '1mb' }));
 app.use(express.json());
 app.use(cookieParser());
 app.use(

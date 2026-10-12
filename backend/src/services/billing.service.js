@@ -1,0 +1,290 @@
+// Buying a plan or a credit pack, and what happens after the money arrives.
+//   * Plans are PREPAID terms (1-12 months): nothing renews or debits by itself. When a term ends the business drops back to the trial plan (features stay, credits stop).
+//   * A payment is confirmed twice - by the browser's signed callback and by the provider's signed webhook - and both end in settle(), which is idempotent:
+//     the payment row is locked, the amount must match what was ordered, and the invoice number is allocated in the same transaction as the "paid" flag.
+//   * Delivering what was bought (plan, credits) is a separate, repeatable step (fulfil), so a failure part-way is finished by the next webhook retry, never lost or doubled.
+const { Op } = require('sequelize');
+const { sequelize, Organization, Plan, CreditPack, BillingProfile, BillingSubscription, BillingPayment, BillingInvoice, InvoiceCounter, BillingWebhookEvent } = require('../models');
+const AppError = require('../errors/AppError');
+const env = require('../config/env');
+const payments = require('./payments');
+const credits = require('./credit.service');
+const tax = require('./tax.service');
+const { assertMembership } = require('./organizationAccess.service');
+
+const MONTHS = [1, 3, 6, 12];
+const addMonths = (d, n) => { const r = new Date(d.getTime()); r.setUTCMonth(r.getUTCMonth() + n); return r; };
+const clock = { now: () => new Date() };
+const orgId = (v) => { const n = Number(v); if (!Number.isInteger(n) || n <= 0) throw new AppError('Workspace not found.', 404, 'NOT_FOUND'); return n; };
+const log = (event, extra) => console.log(JSON.stringify({ event, ...extra }));
+
+// ---- what is for sale --------------------------------------------------------------------------------------------------------------------------------
+const catalog = async () => {
+  const plans = await Plan.findAll({ where: { isActive: true, pricePaise: { [Op.ne]: null } }, order: [['pricePaise', 'ASC']] });
+  const packs = await CreditPack.findAll({ where: { isActive: true }, order: [['pricePaise', 'ASC']] });
+  return {
+    currency: 'INR',
+    gstPercent: env.seller.gstRatePercent,
+    months: MONTHS,
+    plans: plans.map((p) => ({ slug: p.slug, name: p.name, pricePaise: p.pricePaise, monthlyCredits: p.monthlyCredits, limits: p.limits || null })),
+    packs: packs.map((k) => ({ slug: k.slug, credits: k.credits, pricePaise: k.pricePaise })),
+  };
+};
+
+// ---- billing details ----------------------------------------------------------------------------------------------------------------------------------
+const getProfile = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  return BillingProfile.findByPk(organizationId, { raw: true });
+};
+const saveProfile = async (organizationId, userId, input) => {
+  await assertMembership(organizationId, userId, ['owner']);
+  const gstin = tax.validateGstin(input.gstin, input.stateCode);
+  const row = { organizationId: orgId(organizationId), legalName: input.legalName.trim(), gstin, stateCode: input.stateCode, address: input.address.trim(), email: input.email.trim() };
+  await BillingProfile.upsert(row);
+  return BillingProfile.findByPk(organizationId, { raw: true });
+};
+
+// ---- checkout -----------------------------------------------------------------------------------------------------------------------------------------
+const assertSellerConfigured = () => {
+  const s = env.seller;
+  if (!s.name || !s.gstin || !s.address || !tax.STATE_CODE.test(s.stateCode)) throw new AppError('Billing is not set up yet.', 503, 'SELLER_NOT_CONFIGURED');
+};
+
+const priceItem = async ({ kind, item, months }) => {
+  if (kind === 'plan') {
+    if (!MONTHS.includes(months)) throw new AppError(`months must be one of ${MONTHS.join(', ')}.`, 422, 'VALIDATION_ERROR');
+    const plan = await Plan.findOne({ where: { slug: item, isActive: true, pricePaise: { [Op.ne]: null } } });
+    if (!plan) throw new AppError('That plan is not available.', 404, 'NOT_FOUND');
+    return { plan, subtotalPaise: plan.pricePaise * months, description: `${plan.name} plan - ${months} month${months === 1 ? '' : 's'}`, months, credits: null };
+  }
+  if (kind === 'topup') {
+    const pack = await CreditPack.findOne({ where: { slug: item, isActive: true } });
+    if (!pack) throw new AppError('That credit pack is not available.', 404, 'NOT_FOUND');
+    return { pack, subtotalPaise: pack.pricePaise, description: `${pack.credits} AI credits`, months: null, credits: pack.credits };
+  }
+  throw new AppError('kind must be plan or topup.', 422, 'VALIDATION_ERROR');
+};
+
+const startCheckout = async (organizationId, userId, { kind, item, months = 1 }) => {
+  await assertMembership(organizationId, userId, ['owner']);
+  const provider = payments.get();
+  assertSellerConfigured();
+  const profile = await BillingProfile.findByPk(orgId(organizationId), { raw: true });
+  if (!profile) throw new AppError('Add your billing details first.', 422, 'BILLING_PROFILE_REQUIRED');
+  const priced = await priceItem({ kind, item, months });
+  const amounts = tax.computeGst({ subtotalPaise: priced.subtotalPaise, buyerStateCode: profile.stateCode, sellerStateCode: env.seller.stateCode, ratePercent: env.seller.gstRatePercent });
+  const receipt = `o${organizationId}-${Date.now().toString(36)}`;
+  const order = await provider.createOrder({ amountPaise: amounts.totalPaise, currency: 'INR', receipt, notes: { organizationId: String(organizationId), kind, item } });
+  const payment = await BillingPayment.create({
+    organizationId: Number(organizationId), createdBy: userId, provider: provider.name, providerOrderId: order.providerOrderId, kind, item,
+    months: priced.months, credits: priced.credits, subtotalPaise: amounts.subtotalPaise, cgstPaise: amounts.cgstPaise, sgstPaise: amounts.sgstPaise, igstPaise: amounts.igstPaise,
+    totalPaise: amounts.totalPaise, currency: 'INR', status: 'created',
+    buyer: { legalName: profile.legal_name || profile.legalName, gstin: profile.gstin, stateCode: profile.state_code || profile.stateCode, address: profile.address, email: profile.email, description: priced.description },
+  });
+  return { paymentId: payment.id, checkout: order.checkout, amounts: { subtotalPaise: amounts.subtotalPaise, cgstPaise: amounts.cgstPaise, sgstPaise: amounts.sgstPaise, igstPaise: amounts.igstPaise, totalPaise: amounts.totalPaise, currency: 'INR' }, description: priced.description };
+};
+
+// ---- settlement ---------------------------------------------------------------------------------------------------------------------------------------
+const issueInvoice = async (payment, t) => {
+  const issuedAt = clock.now();
+  const fy = tax.financialYear(issuedAt);
+  const counter = await InvoiceCounter.findByPk(fy, { transaction: t, lock: t.LOCK.UPDATE });
+  const seq = counter.lastSeq + 1;
+  await counter.update({ lastSeq: seq }, { transaction: t });
+  const number = `${env.invoicePrefix || 'INV'}/${fy}/${String(seq).padStart(6, '0')}`;
+  const s = env.seller;
+  const document = {
+    number, issuedAt: issuedAt.toISOString(), currency: payment.currency,
+    seller: { name: s.name, gstin: s.gstin, stateCode: s.stateCode, address: s.address, email: s.email },
+    buyer: { name: payment.buyer.legalName, gstin: payment.buyer.gstin || null, stateCode: payment.buyer.stateCode, address: payment.buyer.address, email: payment.buyer.email },
+    placeOfSupply: payment.buyer.stateCode,
+    line: { description: payment.buyer.description, sac: s.sac, quantity: 1, taxableValuePaise: payment.subtotalPaise },
+    tax: { ratePercent: s.gstRatePercent, cgstPaise: payment.cgstPaise, sgstPaise: payment.sgstPaise, igstPaise: payment.igstPaise, intraState: payment.igstPaise === 0 },
+    totalPaise: payment.totalPaise,
+    payment: { provider: payment.provider, orderId: payment.providerOrderId, paymentId: payment.providerPaymentId },
+  };
+  return BillingInvoice.create({ organizationId: payment.organizationId, paymentId: payment.id, number, issuedAt, totalPaise: payment.totalPaise, document }, { transaction: t });
+};
+
+// Marks a payment paid (once), issues its invoice, then delivers it. Returns { status } of the payment afterwards.
+const settle = async (paymentId, { providerPaymentId, amountPaise = null }) => {
+  await InvoiceCounter.findOrCreate({ where: { financialYear: tax.financialYear(clock.now()) }, defaults: { lastSeq: 0 } }).catch((e) => { if (e.name !== 'SequelizeUniqueConstraintError') throw e; }); // outside the transaction: a duplicate insert inside one can deadlock racers
+  const result = await sequelize.transaction(async (t) => {
+    const payment = await BillingPayment.findByPk(paymentId, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!payment) throw new AppError('Payment not found.', 404, 'NOT_FOUND');
+    if (payment.status === 'paid' || payment.status === 'refunded') return { payment, changed: false };
+    if (amountPaise !== null && amountPaise !== payment.totalPaise) {
+      await payment.update({ status: 'mismatch', providerPaymentId }, { transaction: t });
+      log('payment_amount_mismatch', { paymentId: String(payment.id), expected: payment.totalPaise, received: amountPaise });
+      return { payment, changed: false };
+    }
+    if (payment.status === 'mismatch' || payment.status === 'expired') return { payment, changed: false };
+    await payment.update({ status: 'paid', providerPaymentId, paidAt: clock.now() }, { transaction: t });
+    await issueInvoice(payment, t);
+    return { payment, changed: true };
+  });
+  if (result.payment.status === 'paid') await fulfil(result.payment.id);
+  return { status: (await BillingPayment.findByPk(paymentId, { attributes: ['status'] })).status };
+};
+
+// Delivers what a paid payment bought. Repeatable: every step is keyed by the payment, so running it twice (or after a crash half-way) delivers once.
+const fulfil = async (paymentId) => {
+  // step A: the term / plan itself (database only), under the payment's lock
+  const todo = await sequelize.transaction(async (t) => {
+    const payment = await BillingPayment.findByPk(paymentId, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!payment || payment.status !== 'paid' || payment.fulfilledAt) return null;
+    if (payment.kind === 'plan') {
+      const plan = await Plan.findOne({ where: { slug: payment.item }, transaction: t });
+      const now = clock.now();
+      const sub = await BillingSubscription.findByPk(payment.organizationId, { transaction: t, lock: t.LOCK.UPDATE });
+      if (!sub || sub.lastPaymentId !== payment.id) {
+        const sameLive = sub && sub.status === 'active' && sub.planId === plan.id && sub.paidThrough > now;
+        const paidThrough = addMonths(sameLive ? sub.paidThrough : now, payment.months);
+        const row = { organizationId: payment.organizationId, planId: plan.id, status: 'active', paidThrough, lastPaymentId: payment.id };
+        if (sub) await sub.update(row, { transaction: t }); else await BillingSubscription.create(row, { transaction: t });
+        await Organization.update({ planId: plan.id }, { where: { id: payment.organizationId }, transaction: t });
+      }
+    }
+    return payment;
+  });
+  if (!todo) return false;
+  // step B: credits (their own keyed, locked transactions)
+  if (todo.kind === 'plan') await credits.syncPlanCredits(todo.organizationId);
+  else {
+    await credits.grant({ organizationId: todo.organizationId, source: 'topup', amount: todo.credits, expiresAt: new Date(clock.now().getTime() + env.payments.topupValidDays * 86400000), idempotencyKey: `topup:payment:${todo.id}`, note: `credit pack purchase (payment ${todo.id})` });
+  }
+  // step C
+  await BillingPayment.update({ fulfilledAt: clock.now() }, { where: { id: todo.id, fulfilledAt: null } });
+  log('payment_fulfilled', { paymentId: String(todo.id), kind: todo.kind });
+  return true;
+};
+
+// The browser says "I paid", with the provider's signature proving it. Instant, but the webhook is what we rely on if this never arrives.
+const confirmCheckout = async (organizationId, userId, { orderId, paymentId, signature }) => {
+  await assertMembership(organizationId, userId, ['owner']);
+  const provider = payments.get();
+  const payment = await BillingPayment.findOne({ where: { organizationId: Number(organizationId), provider: provider.name, providerOrderId: String(orderId) } });
+  if (!payment) throw new AppError('Payment not found.', 404, 'NOT_FOUND');
+  if (!provider.verifyCheckout({ orderId, paymentId, signature })) throw new AppError('The payment could not be verified.', 400, 'INVALID_SIGNATURE');
+  const { status } = await settle(payment.id, { providerPaymentId: String(paymentId) });
+  return { status };
+};
+
+// ---- webhooks -----------------------------------------------------------------------------------------------------------------------------------------
+const handleWebhook = async (providerName, raw, headers) => {
+  let provider;
+  try { provider = payments.get(providerName); } catch { throw new AppError('Not found.', 404, 'NOT_FOUND'); }
+  if (!Buffer.isBuffer(raw)) throw new AppError('Bad request.', 400, 'BAD_REQUEST');
+  let event;
+  try { event = provider.parseWebhook(raw, headers); } catch { throw new AppError('Bad request.', 400, 'BAD_REQUEST'); }
+  if (!event) throw new AppError('Invalid signature.', 400, 'INVALID_SIGNATURE'); // nothing is read from an unsigned body
+  if (!event.id) throw new AppError('Bad request.', 400, 'BAD_REQUEST');
+
+  let row;
+  try { row = await BillingWebhookEvent.create({ provider: provider.name, eventId: String(event.id).slice(0, 120), type: String(event.type).slice(0, 60), outcome: 'received' }); }
+  catch (err) {
+    if (err.name !== 'SequelizeUniqueConstraintError') throw err;
+    row = await BillingWebhookEvent.findOne({ where: { provider: provider.name, eventId: String(event.id).slice(0, 120) } });
+    if (row.outcome === 'processed' || row.outcome === 'ignored') return { duplicate: true };
+    // earlier attempt failed part-way: do it again (everything below is idempotent)
+  }
+  try {
+    const payment = event.orderId ? await BillingPayment.findOne({ where: { provider: provider.name, providerOrderId: String(event.orderId) } }) : null;
+    let outcome = 'ignored';
+    if (payment) {
+      if (event.type === 'payment.captured') { await settle(payment.id, { providerPaymentId: String(event.paymentId), amountPaise: event.amountPaise }); outcome = 'processed'; }
+      else if (event.type === 'payment.failed') { await BillingPayment.update({ status: 'failed' }, { where: { id: payment.id, status: 'created' } }); outcome = 'processed'; }
+    }
+    if (event.type === 'payment.refunded' && event.paymentId) {
+      const byPay = await BillingPayment.findOne({ where: { provider: provider.name, providerPaymentId: String(event.paymentId) } });
+      if (byPay) { await refund(byPay.id); outcome = 'processed'; }
+    }
+    await row.update({ outcome });
+    return { duplicate: false, outcome };
+  } catch (err) {
+    await row.update({ outcome: 'failed' }).catch(() => {});
+    throw err; // a 5xx makes the provider retry
+  }
+};
+
+// A refunded payment: top-up credits are taken back (as far as they are still there), a plan term ends now. The GST credit note is issued by hand (see the tracker).
+const refund = async (paymentId) => {
+  const changed = await sequelize.transaction(async (t) => {
+    const p = await BillingPayment.findByPk(paymentId, { transaction: t, lock: t.LOCK.UPDATE });
+    if (!p || p.status !== 'paid') return null;
+    await p.update({ status: 'refunded' }, { transaction: t });
+    if (p.kind === 'plan') {
+      const sub = await BillingSubscription.findByPk(p.organizationId, { transaction: t, lock: t.LOCK.UPDATE });
+      if (sub && sub.lastPaymentId === p.id) await lapse(sub, t);
+    }
+    return p;
+  });
+  if (!changed) return false;
+  if (changed.kind === 'plan') await credits.syncPlanCredits(changed.organizationId);
+  else await credits.revokeLot(changed.organizationId, `topup:payment:${changed.id}`, 'payment refunded');
+  return true;
+};
+
+// ---- lapse --------------------------------------------------------------------------------------------------------------------------------------------
+const lapse = async (sub, t) => {
+  const trial = await Plan.findOne({ where: { slug: 'trial' }, transaction: t });
+  await sub.update({ status: 'expired', paidThrough: sub.paidThrough < clock.now() ? sub.paidThrough : clock.now() }, { transaction: t });
+  if (trial) await Organization.update({ planId: trial.id }, { where: { id: sub.organizationId, planId: sub.planId }, transaction: t }); // only if they are still on the plan that lapsed
+};
+
+// Housekeeping: terms that have run out drop to the trial plan; checkouts nobody completed within a day are closed. Safe to repeat.
+const sweep = async () => {
+  const due = await BillingSubscription.findAll({ where: { status: 'active', paidThrough: { [Op.lt]: clock.now() } }, limit: 500 });
+  for (const sub of due) {
+    await sequelize.transaction(async (t) => {
+      const s = await BillingSubscription.findByPk(sub.organizationId, { transaction: t, lock: t.LOCK.UPDATE });
+      if (s && s.status === 'active' && s.paidThrough < clock.now()) await lapse(s, t);
+    });
+    await credits.syncPlanCredits(sub.organizationId);
+  }
+  const [stale] = await BillingPayment.update({ status: 'expired' }, { where: { status: 'created', createdAt: { [Op.lt]: new Date(clock.now().getTime() - 24 * 3600000) } } });
+  return { lapsed: due.length, expiredCheckouts: stale };
+};
+
+// ---- reading ------------------------------------------------------------------------------------------------------------------------------------------
+const overview = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  const [profile, sub, org, cat] = await Promise.all([
+    BillingProfile.findByPk(Number(organizationId), { raw: true }),
+    BillingSubscription.findByPk(Number(organizationId)),
+    Organization.findByPk(Number(organizationId), { attributes: ['id', 'planId'] }),
+    catalog(),
+  ]);
+  const plan = org && org.planId ? await Plan.findByPk(org.planId) : null;
+  return {
+    profile,
+    plan: plan ? { slug: plan.slug, name: plan.name } : null,
+    subscription: sub ? { plan: (await Plan.findByPk(sub.planId)).slug, status: sub.status, paidThrough: sub.paidThrough } : null,
+    paymentsEnabled: env.payments.provider !== 'none',
+    catalog: cat,
+  };
+};
+const listInvoices = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  const rows = await BillingInvoice.findAll({ where: { organizationId: Number(organizationId) }, order: [['id', 'DESC']], limit: 100 });
+  return rows.map((r) => ({ id: r.id, number: r.number, issuedAt: r.issuedAt, totalPaise: r.totalPaise, description: r.document.line.description }));
+};
+const getInvoice = async (organizationId, userId, invoiceId) => {
+  await assertMembership(organizationId, userId);
+  const inv = await BillingInvoice.findOne({ where: { id: invoiceId, organizationId: Number(organizationId) } });
+  if (!inv) throw new AppError('Invoice not found.', 404, 'NOT_FOUND');
+  return inv.document;
+};
+
+const setPlanPrice = async (slug, pricePaise) => {
+  if (!Number.isInteger(pricePaise) || pricePaise <= 0) throw new AppError('Price must be a positive whole number of paise.', 422, 'VALIDATION_ERROR');
+  const [n] = await Plan.update({ pricePaise }, { where: { slug } });
+  if (!n) throw new AppError(`No plan "${slug}".`, 404, 'NOT_FOUND');
+};
+const setPackPrice = async (slug, pricePaise) => {
+  if (!Number.isInteger(pricePaise) || pricePaise <= 0) throw new AppError('Price must be a positive whole number of paise.', 422, 'VALIDATION_ERROR');
+  const [n] = await CreditPack.update({ pricePaise }, { where: { slug } });
+  if (!n) throw new AppError(`No pack "${slug}".`, 404, 'NOT_FOUND');
+};
+
+module.exports = { clock, catalog, getProfile, saveProfile, startCheckout, confirmCheckout, handleWebhook, settle, fulfil, refund, sweep, overview, listInvoices, getInvoice, setPlanPrice, setPackPrice };

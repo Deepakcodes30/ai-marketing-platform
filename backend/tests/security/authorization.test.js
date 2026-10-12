@@ -25,6 +25,7 @@ const listRoutes = (app) => {
 const PUBLIC = [
   /^GET \/health$/,
   /^POST \/api\/v1\/auth\/(signup|login|logout|refresh-token|verify-email|resend-verification|forgot-password|reset-password)$/,
+  /^POST \/api\/v1\/billing\/webhooks\/:provider$/, // the payment provider's signature over the raw body is the credential (tested in billing.test.js)
   /^GET \/api\/v1\/organizations\/:organizationId\/private-assets\/:key$/, // protected by a signed, expiring link instead of a login
 ];
 const isPublicByDesign = (r) => PUBLIC.some((re) => re.test(`${r.method} ${r.path}`)) || /callback/i.test(r.path);

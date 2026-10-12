@@ -82,7 +82,7 @@ const ensurePeriodGrant = async (organizationId, account, t, now = clock.now()) 
     if (expiresAt && expiresAt <= now) return null; // the trial is already over
     return addLot(t, { organizationId, source, amount: plan.monthlyCredits, expiresAt, idempotencyKey: `${source}:${organizationId}:once:${plan.id}`, note: `${plan.name} credits` });
   }
-  const key = comp ? `comp:${organizationId}:${monthKey(now)}:${plan.id}` : `plan:${organizationId}:${monthKey(now)}`;
+  const key = comp ? `comp:${organizationId}:${monthKey(now)}:${plan.id}` : `plan:${organizationId}:${monthKey(now)}:${plan.id}`;
   return addLot(t, { organizationId, source, amount: plan.monthlyCredits, expiresAt: nextMonthStart(now), idempotencyKey: key, note: `${plan.name} monthly credits` });
 };
 
@@ -253,6 +253,30 @@ const debit = async ({ organizationId, amount, note, idempotencyKey, createdBy =
   });
 };
 
+// Called by billing when a business's plan changes or lapses: plan credits that belong to any OTHER plan are removed (so an upgrade never leaves two plans' credits), and
+// the current plan's credits for this period are granted if they are not there yet. Safe to repeat.
+const syncPlanCredits = async (organizationId) => withLock(organizationId, async (t, account) => {
+  const now = clock.now();
+  const { plan } = await effectivePlan(Number(organizationId), account, t, now);
+  const lots = await CreditLot.findAll({ where: { organizationId: Number(organizationId), source: 'plan', remaining: { [Op.gt]: 0 } }, transaction: t });
+  for (const lot of lots) {
+    if (plan && lot.idempotencyKey.endsWith(`:${plan.id}`)) continue;
+    await log(t, { organizationId: Number(organizationId), type: 'expire', amount: -lot.remaining, lotId: lot.id, note: 'plan changed' });
+    await lot.update({ remaining: 0 }, { transaction: t });
+  }
+  await ensurePeriodGrant(Number(organizationId), account, t, now);
+});
+
+// Takes back what is LEFT of one specific grant (a refunded top-up), not whatever expires soonest. Returns how many credits were taken. Safe to repeat.
+const revokeLot = async (organizationId, idempotencyKey, note) => withLock(organizationId, async (t) => {
+  const lot = await CreditLot.findOne({ where: { organizationId: Number(organizationId), idempotencyKey }, transaction: t });
+  if (!lot || lot.remaining <= 0) return 0;
+  const taken = lot.remaining;
+  await log(t, { organizationId: Number(organizationId), type: 'adjust', amount: -taken, lotId: lot.id, note });
+  await lot.update({ remaining: 0 }, { transaction: t });
+  return taken;
+});
+
 const setMode = async (organizationId, mode) => {
   if (!MODES.includes(mode)) throw new AppError(`mode must be one of ${MODES.join(', ')}.`, 422, 'VALIDATION_ERROR');
   return withLock(organizationId, async (t, account) => { await account.update({ mode }, { transaction: t }); return mode; });
@@ -299,5 +323,5 @@ const sweepExpired = async () => {
 
 module.exports = {
   clock, MODES, getMode, resolveMode, priceOf, prices, balance, history,
-  reserve, commit, release, refund, grant, debit, setMode, setComp, revokeComp, setPrice, ensurePeriodGrant, sweepStaleHolds, sweepExpired,
+  reserve, commit, release, refund, grant, debit, setMode, setComp, revokeComp, setPrice, ensurePeriodGrant, syncPlanCredits, revokeLot, sweepStaleHolds, sweepExpired,
 };

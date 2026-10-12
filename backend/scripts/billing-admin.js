@@ -10,9 +10,12 @@
 //   node scripts/billing-admin.js prices                       the price list
 //   node scripts/billing-admin.js price <action> <credits>     change one price (marks it no longer provisional)
 //   node scripts/billing-admin.js history <orgId> [--limit 30]
+//   node scripts/billing-admin.js plan-price <planSlug> <rupees>   monthly price before GST, e.g. 999
+//   node scripts/billing-admin.js pack-price <packSlug> <rupees>
 //   node scripts/billing-admin.js sweep                        release stale holds and expire old credits now
 require('dotenv').config();
 const credits = require('../src/services/credit.service');
+const billing = require('../src/services/billing.service');
 const { sequelize } = require('../src/models');
 
 const flag = (name) => { const i = process.argv.indexOf(`--${name}`); return i > -1 ? process.argv[i + 1] : undefined; };
@@ -37,7 +40,9 @@ const intArg = (v, what) => { const n = Number(need(v, what)); if (!Number.isInt
     case 'prices': for (const p of await credits.prices()) console.log(`${p.action.padEnd(28)}${String(p.credits).padStart(6)}  ${p.provisional ? '(provisional)' : ''}  ${p.label}`); break;
     case 'price': { const r = await credits.setPrice(need(a, 'action'), intArg(b, 'credits')); console.log(`${r.actionKey} = ${r.credits}`); break; }
     case 'history': for (const t of await credits.history(intArg(a, 'orgId'), { limit: Number(flag('limit')) || 30 })) console.log(`${new Date(t.createdAt).toISOString()}  ${t.type.padEnd(7)}${String(t.amount).padStart(7)}  ${t.action || ''}  ${t.note || ''}`); break;
-    case 'sweep': console.log({ releasedHolds: await credits.sweepStaleHolds(), expiredLots: await credits.sweepExpired() }); break;
+    case 'plan-price': await billing.setPlanPrice(need(a, 'planSlug'), Math.round(Number(need(b, 'rupees')) * 100)); console.log('price set'); break;
+    case 'pack-price': await billing.setPackPrice(need(a, 'packSlug'), Math.round(Number(need(b, 'rupees')) * 100)); console.log('price set'); break;
+    case 'sweep': console.log({ releasedHolds: await credits.sweepStaleHolds(), expiredLots: await credits.sweepExpired(), billing: await billing.sweep() }); break;
     default: console.log('Unknown command. See the usage at the top of scripts/billing-admin.js.'); process.exitCode = 1;
   }
 })().catch((err) => { console.error(err.message); process.exitCode = 1; }).finally(() => sequelize.close());

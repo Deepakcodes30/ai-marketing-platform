@@ -178,6 +178,27 @@ module.exports = {
     systemAiDailyCap: Number(process.env.SYSTEM_AI_DAILY_CAP) > 0 ? Math.floor(Number(process.env.SYSTEM_AI_DAILY_CAP)) : 0,
   },
 
+  // Payments (India, INR). PAYMENT_PROVIDER: none (checkout is closed), razorpay (real), or fake (tests / local only - refused in production).
+  payments: {
+    provider: ['razorpay', 'fake'].includes(process.env.PAYMENT_PROVIDER) ? process.env.PAYMENT_PROVIDER : 'none',
+    razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
+    razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',
+    razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
+    topupValidDays: Number(process.env.TOPUP_VALID_DAYS) > 0 ? Math.floor(Number(process.env.TOPUP_VALID_DAYS)) : 365,
+  },
+  // Who the invoices are from. GST invoices need the seller's registered name, GSTIN, address and state code (the first two digits of the GSTIN).
+  seller: {
+    name: process.env.SELLER_LEGAL_NAME || '',
+    gstin: process.env.SELLER_GSTIN || '',
+    stateCode: process.env.SELLER_STATE_CODE || '',
+    address: process.env.SELLER_ADDRESS || '',
+    email: process.env.SELLER_EMAIL || '',
+    gstRatePercent: Number(process.env.GST_RATE_PERCENT) >= 0 && process.env.GST_RATE_PERCENT ? Number(process.env.GST_RATE_PERCENT) : 18,
+    sac: process.env.SELLER_SAC || '998314', // SAC for information technology / SaaS services
+  },
+
+  invoicePrefix: (process.env.INVOICE_PREFIX || 'INV').replace(/[^A-Za-z0-9-]/g, '').slice(0, 3) || 'INV', // the whole invoice number may be at most 16 characters (GST rule)
+
   image: {
     provider: process.env.IMAGE_PROVIDER || 'gemini',
     // Native Gemini image-output model (via generateContent), not the
