@@ -8,6 +8,7 @@ const { startGoogleAdsScheduler } = require('./googleAds.scheduler');
 const { startLearningScheduler } = require('./learning.scheduler');
 const { startCreditScheduler } = require('./credit.scheduler');
 const { startBillingScheduler } = require('./billing.scheduler');
+const { startBillingAuditScheduler } = require('./billingAudit.scheduler');
 
 const startAllSchedulers = () => {
   startAutoPublishScheduler();
@@ -19,6 +20,7 @@ const startAllSchedulers = () => {
   startLearningScheduler();
   startCreditScheduler();
   startBillingScheduler();
+  startBillingAuditScheduler();
 };
 
 module.exports = { startAllSchedulers };

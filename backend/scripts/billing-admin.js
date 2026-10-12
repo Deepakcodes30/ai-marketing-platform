@@ -13,10 +13,17 @@
 //   node scripts/billing-admin.js plan-price <planSlug> <rupees>   monthly price before GST, e.g. 999
 //   node scripts/billing-admin.js pack-price <packSlug> <rupees>
 //   node scripts/billing-admin.js overview <orgId>             plan, paid-through date and recent payments
+//   node scripts/billing-admin.js preflight                    is the configuration and data ready to take money? (exit 1 if not)
+//   node scripts/billing-admin.js audit [orgId]                read-only check of credits, payments, invoice numbers (exit 1 on errors)
+//   node scripts/billing-admin.js rollout-status               how many businesses are off / shadow / enforce
+//   node scripts/billing-admin.js enforce-ready <orgId>        would switching this business to enforce lock it out?
+//   node scripts/billing-admin.js rollout <shadow|enforce|off> <orgId,orgId,...> [--force]   switch several; enforce is refused for any not ready
 //   node scripts/billing-admin.js sweep                        release stale holds and expire old credits now
 require('dotenv').config();
 const credits = require('../src/services/credit.service');
 const billing = require('../src/services/billing.service');
+const readiness = require('../src/services/billingReadiness.service');
+const auditor = require('../src/services/billingAudit.service');
 const { sequelize } = require('../src/models');
 
 const flag = (name) => { const i = process.argv.indexOf(`--${name}`); return i > -1 ? process.argv[i + 1] : undefined; };
@@ -27,7 +34,37 @@ const intArg = (v, what) => { const n = Number(need(v, what)); if (!Number.isInt
 (async () => {
   switch (cmd) {
     case 'balance': console.log(JSON.stringify(await credits.balance(intArg(a, 'orgId')), null, 2)); break;
-    case 'mode': console.log('mode:', await credits.setMode(intArg(a, 'orgId'), need(b, 'mode'))); break;
+    case 'mode': {
+      const r = await readiness.switchMode(intArg(a, 'orgId'), need(b, 'mode'), { force: process.argv.includes('--force') });
+      if (r.changed) console.log('mode:', r.mode); else { console.log('NOT changed - this business would be locked out:'); r.reasons.forEach((x) => console.log(' -', x)); console.log('Use --force to switch anyway.'); process.exitCode = 1; }
+      break;
+    }
+    case 'preflight': {
+      const r = await readiness.preflight();
+      const mark = { ok: ' ok ', warn: 'warn', fail: 'FAIL' };
+      r.items.forEach((i) => console.log(`[${mark[i.level]}] ${i.text}`));
+      console.log(`\n${r.failures} failure(s), ${r.warnings} warning(s).`);
+      if (!r.ok) process.exitCode = 1;
+      break;
+    }
+    case 'audit': {
+      const r = await auditor.audit({ organizationId: a ? intArg(a, 'orgId') : null });
+      r.findings.forEach((f) => console.log(`[${f.severity}] ${f.code}${f.organizationId ? ` org ${f.organizationId}` : ''}${f.paymentId ? ` payment ${f.paymentId}` : ''}: ${f.text}`));
+      console.log(r.findings.length ? `\n${r.errors} error(s), ${r.warnings} warning(s).` : 'Clean: nothing to look at.');
+      if (!r.ok) process.exitCode = 1;
+      break;
+    }
+    case 'rollout-status': console.log(JSON.stringify(await readiness.rolloutStatus(), null, 2)); break;
+    case 'enforce-ready': { const r = await readiness.enforceReadiness(intArg(a, 'orgId')); console.log(r.ready ? `ready (balance ${r.balance})` : 'NOT ready:'); r.reasons.forEach((x) => console.log(' -', x)); if (!r.ready) process.exitCode = 1; break; }
+    case 'rollout': {
+      const mode = need(a, 'mode'); const ids = need(b, 'orgIds').split(',').map((x) => intArg(x.trim(), 'orgId'));
+      for (const id of ids) {
+        const r = await readiness.switchMode(id, mode, { force: process.argv.includes('--force') });
+        console.log(r.changed ? `org ${id}: ${mode}` : `org ${id}: NOT changed - ${r.reasons.join(' ')}`);
+        if (!r.changed) process.exitCode = 1;
+      }
+      break;
+    }
     case 'comp': console.log(await credits.setComp(intArg(a, 'orgId'), { planSlug: need(b, 'planSlug'), until: flag('until') || null, note: flag('note') || null })); break;
     case 'revoke-comp': console.log('revoked:', await credits.revokeComp(intArg(a, 'orgId'))); break;
     case 'grant': {

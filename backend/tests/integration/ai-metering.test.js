@@ -147,7 +147,8 @@ describe('the providers report what they used', () => {
     stub(axios, 'post', async () => { const e = new Error('403'); e.response = { status: 403 }; throw e; });
     await assert.rejects(() => tts.synthesizeSpeech('abc'), /403/);
     const out = await rows();
-    assert.deepEqual(out.map((r) => [r.kind, r.provider, r.status, r.characters]), [['speech', 'google-tts', 'ok', 11], ['speech', 'google-tts', 'error', 3]]);
+    // Events are written in a batch whose row order is not guaranteed, so compare as a set.
+    assert.deepEqual(out.map((r) => [r.kind, r.provider, r.status, r.characters]).sort((a, b) => b[3] - a[3]), [['speech', 'google-tts', 'ok', 11], ['speech', 'google-tts', 'error', 3]]);
   });
 });
 
