@@ -6,6 +6,7 @@ const outcomes = require('./actionOutcome.service');
 const experiments = require('./experiment.service');
 const cmo = require('./cmo.service');
 const { startScheduler } = require('./schedulerRunner.service');
+const { runAs } = require('../utils/requestContext.util');
 
 const POLL_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily: the ledger itself only counts one observation per 30 days, and assessments only change as conversions mature
 let running = false;
@@ -39,9 +40,11 @@ const runLearningRefresh = async (ctx) => {
   try {
     for (const organizationId of await organizationsToRefresh()) {
       ctx?.assertHeld();
+      // everything below is paid for by this business's own learning loop, so provider calls made in it are attributed to it (and marked as system work)
+      await runAs({ organizationId, job: 'learning.refresh' }, async () => {
       try {
         const userId = await ownerOf(organizationId);
-        if (!userId) continue;
+        if (!userId) return; // (inside runAs: leaves this organisation only)
         // each step is isolated: a failed refresh must not stop campaigns being assessed, and vice versa
         // running experiments first: a concluded one writes its learnings into the ledger the refresh below then builds on
         await experiments.evaluateRunning(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] experiments failed for org ${organizationId}:`, err.message); });
@@ -62,6 +65,7 @@ const runLearningRefresh = async (ctx) => {
         summary.failed += 1;
         console.error(`[learning.scheduler] org ${organizationId} failed:`, err.message);
       }
+      });
     }
     if (summary.organizations > 0) console.log(`[learning.scheduler] refreshed ${summary.organizations} organization(s), ${summary.failed} step failure(s)`);
   } finally {

@@ -13,7 +13,7 @@ const activeProvider = providers[env.ai.provider] || providers.anthropic;
 // the call stack.
 const generateText = (options) => guardProviderCall(
   { kind: 'text', provider: env.ai.provider, model: env.ai.model, operation: options && options.operation, promptChars: String((options && options.prompt) || '').length, maxTokens: options && options.maxTokens },
-  () => activeProvider.generateText(options)
+  (report) => activeProvider.generateText(options, { onUsage: report })
 );
 
 const capabilities = activeProvider.capabilities || { vision: false };

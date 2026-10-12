@@ -22,7 +22,7 @@ const generateReelClip = async ({ prompt, style, imageUrl }) => {
   }
   const styledPrompt = `${STYLE_PROMPT_FRAMING[style] || STYLE_PROMPT_FRAMING.cinematic} ${prompt}`;
 
-  const result = await guardProviderCall({ kind: 'video', provider: 'fal', model: env.fal.videoModel, promptChars: styledPrompt.length }, () => fal.subscribe(env.fal.videoModel, {
+  const result = await guardProviderCall({ kind: 'video', provider: 'fal', model: env.fal.videoModel, promptChars: styledPrompt.length }, async (report) => { const r = await fal.subscribe(env.fal.videoModel, {
     input: {
       prompt: styledPrompt,
       image_url: imageUrl,
@@ -40,7 +40,7 @@ const generateReelClip = async ({ prompt, style, imageUrl }) => {
       // conflicting with voiceover's own narration track.
       generate_audio: true,
     },
-  }));
+  }); report({ videos: 1 }); return r; });
 
   const videoUrl = result?.data?.video?.url;
   if (!videoUrl) {

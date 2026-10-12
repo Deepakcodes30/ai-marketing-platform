@@ -106,12 +106,24 @@ class AiProviderError extends Error {
 }
 
 // guardProviderCall({ kind, provider, model, operation?, promptChars?, maxTokens? }, fn)
+// `fn` is called with a function, `report(usage)`, that a provider uses to say what the call consumed ({ inputTokens, outputTokens, cachedTokens, images, videos }).
+// That is recorded (numbers only, in the background, never affecting the call) so the real cost of each kind of action is known; see services/metering.
 const guardProviderCall = async (meta, fn) => {
   const startedAt = Date.now();
   const operation = safeToken(meta.operation) || callerOperation();
+  const usage = {};
+  const report = (u) => { if (u && typeof u === 'object') Object.assign(usage, u); };
+  const meter = (status) => {
+    try {
+      require('../services/metering/aiMeter.service').record({ kind: meta.kind || 'text', provider: meta.provider, model: meta.model, operation, status, durationMs: Date.now() - startedAt, usage });
+    } catch (err) { /* measurement must never affect the call */ }
+  };
   try {
-    return await fn();
+    const result = await fn(report);
+    meter('ok');
+    return result;
   } catch (err) {
+    meter('error');
     const info = describeProviderError(err);
     const requestId = getRequestId();
     emit({

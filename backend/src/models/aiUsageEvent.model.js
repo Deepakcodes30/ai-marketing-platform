@@ -1,0 +1,25 @@
+module.exports = (sequelize, DataTypes) => sequelize.define(
+  'AiUsageEvent',
+  {
+    id: { type: DataTypes.BIGINT, primaryKey: true, autoIncrement: true },
+    organizationId: { type: DataTypes.INTEGER, allowNull: true, field: 'organization_id' },
+    userId: { type: DataTypes.INTEGER, allowNull: true, field: 'user_id' },
+    source: { type: DataTypes.STRING(8), allowNull: false },
+    job: { type: DataTypes.STRING(60), allowNull: true },
+    route: { type: DataTypes.STRING(160), allowNull: true },
+    requestId: { type: DataTypes.STRING(80), allowNull: true, field: 'request_id' },
+    kind: { type: DataTypes.STRING(8), allowNull: false },
+    operation: { type: DataTypes.STRING(80), allowNull: true },
+    provider: { type: DataTypes.STRING(30), allowNull: true },
+    model: { type: DataTypes.STRING(80), allowNull: true },
+    status: { type: DataTypes.STRING(6), allowNull: false },
+    inputTokens: { type: DataTypes.INTEGER, allowNull: true, field: 'input_tokens' },
+    outputTokens: { type: DataTypes.INTEGER, allowNull: true, field: 'output_tokens' },
+    cachedTokens: { type: DataTypes.INTEGER, allowNull: true, field: 'cached_tokens' },
+    images: { type: DataTypes.INTEGER, allowNull: true },
+    videos: { type: DataTypes.INTEGER, allowNull: true },
+    characters: { type: DataTypes.INTEGER, allowNull: true },
+    durationMs: { type: DataTypes.INTEGER, allowNull: true, field: 'duration_ms' },
+  },
+  { tableName: 'ai_usage_events', underscored: true, timestamps: true, updatedAt: false }
+);

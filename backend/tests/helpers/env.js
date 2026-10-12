@@ -24,6 +24,7 @@ e.APP_URL = 'http://localhost:5000';
 for (const k of ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'FAL_KEY', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET', 'META_APP_SECRET', 'GOOGLE_ADS_CLIENT_SECRET', 'GOOGLE_ADS_DEVELOPER_TOKEN', 'TTS_GOOGLE_API_KEY']) e[k] = `test-${k.toLowerCase()}`;
 e.STORAGE_PROVIDER = 'local';
 e.AI_PROVIDER = e.AI_PROVIDER || 'gemini';
+e.AI_METERING = e.AI_METERING || 'false'; // tests that are about metering switch it on themselves
 
 // ---- no real network. Local addresses are allowed (the app under test, the database); everything else throws.
 const LOCAL = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);

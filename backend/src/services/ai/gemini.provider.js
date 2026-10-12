@@ -12,7 +12,7 @@ const buildContents = (prompt, images) => (images && images.length
   ? [{ role: 'user', parts: [...images.map((i) => ({ inlineData: { mimeType: i.mimeType || 'image/png', data: Buffer.from(i.buffer).toString('base64') } })), { text: prompt }] }]
   : prompt);
 
-const generateText = async ({ system, prompt, maxTokens = 4096, images }) => {
+const generateText = async ({ system, prompt, maxTokens = 4096, images }, hooks = {}) => {
   const response = await client.models.generateContent({
     model: env.ai.model,
     contents: buildContents(prompt, images),
@@ -21,6 +21,12 @@ const generateText = async ({ system, prompt, maxTokens = 4096, images }) => {
       maxOutputTokens: maxTokens,
     },
   });
+
+  if (hooks.onUsage && response.usageMetadata) {
+    const m = response.usageMetadata;
+    // thinking tokens are billed as output
+    hooks.onUsage({ inputTokens: m.promptTokenCount || 0, outputTokens: (m.candidatesTokenCount || 0) + (m.thoughtsTokenCount || 0), cachedTokens: m.cachedContentTokenCount || 0 });
+  }
 
   const candidate = response.candidates?.[0];
   const finishReason = candidate?.finishReason;
@@ -42,4 +48,4 @@ const generateText = async ({ system, prompt, maxTokens = 4096, images }) => {
   return response.text || '';
 };
 
-module.exports = { generateText, buildContents, capabilities: { vision: true } };
+module.exports = { generateText, buildContents, client, capabilities: { vision: true } };

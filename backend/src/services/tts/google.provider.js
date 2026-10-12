@@ -14,12 +14,21 @@ const ENDPOINT = 'https://texttospeech.googleapis.com/v1/text:synthesize';
 // A 403/"API not enabled" error means exactly that: enable the Cloud
 // Text-to-Speech API on the Google Cloud project tied to the key, or set
 // TTS_GOOGLE_API_KEY to a different key that has it enabled.
+const VOICE = { languageCode: 'en-US', name: 'en-US-Standard-D', ssmlGender: 'MALE' };
+
 const synthesizeSpeech = async (text) => {
-  const response = await axios.post(`${ENDPOINT}?key=${env.tts.googleApiKey}`, {
-    input: { text },
-    voice: { languageCode: 'en-US', name: 'en-US-Standard-D', ssmlGender: 'MALE' },
-    audioConfig: { audioEncoding: 'MP3' },
-  });
+  const startedAt = Date.now();
+  // Measured like every other paid call (characters sent are what speech is billed on), but errors are passed on exactly as before.
+  const meter = (status) => { try { require('../metering/aiMeter.service').record({ kind: 'speech', provider: 'google-tts', model: VOICE.name, operation: 'synthesizeSpeech', status, durationMs: Date.now() - startedAt, usage: { characters: String(text || '').length } }); } catch (e) { /* measurement never affects the call */ } };
+  let response;
+  try {
+    response = await axios.post(`${ENDPOINT}?key=${env.tts.googleApiKey}`, {
+      input: { text },
+      voice: VOICE,
+      audioConfig: { audioEncoding: 'MP3' },
+    });
+  } catch (err) { meter('error'); throw err; }
+  meter('ok');
 
   if (!response.data?.audioContent) {
     throw new Error('Text-to-speech returned no audio data.');

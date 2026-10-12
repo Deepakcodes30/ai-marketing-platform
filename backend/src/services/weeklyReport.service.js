@@ -1,4 +1,5 @@
 const { Op } = require('sequelize');
+const { runAs } = require('../utils/requestContext.util');
 const {
   WeeklyReport,
   MetaCampaignInsight,
@@ -212,7 +213,7 @@ const generateWeeklyReportsForAll = async () => {
     if (!ownerMembership) continue; // need a real user context for the membership check inside generateReport
 
     try {
-      await generateReport(org.id, ownerMembership.userId);
+      await runAs({ organizationId: org.id, job: 'weeklyReport' }, () => generateReport(org.id, ownerMembership.userId));
       generated++;
     } catch (err) {
       console.error(`[weeklyReport] scheduled generation failed for org ${org.id}:`, err.message);

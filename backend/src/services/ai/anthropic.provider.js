@@ -12,7 +12,7 @@ const buildContent = (prompt, images) => (images && images.length
   ? [...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mimeType || 'image/png', data: Buffer.from(i.buffer).toString('base64') } })), { type: 'text', text: prompt }]
   : prompt);
 
-const generateText = async ({ system, prompt, maxTokens = 4096, images }) => {
+const generateText = async ({ system, prompt, maxTokens = 4096, images }, hooks = {}) => {
   const message = await client.messages.create({
     model: env.ai.model,
     max_tokens: maxTokens,
@@ -20,10 +20,17 @@ const generateText = async ({ system, prompt, maxTokens = 4096, images }) => {
     messages: [{ role: 'user', content: buildContent(prompt, images) }],
   });
 
+  if (hooks.onUsage && message.usage) {
+    const u = message.usage;
+    const cached = (u.cache_read_input_tokens || 0);
+    // input_tokens excludes cache reads/writes; the meter wants the total fed in, with the cheaper cached part named
+    hooks.onUsage({ inputTokens: (u.input_tokens || 0) + cached + (u.cache_creation_input_tokens || 0), outputTokens: u.output_tokens || 0, cachedTokens: cached });
+  }
+
   return message.content
     .filter((block) => block.type === 'text')
     .map((block) => block.text)
     .join('\n');
 };
 
-module.exports = { generateText, buildContent, capabilities: { vision: true } };
+module.exports = { generateText, buildContent, client, capabilities: { vision: true } };

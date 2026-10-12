@@ -162,6 +162,13 @@ module.exports = {
     debugCaptureMaxChars: Number(process.env.AI_DEBUG_CAPTURE_MAX_CHARS) || 64 * 1024,
   },
 
+  // Measurement of what paid provider calls (AI text, images, video) use, per business and per action. Records numbers only - never prompts or outputs - and never
+  // charges anyone. AI_METERING=false switches it off. AI_RATE_CARD_PATH points at a JSON file of provider prices that replaces config/aiRateCard.json.
+  metering: {
+    enabled: process.env.AI_METERING !== 'false',
+    rateCardPath: process.env.AI_RATE_CARD_PATH || null,
+  },
+
   image: {
     provider: process.env.IMAGE_PROVIDER || 'gemini',
     // Native Gemini image-output model (via generateContent), not the

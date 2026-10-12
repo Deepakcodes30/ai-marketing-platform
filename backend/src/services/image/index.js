@@ -16,7 +16,7 @@ const { guardProviderCall } = require('../../utils/aiLog.util');
 // prompt and the reference photos' data).
 const generateImage = (options) => guardProviderCall(
   { kind: 'image', provider: env.image.provider, model: env.image.model, operation: options && options.operation, promptChars: String((options && options.prompt) || '').length },
-  () => activeProvider.generateImage(options)
+  (report) => activeProvider.generateImage(options, { onUsage: report })
 );
 
 // What the active provider can do, so callers plan around it instead of assuming (e.g. the carousel's master picture picks its grid from these ratios).

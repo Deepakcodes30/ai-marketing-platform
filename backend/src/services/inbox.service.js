@@ -1,4 +1,5 @@
 const { logHttpError } = require('../utils/httpErrorLog.util');
+const { runAs } = require('../utils/requestContext.util');
 const crypto = require('crypto');
 const axios = require('axios');
 const { Op } = require('sequelize');
@@ -232,7 +233,7 @@ const syncAllAccounts = async (organizationId = null) => {
       }
 
       for (const item of newItems) {
-        const { classification, severity } = await classifyItem(item);
+        const { classification, severity } = await runAs({ organizationId: account.organizationId, job: 'inbox.sync' }, () => classifyItem(item));
         if (classification) await item.update({ classification, severity });
       }
       totalNew += newItems.length;

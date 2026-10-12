@@ -9,5 +9,5 @@ module.exports = (req, res, next) => {
   const id = supplied && SAFE_ID.test(supplied) ? supplied : newId('req');
   req.id = id;
   res.setHeader('X-Request-Id', id);
-  runWithRequestId(id, next);
+  runWithRequestId(id, next, { req }); // `req` lets paid provider calls be attributed to the business and route (see requestContext.util)
 };

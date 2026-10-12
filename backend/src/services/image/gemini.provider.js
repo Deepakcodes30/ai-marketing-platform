@@ -41,8 +41,12 @@ const buildRequest = ({ prompt, aspectRatio, referenceImages = [], exactAspect =
   return { model: env.image.model, contents: [{ role: 'user', parts }], config };
 };
 
-const generateImage = async (options) => {
+const generateImage = async (options, hooks = {}) => {
   const response = await client.models.generateContent(buildRequest(options));
+  if (hooks.onUsage && response.usageMetadata) {
+    const m = response.usageMetadata;
+    hooks.onUsage({ inputTokens: m.promptTokenCount || 0, outputTokens: (m.candidatesTokenCount || 0) + (m.thoughtsTokenCount || 0) });
+  }
 
   const responseParts = response.candidates?.[0]?.content?.parts || [];
   const imagePart = responseParts.find((p) => p.inlineData?.data);
@@ -52,7 +56,8 @@ const generateImage = async (options) => {
     throw none;
   }
 
+  if (hooks.onUsage) hooks.onUsage({ images: 1 });
   return Buffer.from(imagePart.inlineData.data, 'base64');
 };
 
-module.exports = { generateImage, buildRequest, capabilities };
+module.exports = { generateImage, buildRequest, client, capabilities };

@@ -1,4 +1,5 @@
 const aiLog = require('../utils/aiLog.util');
+const { runAs } = require('../utils/requestContext.util');
 const { Op } = require('sequelize');
 const {
   CampaignAnomaly,
@@ -274,7 +275,8 @@ const generateMissingRecommendations = async (organizationId, userId) => {
   let generated = 0;
   for (const anomaly of anomalies) {
     try {
-      await generateRecommendationInternal(anomaly);
+      const owner = anomaly.platform === 'google' ? anomaly.googleCampaign : anomaly.campaign;
+      await runAs({ organizationId: owner && owner.organizationId, job: 'anomalyRecommendation' }, () => generateRecommendationInternal(anomaly));
       generated++;
     } catch (err) {
       console.error(`[anomalyRecommendation] failed for anomaly ${anomaly.id}:`, err.message);
