@@ -9,7 +9,7 @@ const email = require('../../src/services/email.service');
 const auditor = require('../../src/services/billingAudit.service');
 const fake = require('../../src/services/payments/fake.provider');
 const razorpay = require('../../src/services/payments/razorpay.provider');
-const { BillingPayment, BillingInvoice, BillingCreditNote, BillingWebhookEvent, Plan } = h.models;
+const { BillingPayment, BillingInvoice, BillingCreditNote, BillingWebhookEvent, CreditLot, Plan } = h.models;
 
 let api; const saved = []; let sent;
 const stub = (o, k, v) => { saved.push([o, k, o[k]]); o[k] = v; };
@@ -93,24 +93,67 @@ describe('a full refund issues a credit note', () => {
   });
 });
 
-describe('partial refunds are never treated as full ones', () => {
-  test('a refund smaller than the payment changes nothing and is flagged for a person', async () => {
+describe('partial refunds', () => {
+  const sum = (notes, k) => notes.reduce((n, x) => n + (k === 'taxable' ? x.document.line.taxableValuePaise : k === 'total' ? x.totalPaise : x.document.tax[k]), 0);
+  test('a refund of part of a payment gets its own credit note and changes nothing else; a person is told to look', async () => {
     const ws = await workspace();
     const { paymentId, payment } = await pay(ws, { kind: 'topup', item: 'pack_100' });
     const before = (await credits.balance(ws.org)).balance;
-    const e = refundEvent(paymentId, { refundAmountPaise: 1000 });
+    const e = refundEvent(paymentId, { refundAmountPaise: 11800 });
     assert.equal((await hook(e)).status, 200);
     assert.equal((await BillingPayment.findByPk(payment.id)).status, 'paid');
-    assert.equal(await noteOf(payment), null);
-    assert.equal((await credits.balance(ws.org)).balance, before);
+    const n = await noteOf(payment);
+    assert.equal(n.totalPaise, 11800);
+    assert.equal(n.document.partial, true); assert.match(n.document.reason, /Part of the payment/);
+    assert.equal(n.document.line.taxableValuePaise + n.document.tax.cgstPaise + n.document.tax.sgstPaise + n.document.tax.igstPaise, 11800, 'parts add up to the refund');
+    assert.equal((await credits.balance(ws.org)).balance, before, 'credits are not touched');
     assert.equal((await BillingWebhookEvent.findOne({ where: { eventId: e.id } })).outcome, 'review');
     assert.ok((await auditor.webhooks()).some((f) => f.code === 'refund_needs_review'));
+    assert.equal((await auditor.audit({ organizationId: ws.org })).ok, true, 'a partial note is not an audit error');
+  });
+  test('refunds in parts add up exactly; the one that completes the refund ends the term and takes credits back', async () => {
+    const ws = await workspace('29');
+    const { paymentId, payment } = await pay(ws, { kind: 'topup', item: 'pack_100' });
+    const total = payment.totalPaise;
+    const first = Math.floor(total / 3); const second = Math.floor(total / 3);
+    await hook(refundEvent(paymentId, { refundAmountPaise: first }));
+    await hook(refundEvent(paymentId, { refundAmountPaise: second }));
+    assert.equal((await BillingPayment.findByPk(payment.id)).status, 'paid');
+    await hook(refundEvent(paymentId, { refundAmountPaise: total - first - second }));
+    assert.equal((await BillingPayment.findByPk(payment.id)).status, 'refunded');
+    const notes = await BillingCreditNote.findAll({ where: { paymentId: payment.id }, order: [['id', 'ASC']] });
+    assert.equal(notes.length, 3);
+    const inv = (await BillingInvoice.findOne({ where: { paymentId: payment.id } })).document;
+    assert.equal(sum(notes, 'total'), inv.totalPaise);
+    assert.equal(sum(notes, 'taxable'), inv.line.taxableValuePaise); assert.equal(sum(notes, 'igstPaise'), inv.tax.igstPaise);
+    assert.equal(sum(notes, 'cgstPaise'), 0);
+    assert.equal(notes[2].document.partial, true, 'the last one is a part of the whole too');
+    assert.equal((await CreditLot.findOne({ where: { organizationId: ws.org, source: 'topup' } })).remaining, 0, 'pack credits taken back when fully refunded');
+    assert.deepEqual(await auditor.invoiceNumbers(), []);
+  });
+  test('a refund bigger than what is left is refused, not guessed at', async () => {
+    const ws = await workspace();
+    const { paymentId, payment } = await pay(ws, { kind: 'topup', item: 'pack_100' });
+    const e = refundEvent(paymentId, { refundAmountPaise: payment.totalPaise + 100 });
+    assert.equal((await hook(e)).status, 200);
+    assert.equal(await BillingCreditNote.count({ where: { paymentId: payment.id } }), 0);
+    assert.equal((await BillingPayment.findByPk(payment.id)).status, 'paid');
+    assert.equal((await BillingWebhookEvent.findOne({ where: { eventId: e.id } })).outcome, 'review');
+  });
+  test('the same partial notification, even sent at the same moment, issues one note', async () => {
+    const ws = await workspace();
+    const { paymentId, payment } = await pay(ws, { kind: 'topup', item: 'pack_100' });
+    const e = refundEvent(paymentId, { refundAmountPaise: 5900 });
+    await Promise.all([hook(e), hook(e), hook(e)]);
+    await hook(e);
+    assert.equal(await BillingCreditNote.count({ where: { paymentId: payment.id } }), 1);
   });
   test('a refund of exactly the full amount is a full refund', async () => {
     const ws = await workspace();
     const { paymentId, payment } = await pay(ws, { kind: 'topup', item: 'pack_100' });
     await hook(refundEvent(paymentId, { refundAmountPaise: payment.totalPaise }));
-    assert.ok(await noteOf(payment));
+    assert.equal((await BillingPayment.findByPk(payment.id)).status, 'refunded');
+    const n = await noteOf(payment); assert.equal(n.document.partial, false);
   });
   test('Razorpay refund notifications carry the refunded amount', () => {
     const raw = Buffer.from(JSON.stringify({ event: 'refund.processed', payload: { refund: { entity: { payment_id: 'pay_7', amount: 5000 } } } }));

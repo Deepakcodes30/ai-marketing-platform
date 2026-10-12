@@ -199,9 +199,9 @@ const handleWebhook = async (providerName, raw, headers) => {
     if (event.type === 'payment.refunded' && event.paymentId) {
       const byPay = await BillingPayment.findOne({ where: { provider: provider.name, providerPaymentId: String(event.paymentId) } });
       if (byPay) {
-        const r = await refund(byPay.id, { amountPaise: event.refundAmountPaise });
-        // A refund of only PART of the payment cannot be handled automatically (a partial credit note, and which credits to take back, is a person's decision).
-        if (r && r.partial) { outcome = 'review'; log('refund_partial_needs_review', { paymentId: byPay.id }); } else outcome = 'processed';
+        const r = await refund(byPay.id, { amountPaise: event.refundAmountPaise, eventId: event.id });
+        // A refund of only PART of the payment gets its credit note, but taking credits back or ending a term is a person's decision, so it is flagged for review.
+        if (r && r.partial) { outcome = 'review'; if (!r.done) log('refund_partial_needs_review', { paymentId: byPay.id, invalid: !!r.invalid }); } else outcome = 'processed';
       }
     }
     await row.update({ outcome });
@@ -214,7 +214,21 @@ const handleWebhook = async (providerName, raw, headers) => {
 
 // A refunded payment: the GST credit note is issued with it (a tax invoice cannot just be cancelled), top-up credits are taken back (as far as they are still there),
 // and a plan term ends now. Only a refund of the WHOLE payment is handled here; for a partial one nothing changes and { partial: true } comes back for a person to deal with.
-const issueCreditNote = async (payment, invoice, t) => {
+// How much of an invoice a refund of `amount` (GST included) gives back. Tax is shared out in proportion and the taxable value is whatever is left, so the parts always add up
+// to the refunded amount to the paisa. When the refund finishes the invoice off, it is exactly what remains after the earlier credit notes.
+const refundParts = (inv, earlier, amount) => {
+  const total = inv.totalPaise;
+  const done = earlier.reduce((a, n) => ({ cgst: a.cgst + n.tax.cgstPaise, sgst: a.sgst + n.tax.sgstPaise, igst: a.igst + n.tax.igstPaise, total: a.total + n.totalPaise }), { cgst: 0, sgst: 0, igst: 0, total: 0 });
+  if (done.total + amount === total) {
+    const cgst = inv.tax.cgstPaise - done.cgst; const sgst = inv.tax.sgstPaise - done.sgst; const igst = inv.tax.igstPaise - done.igst;
+    return { cgstPaise: cgst, sgstPaise: sgst, igstPaise: igst, taxableValuePaise: amount - cgst - sgst - igst, totalPaise: amount };
+  }
+  const part = (v) => Math.round((v * amount) / total);
+  const cgst = part(inv.tax.cgstPaise); const sgst = part(inv.tax.sgstPaise); const igst = part(inv.tax.igstPaise);
+  return { cgstPaise: cgst, sgstPaise: sgst, igstPaise: igst, taxableValuePaise: amount - cgst - sgst - igst, totalPaise: amount };
+};
+
+const issueCreditNote = async (payment, invoice, t, amount = payment.totalPaise, sourceEvent = null) => {
   const issuedAt = clock.now();
   const fy = tax.financialYear(issuedAt);
   const counter = await CreditNoteCounter.findByPk(fy, { transaction: t, lock: t.LOCK.UPDATE });
@@ -222,15 +236,21 @@ const issueCreditNote = async (payment, invoice, t) => {
   await counter.update({ lastSeq: seq }, { transaction: t });
   const number = `CN/${fy}/${String(seq).padStart(6, '0')}`;
   const inv = invoice.document;
+  const earlier = (await BillingCreditNote.findAll({ where: { paymentId: payment.id }, transaction: t })).map((n) => n.document);
+  const parts = refundParts(inv, earlier, amount);
+  const partial = amount !== inv.totalPaise;
   const document = {
     type: 'credit_note', number, issuedAt: issuedAt.toISOString(), currency: inv.currency,
     seller: inv.seller, buyer: inv.buyer, placeOfSupply: inv.placeOfSupply,
     against: { number: inv.number, issuedAt: inv.issuedAt },
-    reason: 'Payment refunded',
-    line: inv.line, tax: inv.tax, totalPaise: inv.totalPaise,
+    reason: partial ? 'Part of the payment refunded' : 'Payment refunded',
+    partial,
+    line: { ...inv.line, taxableValuePaise: parts.taxableValuePaise },
+    tax: { ...inv.tax, cgstPaise: parts.cgstPaise, sgstPaise: parts.sgstPaise, igstPaise: parts.igstPaise },
+    totalPaise: parts.totalPaise,
     payment: inv.payment,
   };
-  return BillingCreditNote.create({ organizationId: payment.organizationId, invoiceId: invoice.id, paymentId: payment.id, number, issuedAt, totalPaise: payment.totalPaise, document }, { transaction: t });
+  return BillingCreditNote.create({ organizationId: payment.organizationId, invoiceId: invoice.id, paymentId: payment.id, number, issuedAt, totalPaise: amount, sourceEvent, document }, { transaction: t });
 };
 
 // Refunds made before credit notes existed (or whose note failed to save) have none. Issues the missing ones, oldest first, so the numbers follow the order of refunds. Safe to repeat.
@@ -240,7 +260,8 @@ const backfillCreditNotes = async () => {
   let issued = 0;
   for (const p of refunded) {
     const made = await sequelize.transaction(async (t) => {
-      if (await BillingCreditNote.findOne({ where: { paymentId: p.id }, transaction: t, lock: t.LOCK.UPDATE })) return false;
+      await BillingPayment.findByPk(p.id, { transaction: t, lock: t.LOCK.UPDATE });
+      if (await BillingCreditNote.findOne({ where: { paymentId: p.id }, transaction: t })) return false;
       const invoice = await BillingInvoice.findOne({ where: { paymentId: p.id }, transaction: t });
       if (!invoice) return false;
       await issueCreditNote(p, invoice, t);
@@ -251,23 +272,33 @@ const backfillCreditNotes = async () => {
   return { issued };
 };
 
-const refund = async (paymentId, { amountPaise = null } = {}) => {
+// A refund. Every refund of money gets its own credit note (GST). When the refunds add up to the whole payment, the payment is marked refunded, a plan term ends and top-up credits are
+// taken back as far as they are still there. A refund of only PART of the payment issues its note and changes nothing else: whether to take credits back or end the term is a person's
+// decision, so it comes back as { partial: true } and is flagged for review. Without an amount the whole remaining payment is refunded.
+const refund = async (paymentId, { amountPaise = null, eventId = null } = {}) => {
   await CreditNoteCounter.findOrCreate({ where: { financialYear: tax.financialYear(clock.now()) }, defaults: { lastSeq: 0 } }).catch((e) => { if (e.name !== 'SequelizeUniqueConstraintError') throw e; }); // outside the transaction, like invoices
-  const changed = await sequelize.transaction(async (t) => {
+  const result = await sequelize.transaction(async (t) => {
     const p = await BillingPayment.findByPk(paymentId, { transaction: t, lock: t.LOCK.UPDATE });
+    if (p && eventId && await BillingCreditNote.findOne({ where: { sourceEvent: String(eventId).slice(0, 120) }, transaction: t })) return { done: true, full: p.status === 'refunded' }; // this very notification was already applied
     if (!p || p.status !== 'paid') return null;
-    if (Number.isInteger(amountPaise) && amountPaise !== p.totalPaise) return { partial: true };
-    await p.update({ status: 'refunded' }, { transaction: t });
     const invoice = await BillingInvoice.findOne({ where: { paymentId: p.id }, transaction: t });
-    if (invoice) await issueCreditNote(p, invoice, t);
+    const already = (await BillingCreditNote.findAll({ where: { paymentId: p.id }, attributes: ['totalPaise'], transaction: t })).reduce((n, r) => n + r.totalPaise, 0);
+    const amount = amountPaise == null ? p.totalPaise - already : amountPaise;
+    if (!Number.isInteger(amount) || amount <= 0 || already + amount > p.totalPaise) return { invalid: true };
+    if (invoice) await issueCreditNote(p, invoice, t, amount, eventId ? String(eventId).slice(0, 120) : null);
+    if (already + amount < p.totalPaise) return { partial: true };
+    await p.update({ status: 'refunded' }, { transaction: t });
     if (p.kind === 'plan') {
       const sub = await BillingSubscription.findByPk(p.organizationId, { transaction: t, lock: t.LOCK.UPDATE });
       if (sub && sub.lastPaymentId === p.id) await lapse(sub, t);
     }
-    return p;
+    return { payment: p };
   });
-  if (!changed) return false;
-  if (changed.partial) return { partial: true };
+  if (!result) return false;
+  if (result.done) return result.full ? true : { partial: true, done: true };
+  if (result.invalid) return { partial: true, invalid: true };
+  if (result.partial) return { partial: true };
+  const changed = result.payment;
   if (changed.kind === 'plan') await credits.syncPlanCredits(changed.organizationId);
   else await credits.revokeLot(changed.organizationId, `topup:payment:${changed.id}`, 'payment refunded');
   try { await require('./billingNotify.service').creditNote(changed.id); } catch (err) { console.error(JSON.stringify({ event: 'credit_note_email_failed', paymentId: changed.id, errorType: err && err.name })); }
