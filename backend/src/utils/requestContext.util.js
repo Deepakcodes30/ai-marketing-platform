@@ -38,10 +38,11 @@ const getActor = () => {
       userId: (req.user && Number.isInteger(req.user.id)) ? req.user.id : null,
       route: `${req.method} ${patternOf(req.baseUrl || '', req.params)}${(req.route && req.route.path) || ''}`.slice(0, 160),
       job: null,
+      actionKey: req.creditAction || null,
     };
   }
   const who = store.actingFor || {};
-  return { source: 'system', organizationId: who.organizationId == null ? null : who.organizationId, userId: who.userId == null ? null : who.userId, route: null, job: who.job || null };
+  return { source: 'system', organizationId: who.organizationId == null ? null : who.organizationId, userId: who.userId == null ? null : who.userId, route: null, job: who.job || null, actionKey: store.actionKey || null };
 };
 
 module.exports = { runWithRequestId, getRequestId, newId, runAs, getActor };

@@ -1,0 +1,62 @@
+const credits = require('../services/credit.service');
+const { OrganizationMember } = require('../models');
+const AppError = require('../errors/AppError');
+const { getActor } = require('../utils/requestContext.util');
+
+// Usage: router.post('/:organizationId/hooks/generate', requireFeature('hooks'), aiRateLimiter, validate(schema), creditGate('hook_generate'), controller.generate)
+// Put it LAST, right before the controller, so a request that is going to be refused anyway (not allowed, badly formed, rate limited) is never priced.
+//
+// Per business, by its billing mode:
+//   off      - nothing happens.
+//   shadow   - the action is tagged so its real provider cost can be compared with its price; nobody is charged and nothing is blocked.
+//   enforce  - the price is taken BEFORE the action runs (402 INSUFFICIENT_CREDITS if there is not enough), kept if the response is a success, and given back otherwise.
+//              The credits are settled exactly once, whatever happens to the response (an error, a thrown exception, a client that hung up).
+// `quantity(req)` prices an action that does a variable amount of work (a batch of N items costs N units).
+const creditGate = (actionKey, { quantity } = {}) => async (req, res, next) => {
+  try {
+    const organizationId = Number(req.params.organizationId);
+    if (!Number.isInteger(organizationId) || organizationId <= 0) return next();
+    const mode = await credits.getMode(organizationId);
+    if (mode === 'off') return next();
+    req.creditAction = actionKey;
+    if (mode !== 'enforce') return next();
+
+    const unit = await credits.priceOf(actionKey);
+    if (!unit) return next(); // an action with no price is free
+    // Only a member can be charged; anyone else falls through to the controller, which refuses them (404) without touching the balance.
+    const member = req.user && await OrganizationMember.findOne({ where: { organizationId, userId: req.user.id }, attributes: ['id'] });
+    if (!member) return next();
+
+    const units = quantity ? Math.max(1, Math.floor(Number(quantity(req)) || 1)) : 1;
+    const amount = unit * units;
+    const header = req.get('Idempotency-Key');
+    const { hold, reused } = await credits.reserve({
+      organizationId, actionKey, amount, userId: req.user.id, requestId: req.id || null,
+      route: getActor().route,
+      // a client that retries a request it never saw the answer to sends the same key and is not charged twice
+      idempotencyKey: header ? `req:${organizationId}:${actionKey}:${String(header).slice(0, 80)}` : null,
+    });
+    if (reused) {
+      if (hold.status === 'committed') return next(); // this exact request was already paid for
+      throw new AppError('This request is already being processed. Please wait a moment.', 409, 'OPERATION_IN_PROGRESS');
+    }
+
+    res.setHeader('X-Credits-Charged', String(amount));
+    let settled = false;
+    const end = res.end;
+    res.end = function settleThenEnd(...args) {
+      if (settled) return end.apply(this, args);
+      settled = true;
+      const ok = res.statusCode < 400;
+      (ok ? credits.commit(hold.id) : credits.release(hold.id, `not completed (HTTP ${res.statusCode})`))
+        .catch((err) => console.error(JSON.stringify({ event: 'credit_settle_failed', holdId: String(hold.id), errorType: err && err.name }))) // the sweeper gives the credits back
+        .finally(() => end.apply(this, args));
+      return this;
+    };
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+};
+
+module.exports = creditGate;

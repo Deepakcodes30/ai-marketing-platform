@@ -59,6 +59,7 @@ const marketingDashboardRoutes = require('./marketingDashboard.routes');
 const weeklyReportRoutes = require('./weeklyReport.routes');
 const marketingHealthScoreRoutes = require('./marketingHealthScore.routes');
 const usageRoutes = require('./usage.routes');
+const creditRoutes = require('./credit.routes');
 
 const router = express.Router();
 
@@ -121,6 +122,7 @@ router.use('/organizations', marketingDashboardRoutes);
 router.use('/organizations', weeklyReportRoutes);
 router.use('/organizations', marketingHealthScoreRoutes);
 router.use('/organizations', usageRoutes);
+router.use('/organizations', creditRoutes);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;

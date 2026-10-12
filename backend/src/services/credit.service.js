@@ -1,0 +1,303 @@
+// The credit ledger. Rules that keep it correct:
+//   * Every change to one business's credits happens inside a database transaction that first locks that business's billing_accounts row, so two requests for the same
+//     business are strictly one-after-the-other (and different businesses never wait for each other). That single lock is why balances cannot go negative or be double-spent.
+//   * Spending TAKES credits at reserve time (a "hold") and puts them back if the action fails (release) - so a slow action can never be paid for twice, and a failed one is free.
+//   * Credits sit in lots that expire (monthly plan credits do not roll over); spending uses the lot that expires soonest first.
+//   * Every movement is appended to credit_transactions; nothing is ever edited or deleted there.
+//   * Every grant and hold can carry an idempotency key, so a retried request or a re-run job can never create the credits (or the charge) twice.
+const { Op, literal } = require('sequelize');
+const { sequelize, BillingAccount, CreditLot, CreditHold, CreditTransaction, CreditAction, Organization, Plan } = require('../models');
+const AppError = require('../errors/AppError');
+const env = require('../config/env');
+
+const MODES = ['default', 'off', 'shadow', 'enforce'];
+const SOURCES = ['plan', 'topup', 'comp', 'adjustment'];
+const REFUND_LOT_DAYS = 7; // credits returned for a lot that has since expired live this long, so a failed action is never a silent loss
+const clock = { now: () => new Date() }; // tests move time through this
+
+const int = (n, name) => {
+  if (!Number.isInteger(n) || n <= 0) throw new AppError(`${name} must be a positive whole number.`, 422, 'VALIDATION_ERROR');
+  return n;
+};
+const monthKey = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+const nextMonthStart = (d) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
+const addDays = (d, n) => new Date(d.getTime() + n * 86400000);
+const notExpired = (now) => ({ [Op.or]: [{ expiresAt: null }, { expiresAt: { [Op.gt]: now } }] });
+// earliest expiry first, lots that never expire last
+const spendOrder = [[literal('expires_at IS NULL'), 'ASC'], ['expiresAt', 'ASC'], ['id', 'ASC']];
+
+// ---- mode ---------------------------------------------------------------------------------------------------------------------------------------------
+const resolveMode = (row) => (row && row.mode && row.mode !== 'default' ? row.mode : env.billing.defaultMode);
+const getMode = async (organizationId) => resolveMode(await BillingAccount.findByPk(organizationId, { attributes: ['organizationId', 'mode'] }));
+
+// ---- locking ------------------------------------------------------------------------------------------------------------------------------------------
+// The row is created OUTSIDE the transaction (a duplicate insert inside one can deadlock two racers that both then want the row lock).
+const withLock = async (organizationId, fn) => {
+  const orgId = int(Number(organizationId), 'organizationId');
+  await sequelize.query('INSERT IGNORE INTO billing_accounts (organization_id, mode, created_at, updated_at) VALUES (?, ?, NOW(), NOW())', { replacements: [orgId, 'default'] });
+  return sequelize.transaction(async (t) => {
+    const account = await BillingAccount.findByPk(orgId, { transaction: t, lock: t.LOCK.UPDATE });
+    return fn(t, account);
+  });
+};
+
+const log = (t, row) => CreditTransaction.create(row, { transaction: t });
+
+// ---- plan and grants ----------------------------------------------------------------------------------------------------------------------------------
+const compActive = (account, now) => !!account.compPlanId && (!account.compUntil || account.compUntil > now);
+
+const effectivePlan = async (organizationId, account, t, now = clock.now()) => {
+  if (compActive(account, now)) {
+    const plan = await Plan.findByPk(account.compPlanId, { transaction: t });
+    if (plan) return { plan, comp: true };
+  }
+  const org = await Organization.findByPk(organizationId, { attributes: ['id', 'planId', 'createdAt'], transaction: t });
+  if (!org) return { plan: null, comp: false, org: null };
+  const plan = org.planId ? await Plan.findByPk(org.planId, { transaction: t }) : null;
+  return { plan, comp: false, org };
+};
+
+// Writes the lot + its transaction row unless this idempotency key was already used. Returns { lot, created }.
+const addLot = async (t, { organizationId, source, amount, expiresAt = null, idempotencyKey, note = null, createdBy = null }) => {
+  const existing = await CreditLot.findOne({ where: { idempotencyKey }, transaction: t });
+  if (existing) {
+    if (existing.organizationId !== organizationId) throw new AppError('That grant key belongs to another business.', 409, 'IDEMPOTENCY_CONFLICT');
+    return { lot: existing, created: false };
+  }
+  const lot = await CreditLot.create({ organizationId, source, granted: amount, remaining: amount, expiresAt, idempotencyKey, note, createdBy }, { transaction: t });
+  await log(t, { organizationId, type: source === 'adjustment' ? 'adjust' : 'grant', amount, lotId: lot.id, note: note || `${source} grant`, createdBy });
+  return { lot, created: true };
+};
+
+// The plan's credits for the current period, once. Monthly plans get a lot per calendar month (UTC) that expires at the month's end - no rollover.
+// A one-time plan (the trial) gets one lot that expires when the trial does. Calling this any number of times, from any number of requests, grants once.
+const ensurePeriodGrant = async (organizationId, account, t, now = clock.now()) => {
+  const { plan, comp, org } = await effectivePlan(organizationId, account, t, now);
+  if (!plan || !(plan.monthlyCredits > 0)) return null;
+  const source = comp ? 'comp' : 'plan';
+  if (plan.billingPeriod === 'one_time') {
+    let expiresAt = null;
+    if (comp) expiresAt = account.compUntil || null;
+    else if (plan.trialDays && org) expiresAt = addDays(org.createdAt, plan.trialDays);
+    if (expiresAt && expiresAt <= now) return null; // the trial is already over
+    return addLot(t, { organizationId, source, amount: plan.monthlyCredits, expiresAt, idempotencyKey: `${source}:${organizationId}:once:${plan.id}`, note: `${plan.name} credits` });
+  }
+  const key = comp ? `comp:${organizationId}:${monthKey(now)}:${plan.id}` : `plan:${organizationId}:${monthKey(now)}`;
+  return addLot(t, { organizationId, source, amount: plan.monthlyCredits, expiresAt: nextMonthStart(now), idempotencyKey: key, note: `${plan.name} monthly credits` });
+};
+
+const expireLots = async (organizationId, t, now = clock.now()) => {
+  const lots = await CreditLot.findAll({ where: { organizationId, remaining: { [Op.gt]: 0 }, expiresAt: { [Op.lte]: now } }, transaction: t });
+  for (const lot of lots) {
+    await log(t, { organizationId, type: 'expire', amount: -lot.remaining, lotId: lot.id, note: 'unused credits expired' });
+    await lot.update({ remaining: 0 }, { transaction: t });
+  }
+  return lots.length;
+};
+
+// Brings one business's ledger up to date (expiry, then this period's grant). Always called with the lock held.
+const refresh = async (organizationId, account, t, now = clock.now()) => {
+  await expireLots(organizationId, t, now);
+  await ensurePeriodGrant(organizationId, account, t, now);
+};
+
+const spendable = (organizationId, t, now) => CreditLot.findAll({ where: { organizationId, remaining: { [Op.gt]: 0 }, ...notExpired(now) }, order: spendOrder, transaction: t });
+
+// Takes `amount` out of the lots, soonest-expiring first. Returns the allocations, or null if there is not enough (nothing is changed then).
+const take = async (t, organizationId, amount, tx) => {
+  const now = clock.now();
+  const lots = await spendable(organizationId, t, now);
+  const total = lots.reduce((n, l) => n + l.remaining, 0);
+  if (total < amount) return { allocations: null, available: total };
+  let left = amount;
+  const allocations = [];
+  for (const lot of lots) {
+    if (left <= 0) break;
+    const use = Math.min(lot.remaining, left);
+    await lot.update({ remaining: lot.remaining - use }, { transaction: t });
+    allocations.push({ lotId: lot.id, amount: use });
+    await log(t, { organizationId, lotId: lot.id, type: tx.type, amount: -use, holdId: tx.holdId || null, actionKey: tx.actionKey || null, note: tx.note || null, createdBy: tx.createdBy || null });
+    left -= use;
+  }
+  return { allocations, available: total };
+};
+
+// ---- reading ------------------------------------------------------------------------------------------------------------------------------------------
+const priceOf = async (actionKey) => {
+  const a = await CreditAction.findByPk(actionKey);
+  return a && a.isActive ? a.credits : null;
+};
+const prices = async () => (await CreditAction.findAll({ where: { isActive: true }, order: [['credits', 'DESC'], ['actionKey', 'ASC']] }))
+  .map((a) => ({ action: a.actionKey, label: a.label, credits: a.credits, provisional: !!a.provisional }));
+
+const balance = async (organizationId) => {
+  const mode = await getMode(organizationId);
+  if (mode === 'off') return { mode, enabled: false };
+  return withLock(organizationId, async (t, account) => {
+    const now = clock.now();
+    await refresh(organizationId, account, t, now);
+    const lots = await spendable(organizationId, t, now);
+    const held = await CreditHold.findAll({ where: { organizationId, status: 'held' }, attributes: ['amount'], transaction: t });
+    const { plan, comp } = await effectivePlan(organizationId, account, t, now);
+    return {
+      mode,
+      enabled: true,
+      balance: lots.reduce((n, l) => n + l.remaining, 0),
+      pending: held.reduce((n, h) => n + h.amount, 0),
+      plan: plan ? { name: plan.name, slug: plan.slug, monthlyCredits: plan.monthlyCredits, billingPeriod: plan.billingPeriod, limits: plan.limits || null } : null,
+      comp: comp ? { until: account.compUntil, note: account.compNote } : null,
+      nextReset: plan && plan.billingPeriod === 'monthly' ? nextMonthStart(now) : null,
+      lots: lots.map((l) => ({ source: l.source, remaining: l.remaining, granted: l.granted, expiresAt: l.expiresAt })),
+    };
+  });
+};
+
+const history = async (organizationId, { limit = 50, beforeId = null } = {}) => {
+  const where = { organizationId };
+  if (beforeId) where.id = { [Op.lt]: beforeId };
+  const rows = await CreditTransaction.findAll({ where, order: [['id', 'DESC']], limit: Math.min(Math.max(Number(limit) || 50, 1), 200) });
+  return rows.map((r) => ({ id: r.id, type: r.type, amount: r.amount, action: r.actionKey, note: r.note, createdAt: r.createdAt }));
+};
+
+// ---- spending -----------------------------------------------------------------------------------------------------------------------------------------
+// Takes the credits for one action. Throws 402 INSUFFICIENT_CREDITS (nothing is taken). With an idempotency key, asking again returns the SAME hold instead of taking twice.
+const reserve = async ({ organizationId, actionKey, amount, userId = null, requestId = null, route = null, idempotencyKey = null }) => {
+  int(amount, 'amount');
+  if (idempotencyKey && String(idempotencyKey).length > 160) throw new AppError('Idempotency key is too long.', 422, 'VALIDATION_ERROR');
+  return withLock(organizationId, async (t, account) => {
+    if (idempotencyKey) {
+      const prior = await CreditHold.findOne({ where: { idempotencyKey }, transaction: t });
+      if (prior) {
+        if (prior.organizationId !== Number(organizationId)) throw new AppError('That key belongs to another business.', 409, 'IDEMPOTENCY_CONFLICT');
+        return { hold: prior, reused: true };
+      }
+    }
+    await refresh(Number(organizationId), account, t);
+    const hold = await CreditHold.create({ organizationId: Number(organizationId), userId, actionKey, amount, status: 'held', allocations: [], idempotencyKey, requestId, route }, { transaction: t });
+    const { allocations, available } = await take(t, Number(organizationId), amount, { type: 'spend', holdId: hold.id, actionKey });
+    if (!allocations) {
+      // roll the whole transaction back: the hold row must not exist if the credits were not there
+      throw new AppError('You do not have enough credits for this.', 402, 'INSUFFICIENT_CREDITS', { required: amount, available, action: actionKey });
+    }
+    await hold.update({ allocations }, { transaction: t });
+    return { hold, reused: false };
+  });
+};
+
+const orgOfHold = async (holdId) => {
+  const peek = await CreditHold.findByPk(holdId, { attributes: ['id', 'organizationId'] });
+  return peek ? peek.organizationId : null;
+};
+
+// The action succeeded: the credits stay spent. Safe to call again.
+const commit = async (holdId) => {
+  const orgId = await orgOfHold(holdId);
+  if (!orgId) return false;
+  return withLock(orgId, async (t) => {
+    const hold = await CreditHold.findByPk(holdId, { transaction: t });
+    if (hold.status === 'committed') return true;
+    if (hold.status !== 'held') return false;
+    await hold.update({ status: 'committed', settledAt: clock.now() }, { transaction: t });
+    return true;
+  });
+};
+
+// Puts a hold's credits back. `held` -> released (the action failed), `committed` -> refunded (support decided to refund). Safe to call again.
+const giveBack = async (holdId, { reason, final, from }) => {
+  const orgId = await orgOfHold(holdId);
+  if (!orgId) return false;
+  return withLock(orgId, async (t) => {
+    const hold = await CreditHold.findByPk(holdId, { transaction: t });
+    if (!from.includes(hold.status)) return false;
+    const now = clock.now();
+    for (const a of hold.allocations || []) {
+      const lot = await CreditLot.findByPk(a.lotId, { transaction: t });
+      const live = lot && (!lot.expiresAt || lot.expiresAt > now);
+      if (live) {
+        await lot.update({ remaining: Math.min(lot.granted, lot.remaining + a.amount) }, { transaction: t });
+        await log(t, { organizationId: orgId, type: 'refund', amount: a.amount, lotId: lot.id, holdId: hold.id, actionKey: hold.actionKey, note: reason });
+      } else {
+        await addLot(t, { organizationId: orgId, source: 'adjustment', amount: a.amount, expiresAt: addDays(now, REFUND_LOT_DAYS), idempotencyKey: `refund:${hold.id}:${a.lotId}`, note: `${reason} (original credits had expired; hold ${hold.id})` });
+      }
+    }
+    await hold.update({ status: final, settledAt: now, idempotencyKey: null }, { transaction: t }); // freeing the key lets the user retry the same action
+    return true;
+  });
+};
+const release = (holdId, reason = 'action failed') => giveBack(holdId, { reason, final: 'released', from: ['held'] });
+const refund = (holdId, reason = 'refunded') => giveBack(holdId, { reason, final: 'refunded', from: ['held', 'committed'] });
+
+// ---- grants and admin ---------------------------------------------------------------------------------------------------------------------------------
+const grant = async ({ organizationId, source, amount, expiresAt = null, idempotencyKey, note = null, createdBy = null }) => {
+  if (!SOURCES.includes(source) || source === 'plan') throw new AppError('source must be topup, comp or adjustment.', 422, 'VALIDATION_ERROR');
+  int(amount, 'amount');
+  if (!idempotencyKey) throw new AppError('A grant needs an idempotency key.', 422, 'VALIDATION_ERROR');
+  if (expiresAt && Number.isNaN(new Date(expiresAt).getTime())) throw new AppError('expiresAt is not a date.', 422, 'VALIDATION_ERROR');
+  const org = await Organization.findByPk(organizationId, { attributes: ['id'] });
+  if (!org) throw new AppError('Business not found.', 404, 'NOT_FOUND');
+  return withLock(organizationId, (t) => addLot(t, { organizationId: Number(organizationId), source, amount, expiresAt: expiresAt ? new Date(expiresAt) : null, idempotencyKey, note, createdBy }));
+};
+
+// Takes credits back by hand (a mistaken grant). Uses the same soonest-expiring-first rule; fails if the balance is lower than asked.
+const debit = async ({ organizationId, amount, note, idempotencyKey, createdBy = null }) => {
+  int(amount, 'amount');
+  return withLock(organizationId, async (t, account) => {
+    if (idempotencyKey) {
+      const done = await CreditTransaction.findOne({ where: { organizationId: Number(organizationId), note: `debit:${idempotencyKey}` }, transaction: t });
+      if (done) return { debited: false };
+    }
+    await refresh(Number(organizationId), account, t);
+    const { allocations, available } = await take(t, Number(organizationId), amount, { type: 'adjust', note: idempotencyKey ? `debit:${idempotencyKey}` : note, createdBy });
+    if (!allocations) throw new AppError('The balance is lower than that.', 409, 'INSUFFICIENT_CREDITS', { required: amount, available });
+    return { debited: true };
+  });
+};
+
+const setMode = async (organizationId, mode) => {
+  if (!MODES.includes(mode)) throw new AppError(`mode must be one of ${MODES.join(', ')}.`, 422, 'VALIDATION_ERROR');
+  return withLock(organizationId, async (t, account) => { await account.update({ mode }, { transaction: t }); return mode; });
+};
+
+// A free plan with no payment (testing, partners). Grants the plan's credits straight away.
+const setComp = async (organizationId, { planSlug, until = null, note = null }) => {
+  const plan = await Plan.findOne({ where: { slug: planSlug } });
+  if (!plan) throw new AppError(`No plan with slug "${planSlug}".`, 404, 'NOT_FOUND');
+  if (until && (Number.isNaN(new Date(until).getTime()) || new Date(until) <= clock.now())) throw new AppError('"until" must be a date in the future.', 422, 'VALIDATION_ERROR');
+  const org = await Organization.findByPk(organizationId, { attributes: ['id'] });
+  if (!org) throw new AppError('Business not found.', 404, 'NOT_FOUND');
+  return withLock(organizationId, async (t, account) => {
+    await account.update({ compPlanId: plan.id, compUntil: until ? new Date(until) : null, compNote: note }, { transaction: t });
+    await ensurePeriodGrant(Number(organizationId), account, t);
+    return { plan: plan.slug, until: account.compUntil };
+  });
+};
+const revokeComp = async (organizationId) => withLock(organizationId, async (t, account) => { await account.update({ compPlanId: null, compUntil: null, compNote: null }, { transaction: t }); return true; });
+
+const setPrice = async (actionKey, credits) => {
+  int(credits, 'credits');
+  const a = await CreditAction.findByPk(actionKey);
+  if (!a) throw new AppError(`No action "${actionKey}".`, 404, 'NOT_FOUND');
+  await a.update({ credits, provisional: false });
+  return a;
+};
+
+// ---- housekeeping (run by the daily sweeper) ----------------------------------------------------------------------------------------------------------
+// A hold left "held" long after its request must have ended means the process died before settling. The action's outcome is unknown, so the credits are given back.
+const sweepStaleHolds = async () => {
+  const cutoff = new Date(clock.now().getTime() - env.billing.staleHoldMinutes * 60000);
+  const stale = await CreditHold.findAll({ where: { status: 'held', createdAt: { [Op.lt]: cutoff } }, attributes: ['id'], limit: 500 });
+  let released = 0;
+  for (const h of stale) if (await release(h.id, 'released: request never finished')) released += 1;
+  return released;
+};
+const sweepExpired = async () => {
+  const rows = await CreditLot.findAll({ where: { remaining: { [Op.gt]: 0 }, expiresAt: { [Op.lte]: clock.now() } }, attributes: ['organizationId'], group: ['organization_id'], limit: 1000 });
+  let lots = 0;
+  for (const r of rows) lots += await withLock(r.organizationId, (t) => expireLots(r.organizationId, t));
+  return lots;
+};
+
+module.exports = {
+  clock, MODES, getMode, resolveMode, priceOf, prices, balance, history,
+  reserve, commit, release, refund, grant, debit, setMode, setComp, revokeComp, setPrice, ensurePeriodGrant, sweepStaleHolds, sweepExpired,
+};

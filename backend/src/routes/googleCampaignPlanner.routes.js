@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/googleCampaignPlanner.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
@@ -17,7 +18,7 @@ router.post(
   requireFeature('google_campaign_planner'),
   aiRateLimiter,
   validate(generatePlanSchema),
-  controller.generate
+  creditGate('campaign_plan'), controller.generate
 );
 router.delete('/:organizationId/google-campaign-plans/:planId', requireFeature('google_campaign_planner'), controller.remove);
 

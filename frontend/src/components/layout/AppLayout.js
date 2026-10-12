@@ -10,6 +10,8 @@ import { PRIMARY_SECTION_KEYS, FOOTER_SECTION_KEYS, sectionsByKeys, sectionForPa
 import WorkspaceSwitcher from './WorkspaceSwitcher';
 import SectionNav from './SectionNav';
 import CreateMenu from './CreateMenu';
+import CreditsMeter from './CreditsMeter';
+import CreditsNotice from './CreditsNotice';
 import AttentionBell from './AttentionBell';
 import { showQuickCreate } from '../../utils/quickCreate';
 
@@ -101,6 +103,7 @@ export default function AppLayout({ children, user }) {
 
   const account = (
     <div className="shrink-0 border-t border-gray-100 p-3">
+      <CreditsMeter className="mb-3" />
       <p className="truncate px-3 text-xs text-gray-400">{user?.email}</p>
       <button
         type="button"
@@ -149,6 +152,7 @@ export default function AppLayout({ children, user }) {
 
         <main className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-5xl px-4 py-6 md:px-6 md:py-10">
+            <CreditsNotice />
             <SectionNav />
             {children}
           </div>

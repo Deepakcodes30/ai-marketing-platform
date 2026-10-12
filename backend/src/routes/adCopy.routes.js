@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/adCopy.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
@@ -22,14 +23,14 @@ router.post('/:organizationId/ad-copies', requireFeature('ad_copy'), validate(cr
 router.post('/:organizationId/ad-copies/generate', requireFeature('ad_copy'),
   aiRateLimiter,
   validate(generateAdCopySchema),
-  controller.generate
+  creditGate('ad_copy_generate'), controller.generate
 );
 router.post(
   '/:organizationId/ad-copies/generate-variant-set',
   requireFeature('ad_copy'),
   aiRateLimiter,
   validate(generateVariantSetSchema),
-  controller.generateVariants
+  creditGate('ad_copy_variants'), controller.generateVariants
 );
 router.post('/:organizationId/ad-copies/bulk-create', requireFeature('ad_copy'), validate(bulkCreateAdCopySchema), controller.bulkCreate);
 

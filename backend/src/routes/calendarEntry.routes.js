@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/calendarEntry.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
@@ -45,7 +46,7 @@ router.post(
 router.post('/:organizationId/calendar-entries/generate', requireFeature('content_calendar'),
   aiRateLimiter,
   validate(generateCalendarSchema),
-  controller.generate
+  creditGate('calendar_generate'), controller.generate
 );
 router.post('/:organizationId/calendar-entries/bulk-create', requireFeature('content_calendar'),
   validate(bulkCreateEntriesSchema),
@@ -60,6 +61,6 @@ router.post('/:organizationId/calendar-entries/:entryId/duplicate', requireFeatu
   validate(duplicateEntrySchema),
   controller.duplicate
 );
-router.post('/:organizationId/calendar-entries/:entryId/regenerate', requireFeature('content_calendar'), aiRateLimiter, controller.regenerate);
+router.post('/:organizationId/calendar-entries/:entryId/regenerate', requireFeature('content_calendar'), aiRateLimiter, creditGate('calendar_regenerate'), controller.regenerate);
 
 module.exports = router;

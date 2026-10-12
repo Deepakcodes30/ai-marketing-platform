@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/creativeIntelligence.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
 
@@ -13,13 +14,13 @@ router.post(
   '/:organizationId/creative-intelligence/analyze-all',
   requireFeature('creative_intelligence'),
   aiRateLimiter,
-  controller.analyzeAll
+  creditGate('creative_analyze_all'), controller.analyzeAll
 );
 router.post(
   '/:organizationId/creative-intelligence/ads/:adId/analyze',
   requireFeature('creative_intelligence'),
   aiRateLimiter,
-  controller.analyzeOne
+  creditGate('creative_analyze_one'), controller.analyzeOne
 );
 
 module.exports = router;

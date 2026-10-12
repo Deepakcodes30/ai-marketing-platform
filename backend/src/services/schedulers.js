@@ -6,6 +6,7 @@ const { startMetaAdsScheduler } = require('./metaAds.scheduler');
 const { startWeeklyReportScheduler } = require('./weeklyReport.scheduler');
 const { startGoogleAdsScheduler } = require('./googleAds.scheduler');
 const { startLearningScheduler } = require('./learning.scheduler');
+const { startCreditScheduler } = require('./credit.scheduler');
 
 const startAllSchedulers = () => {
   startAutoPublishScheduler();
@@ -15,6 +16,7 @@ const startAllSchedulers = () => {
   startWeeklyReportScheduler();
   startGoogleAdsScheduler();
   startLearningScheduler();
+  startCreditScheduler();
 };
 
 module.exports = { startAllSchedulers };

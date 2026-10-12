@@ -1,6 +1,7 @@
 const express = require('express');
 const productController = require('../controllers/product.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { uploadSingle } = require('../middlewares/upload.middleware');
@@ -24,7 +25,7 @@ router.post('/:organizationId/products', requireFeature('product_catalog'), vali
 router.post('/:organizationId/products/import-from-website', requireFeature('product_catalog'),
   aiRateLimiter,
   validate(importProductsSchema),
-  productController.previewImport
+  creditGate('product_import'), productController.previewImport
 );
 router.post('/:organizationId/products/bulk-create', requireFeature('product_catalog'),
   validate(bulkCreateProductsSchema),

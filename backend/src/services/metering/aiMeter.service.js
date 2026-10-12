@@ -22,6 +22,7 @@ const record = (call) => {
       source: actor.source,
       job: actor.job,
       route: actor.route,
+      actionKey: actor.actionKey ? String(actor.actionKey).slice(0, 60) : null,
       requestId: String(getRequestId()).slice(0, 80),
       kind: String(call.kind || 'text').slice(0, 8),
       operation: call.operation ? String(call.operation).slice(0, 80) : null,
@@ -49,7 +50,37 @@ const record = (call) => {
   return work;
 };
 
+// A ceiling on what the system's OWN upkeep (learning refreshes, syncs, safety checks - work no customer asked for, so no credits are charged) may spend per business per day.
+// It protects the margin from a runaway job. It counts in this process (seeded from today's recorded calls the first time a business is seen), so with several workers the
+// real ceiling can be a little higher - it is a safety stop, not an accounting figure. Customer actions are never limited here; they are paid for with credits.
+const dayCounts = new Map();
+const utcDay = () => new Date().toISOString().slice(0, 10);
+const assertSystemBudget = async () => {
+  const cap = env.billing && env.billing.systemAiDailyCap;
+  if (!cap) return;
+  const actor = getActor();
+  if (actor.source !== 'system' || actor.organizationId == null) return;
+  const key = `${actor.organizationId}:${utcDay()}`;
+  let n = dayCounts.get(key);
+  if (n === undefined) {
+    if (dayCounts.size > 5000) dayCounts.clear();
+    n = 0;
+    try {
+      const { AiUsageEvent } = require('../../models');
+      const { Op } = require('sequelize');
+      const start = new Date(`${utcDay()}T00:00:00.000Z`);
+      n = await AiUsageEvent.count({ where: { organizationId: actor.organizationId, source: 'system', createdAt: { [Op.gte]: start } } });
+    } catch (err) { n = 0; }
+  }
+  if (n >= cap) {
+    const AppError = require('../../errors/AppError');
+    throw new AppError('Automatic AI work for this business has reached its daily limit; it will resume tomorrow.', 429, 'SYSTEM_AI_CAP');
+  }
+  dayCounts.set(key, n + 1);
+};
+const resetSystemBudget = () => dayCounts.clear();
+
 // Resolves when every recording started so far has finished (for tests and for a clean shutdown).
 const flush = () => Promise.all([...pending]);
 
-module.exports = { record, flush };
+module.exports = { record, flush, assertSystemBudget, resetSystemBudget };

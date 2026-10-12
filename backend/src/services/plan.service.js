@@ -70,6 +70,11 @@ const removeFeatureFromPlan = async (planId, featureKey) => {
 // owner-level action, not something any editor should be able to do.
 const setOrganizationPlan = async (organizationId, userId, planId) => {
   await assertMembership(organizationId, userId, ['owner']);
+  // Once credits are measured or enforced for a business, its plan decides what it gets for what it pays, so an owner cannot pick a bigger one for free.
+  // (Plans are then changed by billing, or by an admin: scripts/billing-admin.js comp.)
+  if ((await require('./credit.service').getMode(organizationId)) !== 'off') {
+    throw new AppError('Your plan is managed through billing. Contact support to change it.', 403, 'PLAN_MANAGED_BY_BILLING');
+  }
   if (planId !== null) {
     const plan = await Plan.findByPk(planId);
     if (!plan) throw new AppError('Plan not found.', 404, 'NOT_FOUND');

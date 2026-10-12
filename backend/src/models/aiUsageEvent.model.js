@@ -19,6 +19,7 @@ module.exports = (sequelize, DataTypes) => sequelize.define(
     images: { type: DataTypes.INTEGER, allowNull: true },
     videos: { type: DataTypes.INTEGER, allowNull: true },
     characters: { type: DataTypes.INTEGER, allowNull: true },
+    actionKey: { type: DataTypes.STRING(60), allowNull: true, field: 'action_key' },
     durationMs: { type: DataTypes.INTEGER, allowNull: true, field: 'duration_ms' },
   },
   { tableName: 'ai_usage_events', underscored: true, timestamps: true, updatedAt: false }

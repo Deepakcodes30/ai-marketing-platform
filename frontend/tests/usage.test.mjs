@@ -80,7 +80,7 @@ describe('the watch list matches the product', () => {
 
 describe('wiring', () => {
   test('the middleware and tracker are mounted once, fail safe, and stop at sign-out', () => {
-    assert.match(read('store/api/usageApi.js'), /keepalive: true/); assert.match(read('store/usageMiddleware.js'), /baseApi\.reducerPath/); assert.match(read('store/store.js'), /concat\(workspaceCacheGuard, baseApi\.middleware, usageMiddleware\)/); assert.match(read('pages/_app.js'), /<UsageTracker \/>/);
+    assert.match(read('store/api/usageApi.js'), /keepalive: true/); assert.match(read('store/usageMiddleware.js'), /baseApi\.reducerPath/); assert.match(read('store/store.js'), /concat\(workspaceCacheGuard, baseApi\.middleware, usageMiddleware, creditsMiddleware\)/); assert.match(read('pages/_app.js'), /<UsageTracker \/>/);
     const m = read('store/usageMiddleware.js'); assert.match(m, /catch \(err\)/); assert.match(m, /'auth\/logout'/); assert.ok(!/await|\.then\(/.test(m.replace(/send:.*unwrap\(\),?/, '')), 'never waits for the network inside the dispatch');
     const t = read('components/common/UsageTracker.js'); assert.match(t, /router\.pathname/); assert.ok(!/asPath|location\.search|router\.query/.test(t), 'never reads the query');
   });

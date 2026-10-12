@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/campaignBuilder.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
@@ -20,7 +21,7 @@ router.post(
   requireFeature('ai_campaign_builder'),
   aiRateLimiter,
   validate(generateDraftSchema),
-  controller.generate
+  creditGate('campaign_draft'), controller.generate
 );
 router.patch(
   '/:organizationId/campaign-drafts/ad-sets/:adSetId',

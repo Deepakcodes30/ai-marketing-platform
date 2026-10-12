@@ -1,6 +1,7 @@
 const express = require('express');
 const businessBrainController = require('../controllers/businessBrain.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
@@ -17,12 +18,12 @@ router.get('/:organizationId/business-brain/versions/:version', requireFeature('
 router.get('/:organizationId/business-brain/answers', requireFeature('business_brain'), businessBrainController.getAnswers);
 router.post('/:organizationId/business-brain/answers/:questionKey/generate', requireFeature('business_brain'),
   aiRateLimiter,
-  businessBrainController.generateStandardAnswer
+  creditGate('brain_answer'), businessBrainController.generateStandardAnswer
 );
 router.post('/:organizationId/business-brain/ask', requireFeature('business_brain'),
   aiRateLimiter,
   validate(askQuestionSchema),
-  businessBrainController.ask
+  creditGate('brain_ask'), businessBrainController.ask
 );
 
 module.exports = router;

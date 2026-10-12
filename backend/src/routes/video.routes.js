@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/video.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { uploadAudio } = require('../middlewares/audioUpload.middleware');
@@ -17,7 +18,7 @@ router.post('/:organizationId/videos/generate', requireFeature('video_generator'
   aiRateLimiter,
   uploadAudio('music'),
   validate(generateVideoSchema),
-  controller.generate
+  creditGate('video_generate'), controller.generate
 );
 router.delete('/:organizationId/videos/:videoId', requireFeature('video_generator'), controller.remove);
 

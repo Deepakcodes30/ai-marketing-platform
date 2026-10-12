@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/customerLanguage.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
@@ -18,7 +19,7 @@ router.post('/:organizationId/customer-language/entries/bulk', requireFeature('c
 );
 router.delete('/:organizationId/customer-language/entries/:entryId', requireFeature('customer_language_intelligence'), controller.deleteEntry);
 
-router.post('/:organizationId/customer-language/analyze', requireFeature('customer_language_intelligence'), aiRateLimiter, controller.analyze);
+router.post('/:organizationId/customer-language/analyze', requireFeature('customer_language_intelligence'), aiRateLimiter, creditGate('customer_language'), controller.analyze);
 router.get('/:organizationId/customer-language/reports', requireFeature('customer_language_intelligence'), controller.listReports);
 
 module.exports = router;

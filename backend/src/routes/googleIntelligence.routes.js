@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/googleIntelligence.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
@@ -16,7 +17,7 @@ router.get('/:organizationId/google-intelligence/overview', feature, validate(ac
 router.get('/:organizationId/google-intelligence/search-terms', feature, validate(termsQuerySchema, 'query'), controller.searchTerms);
 router.get('/:organizationId/google-intelligence/creatives', feature, validate(accountQuerySchema, 'query'), controller.creatives);
 router.post('/:organizationId/google-intelligence/sync', feature, validate(accountBodySchema), controller.sync);
-router.post('/:organizationId/google-intelligence/proposals/generate', feature, aiRateLimiter, validate(accountBodySchema), controller.generate);
+router.post('/:organizationId/google-intelligence/proposals/generate', feature, aiRateLimiter, validate(accountBodySchema), creditGate('google_proposals'), controller.generate);
 router.get('/:organizationId/google-intelligence/proposals', feature, validate(proposalsQuerySchema, 'query'), controller.list);
 router.post('/:organizationId/google-intelligence/proposals/:proposalId/apply', feature, controller.apply);
 router.post('/:organizationId/google-intelligence/proposals/:proposalId/dismiss', feature, controller.dismiss);

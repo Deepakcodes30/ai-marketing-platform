@@ -34,6 +34,11 @@ const num = (n) => String(n).padStart(9);
   console.log('\nBy user action (this is what credit prices are set from)');
   console.log(`  ${'action'.padEnd(66)}${'times'.padStart(7)}${'calls/req (median/max)'.padStart(24)}${'median'.padStart(11)}${'p90'.padStart(11)}${'max'.padStart(11)}`);
   for (const r of report.byAction.slice(0, 40)) console.log(`  ${r.route.slice(0, 64).padEnd(66)}${String(r.requests).padStart(7)}${`${r.callsPerRequestMedian}/${r.callsPerRequestMax}`.padStart(24)}${money(r.costPerRequestMedianUsd).padStart(11)}${money(r.costPerRequestP90Usd).padStart(11)}${money(r.costPerRequestMaxUsd).padStart(11)}`);
+  if (report.byCreditAction.length) {
+    console.log('\nCredits against real cost (what one credit of each action really costs us - raise a price if this is too high)');
+    console.log(`  ${'action'.padEnd(28)}${'credits'.padStart(8)}${'times'.padStart(7)}${'cost median'.padStart(13)}${'cost p90'.padStart(11)}${'per credit (median)'.padStart(21)}${'per credit (p90)'.padStart(18)}`);
+    for (const r of report.byCreditAction) console.log(`  ${r.action.padEnd(28)}${String(r.credits ?? '?').padStart(8)}${String(r.requests).padStart(7)}${money(r.costPerRequestMedianUsd).padStart(13)}${money(r.costPerRequestP90Usd).padStart(11)}${money(r.costPerCreditMedianUsd).padStart(21)}${money(r.costPerCreditP90Usd).padStart(18)}`);
+  }
   printTable('Background jobs (work the system does without anyone clicking)', report.byJob, (r) => r.job);
   console.log('\nBy business (top 15)');
   for (const o of report.byOrganization.slice(0, 15)) console.log(`  business ${String(o.organizationId).padEnd(8)} calls ${String(o.calls).padStart(7)}  cost ${money(o.costUsd)}  ${Math.round(o.systemShareOfCalls * 100)}% of its calls were background work`);

@@ -169,6 +169,15 @@ module.exports = {
     rateCardPath: process.env.AI_RATE_CARD_PATH || null,
   },
 
+  // Credits. BILLING_DEFAULT_MODE is what a business with no billing settings gets: off (nothing happens), shadow (priced and measured, never charged) or enforce (credits are spent
+  // and an empty balance blocks the action). It can be overridden per business with scripts/billing-admin.js. Launch safely: off -> shadow -> enforce, one business at a time.
+  billing: {
+    defaultMode: ['off', 'shadow', 'enforce'].includes(process.env.BILLING_DEFAULT_MODE) ? process.env.BILLING_DEFAULT_MODE : 'off',
+    staleHoldMinutes: Number(process.env.BILLING_STALE_HOLD_MINUTES) > 0 ? Number(process.env.BILLING_STALE_HOLD_MINUTES) : 30,
+    // The most paid provider calls the system's own upkeep (not a customer's action) may make for one business per day. 0 = no cap.
+    systemAiDailyCap: Number(process.env.SYSTEM_AI_DAILY_CAP) > 0 ? Math.floor(Number(process.env.SYSTEM_AI_DAILY_CAP)) : 0,
+  },
+
   image: {
     provider: process.env.IMAGE_PROVIDER || 'gemini',
     // Native Gemini image-output model (via generateContent), not the

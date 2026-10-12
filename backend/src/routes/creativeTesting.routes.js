@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/creativeTesting.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
@@ -15,7 +16,7 @@ router.post(
   requireFeature('ai_creative_testing'),
   aiRateLimiter,
   validate(generateMatrixSchema),
-  controller.generateMatrix
+  creditGate('creative_test_matrix'), controller.generateMatrix
 );
 router.post(
   '/:organizationId/creative-testing/add-selected',

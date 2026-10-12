@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/caption.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
@@ -21,7 +22,7 @@ router.post('/:organizationId/captions', requireFeature('captions'), validate(cr
 router.post('/:organizationId/captions/generate', requireFeature('captions'),
   aiRateLimiter,
   validate(generateCaptionsSchema),
-  controller.generate
+  creditGate('caption_generate'), controller.generate
 );
 router.post('/:organizationId/captions/bulk-create', requireFeature('captions'), validate(bulkCreateCaptionsSchema), controller.bulkCreate);
 

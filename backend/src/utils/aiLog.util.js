@@ -118,6 +118,7 @@ const guardProviderCall = async (meta, fn) => {
       require('../services/metering/aiMeter.service').record({ kind: meta.kind || 'text', provider: meta.provider, model: meta.model, operation, status, durationMs: Date.now() - startedAt, usage });
     } catch (err) { /* measurement must never affect the call */ }
   };
+  await require('../services/metering/aiMeter.service').assertSystemBudget(); // upkeep only; throws before any paid call is made
   try {
     const result = await fn(report);
     meter('ok');

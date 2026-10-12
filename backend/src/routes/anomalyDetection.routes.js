@@ -2,6 +2,7 @@ const express = require('express');
 const controller = require('../controllers/anomalyDetection.controller');
 const recommendationController = require('../controllers/anomalyRecommendation.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
 
@@ -17,13 +18,13 @@ router.post(
   '/:organizationId/anomalies/generate-recommendations',
   requireFeature('ai_recommendations'),
   aiRateLimiter,
-  recommendationController.generateMissing
+  creditGate('anomaly_recommend_all'), recommendationController.generateMissing
 );
 router.post(
   '/:organizationId/anomalies/:anomalyId/recommend',
   requireFeature('ai_recommendations'),
   aiRateLimiter,
-  recommendationController.generateOne
+  creditGate('anomaly_recommend_one'), recommendationController.generateOne
 );
 
 module.exports = router;

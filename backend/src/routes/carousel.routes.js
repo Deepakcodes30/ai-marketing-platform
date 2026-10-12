@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/carousel.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
@@ -14,7 +15,7 @@ router.get('/:organizationId/carousels', requireFeature('carousel_generator'), c
 router.post('/:organizationId/carousels/generate', requireFeature('carousel_generator'),
   aiRateLimiter,
   validate(generateCarouselSchema),
-  controller.generate
+  creditGate('carousel_generate'), controller.generate
 );
 router.delete('/:organizationId/carousels/:carouselId', requireFeature('carousel_generator'), controller.remove);
 

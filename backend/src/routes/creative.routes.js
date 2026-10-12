@@ -1,6 +1,7 @@
 const express = require('express');
 const controller = require('../controllers/creative.controller');
 const authenticate = require('../middlewares/authenticate.middleware');
+const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { uploadMultiple } = require('../middlewares/upload.middleware');
@@ -16,14 +17,14 @@ router.post('/:organizationId/creatives/generate', requireFeature('creative_stud
   aiRateLimiter,
   uploadMultiple('referenceImages', 3),
   validate(generateCreativeSchema),
-  controller.generate
+  creditGate('creative_generate'), controller.generate
 );
 
-router.post('/:organizationId/creatives/:creativeId/regenerate', requireFeature('creative_studio'), aiRateLimiter, controller.regenerate);
+router.post('/:organizationId/creatives/:creativeId/regenerate', requireFeature('creative_studio'), aiRateLimiter, creditGate('creative_regenerate'), controller.regenerate);
 router.post('/:organizationId/creatives/:creativeId/revise', requireFeature('creative_studio'),
   aiRateLimiter,
   validate(reviseCreativeSchema),
-  controller.revise
+  creditGate('creative_revise'), controller.revise
 );
 router.patch('/:organizationId/creatives/:creativeId/reviewed', requireFeature('creative_studio'), controller.markReviewed);
 router.get('/:organizationId/creatives/:creativeId/download', requireFeature('creative_studio'), controller.download);

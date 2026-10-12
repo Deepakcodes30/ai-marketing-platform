@@ -1,7 +1,7 @@
 // Turns the recorded provider calls into the numbers credit prices are set from: what each kind of call and each user action really uses (and costs, once prices are in
 // config/aiRateCard.json). Read-only. Money is micro-dollars internally and dollars in the output; a cost is null when a price needed for it is missing - never guessed.
 const { Op } = require('sequelize');
-const { AiUsageEvent } = require('../../models');
+const { AiUsageEvent, CreditAction } = require('../../models');
 const rateCard = require('./rateCard');
 
 const UNITS = ['inputTokens', 'outputTokens', 'cachedTokens', 'images', 'videos', 'characters'];
@@ -41,16 +41,16 @@ const buildReport = async ({ since, until, organizationId } = {}) => {
   const rows = (await AiUsageEvent.findAll({
     where,
     attributes: [
-      'requestId', 'organizationId', 'source', 'job', 'route', 'kind', 'operation', 'provider', 'model',
+      'requestId', 'organizationId', 'source', 'job', 'route', 'actionKey', 'kind', 'operation', 'provider', 'model',
       [AiUsageEvent.sequelize.fn('COUNT', AiUsageEvent.sequelize.col('id')), 'calls'],
       [AiUsageEvent.sequelize.literal("SUM(status = 'error')"), 'errorCalls'],
       ...['input_tokens', 'output_tokens', 'cached_tokens', 'images', 'videos', 'characters'].map((c) => [AiUsageEvent.sequelize.fn('COALESCE', AiUsageEvent.sequelize.fn('SUM', AiUsageEvent.sequelize.col(c)), 0), c]),
     ],
-    group: ['requestId', 'organizationId', 'source', 'job', 'route', 'kind', 'operation', 'provider', 'model'],
+    group: ['requestId', 'organizationId', 'source', 'job', 'route', 'actionKey', 'kind', 'operation', 'provider', 'model'],
     raw: true,
   })).map((r, key) => {
     const row = {
-      key, requestId: r.requestId, organizationId: r.organizationId, source: r.source, job: r.job, route: r.route, kind: r.kind, operation: r.operation, provider: r.provider, model: r.model,
+      key, requestId: r.requestId, organizationId: r.organizationId, source: r.source, job: r.job, route: r.route, actionKey: r.actionKey || null, kind: r.kind, operation: r.operation, provider: r.provider, model: r.model,
       calls: Number(r.calls), errorCalls: Number(r.errorCalls),
       inputTokens: Number(r.input_tokens), outputTokens: Number(r.output_tokens), cachedTokens: Number(r.cached_tokens), images: Number(r.images), videos: Number(r.videos), characters: Number(r.characters),
     };
@@ -72,7 +72,7 @@ const buildReport = async ({ since, until, organizationId } = {}) => {
   for (const r of rows) {
     if (r.source !== 'request') continue;
     const k = r.requestId;
-    if (!perRequest.has(k)) perRequest.set(k, { route: r.route, micros: 0, unknown: false, calls: 0 });
+    if (!perRequest.has(k)) perRequest.set(k, { route: r.route, actionKey: r.actionKey || null, micros: 0, unknown: false, calls: 0 });
     const p = perRequest.get(k);
     p.calls += r.calls;
     if (r.micros === null) p.unknown = true; else p.micros += r.micros;
@@ -90,6 +90,24 @@ const buildReport = async ({ since, until, organizationId } = {}) => {
     const calls = [...s.calls].sort((x, y) => x - y);
     return { ...a, callsPerRequestMedian: percentile(calls, 0.5), callsPerRequestMax: calls.length ? calls[calls.length - 1] : null, costPerRequestMedianUsd: !s.unknown && sorted.length ? usd(percentile(sorted, 0.5)) : null, costPerRequestP90Usd: !s.unknown && sorted.length ? usd(percentile(sorted, 0.9)) : null, costPerRequestMaxUsd: !s.unknown && sorted.length ? usd(sorted[sorted.length - 1]) : null };
   });
+
+  // Credits against real cost, per priced action: what one credit of this action really costs us. A price is right when cost per credit is comfortably below what a credit sells for.
+  const prices = new Map((await CreditAction.findAll()).map((a) => [a.actionKey, a.credits]));
+  const perAction = new Map();
+  for (const p of perRequest.values()) {
+    if (!p.actionKey) continue;
+    if (!perAction.has(p.actionKey)) perAction.set(p.actionKey, { micros: [], unknown: false, requests: 0 });
+    const a = perAction.get(p.actionKey);
+    a.requests += 1;
+    if (p.unknown) a.unknown = true; else a.micros.push(p.micros);
+  }
+  const byCreditAction = [...perAction.entries()].map(([action, a]) => {
+    const sorted = [...a.micros].sort((x, y) => x - y);
+    const credits = prices.get(action) || null;
+    const med = !a.unknown && sorted.length ? usd(percentile(sorted, 0.5)) : null;
+    const p90 = !a.unknown && sorted.length ? usd(percentile(sorted, 0.9)) : null;
+    return { action, credits, requests: a.requests, costPerRequestMedianUsd: med, costPerRequestP90Usd: p90, costPerCreditMedianUsd: med !== null && credits ? med / credits : null, costPerCreditP90Usd: p90 !== null && credits ? p90 / credits : null };
+  }).sort((x, y) => y.requests - x.requests);
 
   const byOrg = groupBy((r) => (r.organizationId === null ? null : r.organizationId));
   const orgTable = table(byOrg, 'organizationId').map((o) => {
@@ -113,6 +131,7 @@ const buildReport = async ({ since, until, organizationId } = {}) => {
     byKind: table(groupBy((r) => r.kind), 'kind'),
     byOperation: table(groupBy((r) => `${r.operation || 'unknown'} | ${r.provider}/${r.model}`), 'operation'),
     byAction: byAction,
+    byCreditAction,
     byJob: table(groupBy((r) => (r.source === 'system' && r.job ? r.job : null)), 'job'),
     byOrganization: orgTable,
     unattributed: { ...finish(unatt), byOperation: table(unattByOp, 'operation') },

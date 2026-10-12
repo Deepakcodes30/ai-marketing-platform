@@ -6,6 +6,11 @@ module.exports = (sequelize, DataTypes) => {
       name: { type: DataTypes.STRING, allowNull: false },
       description: { type: DataTypes.TEXT, allowNull: true },
       priceMonthly: { type: DataTypes.DECIMAL(10, 2), allowNull: true, field: 'price_monthly' },
+      slug: { type: DataTypes.STRING(40), allowNull: true },
+      monthlyCredits: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0, field: 'monthly_credits' },
+      trialDays: { type: DataTypes.INTEGER, allowNull: true, field: 'trial_days' },
+      billingPeriod: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'monthly', field: 'billing_period' },
+      limits: { type: DataTypes.JSON, allowNull: true },
       isActive: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true, field: 'is_active' },
     },
     {
