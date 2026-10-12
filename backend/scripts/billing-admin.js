@@ -19,6 +19,7 @@
 //   node scripts/billing-admin.js enforce-ready <orgId>        would switching this business to enforce lock it out?
 //   node scripts/billing-admin.js rollout <shadow|enforce|off> <orgId,orgId,...> [--force]   switch several; enforce is refused for any not ready
 //   node scripts/billing-admin.js backfill-credit-notes        issue the credit note for any refunded payment that has none (safe to repeat)
+//   node scripts/billing-admin.js reconcile [--days 3] [--apply]   compare with the payment provider's own records; --apply settles money they took and records refunds they made
 //   node scripts/billing-admin.js sweep                        release stale holds and expire old credits now
 require('dotenv').config();
 const credits = require('../src/services/credit.service');
@@ -56,6 +57,14 @@ const intArg = (v, what) => { const n = Number(need(v, what)); if (!Number.isInt
       break;
     }
     case 'backfill-credit-notes': console.log(await billing.backfillCreditNotes()); break;
+    case 'reconcile': {
+      const r = await require('../src/services/billingReconcile.service').reconcile({ days: Number(flag('days')) || 3, apply: process.argv.includes('--apply') });
+      console.log(`Checked ${r.providerPayments} provider payment(s) and ${r.ourPayments} of ours since ${r.window.from.toISOString()}.`);
+      r.findings.forEach((f) => console.log(`[${f.severity}] ${f.code}${f.paymentId ? ` payment ${f.paymentId}` : ''}${f.repaired === true ? ' (repaired)' : f.repaired === false ? ' (repair failed)' : ''}: ${f.text}`));
+      console.log(r.findings.length ? '' : 'Everything matches.');
+      if (!r.ok) process.exitCode = 1;
+      break;
+    }
     case 'rollout-status': console.log(JSON.stringify(await readiness.rolloutStatus(), null, 2)); break;
     case 'enforce-ready': { const r = await readiness.enforceReadiness(intArg(a, 'orgId')); console.log(r.ready ? `ready (balance ${r.balance})` : 'NOT ready:'); r.reasons.forEach((x) => console.log(' -', x)); if (!r.ready) process.exitCode = 1; break; }
     case 'rollout': {

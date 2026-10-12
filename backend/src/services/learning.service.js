@@ -242,11 +242,22 @@ const saveProvenanceState = async ({ organizationId, platform, targetType, targe
   return LearningProvenance.create({ ...fields, selections: snapshot, expectedCount: snapshot.length, recordedCount: 0, attempts: 1 });
 };
 
+// MySQL picks one of two transactions that lock the same rows in opposite order and cancels it; the cancelled one is safe to simply run again (nothing was changed).
+const isDeadlock = (err) => !!err && ((err.parent && err.parent.code === 'ER_LOCK_DEADLOCK') || (err.original && err.original.code === 'ER_LOCK_DEADLOCK') || err.code === 'ER_LOCK_DEADLOCK');
+const persistWithRetry = async (args, attempts = 3) => {
+  for (let i = 1; ; i += 1) {
+    try { return await persistProvenance(args); } catch (err) {
+      if (!isDeadlock(err) || i >= attempts) throw err;
+      await new Promise((r) => setTimeout(r, 20 + Math.floor(Math.random() * 60)));
+    }
+  }
+};
+
 // Called by the campaign builders right after a draft is saved. Never throws: the draft is already safe and must be returned either way.
 const recordProvenance = async ({ organizationId, platform, targetType, targetId, selections }) => {
   const snapshot = snapshotOf(selections);
   try {
-    return provenanceView(await persistProvenance({ organizationId, platform, targetType, targetId, snapshot }));
+    return provenanceView(await persistWithRetry({ organizationId, platform, targetType, targetId, snapshot }));
   } catch (err) {
     console.error(`[learning] could not record the learnings used by ${targetType} ${targetId}:`, shortError(err));
     let saved = false;

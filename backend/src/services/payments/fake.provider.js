@@ -13,6 +13,9 @@ module.exports = {
     const id = `order_fake_${Date.now().toString(36)}_${n}`;
     return { providerOrderId: id, checkout: { provider: 'fake', orderId: id, amount: amountPaise, currency, receipt } };
   },
+  // what the provider "has on record" for reconciliation tests: set module.exports.remote to an array of the same shape the real provider returns
+  remote: [],
+  async listPayments() { return module.exports.remote.slice(); },
   // what the browser sends back after paying
   checkoutSignature: ({ orderId, paymentId }) => hmac(`${orderId}|${paymentId}`),
   verifyCheckout({ orderId, paymentId, signature }) {
