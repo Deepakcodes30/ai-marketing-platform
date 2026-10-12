@@ -171,7 +171,7 @@ describe('store wiring', () => {
       if (path === '/organizations/1/billing/confirm') return json({ status: 'paid' });
       if (/\/billing$/.test(path)) return json({ paymentsEnabled: true, catalog: { plans: [], packs: [] }, payments: [] });
       if (/\/credits$/.test(path)) return json({ mode: 'enforce', enabled: true, balance: 5 });
-      if (/\/invoices\/\d+\/pdf$/.test(path)) return new Response(new Uint8Array([37, 80, 68, 70]), { status: 200, headers: { 'content-type': 'application/pdf' } });
+      if (/\/(invoices|credit-notes)\/\d+\/pdf$/.test(path)) return new Response(new Uint8Array([37, 80, 68, 70]), { status: 200, headers: { 'content-type': 'application/pdf' } });
       if (/\/invoices\/\d+\/pdf$/.test(path)) return json({});
       return json({});
     };
@@ -187,6 +187,12 @@ describe('store wiring', () => {
     const after = calls.slice(before);
     assert.ok(after.includes('GET /organizations/1/billing'), 'billing reloaded');
     assert.ok(after.includes('GET /organizations/1/credits'), 'credits reloaded');
+  });
+  test('a credit note downloads from its own endpoint, never the invoice one', async () => {
+    URL.createObjectURL = () => 'blob:cn';
+    await store.dispatch(billingApi.endpoints.downloadInvoice.initiate({ organizationId: 1, creditNoteId: 7 })).unwrap();
+    assert.ok(calls.includes('GET /organizations/1/billing/credit-notes/7/pdf'), calls.join());
+    assert.ok(!calls.some((c) => /invoices\/undefined/.test(c)));
   });
   test('an invoice comes back as a plain string URL, so nothing unserialisable enters the store', async () => {
     let made; URL.createObjectURL = (b) => { made = b; return 'blob:test'; };

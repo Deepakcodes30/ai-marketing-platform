@@ -18,5 +18,8 @@ router.get('/organizations/:organizationId/billing/invoices', authenticate, cont
 router.get('/organizations/:organizationId/billing/invoices/:invoiceId', authenticate, controller.invoice);
 router.get('/organizations/:organizationId/billing/invoices/:invoiceId/html', authenticate, controller.invoiceHtml);
 router.get('/organizations/:organizationId/billing/invoices/:invoiceId/pdf', authenticate, controller.invoicePdf);
+router.get('/organizations/:organizationId/billing/credit-notes', authenticate, controller.creditNotes);
+router.get('/organizations/:organizationId/billing/credit-notes/:creditNoteId/html', authenticate, controller.creditNoteHtml);
+router.get('/organizations/:organizationId/billing/credit-notes/:creditNoteId/pdf', authenticate, controller.creditNotePdf);
 
 module.exports = router;

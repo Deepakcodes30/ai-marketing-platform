@@ -380,7 +380,7 @@ describe('Razorpay adapter', () => {
     assert.equal(razorpay.verifyCheckout({ orderId: 'order_1', paymentId: 'pay_1', signature: undefined }), false);
     const raw = Buffer.from(JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_9', order_id: 'order_9', amount: 117882 } } } }));
     const ws = crypto.createHmac('sha256', 'wsecret').update(raw).digest('hex');
-    assert.deepEqual(razorpay.parseWebhook(raw, { 'x-razorpay-signature': ws, 'x-razorpay-event-id': 'evt_1' }), { id: 'evt_1', type: 'payment.captured', orderId: 'order_9', paymentId: 'pay_9', amountPaise: 117882 });
+    assert.deepEqual(razorpay.parseWebhook(raw, { 'x-razorpay-signature': ws, 'x-razorpay-event-id': 'evt_1' }), { id: 'evt_1', type: 'payment.captured', orderId: 'order_9', paymentId: 'pay_9', amountPaise: 117882, refundAmountPaise: null });
     assert.equal(razorpay.parseWebhook(raw, { 'x-razorpay-signature': 'bad' }), null);
     env.payments.razorpayWebhookSecret = '';
     assert.equal(razorpay.parseWebhook(raw, { 'x-razorpay-signature': ws }), null, 'with no secret configured nothing is trusted');

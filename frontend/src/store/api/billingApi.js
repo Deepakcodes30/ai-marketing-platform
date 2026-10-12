@@ -28,7 +28,7 @@ export const billingApi = baseApi.injectEndpoints({
       providesTags: ['Billing'],
     }),
     downloadInvoice: builder.mutation({
-      query: ({ organizationId, invoiceId }) => ({ url: `/organizations/${organizationId}/billing/invoices/${invoiceId}/pdf`, responseHandler: asBlobOrError, cache: 'no-store' }),
+      query: ({ organizationId, invoiceId, creditNoteId }) => ({ url: creditNoteId ? `/organizations/${organizationId}/billing/credit-notes/${creditNoteId}/pdf` : `/organizations/${organizationId}/billing/invoices/${invoiceId}/pdf`, responseHandler: asBlobOrError, cache: 'no-store' }),
       transformResponse: (blob) => ({ url: URL.createObjectURL(blob) }),
     }),
   }),

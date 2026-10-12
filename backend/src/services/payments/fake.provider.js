@@ -30,6 +30,6 @@ module.exports = {
   },
 };
 
-// { id, type: 'payment.captured'|'payment.failed'|'payment.refunded', orderId, paymentId, amountPaise }
-const normalize = (e) => ({ id: e.id, type: e.type, orderId: e.orderId, paymentId: e.paymentId, amountPaise: e.amountPaise });
+// { id, type: 'payment.captured'|'payment.failed'|'payment.refunded', orderId, paymentId, amountPaise, refundAmountPaise }
+const normalize = (e) => ({ id: e.id, type: e.type, orderId: e.orderId, paymentId: e.paymentId, amountPaise: e.amountPaise, refundAmountPaise: Number.isInteger(e.refundAmountPaise) ? e.refundAmountPaise : null });
 module.exports.normalize = normalize;

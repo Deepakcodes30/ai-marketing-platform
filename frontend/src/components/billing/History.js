@@ -11,15 +11,17 @@ export function Payments({ organizationId, payments, catalog }) {
   const [download, { isLoading }] = useDownloadInvoiceMutation();
   const [busyId, setBusyId] = useState(null);
   const [failed, setFailed] = useState(null);
-  const get = async (p) => {
-    setBusyId(p.invoiceId); setFailed(null);
+  // One download for either document: an invoice, or the credit note issued when that payment was refunded.
+  const get = async (p, note = false) => {
+    const key = note ? `cn${p.creditNoteId}` : p.invoiceId;
+    setBusyId(key); setFailed(null);
     try {
-      const { url } = await download({ organizationId, invoiceId: p.invoiceId }).unwrap();
+      const { url } = await download(note ? { organizationId, creditNoteId: p.creditNoteId } : { organizationId, invoiceId: p.invoiceId }).unwrap();
       const a = document.createElement('a');
-      a.href = url; a.download = `${String(p.invoiceNumber || 'invoice').replace(/\//g, '-')}.pdf`;
+      a.href = url; a.download = `${String(note ? p.creditNoteNumber : p.invoiceNumber || 'invoice').replace(/\//g, '-')}.pdf`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-    } catch { setFailed(p.invoiceId); } finally { setBusyId(null); }
+    } catch { setFailed(key); } finally { setBusyId(null); }
   };
   if (!payments.length) return <EmptyState>No payments yet.</EmptyState>;
   return (
@@ -30,12 +32,13 @@ export function Payments({ organizationId, payments, catalog }) {
           <li key={p.id} data-payment={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
             <div className="min-w-0">
               <p className="truncate text-ink-900">{paymentTitle(p, catalog)}</p>
-              <p className="text-xs text-gray-400">{day(p.paidAt || p.createdAt)}{p.invoiceNumber ? ` · ${p.invoiceNumber}` : ''}</p>
+              <p className="text-xs text-gray-400">{day(p.paidAt || p.createdAt)}{p.invoiceNumber ? ` · ${p.invoiceNumber}` : ''}{p.creditNoteNumber ? ` · ${p.creditNoteNumber}` : ''}</p>
             </div>
             <div className="flex items-center gap-3">
               <span className="text-ink-900">{formatInr(p.totalPaise)}</span>
               <span className={`text-xs font-medium ${TONE[s.tone]}`}>{s.label}</span>
               {p.invoiceId && <button type="button" data-invoice={p.invoiceId} disabled={isLoading && busyId === p.invoiceId} onClick={() => get(p)} className="text-xs font-medium text-primary-600 hover:underline disabled:opacity-50">{failed === p.invoiceId ? 'Try again' : 'Invoice PDF'}</button>}
+              {p.creditNoteId && <button type="button" data-credit-note={p.creditNoteId} disabled={isLoading && busyId === `cn${p.creditNoteId}`} onClick={() => get(p, true)} className="text-xs font-medium text-primary-600 hover:underline disabled:opacity-50">{failed === `cn${p.creditNoteId}` ? 'Try again' : 'Credit note PDF'}</button>}
             </div>
           </li>
         );

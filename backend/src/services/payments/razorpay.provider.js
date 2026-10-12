@@ -39,6 +39,7 @@ module.exports = {
       orderId: pay ? pay.order_id : null,
       paymentId: pay ? pay.id : (ref ? ref.payment_id : null),
       amountPaise: pay ? pay.amount : null,
+      refundAmountPaise: ref && Number.isInteger(ref.amount) ? ref.amount : null,
     };
   },
 };

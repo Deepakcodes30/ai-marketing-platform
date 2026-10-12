@@ -4,7 +4,7 @@
 //     the payment row is locked, the amount must match what was ordered, and the invoice number is allocated in the same transaction as the "paid" flag.
 //   * Delivering what was bought (plan, credits) is a separate, repeatable step (fulfil), so a failure part-way is finished by the next webhook retry, never lost or doubled.
 const { Op } = require('sequelize');
-const { sequelize, Organization, Plan, CreditPack, BillingProfile, BillingSubscription, BillingPayment, BillingInvoice, InvoiceCounter, BillingWebhookEvent } = require('../models');
+const { sequelize, Organization, Plan, CreditPack, BillingProfile, BillingSubscription, BillingPayment, BillingInvoice, InvoiceCounter, BillingCreditNote, CreditNoteCounter, BillingWebhookEvent } = require('../models');
 const AppError = require('../errors/AppError');
 const env = require('../config/env');
 const payments = require('./payments');
@@ -198,7 +198,11 @@ const handleWebhook = async (providerName, raw, headers) => {
     }
     if (event.type === 'payment.refunded' && event.paymentId) {
       const byPay = await BillingPayment.findOne({ where: { provider: provider.name, providerPaymentId: String(event.paymentId) } });
-      if (byPay) { await refund(byPay.id); outcome = 'processed'; }
+      if (byPay) {
+        const r = await refund(byPay.id, { amountPaise: event.refundAmountPaise });
+        // A refund of only PART of the payment cannot be handled automatically (a partial credit note, and which credits to take back, is a person's decision).
+        if (r && r.partial) { outcome = 'review'; log('refund_partial_needs_review', { paymentId: byPay.id }); } else outcome = 'processed';
+      }
     }
     await row.update({ outcome });
     return { duplicate: false, outcome };
@@ -208,12 +212,54 @@ const handleWebhook = async (providerName, raw, headers) => {
   }
 };
 
-// A refunded payment: top-up credits are taken back (as far as they are still there), a plan term ends now. The GST credit note is issued by hand (see the tracker).
-const refund = async (paymentId) => {
+// A refunded payment: the GST credit note is issued with it (a tax invoice cannot just be cancelled), top-up credits are taken back (as far as they are still there),
+// and a plan term ends now. Only a refund of the WHOLE payment is handled here; for a partial one nothing changes and { partial: true } comes back for a person to deal with.
+const issueCreditNote = async (payment, invoice, t) => {
+  const issuedAt = clock.now();
+  const fy = tax.financialYear(issuedAt);
+  const counter = await CreditNoteCounter.findByPk(fy, { transaction: t, lock: t.LOCK.UPDATE });
+  const seq = counter.lastSeq + 1;
+  await counter.update({ lastSeq: seq }, { transaction: t });
+  const number = `CN/${fy}/${String(seq).padStart(6, '0')}`;
+  const inv = invoice.document;
+  const document = {
+    type: 'credit_note', number, issuedAt: issuedAt.toISOString(), currency: inv.currency,
+    seller: inv.seller, buyer: inv.buyer, placeOfSupply: inv.placeOfSupply,
+    against: { number: inv.number, issuedAt: inv.issuedAt },
+    reason: 'Payment refunded',
+    line: inv.line, tax: inv.tax, totalPaise: inv.totalPaise,
+    payment: inv.payment,
+  };
+  return BillingCreditNote.create({ organizationId: payment.organizationId, invoiceId: invoice.id, paymentId: payment.id, number, issuedAt, totalPaise: payment.totalPaise, document }, { transaction: t });
+};
+
+// Refunds made before credit notes existed (or whose note failed to save) have none. Issues the missing ones, oldest first, so the numbers follow the order of refunds. Safe to repeat.
+const backfillCreditNotes = async () => {
+  await CreditNoteCounter.findOrCreate({ where: { financialYear: tax.financialYear(clock.now()) }, defaults: { lastSeq: 0 } }).catch((e) => { if (e.name !== 'SequelizeUniqueConstraintError') throw e; });
+  const refunded = await BillingPayment.findAll({ where: { status: 'refunded' }, order: [['id', 'ASC']], limit: 1000 });
+  let issued = 0;
+  for (const p of refunded) {
+    const made = await sequelize.transaction(async (t) => {
+      if (await BillingCreditNote.findOne({ where: { paymentId: p.id }, transaction: t, lock: t.LOCK.UPDATE })) return false;
+      const invoice = await BillingInvoice.findOne({ where: { paymentId: p.id }, transaction: t });
+      if (!invoice) return false;
+      await issueCreditNote(p, invoice, t);
+      return true;
+    });
+    if (made) issued += 1;
+  }
+  return { issued };
+};
+
+const refund = async (paymentId, { amountPaise = null } = {}) => {
+  await CreditNoteCounter.findOrCreate({ where: { financialYear: tax.financialYear(clock.now()) }, defaults: { lastSeq: 0 } }).catch((e) => { if (e.name !== 'SequelizeUniqueConstraintError') throw e; }); // outside the transaction, like invoices
   const changed = await sequelize.transaction(async (t) => {
     const p = await BillingPayment.findByPk(paymentId, { transaction: t, lock: t.LOCK.UPDATE });
     if (!p || p.status !== 'paid') return null;
+    if (Number.isInteger(amountPaise) && amountPaise !== p.totalPaise) return { partial: true };
     await p.update({ status: 'refunded' }, { transaction: t });
+    const invoice = await BillingInvoice.findOne({ where: { paymentId: p.id }, transaction: t });
+    if (invoice) await issueCreditNote(p, invoice, t);
     if (p.kind === 'plan') {
       const sub = await BillingSubscription.findByPk(p.organizationId, { transaction: t, lock: t.LOCK.UPDATE });
       if (sub && sub.lastPaymentId === p.id) await lapse(sub, t);
@@ -221,8 +267,10 @@ const refund = async (paymentId) => {
     return p;
   });
   if (!changed) return false;
+  if (changed.partial) return { partial: true };
   if (changed.kind === 'plan') await credits.syncPlanCredits(changed.organizationId);
   else await credits.revokeLot(changed.organizationId, `topup:payment:${changed.id}`, 'payment refunded');
+  try { await require('./billingNotify.service').creditNote(changed.id); } catch (err) { console.error(JSON.stringify({ event: 'credit_note_email_failed', paymentId: changed.id, errorType: err && err.name })); }
   return true;
 };
 
@@ -271,7 +319,9 @@ const recentPayments = async (organizationId) => {
   const rows = await BillingPayment.findAll({ where: { organizationId: Number(organizationId), status: { [Op.ne]: 'created' } }, order: [['id', 'DESC']], limit: 20 });
   const invoices = rows.length ? await BillingInvoice.findAll({ where: { paymentId: rows.map((r) => r.id) }, attributes: ['id', 'paymentId', 'number'] }) : [];
   const byPayment = new Map(invoices.map((i) => [String(i.paymentId), i]));
-  return rows.map((r) => ({ id: r.id, kind: r.kind, item: r.item, months: r.months, credits: r.credits, status: r.status, totalPaise: r.totalPaise, createdAt: r.createdAt, paidAt: r.paidAt, invoiceId: byPayment.get(String(r.id))?.id || null, invoiceNumber: byPayment.get(String(r.id))?.number || null }));
+  const notes = rows.length ? await BillingCreditNote.findAll({ where: { paymentId: rows.map((r) => r.id) }, attributes: ['id', 'paymentId', 'number'] }) : [];
+  const noteBy = new Map(notes.map((n) => [String(n.paymentId), n]));
+  return rows.map((r) => ({ id: r.id, kind: r.kind, item: r.item, months: r.months, credits: r.credits, status: r.status, totalPaise: r.totalPaise, createdAt: r.createdAt, paidAt: r.paidAt, invoiceId: byPayment.get(String(r.id))?.id || null, invoiceNumber: byPayment.get(String(r.id))?.number || null, creditNoteId: noteBy.get(String(r.id))?.id || null, creditNoteNumber: noteBy.get(String(r.id))?.number || null }));
 };
 const listInvoices = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
@@ -284,6 +334,24 @@ const getInvoice = async (organizationId, userId, invoiceId) => {
   const inv = await BillingInvoice.findOne({ where: { id: invoiceId, organizationId: Number(organizationId) } });
   if (!inv) throw new AppError('Invoice not found.', 404, 'NOT_FOUND');
   return inv.document;
+};
+
+const listCreditNotes = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  const rows = await BillingCreditNote.findAll({ where: { organizationId: Number(organizationId) }, order: [['id', 'DESC']], limit: 100 });
+  return rows.map((r) => ({ id: r.id, number: r.number, issuedAt: r.issuedAt, totalPaise: r.totalPaise, against: r.document.against.number }));
+};
+const getCreditNote = async (organizationId, userId, id) => {
+  await assertMembership(organizationId, userId);
+  if (!/^\d+$/.test(String(id))) throw new AppError('Credit note not found.', 404, 'NOT_FOUND');
+  const row = await BillingCreditNote.findOne({ where: { id, organizationId: Number(organizationId) } });
+  if (!row) throw new AppError('Credit note not found.', 404, 'NOT_FOUND');
+  return row.document;
+};
+const getCreditNoteRendered = async (organizationId, userId, id, format) => {
+  const doc = await getCreditNote(organizationId, userId, id);
+  const render = require('./invoiceRender.service');
+  return format === 'pdf' ? { type: 'application/pdf', body: await render.pdf(doc), filename: `${doc.number.replace(/\//g, '-')}.pdf` } : { type: 'text/html; charset=utf-8', body: render.html(doc), filename: null };
 };
 
 // One invoice's frozen document; the renderers draw it.
@@ -304,4 +372,4 @@ const setPackPrice = async (slug, pricePaise) => {
   if (!n) throw new AppError(`No pack "${slug}".`, 404, 'NOT_FOUND');
 };
 
-module.exports = { getInvoiceRendered, clock, catalog, getProfile, saveProfile, startCheckout, confirmCheckout, handleWebhook, settle, fulfil, refund, sweep, overview, listInvoices, getInvoice, setPlanPrice, setPackPrice };
+module.exports = { backfillCreditNotes, listCreditNotes, getCreditNote, getCreditNoteRendered, getInvoiceRendered, clock, catalog, getProfile, saveProfile, startCheckout, confirmCheckout, handleWebhook, settle, fulfil, refund, sweep, overview, listInvoices, getInvoice, setPlanPrice, setPackPrice };

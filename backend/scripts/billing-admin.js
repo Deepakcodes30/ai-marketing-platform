@@ -18,6 +18,7 @@
 //   node scripts/billing-admin.js rollout-status               how many businesses are off / shadow / enforce
 //   node scripts/billing-admin.js enforce-ready <orgId>        would switching this business to enforce lock it out?
 //   node scripts/billing-admin.js rollout <shadow|enforce|off> <orgId,orgId,...> [--force]   switch several; enforce is refused for any not ready
+//   node scripts/billing-admin.js backfill-credit-notes        issue the credit note for any refunded payment that has none (safe to repeat)
 //   node scripts/billing-admin.js sweep                        release stale holds and expire old credits now
 require('dotenv').config();
 const credits = require('../src/services/credit.service');
@@ -54,6 +55,7 @@ const intArg = (v, what) => { const n = Number(need(v, what)); if (!Number.isInt
       if (!r.ok) process.exitCode = 1;
       break;
     }
+    case 'backfill-credit-notes': console.log(await billing.backfillCreditNotes()); break;
     case 'rollout-status': console.log(JSON.stringify(await readiness.rolloutStatus(), null, 2)); break;
     case 'enforce-ready': { const r = await readiness.enforceReadiness(intArg(a, 'orgId')); console.log(r.ready ? `ready (balance ${r.balance})` : 'NOT ready:'); r.reasons.forEach((x) => console.log(' -', x)); if (!r.ready) process.exitCode = 1; break; }
     case 'rollout': {

@@ -42,6 +42,7 @@ class Api:
         route.fulfill(status=status, content_type='application/json', body=json.dumps(body), headers=CORS)
     def overview(self):
         pays = [{'id': 5, 'kind': 'plan', 'item': 'starter', 'months': 1, 'credits': None, 'status': 'paid', 'totalPaise': 117882, 'createdAt': '2026-09-01T10:00:00Z', 'paidAt': '2026-09-01T10:01:00Z', 'invoiceId': 9, 'invoiceNumber': 'INV/26-27/000009'}]
+        pays.append({'id': 4, 'kind': 'topup', 'item': 'pack_100', 'months': None, 'credits': 100, 'status': 'refunded', 'totalPaise': 47082, 'createdAt': '2026-08-01T10:00:00Z', 'paidAt': '2026-08-01T10:01:00Z', 'invoiceId': 8, 'invoiceNumber': 'INV/26-27/000008', 'creditNoteId': 3, 'creditNoteNumber': 'CN/26-27/000003'})
         if self.paid: pays.insert(0, {'id': 6, 'kind': 'topup', 'item': 'pack_100', 'months': None, 'credits': 100, 'status': 'paid', 'totalPaise': 47082, 'createdAt': '2026-10-12T10:00:00Z', 'paidAt': '2026-10-12T10:01:00Z', 'invoiceId': 10, 'invoiceNumber': 'INV/26-27/000010'})
         return {'profile': self.profile, 'plan': {'slug': 'starter', 'name': 'Starter'}, 'subscription': {'plan': 'starter', 'status': 'active', 'paidThrough': '2026-11-30T00:00:00.000Z'},
                 'paymentsEnabled': self.enabled, 'sellerStateCode': '27', 'payments': pays, 'catalog': CATALOG}
@@ -66,7 +67,7 @@ class Api:
             body = json.loads(req.post_data); self.log.append(('confirm', body))
             if self.confirm_status == 'paid': self.paid = True
             return self.reply(route, {'status': self.confirm_status})
-        if re.match(r'^/organizations/1/billing/invoices/\d+/pdf$', path):
+        if re.match(r'^/organizations/1/billing/(invoices|credit-notes)/\d+/pdf$', path):
             self.pdf_hits += 1
             return route.fulfill(status=200, content_type='application/pdf', body=b'%PDF-1.3\n%%EOF', headers={**CORS, 'content-disposition': 'attachment; filename="x.pdf"'})
         return self.reply(route, {})
@@ -113,6 +114,10 @@ def run(b):
     # invoice download
     with page.expect_download() as dl: page.click('[data-invoice="10"]')
     check(dl.value.suggested_filename == 'INV-26-27-000010.pdf' and api.pdf_hits == 1, f'invoice downloads as a PDF ({dl.value.suggested_filename})')
+    check('Refunded' in page.locator('[data-payment="4"]').inner_text() and 'CN/26-27/000003' in page.locator('[data-payment="4"]').inner_text(), 'refunded payment shows its credit note number')
+    n0 = api.pdf_hits
+    with page.expect_download() as dl2: page.click('[data-credit-note="3"]')
+    check(dl2.value.suggested_filename == 'CN-26-27-000003.pdf' and api.pdf_hits == n0 + 1, f'credit note downloads ({dl2.value.suggested_filename})')
     # cancelled, then pending
     page.evaluate("window.__rzMode = 'dismiss'"); n = len(api.log)
     page.click('[data-buy="topup:pack_100"]'); page.wait_for_selector('#checkout-status[data-step=cancelled]', timeout=8000)

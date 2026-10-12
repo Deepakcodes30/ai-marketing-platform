@@ -18,10 +18,20 @@ const invoiceFile = (format) => catchAsync(async (req, res) => {
   return res.send(r.body);
 });
 
+const creditNotes = catchAsync(async (req, res) => success(res, { creditNotes: await billing.listCreditNotes(req.params.organizationId, req.user.id) }));
+const creditNoteFile = (format) => catchAsync(async (req, res) => {
+  const r = await billing.getCreditNoteRendered(req.params.organizationId, req.user.id, req.params.creditNoteId, format);
+  res.set('Content-Type', r.type);
+  res.set('Cache-Control', 'private, no-store');
+  if (r.filename) res.set('Content-Disposition', `attachment; filename="${r.filename}"`);
+  else res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  return res.send(r.body);
+});
+
 // Not authenticated by a user: the provider's signature is the credential. Answers 200 quickly when handled (or already handled), 400 for a bad signature, 5xx so the provider retries.
 const webhook = catchAsync(async (req, res) => {
   await billing.handleWebhook(req.params.provider, req.body, req.headers);
   return res.status(200).json({ success: true });
 });
 
-module.exports = { invoiceHtml: invoiceFile('html'), invoicePdf: invoiceFile('pdf'), overview, saveProfile, checkout, confirm, invoices, invoice, webhook };
+module.exports = { creditNotes, creditNoteHtml: creditNoteFile('html'), creditNotePdf: creditNoteFile('pdf'), invoiceHtml: invoiceFile('html'), invoicePdf: invoiceFile('pdf'), overview, saveProfile, checkout, confirm, invoices, invoice, webhook };

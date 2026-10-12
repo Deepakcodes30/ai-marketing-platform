@@ -2,7 +2,7 @@
 // billing_notifications (unique per business, kind and occasion) and only the one that got the row sends. If sending fails the claim is released so the next sweep tries again.
 // Text only, no links except to the app's own billing page, and no card or bank details are ever included (we never have them).
 const { Op } = require('sequelize');
-const { BillingNotification, BillingPayment, BillingInvoice, BillingSubscription, BillingProfile, OrganizationMember, User, Organization, Plan, CreditLot } = require('../models');
+const { BillingNotification, BillingPayment, BillingInvoice, BillingCreditNote, BillingSubscription, BillingProfile, OrganizationMember, User, Organization, Plan, CreditLot } = require('../models');
 const env = require('../config/env');
 const email = require('./email.service');
 const credits = require('./credit.service');
@@ -42,6 +42,18 @@ const receipt = async (paymentId) => {
     to: await recipients(p.organizationId, [p.buyer && p.buyer.email]),
     subject: `Payment received - invoice ${inv ? inv.number : ''}`.trim(),
     text: `Thank you. We received your payment of INR ${rupees(p.totalPaise)} (including GST) for: ${p.buyer.description}.\n\n${inv ? `Invoice ${inv.number} is available to download here:\n` : 'Your billing page:\n'}${link()}`,
+  }));
+};
+
+const creditNote = async (paymentId) => {
+  const p = await BillingPayment.findByPk(paymentId);
+  if (!p || p.status !== 'refunded') return false;
+  const note = await BillingCreditNote.findOne({ where: { paymentId: p.id } });
+  if (!note) return false;
+  return sendOnce(p.organizationId, 'credit_note', `payment:${p.id}`, async () => ({
+    to: await recipients(p.organizationId, [p.buyer && p.buyer.email]),
+    subject: `Refund processed - credit note ${note.number}`,
+    text: `Your payment for: ${p.buyer.description} has been refunded (INR ${rupees(p.totalPaise)} including GST). We issued credit note ${note.number} against invoice ${note.document.against.number}.\n\nYou can download it here:\n${link()}`,
   }));
 };
 
@@ -105,4 +117,4 @@ const notifyDue = async () => {
   return out;
 };
 
-module.exports = { clock, receipt, lowBalance, notifyDue, recipients };
+module.exports = { clock, creditNote, receipt, lowBalance, notifyDue, recipients };
