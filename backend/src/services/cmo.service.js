@@ -136,7 +136,8 @@ const writeBriefing = async (plan) => {
 };
 
 // Builds today's plan. A new row is saved only when the plan changed; otherwise the latest one is just marked as checked. Safe to run as often as you like.
-const generatePlanOnce = async (organizationId, { now = new Date() } = {}) => {
+// `ai: false` writes the platform's own wording instead of asking the AI provider. A plain page view uses it: only a paid refresh (cmo_refresh) or the scheduler may spend on the briefing.
+const generatePlanOnce = async (organizationId, { now = new Date(), ai = true } = {}) => {
   const snapshot = await gatherSnapshot(organizationId, { now });
   const plan = planner.buildPlan(snapshot);
   const fingerprint = planner.fingerprintOf(plan, snapshot.brain?.version);
@@ -145,7 +146,7 @@ const generatePlanOnce = async (organizationId, { now = new Date() } = {}) => {
     await latest.update({ checkedAt: now });
     return { plan: latest, changed: false };
   }
-  const briefing = await writeBriefing(plan);
+  const briefing = ai ? await writeBriefing(plan) : { text: planner.rulesBriefing(plan), source: 'rules' };
   // The plan chain is enforced by the database: (workspace, previous plan) is unique, so if another server saved the next plan first, ours is refused and we read theirs.
   let previous = latest;
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -178,7 +179,8 @@ const getPlan = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
   const latest = await CmoPlan.findOne({ where: { organizationId }, order: [['id', 'DESC']] });
   if (latest) return { plan: shape(latest) };
-  return { plan: shape((await generatePlan(organizationId)).plan) };
+  // first visit: build the plan from the rules only. Asking the AI here would be a paid provider call behind a plain GET that any member can make, with no credit check.
+  return { plan: shape((await generatePlan(organizationId, { ai: false })).plan) };
 };
 
 const refreshPlan = async (organizationId, userId) => {

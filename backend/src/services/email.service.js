@@ -99,7 +99,15 @@ const describeEmail = () => (env.email.provider === 'console'
   ? `[email] provider: console (development only${isProduction() ? ' - NOT allowed in production' : ': messages are printed to this terminal'})`
   : `[email] provider: ${env.email.provider}`);
 
+// The recipient must be ONE plain address. The mail library accepts "Name <a@b>" lists and would deliver to whatever address it can find inside a longer string, so anything
+// that is not a bare address (spaces, angle brackets, commas, quotes, line breaks) is refused before it gets near the library.
+const PLAIN_ADDRESS = /^[^\s<>,;"'()\\@]+@[^\s<>,;"'()\\@]+$/;
+const assertPlainRecipient = (to) => {
+  if (typeof to !== 'string' || to.length > 254 || !PLAIN_ADDRESS.test(to)) throw new AppError('The recipient address is not valid.', 400, 'EMAIL_BAD_RECIPIENT');
+};
+
 const sendEmail = async (message) => {
+  assertPlainRecipient(message && message.to);
   const provider = activeProvider();
   try {
     const result = await provider.send(message);
@@ -131,4 +139,4 @@ const sendPasswordResetEmail = async (user, rawToken) => {
   });
 };
 
-module.exports = { sendEmail, sendVerificationEmail, sendPasswordResetEmail, assertEmailReady, describeEmail, createSmtpProvider, createResendProvider, providers };
+module.exports = { sendEmail, assertPlainRecipient, sendVerificationEmail, sendPasswordResetEmail, assertEmailReady, describeEmail, createSmtpProvider, createResendProvider, providers };

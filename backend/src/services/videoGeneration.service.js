@@ -10,7 +10,12 @@ const { generateScript } = require('./scriptGeneration.service');
 const { createScript } = require('./script.service');
 const ttsProvider = require('./tts');
 const storage = require('./storage');
-const { generateReelClip } = require('./videoClip');
+const { generateReelClip, fetchReelResult } = require('./videoClip');
+const credits = require('./credit.service');
+const env = require('../config/env');
+const { CreditHold } = require('../models');
+const { getRequest, runAs } = require('../utils/requestContext.util');
+const { guardProviderCall } = require('../utils/aiLog.util');
 const AppError = require('../errors/AppError');
 const { runFfmpeg: sandboxedFfmpeg, runFfprobe } = require('./mediaSandbox.service');
 
@@ -273,39 +278,118 @@ const generateReel = async (organizationId, userId, { topic, contentConcept, vid
     status: 'pending',
   });
 
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `reel-${video.id}-`));
+  // Long-running work: the provider job can outlive this request. Its id is saved as soon as the provider accepts it (so a restart can find it), and the credit hold
+  // is tied to it (so the cleanup job leaves it alone). Until the outcome is known the hold is neither kept nor given back; see creditGate and recoverVideos.
+  const req = getRequest();
+  const holdInfo = req && req.creditHold && req.creditHold.actionKey === 'content_item_video' ? req.creditHold : null;
+  const op = holdInfo ? { active: false } : null;
+  if (op) req.creditOp = op;
+  let enqueuedId = null;
+  const onEnqueue = async (id) => {
+    enqueuedId = id;
+    await Video.update({ providerRequestId: String(id).slice(0, 120), creditHoldId: holdInfo ? holdInfo.id : null }, { where: { id: video.id } });
+    if (holdInfo) { await credits.attachOperation(holdInfo.id, `video:${video.id}`); op.active = true; }
+  };
+
   try {
     const clipBuffer = await generateReelClip({
       prompt: `${topic}. ${contentConcept || ''} ${brandGrounding}`.trim(),
       style,
       imageUrl: product.images[0],
-    });
+    }, { onEnqueue });
+    const done = await finishReel(video, clipBuffer, { narration: `${topic}. ${contentConcept || ''}`.trim() });
+    if (op) op.active = false; // delivered (or already settled by someone else): the gate settles normally
+    return done;
+  } catch (err) {
+    console.error('[videoGeneration] real AI reel generation failed:', err.message);
+    // Once the provider has accepted the job, only a definite refusal from it proves nothing was produced. A timeout, a network error or a failure while saving
+    // leaves the outcome open: the video stays pending and recoverVideos settles it (and the credits) later.
+    const definite = !enqueuedId || (err && err.status >= 400 && err.status < 500) || (err && err.definite) === true || /returned no video URL|not configured/.test(err && err.message || '');
+    if (!definite) {
+      const marker = err && (err.uncertain || err.errorType === 'UncertainOutcomeError') ? 'provider outcome unknown (timed out waiting)' : `post-processing failed: ${String(err && err.message || 'error').slice(0, 200)}`;
+      try { await Video.update({ errorMessage: marker }, { where: { id: video.id, status: 'pending' } }); } catch (e) { /* recovery works from the provider job id */ }
+      await video.reload().catch(() => {});
+      return video;
+    }
+    await Video.update({ status: 'failed', errorMessage: err.message || 'Unknown error' }, { where: { id: video.id, status: 'pending' } });
+    if (op) op.active = false; // a definite failure: the gate gives the credits back
+    await video.reload().catch(() => {});
+    return video;
+  }
+};
+
+// Turns a finished provider clip into the delivered reel (voiceover, storage) and marks the video completed - once. If the video was already settled by another
+// process (the request and the recovery job can race), nothing is overwritten and the current row is returned.
+const finishReel = async (video, clipBuffer, { narration } = {}) => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `reel-${video.id}-`));
+  try {
     let finalPath = path.join(workDir, 'clip.mp4');
     fs.writeFileSync(finalPath, clipBuffer);
-
-    if (style === 'voiceover') {
-      const narrationText = `${topic}. ${contentConcept || ''}`.trim();
-      const audioBuffer = await ttsProvider.synthesizeSpeech(narrationText);
+    if (video.videoStyle === 'voiceover') {
+      const audioBuffer = await ttsProvider.synthesizeSpeech(narration || video.topic || '');
       const audioPath = path.join(workDir, 'voiceover.mp3');
       fs.writeFileSync(audioPath, audioBuffer);
       finalPath = await overlayVoiceover({ videoPath: finalPath, audioPath, workDir });
     }
-
-    const finalBuffer = fs.readFileSync(finalPath);
-    const { url: videoUrl } = await storage.saveFile(finalBuffer, {
-      folder: 'videos',
-      filename: `reel-${video.id}-${randomFilenameToken()}.mp4`,
-    });
-
-    await video.update({ status: 'completed', videoUrl, estimatedCostUsd: ESTIMATED_COST_PER_VIDEO_USD });
-    return video;
-  } catch (err) {
-    console.error('[videoGeneration] real AI reel generation failed:', err.message);
-    await video.update({ status: 'failed', errorMessage: err.message || 'Unknown error' });
-    return video;
+    const { url: videoUrl } = await storage.saveFile(fs.readFileSync(finalPath), { folder: 'videos', filename: `reel-${video.id}-${randomFilenameToken()}.mp4` });
+    const [n] = await Video.update({ status: 'completed', videoUrl, errorMessage: null, estimatedCostUsd: ESTIMATED_COST_PER_VIDEO_USD }, { where: { id: video.id, status: 'pending' } });
+    await video.reload();
+    return video; // n === 0: already settled by another process; the row is returned as it now is
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
+};
+
+// Settles AI reels whose request ended (or never finished) before the provider answered. Safe to run on several servers at once: each video is claimed atomically, and
+// its final state is written only while it is still pending. Returns counts so a run is visible.
+//   completed     the provider finished: the reel is delivered and the credits are kept (if the hold is still held; if it was already given back the reel is NOT delivered)
+//   failed        the provider said it failed, or it never accepted the job: nothing delivered, credits given back
+//   running       still rendering: left alone until the hard maximum (BILLING_OPERATION_MAX_MINUTES), then abandoned: credits given back and an alert line is logged
+//   reconciled    a hold whose video was settled but whose credits were not (a crash between the two) is settled now
+const recoverVideos = async ({ now = new Date(), minAgeMs = env.fal.waitTimeoutMs + 5 * 60000, claimMs = 10 * 60000, limit = 50, organizationId = null } = {}) => {
+  const stats = { checked: 0, completed: 0, failed: 0, running: 0, unknown: 0, skipped: 0, reconciled: 0 };
+  const hardCut = new Date(now.getTime() - env.billing.operationMaxMinutes * 60000);
+  const rows = await Video.findAll({ where: { status: 'pending', generationMethod: 'ai_reel', createdAt: { [Op.lt]: new Date(now.getTime() - minAgeMs) }, ...(organizationId ? { organizationId } : {}) }, order: [['id', 'ASC']], limit });
+  for (const row of rows) {
+    const [claimed] = await Video.update({ recoveryClaimedAt: now }, { where: { id: row.id, status: 'pending', [Op.or]: [{ recoveryClaimedAt: null }, { recoveryClaimedAt: { [Op.lt]: new Date(now.getTime() - claimMs) } }] } });
+    if (!claimed) { stats.skipped += 1; continue; }
+    stats.checked += 1;
+    const settleCredits = async (keep) => { if (row.creditHoldId) await (keep ? credits.commit(row.creditHoldId) : credits.release(row.creditHoldId, 'video not delivered')); };
+    const fail = async (why) => { const [n] = await Video.update({ status: 'failed', errorMessage: why }, { where: { id: row.id, status: 'pending' } }); if (n) { await settleCredits(false); stats.failed += 1; } };
+    try {
+      if (!row.providerRequestId) { await fail('The provider never accepted this video.'); continue; }
+      const r = await fetchReelResult(row.providerRequestId);
+      if (r.state === 'failed') { await fail('The provider reported that the video failed.'); continue; }
+      if (r.state === 'completed') {
+        const hold = row.creditHoldId ? await CreditHold.findByPk(row.creditHoldId, { attributes: ['id', 'status'] }) : null;
+        if (hold && hold.status !== 'held' && hold.status !== 'committed') { await fail('Credits for this video had already been returned, so it was not delivered.'); continue; }
+        if (!/^post-processing/.test(row.errorMessage || '')) {
+          // the original attempt did not record the provider's usage (it timed out or the process died), so the finished job is recorded now - once
+          await runAs({ organizationId: row.organizationId, job: 'video.recover' }, () => guardProviderCall({ kind: 'video', provider: 'fal', model: env.fal.videoModel, operation: 'recover' }, async (report) => { report({ videos: 1 }); }));
+        }
+        const done = await finishReel(row, r.buffer, { narration: row.topic });
+        if (done.status === 'completed') { await settleCredits(true); stats.completed += 1; }
+        continue;
+      }
+      if (row.createdAt < hardCut) {
+        console.error(JSON.stringify({ event: 'video_abandoned_unknown_outcome', videoId: row.id, organizationId: row.organizationId, note: 'the provider job may still run and be billed; credits returned' }));
+        await fail('Abandoned: the provider did not finish within the maximum wait.');
+        continue;
+      }
+      stats[r.state === 'running' ? 'running' : 'unknown'] += 1;
+    } catch (err) {
+      stats.unknown += 1;
+      console.error(JSON.stringify({ event: 'video_recovery_error', videoId: row.id, errorType: err && err.name }));
+    }
+  }
+  // credits left unsettled by a crash between "video settled" and "hold settled"
+  const holds = await CreditHold.findAll({ where: { status: 'held', operationRef: { [Op.like]: 'video:%' }, createdAt: { [Op.lt]: new Date(now.getTime() - 2 * 60000) }, ...(organizationId ? { organizationId } : {}) }, limit });
+  for (const h of holds) {
+    const v = await Video.findByPk(Number(String(h.operationRef).slice(6)), { attributes: ['id', 'status'] });
+    if (!v || v.status === 'pending') continue;
+    if (await (v.status === 'completed' ? credits.commit(h.id) : credits.release(h.id, 'video not delivered'))) stats.reconciled += 1;
+  }
+  return stats;
 };
 
 const generateVideo = async (organizationId, userId, data, musicFile) => {
@@ -448,4 +532,4 @@ const getReelSpendSummary = async (organizationId, userId) => {
   };
 };
 
-module.exports = { generateVideo, generateReel, getReelSpendSummary, listVideos, deleteVideo };
+module.exports = { generateVideo, generateReel, recoverVideos, getReelSpendSummary, listVideos, deleteVideo };

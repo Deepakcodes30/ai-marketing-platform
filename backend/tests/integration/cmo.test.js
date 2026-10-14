@@ -84,13 +84,13 @@ describe('the briefing', () => {
   test('an AI briefing that sticks to the plan is used', async () => {
     const ws = await h.makeWorkspace();
     aiSays('Your Business Brain is still empty, which holds back everything else. Connecting an ad account is the next foundation to put in place.');
-    const p = (await get(ws)).json.data.plan;
+    const p = (await refresh(ws)).json.data.plan;
     assert.equal(p.briefingSource, 'ai'); assert.match(p.briefing, /Business Brain is still empty/);
   });
   test('an AI briefing that invents a figure is thrown away for the platform\'s own wording', async () => {
     const ws = await h.makeWorkspace();
     aiSays('Your Business Brain is empty and fixing it could lift revenue by 45% within 3 weeks, so start there today.');
-    const p = (await get(ws)).json.data.plan;
+    const p = (await refresh(ws)).json.data.plan;
     assert.equal(p.briefingSource, 'rules'); assert.ok(!/45%/.test(p.briefing));
   });
   test('the AI cannot change the plan: items are identical whatever it says', async () => {
@@ -302,5 +302,14 @@ describe('budget across campaigns and goal forecasts, from real data', () => {
     await goal(o2.ws, [[3, 100], [1, 120]]);
     assert.ok(!(await get(o.ws)).json.data.plan.items.some((i) => i.key === 'goal_forecast:leads'));
     assert.ok(!(await get(o2.ws)).json.data.plan.items.some((i) => i.key === 'goal_forecast:leads'));
+  });
+});
+
+describe('a plain page view never spends on the AI provider', () => {
+  test('the first GET builds the plan from rules only (no provider call); a paid refresh with a changed plan may use the AI', async () => {
+    const ws = await h.makeWorkspace(); let calls = 0;
+    ai.generateText = async () => { calls += 1; return 'x'; };
+    const r = await get(ws); assert.equal(r.status, 200);
+    assert.equal(calls, 0); assert.equal(r.json.data.plan.briefingSource, 'rules');
   });
 });

@@ -173,6 +173,12 @@ module.exports = {
   // and an empty balance blocks the action). It can be overridden per business with scripts/billing-admin.js. Launch safely: off -> shadow -> enforce, one business at a time.
   billing: {
     defaultMode: ['off', 'shadow', 'enforce'].includes(process.env.BILLING_DEFAULT_MODE) ? process.env.BILLING_DEFAULT_MODE : 'off',
+    // Which billing modes get low / zero credit emails. Default: only businesses that are really charged (enforce). In 'shadow' nobody is charged and in 'off' there is no
+    // balance to speak of, so a "you are running low" email would be wrong. A deployment may add 'shadow' (e.g. to rehearse the emails); 'off' is never allowed.
+    lowBalanceEmailModes: (process.env.BILLING_LOW_BALANCE_EMAIL_MODES || 'enforce').split(',').map((m) => m.trim()).filter((m) => m === 'enforce' || m === 'shadow'),
+    lowBalancePercent: Number(process.env.BILLING_LOW_BALANCE_PERCENT) > 0 && Number(process.env.BILLING_LOW_BALANCE_PERCENT) < 100 ? Number(process.env.BILLING_LOW_BALANCE_PERCENT) : 20,
+    // a hold tied to a provider job (a video render) is never swept before this many minutes: the job may legitimately still be running. After it, the outcome is treated as failed and the credits go back.
+    operationMaxMinutes: Number(process.env.BILLING_OPERATION_MAX_MINUTES) > 0 ? Number(process.env.BILLING_OPERATION_MAX_MINUTES) : 360,
     staleHoldMinutes: Number(process.env.BILLING_STALE_HOLD_MINUTES) > 0 ? Number(process.env.BILLING_STALE_HOLD_MINUTES) : 30,
     // The most paid provider calls the system's own upkeep (not a customer's action) may make for one business per day. 0 = no cap.
     systemAiDailyCap: Number(process.env.SYSTEM_AI_DAILY_CAP) > 0 ? Math.floor(Number(process.env.SYSTEM_AI_DAILY_CAP)) : 0,
@@ -268,6 +274,8 @@ module.exports = {
     // AI-generated motion from a real product photo, not a still image
     // with pan/zoom effects.
     apiKey: process.env.FAL_KEY,
+    // how long a request waits for the provider before treating the outcome as UNKNOWN (the job keeps running on the provider and is recovered later)
+    waitTimeoutMs: Number(process.env.FAL_WAIT_TIMEOUT_MS) > 0 ? Number(process.env.FAL_WAIT_TIMEOUT_MS) : 8 * 60000,
     // The Fast tier - real, current pricing puts this meaningfully
     // cheaper than Google's Veo for comparable short-form social output
     // (confirmed as of this build: roughly $0.02-$0.09/sec on Seedance

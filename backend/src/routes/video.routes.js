@@ -18,7 +18,7 @@ router.post('/:organizationId/videos/generate', requireFeature('video_generator'
   aiRateLimiter,
   uploadAudio('music'),
   validate(generateVideoSchema),
-  creditGate('video_generate'), controller.generate
+  creditGate('video_generate', { failedWhen: (b) => b && b.data && b.data.video && b.data.video.status === 'failed' }), controller.generate
 );
 router.delete('/:organizationId/videos/:videoId', requireFeature('video_generator'), controller.remove);
 

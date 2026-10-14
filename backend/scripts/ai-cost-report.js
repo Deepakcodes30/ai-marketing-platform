@@ -19,6 +19,12 @@ const num = (n) => String(n).padStart(9);
   if (process.argv.includes('--json')) { console.log(JSON.stringify(report, null, 2)); return; }
 
   const t = report.totals;
+  const pr = report.pricing; const cv = report.coverage;
+  console.log(`\nCoverage: ${cv.note} (${cv.callsScanned} calls read in ${cv.pages} page(s), ${cv.durationMs} ms)`);
+  console.log(`Pricing: ${pr.note}`);
+  if (!pr.complete) console.log(`  not priced: ${pr.unreportedUsageCalls} call(s) with no usage reported, ${pr.noPriceCalls} with no price in force for that day${report.modelsWithoutPrices.length ? ` (${report.modelsWithoutPrices.map((m) => `${m.model}: ${m.calls}`).join(', ')})` : ''}`);
+  if (pr.failedCallsWithoutUsage) console.log(`  ${pr.failedCallsWithoutUsage} failed call(s) reported no usage and are counted as $0 (providers generally do not bill failed requests - check your invoices)`);
+  if (pr.unverifiedRates.length) console.log(`  rates with no source/effectiveFrom (UNVERIFIED): ${pr.unverifiedRates.join(', ')}`);
   console.log(`\nProvider usage ${report.window.since.slice(0, 10)} to ${report.window.until.slice(0, 10)}${org ? ` (business ${org})` : ''}`);
   console.log(`  calls ${t.calls} (${t.errors} failed) | input tokens ${t.inputTokens} | output tokens ${t.outputTokens} | images ${t.images} | videos ${t.videos} | speech characters ${t.characters}`);
   console.log(`  cost ${t.costUsd === null ? 'unknown - add prices to aiRateCard.json' : `$${t.costUsd.toFixed(2)}${t.costKnownForAllCalls ? '' : ' (some calls have no price yet, so this is a floor)'}`}`);
@@ -32,8 +38,8 @@ const num = (n) => String(n).padStart(9);
   printTable('By kind', report.byKind, (r) => r.kind);
   printTable('By feature (operation) and model', report.byOperation, (r) => r.operation);
   console.log('\nBy user action (this is what credit prices are set from)');
-  console.log(`  ${'action'.padEnd(66)}${'times'.padStart(7)}${'calls/req (median/max)'.padStart(24)}${'median'.padStart(11)}${'p90'.padStart(11)}${'max'.padStart(11)}`);
-  for (const r of report.byAction.slice(0, 40)) console.log(`  ${r.route.slice(0, 64).padEnd(66)}${String(r.requests).padStart(7)}${`${r.callsPerRequestMedian}/${r.callsPerRequestMax}`.padStart(24)}${money(r.costPerRequestMedianUsd).padStart(11)}${money(r.costPerRequestP90Usd).padStart(11)}${money(r.costPerRequestMaxUsd).padStart(11)}`);
+  console.log(`  ${'action'.padEnd(58)}${'times'.padStart(7)}${'samples'.padStart(9)}${'unpriced'.padStart(9)}${'calls/req'.padStart(11)}${'median'.padStart(11)}${'p90'.padStart(11)}${'max'.padStart(11)}  confidence`);
+  for (const r of report.byAction.slice(0, 40)) console.log(`  ${r.route.slice(0, 56).padEnd(58)}${String(r.requests).padStart(7)}${String(r.sampleCount).padStart(9)}${String(r.unpricedRequests).padStart(9)}${`${r.callsPerRequestMedian}/${r.callsPerRequestMax}`.padStart(11)}${money(r.costPerRequestMedianUsd).padStart(11)}${money(r.costPerRequestP90Usd).padStart(11)}${money(r.costPerRequestMaxUsd).padStart(11)}  ${r.confidence}${r.spreadApproximate ? ' (sampled)' : ''}`);
   if (report.byCreditAction.length) {
     console.log('\nCredits against real cost (what one credit of each action really costs us - raise a price if this is too high)');
     console.log(`  ${'action'.padEnd(28)}${'credits'.padStart(8)}${'times'.padStart(7)}${'cost median'.padStart(13)}${'cost p90'.padStart(11)}${'per credit (median)'.padStart(21)}${'per credit (p90)'.padStart(18)}`);

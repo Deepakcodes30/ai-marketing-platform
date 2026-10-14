@@ -7,6 +7,8 @@ const runSweep = async () => {
   try {
     const released = await credits.sweepStaleHolds();
     const expired = await credits.sweepExpired();
+    const videos = await require('./videoGeneration.service').recoverVideos();
+    if (videos.completed || videos.failed || videos.reconciled) console.log(JSON.stringify({ event: 'video_recovery', ...videos }));
     if (released || expired) console.log(JSON.stringify({ event: 'credit_sweep', releasedHolds: released, expiredLots: expired }));
   } catch (err) {
     console.error(JSON.stringify({ event: 'credit_sweep_failed', errorType: err && err.name }));

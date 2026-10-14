@@ -117,17 +117,20 @@ describe('receipts', () => {
     assert.ok(!/signature|secret|27BBBBB1111B1Z5/.test(m.text));
     assert.equal(await BillingNotification.count({ where: { organizationId: ws.org, kind: 'receipt' } }), 1);
   });
-  test('an email failure never undoes or fails the purchase; the next attempt can still send it', async () => {
+  test('an email failure never undoes or fails the purchase; the stored email is retried until delivered', async () => {
     const ws = await workspace();
     let fail = true; stub(email, 'sendEmail', async (m) => { if (fail) throw new Error('smtp down'); sent.push(m); });
     const origErr = console.error; console.error = () => {};
     let c; try { c = await pay(ws, { kind: 'topup', item: 'pack_100' }, 'f1'); } finally { console.error = origErr; }
-    assert.equal((await BillingPayment.findOne({ where: { organizationId: ws.org } })).status, 'paid');
-    assert.equal((await credits.balance(ws.org)).balance, 200);
-    assert.equal(await BillingNotification.count({ where: { organizationId: ws.org } }), 0, 'the claim was released');
+    const pay1 = await BillingPayment.findOne({ where: { organizationId: ws.org } });
+    assert.equal(pay1.status, 'paid'); assert.equal((await credits.balance(ws.org)).balance, 200);
+    const row = await BillingNotification.findOne({ where: { organizationId: ws.org, kind: 'receipt' } });
+    assert.equal(row.status, 'pending', 'the email is kept, not dropped'); assert.equal(row.attempts, 1); assert.ok(row.payload.text.includes('INR'));
     fail = false;
-    assert.equal(await notify.receipt((await BillingPayment.findOne({ where: { organizationId: ws.org } })).id), true);
-    assert.equal(sent.length, 2);
+    assert.equal((await notify.flushOutbox({ organizationId: ws.org, now: new Date() })).sent, 0, 'not due yet: back-off');
+    assert.equal((await notify.flushOutbox({ organizationId: ws.org, now: new Date(Date.now() + 20 * 60000) })).sent, 1);
+    assert.equal(sent.length, 2); assert.equal((await row.reload()).status, 'sent');
+    assert.equal((await notify.flushOutbox({ organizationId: ws.org, now: new Date(Date.now() + 99 * 3600000) })).sent, 0, 'sent mail is never sent again');
     assert.ok(c);
   });
   test('racing receipts send once', async () => {

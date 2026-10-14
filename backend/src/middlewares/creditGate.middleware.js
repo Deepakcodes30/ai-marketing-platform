@@ -12,7 +12,8 @@ const { getActor } = require('../utils/requestContext.util');
 //   enforce  - the price is taken BEFORE the action runs (402 INSUFFICIENT_CREDITS if there is not enough), kept if the response is a success, and given back otherwise.
 //              The credits are settled exactly once, whatever happens to the response (an error, a thrown exception, a client that hung up).
 // `quantity(req)` prices an action that does a variable amount of work (a batch of N items costs N units).
-const creditGate = (actionKey, { quantity } = {}) => async (req, res, next) => {
+// `failedWhen(body)` - for an action whose controller answers HTTP 2xx with a body that says the work FAILED (e.g. a video row with status 'failed'): the hold is given back.
+const creditGate = (actionKey, { quantity, failedWhen } = {}) => async (req, res, next) => {
   try {
     const organizationId = Number(req.params.organizationId);
     if (!Number.isInteger(organizationId) || organizationId <= 0) return next();
@@ -43,7 +44,13 @@ const creditGate = (actionKey, { quantity } = {}) => async (req, res, next) => {
     }
 
     res.setHeader('X-Credits-Charged', String(amount));
+    req.creditHold = { id: hold.id, actionKey }; // long-running work ties itself to this hold (see videoGeneration)
     let settled = false;
+    let body;
+    if (failedWhen) {
+      const json = res.json;
+      res.json = function captureBody(b) { body = b; return json.call(this, b); };
+    }
     const beat = setInterval(() => { credits.touch(hold.id).catch(() => {}); }, 5 * 60000); // tells the cleanup job this request is still working
     beat.unref();
     const end = res.end;
@@ -51,8 +58,13 @@ const creditGate = (actionKey, { quantity } = {}) => async (req, res, next) => {
       if (settled) return end.apply(this, args);
       settled = true;
       clearInterval(beat);
-      const ok = res.statusCode < 400;
-      (ok ? credits.commit(hold.id) : credits.release(hold.id, `not completed (HTTP ${res.statusCode})`))
+      // A provider job was accepted and its outcome is not known yet (timeout, crash after it started): the hold is neither kept nor given back here.
+      // The job's own recovery settles it - kept if the work was delivered, given back if it failed or was abandoned - so slow work is never free and never charged twice.
+      if (req.creditOp && req.creditOp.active) return end.apply(this, args);
+      let failedBody = false;
+      try { failedBody = !!(failedWhen && body && failedWhen(body)); } catch (e) { failedBody = false; }
+      const ok = res.statusCode < 400 && !failedBody;
+      (ok ? credits.commit(hold.id) : credits.release(hold.id, failedBody ? 'not completed (the work reported failure)' : `not completed (HTTP ${res.statusCode})`))
         .catch((err) => console.error(JSON.stringify({ event: 'credit_settle_failed', holdId: String(hold.id), errorType: err && err.name }))) // the sweeper gives the credits back
         .finally(() => end.apply(this, args));
       return this;

@@ -142,13 +142,15 @@ describe('the providers report what they used', () => {
   test('speech: characters sent, recorded without changing how errors behave', async () => {
     const axios = require('axios');
     const tts = require('../../src/services/tts/google.provider');
-    stub(axios, 'post', async () => ({ data: { audioContent: Buffer.from('mp3').toString('base64') } }));
+    const seenCalls = [];
+    stub(axios, 'post', async (url, body, cfg) => { seenCalls.push([url, cfg]); return { data: { audioContent: Buffer.from('mp3').toString('base64') } }; });
     await tts.synthesizeSpeech('Hello there');
+    assert.ok(!/key=/.test(seenCalls[0][0]), 'the API key is never in the URL'); assert.ok(seenCalls[0][1].headers['x-goog-api-key'] !== undefined);
     stub(axios, 'post', async () => { const e = new Error('403'); e.response = { status: 403 }; throw e; });
-    await assert.rejects(() => tts.synthesizeSpeech('abc'), /403/);
+    await assert.rejects(() => tts.synthesizeSpeech('abc'), (e) => /403/.test(e.message) && e.name === 'AiProviderError');
     const out = await rows();
     // Events are written in a batch whose row order is not guaranteed, so compare as a set.
-    assert.deepEqual(out.map((r) => [r.kind, r.provider, r.status, r.characters]).sort((a, b) => b[3] - a[3]), [['speech', 'google-tts', 'ok', 11], ['speech', 'google-tts', 'error', 3]]);
+    assert.deepEqual(out.map((r) => [r.kind, r.provider, r.status, r.characters]).sort((a, b) => b[3] - a[3]), [['speech', 'google-tts', 'ok', 11], ['speech', 'google-tts', 'error', null]]);
   });
 });
 

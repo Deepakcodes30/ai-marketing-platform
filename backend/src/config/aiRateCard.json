@@ -1,11 +1,23 @@
 {
-  "_readme": "What each provider charges, so recorded usage can be turned into money. Prices are NOT filled in on purpose: they change, and a wrong number here would quietly steer how credits are priced. Copy them from your providers' current price pages or invoices, keyed 'provider/model' exactly as the report prints them. Units: inputPerMTok / outputPerMTok / cachedInputPerMTok are dollars per million tokens; perImage and perVideo are dollars each; perMillionCharacters is dollars per million characters of speech. Leave a field null if it does not apply. Until a model has its prices, its usage is still recorded and the report shows tokens and counts, just not dollars.",
+  "_readme": "What each provider charges, so recorded usage can be turned into money. Prices are NOT filled in on purpose: they change, and a wrong number here would quietly steer how credits are priced. Copy them from your providers' current OFFICIAL price pages or invoices, keyed 'provider/model' exactly as the report prints them. For every price you add, also record where it came from and when it took effect: use dated versions so history is priced with the rates that applied then: \"provider/model\": { \"versions\": [ { \"effectiveFrom\": \"YYYY-MM-DD\", \"source\": \"<official URL or invoice no.>\", \"inputPerMTok\": ... } ] }. A rate without source and effectiveFrom still works but is shown as UNVERIFIED. Units: inputPerMTok / outputPerMTok / cachedInputPerMTok are dollars per million tokens; perImage and perVideo are dollars each; perMillionCharacters is dollars per million characters of speech; up to 9 decimal places. For image models billed by tokens leave perImage null (if both are set, tokens win when reported, so an image is never charged twice). Leave a field null if it does not apply. Until a model has its prices, its usage is still recorded and the report shows tokens and counts, just not dollars.",
   "currency": "USD",
   "asOf": null,
   "models": {
-    "anthropic/claude-sonnet-5": { "inputPerMTok": null, "outputPerMTok": null, "cachedInputPerMTok": null },
-    "gemini/gemini-2.5-flash-image": { "inputPerMTok": null, "outputPerMTok": null, "perImage": null },
-    "google-tts/en-US-Standard-D": { "perMillionCharacters": null },
-    "fal/bytedance/seedance-2.0/fast/image-to-video": { "perVideo": null }
+    "anthropic/claude-sonnet-5": {
+      "inputPerMTok": null,
+      "outputPerMTok": null,
+      "cachedInputPerMTok": null
+    },
+    "gemini/gemini-2.5-flash-image": {
+      "inputPerMTok": null,
+      "outputPerMTok": null,
+      "perImage": null
+    },
+    "google-tts/en-US-Standard-D": {
+      "perMillionCharacters": null
+    },
+    "fal/bytedance/seedance-2.0/fast/image-to-video": {
+      "perVideo": null
+    }
   }
 }

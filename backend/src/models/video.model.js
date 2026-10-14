@@ -25,6 +25,9 @@ module.exports = (sequelize, DataTypes) => {
       videoStyle: { type: DataTypes.ENUM('ugc', 'cinematic', 'voiceover'), allowNull: true, field: 'video_style' },
       productId: { type: DataTypes.INTEGER, allowNull: true, field: 'product_id' },
       estimatedCostUsd: { type: DataTypes.DECIMAL(6, 3), allowNull: true, field: 'estimated_cost_usd' },
+      providerRequestId: { type: DataTypes.STRING(120), allowNull: true, field: 'provider_request_id' },
+      creditHoldId: { type: DataTypes.BIGINT, allowNull: true, field: 'credit_hold_id' },
+      recoveryClaimedAt: { type: DataTypes.DATE, allowNull: true, field: 'recovery_claimed_at' },
       metaVideos: { type: DataTypes.JSON, allowNull: true, field: 'meta_videos' },
     },
     {

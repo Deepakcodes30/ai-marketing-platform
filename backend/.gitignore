@@ -1,4 +1,12 @@
 node_modules/
 .env
+.env.*
+!.env.example
 npm-debug.log
+*.log
+*.sql
+*.dump
+*.pem
+*.key
 uploads/
+coverage/

@@ -321,7 +321,9 @@ const setPrice = async (actionKey, credits) => {
 const sweepStaleHolds = async () => {
   const cutoff = new Date(clock.now().getTime() - env.billing.staleHoldMinutes * 60000);
   // "stale" = no sign of life since the cutoff: a running request refreshes heartbeatAt (see touch), so a long job is never released under it
-  const stale = await CreditHold.findAll({ where: { status: 'held', createdAt: { [Op.lt]: cutoff }, [Op.or]: [{ heartbeatAt: null }, { heartbeatAt: { [Op.lt]: cutoff } }] }, attributes: ['id'], limit: 500 });
+  const opCutoff = new Date(clock.now().getTime() - env.billing.operationMaxMinutes * 60000);
+  // A hold tied to a provider job (operationRef) may legitimately outlive its request: it is left to the job recovery (recoverVideos) until the hard maximum.
+  const stale = await CreditHold.findAll({ where: { status: 'held', createdAt: { [Op.lt]: cutoff }, [Op.and]: [{ [Op.or]: [{ heartbeatAt: null }, { heartbeatAt: { [Op.lt]: cutoff } }] }, { [Op.or]: [{ operationRef: null }, { createdAt: { [Op.lt]: opCutoff } }] }] }, attributes: ['id'], limit: 500 });
   let released = 0;
   for (const h of stale) if (await release(h.id, 'released: request never finished')) released += 1;
   return released;
@@ -331,6 +333,8 @@ const recordAdminEvent = (organizationId, note, actor = 'cli') => withLock(organ
 
 // Marks a hold as still in use. Cheap and lock-free (one row, never changes the balance).
 const touch = async (holdId) => { const [n] = await CreditHold.update({ heartbeatAt: clock.now() }, { where: { id: holdId, status: 'held' } }); return n > 0; };
+// Ties a hold to a long-running provider job, so the cleanup job leaves it for the job's own recovery. Only a hold that is still held can be tied.
+const attachOperation = async (holdId, ref) => { const [n] = await CreditHold.update({ operationRef: String(ref).slice(0, 80), heartbeatAt: clock.now() }, { where: { id: holdId, status: 'held' } }); return n > 0; };
 const sweepExpired = async () => {
   const rows = await CreditLot.findAll({ where: { remaining: { [Op.gt]: 0 }, expiresAt: { [Op.lte]: clock.now() } }, attributes: ['organizationId'], group: ['organization_id'], limit: 1000 });
   let lots = 0;
@@ -340,5 +344,5 @@ const sweepExpired = async () => {
 
 module.exports = {
   clock, MODES, getMode, resolveMode, priceOf, prices, balance, history,
-  reserve, commit, release, touch, recordAdminEvent, refund, grant, debit, setMode, setComp, revokeComp, setPrice, ensurePeriodGrant, syncPlanCredits, revokeLot, sweepStaleHolds, sweepExpired,
+  reserve, commit, release, touch, attachOperation, recordAdminEvent, refund, grant, debit, setMode, setComp, revokeComp, setPrice, ensurePeriodGrant, syncPlanCredits, revokeLot, sweepStaleHolds, sweepExpired,
 };

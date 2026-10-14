@@ -45,4 +45,7 @@ const getActor = () => {
   return { source: 'system', organizationId: who.organizationId == null ? null : who.organizationId, userId: who.userId == null ? null : who.userId, route: null, job: who.job || null, actionKey: store.actionKey || null };
 };
 
-module.exports = { runWithRequestId, getRequestId, newId, runAs, getActor };
+// the HTTP request the current work belongs to, or null for background work
+const getRequest = () => (storage.getStore() || {}).req || null;
+
+module.exports = { runWithRequestId, getRequestId, newId, runAs, getActor, getRequest };

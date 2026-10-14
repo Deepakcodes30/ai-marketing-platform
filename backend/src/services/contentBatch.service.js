@@ -549,10 +549,14 @@ const regenerateVideo = async (organizationId, userId, itemId, { videoStyle, pro
     });
     if (video.status === 'completed') {
       await item.update({ videoId: video.id, errorMessage: null });
+    } else if (video.status === 'pending') {
+      // the provider is still working (or did not answer in time): the credits stay held until the video is delivered or given up on
+      throw new AppError('Your video is still being rendered. It will appear in your Videos library when it is ready, and you are only charged if it is delivered.', 409, 'VIDEO_PENDING');
     } else {
       throw new AppError(video.errorMessage || 'Video generation did not complete.', 502, 'AI_PROVIDER_ERROR');
     }
   } catch (err) {
+    if (err.code === 'VIDEO_PENDING') throw err;
     throw new AppError(
       err.message?.includes('has no photos') ? 'No product photos available yet - add a product with photos to generate a video.' : err.message,
       400,
