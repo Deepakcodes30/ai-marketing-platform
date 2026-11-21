@@ -200,7 +200,7 @@ const requestBrief = async ({ creativeType, product, sourceLabel, sourceText, co
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt, maxTokens: 3000 });
+    raw = await aiProvider.generateText({ json: true, system: SYSTEM_PROMPT, prompt, maxTokens: 3000 });
   } catch (err) {
     aiLog.failure({ operation: 'creativeBrief', kind: 'incomplete', detail: 'provider call failed' });
     throw new AppError('Could not generate a creative brief right now. Please try again.', 502, 'AI_PROVIDER_ERROR');

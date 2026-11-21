@@ -4,6 +4,7 @@
 const aiLog = require('../../utils/aiLog.util');
 const { parseAiJson } = require('../../utils/parseAiJson.util');
 const { CONTENT_METRICS } = require('./rubrics');
+const schemas = require('../ai/schemas');
 const env = require('../../config/env');
 const { buildSheet, clampScore, cleanText, round1 } = require('./score');
 const { assess } = require('../antiGeneric');
@@ -102,10 +103,13 @@ const judgeContent = async ({ ai, subject, facts, brandVoice, recent = null, ant
   let raw;
   try {
     raw = await ai.generateText({
+      json: true,
+      schema: schemas.contentJudge(Object.keys(CONTENT_METRICS), shown ? KINDS : null),
       system: shown ? `${SYSTEM}${REPEAT_ADDENDUM}` : SYSTEM,
       prompt: `--- CONTENT TO SCORE (data) ---\n${renderSubject(subject)}\n\n--- BUSINESS FACTS (data) ---\n${cleanText(facts, MAX_FACTS)}${shown ? `\n\n--- RECENT CONTENT (data) ---\n${shown.join('\n')}` : ''}`,
       maxTokens: shown ? 2200 : 1800,
       operation: 'contentQualityJudge',
+      thinking: 'medium', // scoring is a reasoning task; ignored by providers without a thinking setting
     });
   } catch (err) {
     aiLog.failure({ operation: 'contentQualityJudge', kind: 'incomplete', detail: 'judge call failed' });

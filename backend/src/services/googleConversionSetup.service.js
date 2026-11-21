@@ -17,6 +17,7 @@
 
 const AppError = require('../errors/AppError');
 const { parseAiJson } = require('../utils/parseAiJson.util');
+const schemas = require('./ai/schemas');
 
 // The goal types a person picks from, mapped to Google's ConversionActionCategory values (v25).
 // Order inside `categories` is preference order. NOTE the API spells it SIGNUP, not SIGN_UP: a wrong
@@ -226,7 +227,7 @@ const recommendConversionAction = async ({ goalType, businessGoal, candidates, b
           `- id ${c.action.id}: "${String(c.action.name).slice(0, 80)}" | category ${c.action.category} | ${c.action.primary ? 'primary' : 'secondary'} | ${c.action.conversions30} conversions in last 30 days | ${hasValue(c.action) ? 'has a value' : 'no value'}`
       ),
     ].join('\n');
-    const raw = await generateText({ system: RECOMMEND_SYSTEM, prompt, maxTokens: 300 });
+    const raw = await generateText({ json: true, schema: schemas.googleConversionPick, system: RECOMMEND_SYSTEM, prompt, maxTokens: 300 });
     const parsed = parseAiJson(raw);
     const id = parsed?.actionId != null ? String(parsed.actionId) : null;
     if (id && pool.some((c) => c.action.id === id) && typeof parsed.reasoning === 'string' && parsed.reasoning.trim()) {

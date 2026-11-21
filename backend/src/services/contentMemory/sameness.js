@@ -26,6 +26,7 @@ const semanticMatches = async ({ ai, candidates, recent }) => {
   let raw;
   try {
     raw = await ai.generateText({
+      json: true,
       system: SYSTEM,
       prompt: `RECENT:\n${rec.map((r, i) => `R${i + 1}. ${line(r)}`).join('\n') || '(none)'}\n\nNEW:\n${cands.map((c, i) => `N${i + 1}. ${line(c)}`).join('\n')}`,
       maxTokens: 1200,

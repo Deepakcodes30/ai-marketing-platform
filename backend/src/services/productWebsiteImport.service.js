@@ -99,6 +99,7 @@ const extractProductFromPage = async (url) => {
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
       system: PRODUCT_EXTRACTION_SYSTEM_PROMPT,
       prompt: `Product page content:\n\n${text}`,
       maxTokens: 3000,

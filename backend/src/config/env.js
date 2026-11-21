@@ -69,8 +69,8 @@ module.exports = {
     maxVideoFps: Number(process.env.MAX_VIDEO_FPS) || 60,
   },
   nodeEnv: process.env.NODE_ENV || 'development',
-  port: process.env.PORT || 5000,
-  appUrl: process.env.APP_URL || 'http://localhost:5000',
+  port: process.env.PORT || 5050,
+  appUrl: process.env.APP_URL || 'http://localhost:5050',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:3000',
   // The plan a newly created business starts on (by name, e.g. "Pro"). Empty = no plan, which denies every plan-gated feature until someone assigns one.
   defaultPlanName: (process.env.DEFAULT_PLAN_NAME || '').trim(),
@@ -155,6 +155,8 @@ module.exports = {
     model: process.env.AI_MODEL || 'claude-sonnet-5',
     anthropicApiKey: process.env.ANTHROPIC_API_KEY,
     geminiApiKey: process.env.GEMINI_API_KEY,
+    // How hard Gemini thinks before answering: minimal | low | medium | high (see services/ai/gemini.provider.js). Higher is slower and costs more output tokens.
+    geminiThinking: ['minimal', 'low', 'medium', 'high'].includes(process.env.GEMINI_THINKING_LEVEL) ? process.env.GEMINI_THINKING_LEVEL : 'low',
     // Raw AI responses are NEVER logged. When this is true, a response that fails to parse is kept in an encrypted table that expires on its own (see
     // services/aiDebugCapture.service.js). Off unless you set it explicitly; meant for a short debugging session, not to be left on.
     debugCapture: process.env.AI_DEBUG_CAPTURE === 'true',

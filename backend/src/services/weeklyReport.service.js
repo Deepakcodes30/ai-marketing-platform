@@ -157,7 +157,7 @@ const generateReport = async (organizationId, userId) => {
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 800 });
+    raw = await aiProvider.generateText({ json: true, system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 800 });
   } catch (err) {
     console.error('[weeklyReport] AI call failed:', err.message);
     throw new AppError('Could not generate the weekly report right now. Please try again.', 502, 'AI_PROVIDER_ERROR');

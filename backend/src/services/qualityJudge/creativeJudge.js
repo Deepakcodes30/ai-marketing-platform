@@ -86,7 +86,7 @@ const judgeCarouselVisual = async ({ ai, frameBuffers, plan, brand, productName 
       brand && brand.visualStyle ? `Brand visual style: ${brand.visualStyle}` : '',
       productName ? `A real product photo of "${productName}" was used in the frames.` : 'No product photo was used: product_accuracy must be null.',
     ].filter(Boolean).join('\n');
-    const raw = await ai.generateText({ system: CAROUSEL_SYSTEM, prompt, images: [{ buffer: sheetImage, mimeType: 'image/jpeg' }], maxTokens: 1500, operation: 'carouselVisualJudge' });
+    const raw = await ai.generateText({ json: true, system: CAROUSEL_SYSTEM, prompt, images: [{ buffer: sheetImage, mimeType: 'image/jpeg' }], maxTokens: 1500, operation: 'carouselVisualJudge' });
     const parsed = parseAiJson(raw);
     const given = parsed && parsed.metrics && typeof parsed.metrics === 'object' ? parsed.metrics : null;
     if (!given) { aiLog.failure({ operation: 'carouselVisualJudge', kind: parsed ? 'invalid_shape' : 'parse_failure', raw }); return { status: 'unavailable', reason: 'unreadable' }; }

@@ -4,6 +4,7 @@ const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const schemas = require('./ai/schemas');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -54,6 +55,8 @@ const generateBrandVoice = async (organizationId, userId) => {
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
+      schema: schemas.brandVoice,
       system: VOICE_SYSTEM_PROMPT,
       prompt: contextText,
       maxTokens: 3000,

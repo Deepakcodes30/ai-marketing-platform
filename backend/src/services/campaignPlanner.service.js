@@ -11,6 +11,7 @@ const { listHooks } = require('./hook.service');
 const { listPillars } = require('./contentPillar.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const schemas = require('./ai/schemas');
 const { allocateBudget } = require('../utils/budgetAllocation.util');
 const AppError = require('../errors/AppError');
 
@@ -115,7 +116,7 @@ const generatePlan = async (organizationId, userId, data) => {
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 2000 });
+    raw = await aiProvider.generateText({ json: true, schema: schemas.campaignPlan(VALID_OBJECTIVES), system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 2000 });
   } catch (err) {
     console.error('[campaignPlanner] AI call failed:', err.message);
     throw new AppError('Could not generate a campaign plan right now. Please try again.', 502, 'AI_PROVIDER_ERROR');

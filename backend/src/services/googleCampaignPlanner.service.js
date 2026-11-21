@@ -9,6 +9,7 @@ const { listStrategies } = require('./marketingStrategy.service');
 const { listReports: listGoogleAdDnaReports } = require('./googleCreativeIntelligence.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const schemas = require('./ai/schemas');
 const AppError = require('../errors/AppError');
 const { vetPlanKeywords } = require('./googleKeywords.service');
 const { businessSelfText } = require('./googleNegativeKeywords.service');
@@ -100,7 +101,7 @@ const generatePlan = async (organizationId, userId, data) => {
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 2000 });
+    raw = await aiProvider.generateText({ json: true, schema: schemas.googleCampaignPlan({ channelTypes: VALID_CHANNEL_TYPES, matchTypes: VALID_MATCH_TYPES }), system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 2000 });
   } catch (err) {
     console.error('[googleCampaignPlanner] AI call failed:', err.message);
     throw new AppError('Could not generate a campaign plan right now. Please try again.', 502, 'AI_PROVIDER_ERROR');

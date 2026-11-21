@@ -10,6 +10,7 @@
 // is never even requested.
 
 const AppError = require('../errors/AppError');
+const schemas = require('./ai/schemas');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const { tokens, STOPWORDS, INTENTS, classify, buildCorpus, matchedSignal, wouldBlock } = require('./googleNegativeKeywords.service');
 const intentArch = require('./googleIntent.service');
@@ -275,6 +276,8 @@ Respond with ONLY JSON: {"keywordGroups": [{"adGroupName": "string", "intent": "
 const proposeKeywordGroups = async ({ generateText, businessContextText, goalDescription, finalUrl }) => {
   try {
     const raw = await generateText({
+      json: true,
+      schema: schemas.googleKeywordGroups(),
       system: PROPOSE_SYSTEM,
       prompt: [`Business context:\n${businessContextText}`, `Goal (what the advertiser wants - NOT a keyword): "${goalDescription}"`, `Landing page: ${finalUrl}`].join('\n\n'),
       maxTokens: 1500,

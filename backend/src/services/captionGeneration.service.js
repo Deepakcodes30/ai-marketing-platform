@@ -6,6 +6,7 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { getGuidanceText } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const schemas = require('./ai/schemas');
 const { textFor } = require('./contentMemory');
 const AppError = require('../errors/AppError');
 const { PLATFORMS } = require('../validators/caption.validator');
@@ -69,6 +70,8 @@ const generateCaptions = async (organizationId, userId, { topic, pillarName, hoo
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
+      schema: schemas.captions,
       system: CAPTION_SYSTEM_PROMPT,
       prompt: promptParts.join(''),
       maxTokens: 3000,

@@ -5,6 +5,7 @@ const contentDnaGuidance = require('./contentDna/guidance');
 const { getGuidanceText } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const schemas = require('./ai/schemas');
 const AppError = require('../errors/AppError');
 const { HOOK_TYPES } = require('../validators/hook.validator');
 const { forOrg } = require('./contentMemory');
@@ -55,6 +56,8 @@ const generateHooks = async (organizationId, userId, topic, pillarName, memoryTe
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
+      schema: schemas.hooks,
       system: HOOK_SYSTEM_PROMPT,
       prompt: promptParts.join(''),
       maxTokens: 2000,

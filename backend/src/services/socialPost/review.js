@@ -69,7 +69,7 @@ const reviewPicture = async ({ ai, picture, reference, spec }) => {
     }
     images.push({ buffer: await small(picture), mimeType: 'image/jpeg' });
     const intro = images.length === 2 ? 'Image 1 is the REAL product photo. Image 2 is the GENERATED picture to review.' : 'The image is the GENERATED picture to review.';
-    const raw = await ai.generateText({ system: SYSTEM, prompt: `${intro}\n\n${describeBrief(spec)}`, images, maxTokens: 300, operation: 'socialPostReview' });
+    const raw = await ai.generateText({ json: true, system: SYSTEM, prompt: `${intro}\n\n${describeBrief(spec)}`, images, maxTokens: 300, operation: 'socialPostReview' });
     const parsed = parseAiJson(raw);
     const answer = normalizeAnswer(parsed);
     if (!answer) {

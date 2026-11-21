@@ -4,6 +4,7 @@ const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const schemas = require('./ai/schemas');
 const AppError = require('../errors/AppError');
 const env = require('../config/env');
 const contentMemory = require('./contentMemory');
@@ -104,6 +105,8 @@ const planWindow = async ({ organizationId, startDate, days, context, contextTex
     let raw;
     try {
       raw = await aiProvider.generateText({
+        json: true,
+        schema: schemas.calendarPlan,
         system: CALENDAR_SYSTEM_PROMPT,
         prompt: promptParts.join('') + extra,
         // Each entry carries 8 fields (format/topic/objective/hook/cta/contentConcept/hashtags/bestTime), tuned for 20 entries
@@ -206,6 +209,8 @@ const regenerateEntry = async (organizationId, userId, entryId) => {
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
+      schema: schemas.calendarEntry,
       system: REGENERATE_SYSTEM_PROMPT,
       prompt: promptParts.join(''),
       maxTokens: 1200,

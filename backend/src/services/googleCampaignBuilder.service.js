@@ -50,6 +50,7 @@ const { searchLocations, validateLocationTargeting, buildLocationCriteria, geoTa
 const { VALID_MATCH_TYPES } = require('./googleCampaignPlanner.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const schemas = require('./ai/schemas');
 const env = require('../config/env');
 const AppError = require('../errors/AppError');
 const {
@@ -294,7 +295,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 3000 });
+    raw = await aiProvider.generateText({ json: true, schema: schemas.googleSearchCampaign, system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 3000 });
   } catch (err) {
     console.error('[googleCampaignBuilder] AI call failed:', err.message);
     throw new AppError('Could not generate a campaign draft right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
@@ -833,7 +834,7 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: PMAX_SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 2500 });
+    raw = await aiProvider.generateText({ json: true, schema: schemas.googlePmaxCampaign, system: PMAX_SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 2500 });
   } catch (err) {
     console.error('[googleCampaignBuilder] Performance Max AI call failed:', err.message);
     throw new AppError('Could not generate a campaign draft right now. Please try again.', 502, 'AI_PROVIDER_ERROR');

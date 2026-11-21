@@ -757,6 +757,7 @@ const keywordFallbackProductMatchForCampaign = (goalDescription, products) => {
 
 const requestCampaignProductMatch = async (goalDescription, products, maxTokens) => {
   const raw = await aiProvider.generateText({
+    json: true,
     system:
       'You are deciding which ONE real product from a catalogue is the genuine best fit for an ad campaign\'s goal. Base this on the actual goal description, not just the first or most popular product. Prefer picking the most reasonably-relevant product over declining - a real product photo makes a campaign more effective than a generic one even when the connection isn\'t hyper-literal. Only decline with null when the goal is genuinely unrelated to everything in the catalogue. Respond with ONLY a JSON object: {"bestProductName": "string" | null}',
     prompt: `Campaign goal: ${goalDescription}\n\nReal available products:\n${products
@@ -813,6 +814,7 @@ const resolveBestProductForCampaign = async (organizationId, goalDescription) =>
 // an interest ID itself.
 const generateInterestKeywords = async (goalDescription, businessContext) => {
   const raw = await aiProvider.generateText({
+    json: true,
     system:
       'Suggest 5-8 short, broad keyword phrases (2-4 words each) describing interests, hobbies, or categories that a Facebook/Instagram advertiser would search for to find this campaign\'s ideal audience. These are plain search terms for a targeting lookup tool, not ad copy or slogans. Respond with ONLY a JSON object: {"keywords": ["string", ...]}',
     prompt: `Campaign goal: ${goalDescription}\n\nBusiness context:\n${formatContextAsText(businessContext)}`,
@@ -1276,7 +1278,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 3600 });
+    raw = await aiProvider.generateText({ json: true, system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 3600 });
   } catch (err) {
     console.error('[campaignBuilder] AI call failed:', err.message);
     throw new AppError('Could not generate a campaign draft right now. Please try again.', 502, 'AI_PROVIDER_ERROR');

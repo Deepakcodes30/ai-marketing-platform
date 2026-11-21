@@ -15,6 +15,7 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { getGuidanceText } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const schemas = require('./ai/schemas');
 const AppError = require('../errors/AppError');
 const { ContentOpportunity } = require('../models');
 const archetypes = require('./carousel/archetypes');
@@ -179,7 +180,7 @@ const generateOpportunities = async (organizationId, userId, { count = DEFAULT_C
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt, maxTokens: 6000 });
+    raw = await aiProvider.generateText({ json: true, schema: schemas.contentOpportunities({ contentTypes: CONTENT_TYPES, emotions: EMOTIONS, formats: FORMATS, archetypes: archetypes.ARCHETYPE_KEYS }), system: SYSTEM_PROMPT, prompt, maxTokens: 6000 });
   } catch (err) {
     aiLog.failure({ operation: 'contentOpportunity', kind: 'incomplete', detail: 'provider call failed' });
     throw new AppError('Could not generate content opportunities right now. Please try again.', 502, 'AI_PROVIDER_ERROR');

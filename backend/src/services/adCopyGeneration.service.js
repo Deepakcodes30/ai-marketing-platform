@@ -6,6 +6,7 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { getGuidanceText } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const schemas = require('./ai/schemas');
 const AppError = require('../errors/AppError');
 const { generateHooks } = require('./hookGeneration.service');
 const { createHook } = require('./hook.service');
@@ -72,6 +73,8 @@ const generateAdCopy = async (organizationId, userId, { topic, productName, hook
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
+      schema: schemas.adCopy,
       system: AD_COPY_SYSTEM_PROMPT,
       prompt: promptParts.join(''),
       maxTokens: 2500,

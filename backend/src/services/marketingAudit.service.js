@@ -81,6 +81,7 @@ const generateAudit = async (organizationId, userId) => {
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
       system: AUDIT_SYSTEM_PROMPT,
       prompt: promptParts.join(''),
       maxTokens: 4000,

@@ -97,7 +97,7 @@ const generateReport = async (organizationId, userId) => {
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt, maxTokens: 600 });
+    raw = await aiProvider.generateText({ json: true, system: SYSTEM_PROMPT, prompt, maxTokens: 600 });
   } catch (err) {
     console.error('[creativeDna] AI call failed:', err.message);
     throw new AppError('Could not generate the Creative DNA narrative right now. Please try again.', 502, 'AI_PROVIDER_ERROR');

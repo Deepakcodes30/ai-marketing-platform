@@ -22,6 +22,7 @@ const suggestCompetitors = async (organizationId, userId) => {
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
       system: SUGGESTION_SYSTEM_PROMPT,
       prompt: contextText,
       maxTokens: 1500,

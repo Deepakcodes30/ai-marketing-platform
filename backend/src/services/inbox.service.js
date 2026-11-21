@@ -191,6 +191,7 @@ const classifyItem = async (item) => {
   if (!item.content) return {};
   try {
     const raw = await aiProvider.generateText({
+      json: true,
       system: CLASSIFICATION_SYSTEM_PROMPT,
       prompt: item.content,
       maxTokens: 60,
@@ -306,7 +307,7 @@ const generateSuggestedReply = async (organizationId, userId, itemId) => {
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: REPLY_SYSTEM_PROMPT, prompt, maxTokens: 300 });
+    raw = await aiProvider.generateText({ json: true, system: REPLY_SYSTEM_PROMPT, prompt, maxTokens: 300 });
   } catch (err) {
     console.error('[inbox] suggested reply generation failed:', err.message);
     throw new AppError('Could not generate a reply right now. Please try again.', 502, 'AI_PROVIDER_ERROR');

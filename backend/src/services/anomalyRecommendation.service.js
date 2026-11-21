@@ -174,7 +174,7 @@ const generateRecommendationInternal = async (anomaly) => {
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 600 });
+    raw = await aiProvider.generateText({ json: true, system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 600 });
   } catch (err) {
     console.error('[anomalyRecommendation] AI call failed:', err.message);
     throw new AppError('Could not generate a recommendation right now. Please try again.', 502, 'AI_PROVIDER_ERROR');

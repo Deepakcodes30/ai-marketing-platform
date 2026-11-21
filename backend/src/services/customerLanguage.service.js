@@ -73,6 +73,7 @@ const analyzeLanguage = async (organizationId, userId) => {
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
       system: ANALYSIS_SYSTEM_PROMPT,
       prompt,
       maxTokens: 3000,

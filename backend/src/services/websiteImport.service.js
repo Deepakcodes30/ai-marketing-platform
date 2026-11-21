@@ -57,6 +57,7 @@ const importFromWebsite = async (organizationId, userId, websiteUrl) => {
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
       system: EXTRACTION_SYSTEM_PROMPT,
       prompt: buildExtractionPrompt(pages),
       maxTokens: 4000,

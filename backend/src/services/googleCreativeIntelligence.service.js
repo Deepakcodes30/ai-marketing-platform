@@ -49,6 +49,7 @@ const analyzeAd = async (organizationId, userId, googleAdId) => {
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
       system: SYSTEM_PROMPT,
       prompt: `Headlines: ${(ad.headlines || []).join(' | ')}\nDescriptions: ${(ad.descriptions || []).join(' | ')}`,
       maxTokens: 150,
@@ -199,6 +200,7 @@ const generateReport = async (organizationId, userId) => {
   }
 
   const raw = await aiProvider.generateText({
+    json: true,
     system: SYSTEM_PROMPT_DNA,
     prompt: `Real computed stats: ${JSON.stringify(computed.stats)}\nOverall baseline ROAS: ${computed.overallRoas}, CTR: ${computed.overallCtr}, conversion rate: ${computed.overallConvRate}`,
     maxTokens: 500,

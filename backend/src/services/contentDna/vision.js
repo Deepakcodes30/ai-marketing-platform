@@ -145,7 +145,7 @@ const describe = async ({ ai, url, buffer }) => {
   let image;
   try { image = buffer ? await sharp(buffer).resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer() : await asBuffer(url); } catch (err) { return { status: 'unavailable', reason: 'picture_unreadable' }; }
   try {
-    const raw = await ai.generateText({ system: SYSTEM, prompt: 'Describe this picture.', images: [{ buffer: image, mimeType: 'image/jpeg' }], maxTokens: 700, operation: 'contentDnaVision' });
+    const raw = await ai.generateText({ json: true, system: SYSTEM, prompt: 'Describe this picture.', images: [{ buffer: image, mimeType: 'image/jpeg' }], maxTokens: 700, operation: 'contentDnaVision' });
     const parsed = parseAiJson(raw);
     const visual = normalize(parsed);
     if (!visual) { aiLog.failure({ operation: 'contentDnaVision', kind: parsed ? 'invalid_shape' : 'parse_failure', raw }); return { status: 'unavailable', reason: 'unreadable_answer' }; }

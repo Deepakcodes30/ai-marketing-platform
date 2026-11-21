@@ -91,6 +91,7 @@ const analyzeCompetitor = async (organizationId, userId, competitorId) => {
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
       system: COMPETITOR_ANALYSIS_SYSTEM_PROMPT,
       prompt,
       maxTokens: 3000,

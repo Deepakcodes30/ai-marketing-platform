@@ -78,7 +78,7 @@ const analyzeAd = async (organizationId, userId, campaignDraftAdId) => {
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 800 });
+    raw = await aiProvider.generateText({ json: true, system: SYSTEM_PROMPT, prompt: promptParts.join('\n'), maxTokens: 800 });
   } catch (err) {
     console.error('[creativeIntelligence] AI call failed:', err.message);
     throw new AppError('Could not analyze this creative right now. Please try again.', 502, 'AI_PROVIDER_ERROR');

@@ -91,6 +91,7 @@ const requestVideoPlan = async (topic, format, contentConcept, availableProducts
         .join('\n')}`
     : '';
   const raw = await aiProvider.generateText({
+    json: true,
     system: VIDEO_PLAN_SYSTEM_PROMPT,
     prompt: `Topic: ${topic}\nFormat: ${format}\nContent: ${contentConcept || ''}${productContext}`,
     maxTokens,

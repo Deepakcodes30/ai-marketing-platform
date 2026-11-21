@@ -4,6 +4,7 @@
 const { tokens, STOPWORDS } = require('./googleNegativeKeywords.service');
 const { mentionsAny } = require('./googleIntent.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
+const schemas = require('./ai/schemas');
 
 const LIMITS = { HEADLINE: 30, DESCRIPTION: 90, MAX_SUGGESTIONS: 5, MIN_CHARS: 3 };
 // Superlative / guarantee claims Google restricts when they can't be substantiated - and this platform has no way to substantiate them either.
@@ -55,7 +56,7 @@ const suggestCopy = async ({ generateText, fieldType, adGroupName, intentLabel, 
       existing.length ? `Lines already running (do not repeat):\n${existing.slice(0, 20).map((t) => `- ${String(t).slice(0, 90)}`).join('\n')}` : '',
       businessText ? `\nAbout the business:\n${String(businessText).slice(0, 1500)}` : '',
     ].filter(Boolean).join('\n\n');
-    const raw = await generateText({ system: SYSTEM(fieldType), prompt, maxTokens: 500 });
+    const raw = await generateText({ json: true, schema: schemas.googleCopySuggestions, system: SYSTEM(fieldType), prompt, maxTokens: 500 });
     const parsed = parseAiJson(raw);
     return validateSuggestions({ list: parsed?.suggestions, fieldType, existing, competitorNames });
   } catch (err) {

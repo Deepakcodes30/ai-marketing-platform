@@ -60,6 +60,7 @@ const generateStrategy = async (organizationId, userId, goal) => {
   let raw;
   try {
     raw = await aiProvider.generateText({
+      json: true,
       system: STRATEGY_SYSTEM_PROMPT,
       prompt: promptParts.join(''),
       maxTokens: 6000,

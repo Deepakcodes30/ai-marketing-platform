@@ -68,7 +68,7 @@ const planStory = async ({ topic, contextText, opportunity, photoAvailable, bran
 
     let raw;
     try {
-      raw = await aiProvider.generateText({ system, prompt, maxTokens: 6000 });
+      raw = await aiProvider.generateText({ json: true, system, prompt, maxTokens: 6000 });
     } catch (err) {
       aiLog.failure({ operation: 'carouselGeneration', kind: 'incomplete', detail: 'provider call failed' });
       throw new AppError('Could not generate carousel content right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
