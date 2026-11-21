@@ -43,7 +43,7 @@ export default function BrandAndBusinessPage() {
         {hub.groups.map((g) => (
           <section key={g.key} id={g.key} aria-labelledby={`${g.key}-title`}>
             <h2 id={`${g.key}-title`} className="mb-2 font-display text-base font-semibold text-ink-900">{g.title}</h2>
-            <ul className="divide-y divide-gray-100 overflow-hidden rounded-2xl border border-gray-100 bg-white">
+            <ul className="divide-y divide-gray-100 overflow-hidden rounded-2xl border border-gray-200 bg-white">
               {g.rows.map((r) => (
                 <li key={r.key} data-row={r.key} data-state={r.state}>
                   <Link href={r.href} className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50">

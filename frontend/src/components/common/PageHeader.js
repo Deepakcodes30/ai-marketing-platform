@@ -33,7 +33,7 @@ export default function PageHeader({ title, description, primary, secondary = []
             <div ref={box} className="relative">
               <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 shadow-sm transition hover:border-gray-300 hover:text-ink-900"><MoreHorizontal size={16} /></button>
               {open && (
-                <div role="menu" data-page-menu className="absolute right-0 top-full z-20 mt-1 w-72 rounded-xl border border-gray-100 bg-white py-1 shadow-lg">
+                <div role="menu" data-page-menu className="absolute right-0 top-full z-20 mt-1 w-72 rounded-xl border border-gray-200 bg-white py-1 shadow-lg">
                   {secondary.map((s) => (s.href
                     ? <Link key={s.label} href={s.href} role="menuitem" className={ITEM}>{s.label}</Link>
                     : <button key={s.label} type="button" role="menuitem" disabled={s.disabled} onClick={() => { setOpen(false); s.onClick(); }} className={ITEM}>{s.label}</button>))}

@@ -23,7 +23,7 @@ export default function CreateMenu({ className = '', compact = false }) {
         <Plus size={15} />Create<ChevronDown size={14} className={open ? 'rotate-180' : ''} aria-hidden="true" />
       </button>
       {open && (
-        <div role="menu" aria-label="Create" data-create-menu className={`absolute ${compact ? "right-0" : "left-0"} top-full z-30 mt-1 w-64 max-w-[85vw] rounded-xl border border-gray-100 bg-white py-1 shadow-lg`}>
+        <div role="menu" aria-label="Create" data-create-menu className={`absolute ${compact ? "right-0" : "left-0"} top-full z-30 mt-1 w-64 max-w-[85vw] rounded-xl border border-gray-200 bg-white py-1 shadow-lg`}>
           {QUICK_CREATE.map((q) => (
             <Link key={q.key} href={q.href} role="menuitem" data-create={q.key} className="block px-4 py-2 hover:bg-gray-50">
               <span className="block text-sm font-medium text-ink-900">{q.label}</span><span className="block text-xs text-gray-500">{q.hint}</span>

@@ -12,10 +12,10 @@ export default function PlatformSwitch() {
   const value = platformFrom(router.query.platform);
   const choose = (key) => router.replace({ pathname: router.pathname, query: { ...router.query, platform: key } }, undefined, { shallow: true });
   return (
-    <div role="tablist" aria-label="Platform" className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5">
+    <div role="tablist" aria-label="Platform" className="inline-flex rounded-lg bg-gray-100 p-1">
       {AD_PLATFORMS.map((p) => (
         <button key={p.key} type="button" role="tab" aria-selected={value === p.key} onClick={() => choose(p.key)}
-          className={`rounded-md px-4 py-1.5 text-sm font-medium transition ${value === p.key ? 'bg-primary-500 text-white' : 'text-gray-500 hover:text-ink-900'}`}>{p.label}</button>
+          className={`rounded-md px-4 py-1.5 text-sm font-medium transition ${value === p.key ? 'bg-white text-ink-900 shadow-sm' : 'text-gray-600 hover:text-ink-900'}`}>{p.label}</button>
       ))}
     </div>
   );

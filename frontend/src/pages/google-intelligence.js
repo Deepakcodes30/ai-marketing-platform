@@ -162,7 +162,7 @@ export default function GoogleIntelligencePage() {
 
   return (
     <AppLayout>
-      <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
+      <div className="flex max-w-5xl flex-col gap-4">
         <PageHeader title="Google Search Intelligence" description="What people actually searched after you launched, what it cost, and what it converted - turned into things to do. Nothing changes your live campaign until you approve it." />
         {accounts.length === 0 && <Notice message="Connect a Google Ads account first (Google Campaigns)." />}
         {accounts.length > 1 && (

@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
@@ -24,11 +25,17 @@ const PRIMARY = 'rounded-lg bg-primary-500 px-5 py-2.5 text-sm font-medium text-
 const SECONDARY = 'rounded-lg bg-gray-100 px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-200 disabled:opacity-50';
 const apiMessage = (r) => (r && r.error && ((r.error.data && r.error.data.message) || 'Something went wrong. Please try again.')) || null;
 
+// Where the person is in the four steps: finished steps are checked, the current one is filled, the rest are outlined.
 function Progress({ step }) {
   const at = stepIndex(step);
   return (
-    <ol aria-label="Progress" className="mb-6 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-      {STEPS.map((s, i) => <li key={s.key} data-step={s.key} aria-current={i === at ? 'step' : undefined} className={i === at ? 'font-medium text-ink-900' : i < at ? 'text-primary-600' : 'text-gray-400'}>{i + 1}. {s.label}</li>)}
+    <ol aria-label="Progress" className="mb-7 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+      {STEPS.map((s, i) => (
+        <li key={s.key} data-step={s.key} aria-current={i === at ? 'step' : undefined} className={`flex items-center gap-2 ${i === at ? 'font-medium text-ink-900' : i < at ? 'text-primary-700' : 'text-gray-500'}`}>
+          <span aria-hidden="true" className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${i < at ? 'bg-primary-500 text-white' : i === at ? 'bg-ink-900 text-white' : 'border border-gray-300 text-gray-500'}`}>{i < at ? <Check size={12} strokeWidth={3} /> : i + 1}</span>
+          {s.label}
+        </li>
+      ))}
     </ol>
   );
 }

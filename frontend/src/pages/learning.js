@@ -131,7 +131,7 @@ export default function LearningPage() {
 
   return (
     <AppLayout>
-      <div className="mx-auto flex max-w-4xl flex-col gap-4 p-4">
+      <div className="flex max-w-4xl flex-col gap-4">
         <PageHeader title="Learning Loop" description="What your real campaigns showed worked and failed - given to the next campaign - and whether that campaign did better than the ones before it. Everything here is an association measured in your own data, not a proven cause." primary={{ label: 'Update learnings from my data', onClick: () => run(refresh, setReport), loading: refreshing }} secondary={[{ label: 'Assess my launched campaigns', onClick: runAssess, disabled: assessing }]} />
         <FormError message={error} />
         {report && (

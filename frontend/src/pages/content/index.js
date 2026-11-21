@@ -35,11 +35,11 @@ export default function ContentOverviewPage() {
     <AppLayout>
       <PageHeader title="Content" description="Plan it, create it, approve it, and see what went out." primary={{ label: 'Create content', href: '/content/create', icon: Plus }} />
 
-      <section aria-label="Content overview" className="grid grid-cols-2 divide-x divide-gray-100 overflow-hidden rounded-2xl border border-gray-100 bg-white md:grid-cols-4">
+      <section aria-label="Content overview" className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-gray-200 bg-gray-200 shadow-sm md:grid-cols-4">
         {overviewCounts(g).map((c) => (
-          <Link key={c.key} href={c.href} className="px-4 py-3.5 hover:bg-gray-50">
-            <p className="text-xs uppercase tracking-wide text-gray-400">{c.label}</p>
-            <p className="mt-1 font-display text-2xl font-semibold text-ink-900">{posts.isLoading ? '–' : posts.isError ? '–' : c.value}</p>
+          <Link key={c.key} href={c.href} className="bg-white px-5 py-4 transition hover:bg-gray-50">
+            <p className="text-sm text-gray-500">{c.label}</p>
+            <p className="tabular mt-1 font-display text-3xl font-bold text-ink-900">{posts.isLoading ? '–' : posts.isError ? '–' : c.value}</p>
           </Link>
         ))}
       </section>
@@ -60,7 +60,7 @@ export default function ContentOverviewPage() {
           <Section id="this-week" title="This week on the calendar" link={{ href: '/content-calendar', label: 'Open calendar' }} state={entries} lines={3} empty={week.length === 0 ? 'Nothing is planned for the next 7 days.' : undefined}>
             <ul className="flex flex-col gap-1.5">
               {week.slice(0, 6).map((e) => (
-                <li key={e.id} className="rounded-lg border border-gray-100 bg-white px-3 py-2 text-sm">
+                <li key={e.id} className="rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm shadow-sm">
                   <span className="text-xs text-gray-400">{dayLabel(e.scheduledDate)} · {e.platform}</span>
                   <p className="text-ink-900">{snippet(e.topic || e.hook || e.contentConcept, 80) || 'Untitled'}</p>
                 </li>
@@ -70,7 +70,7 @@ export default function ContentOverviewPage() {
           <Section id="batches" title="Recent batches" link={{ href: '/content-batches', label: 'Open batches' }} state={batches} lines={2} empty={recent.length === 0 ? 'No batches yet. Create content to make your first.' : undefined}>
             <ul className="flex flex-col gap-1.5">
               {recent.map((b) => (
-                <li key={b.id}><Link href="/content-batches" className="block rounded-lg border border-gray-100 bg-white px-3 py-2 text-sm text-ink-900 hover:border-primary-200">{batchLine(b)}</Link></li>
+                <li key={b.id}><Link href="/content-batches" className="block rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-ink-900 shadow-sm transition hover:border-primary-300">{batchLine(b)}</Link></li>
               ))}
             </ul>
           </Section>

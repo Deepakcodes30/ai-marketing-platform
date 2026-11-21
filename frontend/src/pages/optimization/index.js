@@ -53,7 +53,7 @@ function SettingRow({ setting, organizationId }) {
           <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500">Always requires manual review</span>
         )}
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row">
         {APPROVAL_LEVELS.map((level) => {
           const disabled = level.value === 'ai_executes' && !setting.canAutoExecute;
           const active = setting.approvalLevel === level.value;
@@ -64,11 +64,13 @@ function SettingRow({ setting, organizationId }) {
               disabled={disabled || isLoading}
               onClick={() => update({ organizationId, actionType: setting.actionType, approvalLevel: level.value })}
               title={disabled ? 'This action can never be fully automatic - it always requires manual review.' : level.description}
-              className={`flex-1 rounded-lg border p-2 text-left text-xs transition ${
-                active ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 text-gray-500 hover:border-gray-300'
+              aria-pressed={active}
+              className={`flex-1 rounded-lg border p-3 text-left text-sm transition ${
+                active ? 'border-primary-500 bg-primary-50 text-primary-700 ring-1 ring-primary-500' : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300 hover:bg-gray-50'
               } ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
             >
-              <p className="font-medium">{level.label}</p>
+              <p className="font-semibold">{level.label}</p>
+              <p className={`mt-0.5 text-xs font-normal leading-snug ${active ? 'text-primary-700/80' : 'text-gray-500'}`}>{level.description}</p>
             </button>
           );
         })}

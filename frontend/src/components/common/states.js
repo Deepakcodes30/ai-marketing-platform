@@ -21,7 +21,7 @@ function Action({ action }) {
 
 // Empty: say what is missing, then give the one next step if there is one.
 export function EmptyState({ children, action }) {
-  return <div data-state="empty"><p className="text-sm text-gray-500">{children}</p><Action action={action} /></div>;
+  return <div data-state="empty" className="rounded-lg bg-gray-100/70 px-4 py-3.5"><p className="text-sm text-gray-500">{children}</p><Action action={action} /></div>;
 }
 
 // Failed: say so plainly and offer the way out - "Try again", and optionally somewhere else to go.

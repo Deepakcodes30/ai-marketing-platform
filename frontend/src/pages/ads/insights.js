@@ -29,7 +29,7 @@ export default function AdsInsightsPage() {
           <Section id="anomalies" title={`Unusual changes in ${label}`} link={{ href: '/meta-ads', label: 'See all' }} state={anomalies} lines={3} empty={list.length === 0 ? `Nothing unusual in your ${label} ads right now.` : undefined}>
             <ul className="flex flex-col gap-2">
               {top.map((a) => (
-                <li key={a.id} className="rounded-xl border border-gray-100 bg-white p-4">
+                <li key={a.id} className="rounded-xl border border-gray-200 bg-white p-4">
                   <div className="flex flex-wrap items-center gap-2"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${SEVERITY[a.severity] || SEVERITY.low}`}>{a.severity}</span><span className="text-sm font-medium text-ink-900">{LABELS[a.type] || a.type}</span><span className="text-xs text-gray-400">· {a.campaign?.name || a.googleCampaign?.name}</span></div>
                   {a.explanation && <p className="mt-1.5 text-sm text-gray-600">{a.explanation}</p>}
                 </li>

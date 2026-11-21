@@ -40,7 +40,7 @@ export default function AdsCampaignsPage() {
                 {rows && rows.length === 0 ? <p className="text-sm text-gray-400">No {label} campaigns yet. Create one to get started.</p> : (
                   <ul className="flex flex-col gap-2">
                     {(rows || []).map((r) => (
-                      <li key={r.id} data-campaign={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-100 bg-white px-4 py-3">
+                      <li key={r.id} data-campaign={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3">
                         <div className="min-w-0"><p className="truncate text-sm font-medium text-ink-900">{r.name}</p><p className="text-xs text-gray-400">{[r.detail, r.budget && `Daily budget ${r.budget}`].filter(Boolean).join(' · ')}</p></div>
                         <div className="flex items-center gap-4 text-xs text-gray-500">
                           {r.spend && <span>{r.spend} spent</span>}{r.conversions && <span>{r.conversions} conversions</span>}

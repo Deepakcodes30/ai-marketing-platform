@@ -20,7 +20,7 @@ function Card({ spec, state, children, empty }) {
     <section id={spec.key} aria-labelledby={`${spec.key}-title`} className="border-t border-gray-200 pt-4">
       <div className="flex items-baseline justify-between gap-3">
         <h2 id={`${spec.key}-title`} className="font-display text-base font-semibold text-ink-900">{spec.title}</h2>
-        <Link href={spec.href} className="shrink-0 text-xs font-medium text-primary-600 hover:underline">{empty ? spec.create : spec.manage}</Link>
+        <Link href={spec.href} className="shrink-0 text-sm font-medium text-primary-600 hover:underline">{empty ? spec.create : spec.manage}</Link>
       </div>
       <p className="mt-1 text-sm text-gray-500">{spec.usedFor}</p>
       <div className="mt-3 text-sm text-ink-900">

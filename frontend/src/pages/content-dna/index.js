@@ -134,7 +134,7 @@ export default function ContentDnaPage() {
         {data?.learnings?.length ? (
           <div className="mt-3 flex flex-col gap-3">
             {data.learnings.map((l) => (
-              <div key={l.id} className="rounded-xl border border-gray-100 p-4">
+              <div key={l.id} className="rounded-xl border border-gray-200 p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[l.status]}`}>{l.status}</span>
                   <span className="text-xs text-gray-400">{STATUS_TEXT[l.status]}</span>
@@ -213,7 +213,7 @@ export default function ContentDnaPage() {
         {posts.length === 0 && <p className="mt-2 text-sm text-gray-400">No published posts have been measured yet. Posts you publish here are read about 2 hours after they go out, and past posts can be imported above.</p>}
         <div className="mt-3 flex flex-col gap-2">
           {posts.map((p) => (
-            <div key={p.id} className="rounded-xl border border-gray-100 p-3">
+            <div key={p.id} className="rounded-xl border border-gray-200 p-3">
               <p className="text-sm text-ink-900">{p.caption || '(no caption)'}</p>
               <p className="mt-1 text-xs text-gray-500">
                 {p.platform}{p.source === 'imported' ? ' (imported)' : ''} · {p.publishedAt ? new Date(p.publishedAt).toLocaleDateString() : ''} · {p.rateLabel}: {pct(p.engagementRate)}{p.rateDenominator ? ` of ${p.rateDenominator.toLocaleString()}` : ''}

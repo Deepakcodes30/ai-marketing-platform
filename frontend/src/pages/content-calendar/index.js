@@ -518,7 +518,7 @@ function AutoGenerateModal({ organizationId, onClose }) {
                     key={item.id}
                     type="button"
                     onClick={() => setDetailItem(item)}
-                    className="overflow-hidden rounded-xl border border-gray-100 bg-white text-left shadow-sm transition hover:border-primary-200 hover:shadow-md"
+                    className="overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-sm transition hover:border-primary-200 hover:shadow-md"
                   >
                     <div className="relative aspect-square bg-gray-50">
                       {videoUrl ? (
@@ -637,7 +637,7 @@ function AutoGenerateModal({ organizationId, onClose }) {
                       <p className="mb-1.5 text-xs font-medium text-gray-400">Caption(s)</p>
                       <div className="space-y-2">
                         {item.captions.map((c) => (
-                          <div key={c.id} className="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                          <div key={c.id} className="rounded-lg border border-gray-200 bg-gray-50 p-3">
                             <p className="mb-1 text-xs font-medium capitalize text-gray-500">{c.platform}</p>
                             <p className="whitespace-pre-wrap text-sm text-gray-700">{c.text}</p>
                             {c.hashtags?.length > 0 && (
@@ -791,7 +791,7 @@ export default function ContentCalendarPage() {
       <Notice message="Automatic picks a date range and schedules everything for you. Manual takes you to the same generator, one day at a time, so you can review and schedule each post yourself." />
       {showAutoGenerate && <AutoGenerateModal organizationId={activeOrganizationId} onClose={() => setShowAutoGenerate(false)} />}
 
-      <div className="mt-6 flex items-center justify-between rounded-2xl bg-white p-4 shadow-sm">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-4 shadow-sm">
         <div className="flex items-center gap-2">
           <button
             type="button"

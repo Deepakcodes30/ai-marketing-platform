@@ -39,17 +39,17 @@ export default function AnalyticsOverviewPage() {
           <ul className="divide-y divide-gray-100">
             {found.map((i) => (
               <li key={i.id} data-found={i.id} className="py-3 first:pt-0">
-                <p className="text-sm text-ink-900">{i.learned}</p><p className="mt-0.5 text-xs text-gray-500">{i.action}</p>
+                <p className="text-sm font-medium text-ink-900">{i.learned}</p><p className="mt-1 text-sm text-gray-500">{i.action}</p>
               </li>
             ))}
           </ul>
         </Section>
 
         <section id="go-deeper" aria-label="Go deeper">
-          <h2 className="mb-2 font-display text-base font-semibold text-ink-900">Go deeper</h2>
-          <ul className="flex flex-wrap gap-x-6 gap-y-2">
+          <h2 className="mb-3 font-display text-lg font-semibold text-ink-900">Go deeper</h2>
+          <ul className="flex flex-wrap gap-2">
             {SECTION_LINKS.map((s) => (
-              <li key={s.key}><Link href={s.href} data-deeper={s.key} title={s.body} className="text-sm font-medium text-primary-600 hover:underline">{s.label} →</Link></li>
+              <li key={s.key}><Link href={s.href} data-deeper={s.key} title={s.body} className="inline-flex rounded-lg bg-primary-50 px-3 py-1.5 text-sm font-medium text-primary-700 transition hover:bg-primary-100">{s.label} →</Link></li>
             ))}
           </ul>
         </section>

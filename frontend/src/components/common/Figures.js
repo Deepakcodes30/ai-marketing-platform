@@ -5,8 +5,8 @@ export default function Figures({ items, id, className = 'grid-cols-2 sm:grid-co
     <dl id={id} className={`grid gap-x-6 gap-y-5 ${className}`}>
       {items.map((t) => (
         <div key={t.key} {...{ [attr]: t.key }}>
-          <dt className="text-xs text-gray-400">{t.label}</dt>
-          <dd className="mt-0.5 font-display text-2xl font-semibold tracking-tight text-ink-900">{t.value === null || t.value === undefined ? <span className="text-sm font-normal text-gray-400">Not yet</span> : t.value}</dd>
+          <dt className="text-sm text-gray-500">{t.label}</dt>
+          <dd className="tabular mt-1 font-display text-3xl font-bold tracking-tight text-ink-900">{t.value === null || t.value === undefined ? <span className="text-sm font-normal text-gray-400">Not yet</span> : t.value}</dd>
         </div>
       ))}
     </dl>

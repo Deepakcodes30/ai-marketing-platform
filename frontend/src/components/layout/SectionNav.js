@@ -11,6 +11,14 @@ export default function SectionNav() {
   const nav = subNavFor(router.pathname);
   const [open, setOpen] = useState(false);
   const boxRef = useRef(null);
+  const tabsRef = useRef(null);
+
+  // On a narrow screen the tabs scroll sideways: bring the current one into view so the person can see where they are.
+  useEffect(() => {
+    const box = tabsRef.current;
+    const current = box && box.querySelector('[aria-current="page"]');
+    if (current && current.scrollIntoView) current.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [router.asPath]);
 
   // closes when the person goes somewhere, clicks elsewhere, or presses Escape
   useEffect(() => { setOpen(false); }, [router.asPath]);
@@ -28,7 +36,7 @@ export default function SectionNav() {
 
   return (
     <nav aria-label={`${nav.section.label} pages`} className="mb-6 flex items-center gap-1 border-b border-gray-200">
-      <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+      <div ref={tabsRef} className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-md:[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)]">
         {nav.tabs.map((item) => {
           const active = item.href === nav.current.href;
           return <Link key={item.href} href={item.href} aria-current={active ? 'page' : undefined} className={tabClass(active)}>{item.label}</Link>;
@@ -47,7 +55,7 @@ export default function SectionNav() {
             <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
           </button>
           {open && (
-            <div role="menu" className="absolute right-0 top-full z-20 mt-1 max-h-80 w-64 overflow-y-auto rounded-xl border border-gray-100 bg-white py-1 shadow-lg">
+            <div role="menu" className="absolute right-0 top-full z-20 mt-1 max-h-80 w-64 overflow-y-auto rounded-xl border border-gray-200 bg-white py-1 shadow-lg">
               {nav.more.map((item) => (
                 <Link key={item.href} href={item.href} role="menuitem" className="block px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 hover:text-ink-900">{item.label}</Link>
               ))}

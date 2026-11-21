@@ -85,7 +85,7 @@ export default function BillingSettingsPage() {
         <Section id="buy" title="Plans and credits" state={view} lines={3}>
           {b && (
             <div>
-              {block && <p id="buy-block" data-block={block.code} className="mb-3 rounded-lg border border-gray-100 bg-gray-50 px-3.5 py-3 text-sm text-gray-600">{block.text}</p>}
+              {block && <p id="buy-block" data-block={block.code} className="mb-3 rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-3 text-sm text-gray-600">{block.text}</p>}
               {b.catalog.plans.length === 0 && b.catalog.packs.length === 0
                 ? <p className="text-sm text-gray-400">Nothing is on sale yet.</p>
                 : <Offers catalog={b.catalog} currentPlanSlug={b.plan && b.plan.slug} profile={b.profile} sellerStateCode={b.sellerStateCode} blocked={block} busy={busy} onBuy={buy} />}

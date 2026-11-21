@@ -66,7 +66,7 @@ export default function AdsCreativePage() {
             {items.length === 0 ? <p className="text-sm text-gray-400">No clear pattern yet. The report found no value that beats the rest with enough ads behind it.</p> : (
               <ul className="flex flex-col gap-2">
                 {items.map((f) => (
-                  <li key={f.key} data-finding={f.key} className="rounded-xl border border-gray-100 bg-white px-4 py-3">
+                  <li key={f.key} data-finding={f.key} className="rounded-xl border border-gray-200 bg-white px-4 py-3">
                     <p className="text-sm font-medium text-ink-900">{f.text}</p>
                     {f.evidence && <p className="mt-0.5 text-xs text-gray-500">{f.evidence}</p>}
                   </li>
@@ -92,7 +92,7 @@ export default function AdsCreativePage() {
           <Section id="best-ads" title="Your best ads" state={adsReport} lines={3} empty={best.length === 0 && !adsReport.isLoading ? 'No ad has real results yet.' : undefined}>
             <ul className="flex flex-col gap-2">
               {best.map((a, i) => (
-                <li key={i} data-best-ad className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-100 bg-white px-4 py-3">
+                <li key={i} data-best-ad className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3">
                   <div className="min-w-0"><p className="truncate text-sm font-medium text-ink-900">{a.name}</p><p className="text-xs text-gray-400">{[a.campaign, ...a.tags].filter(Boolean).join(' · ')}</p></div>
                   <p className="text-xs text-gray-500">{adMetrics(a)}</p>
                 </li>

@@ -17,12 +17,12 @@ const PLATFORM_TABS = [
 
 function MetricCard({ label, value, formatted, source, note }) {
   return (
-    <div className="rounded-xl border border-gray-100 bg-white p-5">
-      <p className="text-xs text-gray-400">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-ink-900">{value == null ? '—' : formatted}</p>
-      {source && <p className="mt-2 text-xs text-gray-400">{source}</p>}
-      {note && <p className="mt-1 text-xs text-gray-400">{note}</p>}
-      {value == null && !note && <p className="mt-2 text-xs text-gray-400">Not enough connected data yet.</p>}
+    <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <p className="text-sm text-gray-500">{label}</p>
+      <p className="tabular mt-1 font-display text-3xl font-bold text-ink-900">{value == null ? '—' : formatted}</p>
+      {source && <p className="mt-2 text-xs text-gray-500">{source}</p>}
+      {note && <p className="mt-1 text-xs leading-relaxed text-gray-500">{note}</p>}
+      {value == null && !note && <p className="mt-2 text-xs text-gray-500">Not enough connected data yet.</p>}
     </div>
   );
 }
@@ -117,7 +117,7 @@ export default function MarketingDashboardPage() {
       </div>
 
       {d?.byPlatform && (d.byPlatform.meta || d.byPlatform.google) && (
-        <div className="mt-6 rounded-xl border border-gray-100 bg-white p-5">
+        <div className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
           <p className="mb-3 text-sm font-medium text-ink-900">Meta vs Google</p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {['meta', 'google'].map((platform) => {
@@ -147,7 +147,7 @@ export default function MarketingDashboardPage() {
       )}
 
       {d?.health && (
-        <div className="mt-6 rounded-xl border border-gray-100 bg-white p-5">
+        <div className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
           <p className="mb-3 text-sm font-medium text-ink-900">Right now</p>
           <div className="flex flex-wrap gap-6">
             {d.health.latestHealthScore != null && (

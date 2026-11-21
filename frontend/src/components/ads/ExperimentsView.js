@@ -160,7 +160,7 @@ function NewExperiment({ organizationId, onDone, seed }) {
             {(adSet.ads || []).map((ad) => {
               const idx = picked.findIndex((p) => p.adId === ad.id);
               return (
-                <div key={ad.id} className="flex items-center gap-3 rounded-lg border border-gray-100 px-3 py-2">
+                <div key={ad.id} className="flex items-center gap-3 rounded-lg border border-gray-200 px-3 py-2">
                   <input type="checkbox" checked={idx >= 0} onChange={() => toggle(ad)} />
                   <span className="min-w-0 flex-1 truncate text-sm text-ink-900">{ad.name || `Ad ${ad.id}`}{idx === 0 && <span className="ml-2 rounded bg-gray-100 px-1.5 text-[11px] text-gray-600">control</span>}</span>
                   {idx >= 0 && <input className="w-48 rounded border border-gray-200 px-2 py-1 text-xs" placeholder={`this ad's ${form.dimension}`} value={picked[idx].value} onChange={(ev) => setPicked((p) => p.map((x, i) => (i === idx ? { ...x, value: ev.target.value } : x)))} />}

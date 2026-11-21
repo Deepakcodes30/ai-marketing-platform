@@ -17,18 +17,18 @@ const DOT = { connected: 'bg-emerald-500', partial: 'bg-amber-500', reconnect: '
 function PlatformCard({ platform, label, conn, tiles, state }) {
   const failed = state.isError && !state.isLoading;
   return (
-    <section id={`platform-${platform}`} aria-label={`${label} overview`} className="border-t border-gray-100 pt-5">
+    <section id={`platform-${platform}`} aria-label={`${label} overview`} className="border-t border-gray-200 pt-6">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-display text-base font-semibold text-ink-900">{label}</h2>
-        <Link href={conn.state === 'none' || conn.state === 'reconnect' ? MANAGE_HREF[platform] : `/ads/campaigns?platform=${platform}`} className="text-xs font-medium text-primary-600 hover:underline">
+        <h2 className="font-display text-lg font-semibold text-ink-900">{label}</h2>
+        <Link href={conn.state === 'none' || conn.state === 'reconnect' ? MANAGE_HREF[platform] : `/ads/campaigns?platform=${platform}`} className={conn.state === 'none' || conn.state === 'reconnect' ? 'rounded-lg border border-primary-200 bg-primary-50 px-3 py-1 text-sm font-medium text-primary-700 transition hover:bg-primary-100' : 'text-sm font-medium text-primary-600 hover:underline'}>
           {conn.state === 'none' ? 'Connect' : conn.state === 'reconnect' ? 'Reconnect' : 'Campaigns'}
         </Link>
       </div>
       <p className="mt-1 flex items-center gap-2 text-sm text-gray-600"><span aria-hidden className={`h-2 w-2 rounded-full ${DOT[conn.state]}`} />{state.isLoading ? 'Loading…' : failed ? 'This could not be loaded.' : connectionText(conn, label)}{failed && <button type="button" onClick={() => state.refetch()} className="font-medium text-primary-600 hover:underline">Try again</button>}</p>
       {conn.state !== 'none' && conn.state !== 'unknown' && (tiles
-        ? <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">{tiles.filter((t) => t.value).map((t) => <div key={t.key}><dt className="text-xs uppercase tracking-wide text-gray-400">{t.label}</dt><dd className="mt-0.5 font-display text-lg font-semibold text-ink-900">{t.value}</dd></div>)}</dl>
+        ? <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">{tiles.filter((t) => t.value).map((t) => <div key={t.key}><dt className="text-sm text-gray-500">{t.label}</dt><dd className="tabular mt-1 font-display text-2xl font-bold text-ink-900">{t.value}</dd></div>)}</dl>
         : <p className="mt-4 text-sm text-gray-400">No results yet. Numbers appear once your campaigns have run.</p>)}
-      {tiles && conn.state !== 'none' && <p className="mt-3 text-xs text-gray-400">Last 30 days</p>}
+      {tiles && conn.state !== 'none' && <p className="mt-3 text-xs text-gray-500">Last 30 days</p>}
     </section>
   );
 }

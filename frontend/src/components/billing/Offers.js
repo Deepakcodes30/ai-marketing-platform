@@ -46,7 +46,7 @@ export default function Offers({ catalog, currentPlanSlug, profile, sellerStateC
             {catalog.packs.map((k) => {
               const e = est(k.pricePaise);
               return (
-                <div key={k.slug} data-pack={k.slug} className="flex flex-col rounded-xl border border-gray-100 bg-white p-4">
+                <div key={k.slug} data-pack={k.slug} className="flex flex-col rounded-xl border border-gray-200 bg-white p-4">
                   <p className="text-sm font-semibold text-ink-900">{k.credits.toLocaleString('en-IN')} credits</p>
                   <p className="mt-1 text-lg font-semibold text-ink-900">{formatInrShort(k.pricePaise)}<span className="text-xs font-normal text-gray-400"> + GST</span></p>
                   {e && <p className="mt-1 text-xs text-gray-500" data-total>Total <span className="font-medium text-ink-900">{formatInr(e.totalPaise)}</span> <span className="text-gray-400">{taxLine(e)}</span></p>}

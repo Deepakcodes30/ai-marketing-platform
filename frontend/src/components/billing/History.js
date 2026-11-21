@@ -25,7 +25,7 @@ export function Payments({ organizationId, payments, catalog }) {
   };
   if (!payments.length) return <EmptyState>No payments yet.</EmptyState>;
   return (
-    <ul id="payments" className="divide-y divide-gray-100 rounded-xl border border-gray-100 bg-white">
+    <ul id="payments" className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
       {payments.map((p) => {
         const s = paymentStatus(p.status);
         return (
@@ -66,7 +66,7 @@ export function CreditActivity({ organizationId }) {
   const next = () => { setPages((p) => [...p, last]); setBefore(last[last.length - 1].id); };
   return (
     <div>
-      <ul id="activity" className="divide-y divide-gray-100 rounded-xl border border-gray-100 bg-white">
+      <ul id="activity" className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
         {rows.map((t) => (
           <li key={t.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
             <div className="min-w-0"><p className="truncate capitalize text-ink-900">{label(t)}</p><p className="text-xs text-gray-400">{day(t.createdAt)}</p></div>

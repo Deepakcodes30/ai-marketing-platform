@@ -402,7 +402,7 @@ function DraftBudgetEditor({ draft, organizationId, totalBudget }) {
   const dirty = type !== draft.budgetType || Number(amount) !== Number(totalBudget);
 
   return (
-    <div className="mt-2 rounded-xl border border-gray-100 p-3">
+    <div className="mt-2 rounded-xl border border-gray-200 p-3">
       <div className="flex items-center justify-between">
         <p className="text-sm text-ink-900">
           Budget: <span className="font-medium">{describeBudget(totalBudget, draft.budgetType, draft.currency)}</span>

@@ -5,10 +5,11 @@ import Section from '../home/Section';
 import { healthWhy } from '../../utils/healthWhy';
 
 const TONE = { good: 'text-emerald-600', fair: 'text-amber-600', poor: 'text-danger-500' };
+const BAR = { good: 'bg-emerald-500', fair: 'bg-amber-500', poor: 'bg-danger-500' };
 
 const Group = ({ id, title, empty, items, children }) => (
   <div id={id}>
-    <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-400">{title}</h3>
+    <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">{title}</h3>
     {items.length === 0 ? <p className="mt-1 text-sm text-gray-400">{empty}</p> : <ul className="mt-1 flex flex-col gap-1.5">{items.map(children)}</ul>}
   </div>
 );
@@ -24,6 +25,7 @@ export default function HealthBlock({ organizationId }) {
     <Section id="health" title={w ? w.headline : 'Marketing Health'} state={state} lines={2} empty={!w ? 'No score yet. It is calculated from your real data once there is enough of it.' : null} emptyAction={{ label: calculating ? 'Calculating…' : 'Calculate now', onClick: () => calculate(organizationId), disabled: calculating }}>
       {w && (
         <>
+          <div className="mb-3 h-2 max-w-sm overflow-hidden rounded-full bg-gray-100" role="meter" aria-label="Marketing Health score" aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.score}><div className={`h-full rounded-full transition-all ${BAR[w.tone]}`} style={{ width: `${Math.max(0, Math.min(100, w.score))}%` }} /></div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className={`text-sm font-medium ${TONE[w.tone]}`}>{w.toneWord}</span>
             {w.change !== null && w.change !== 0 && <span className={`text-xs ${w.change > 0 ? 'text-emerald-600' : 'text-danger-500'}`}>{w.change > 0 ? '▲' : '▼'} {Math.abs(w.change)} since last time</span>}

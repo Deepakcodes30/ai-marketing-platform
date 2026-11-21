@@ -27,7 +27,7 @@ export default function AttentionBell({ organizationId, className = '' }) {
         {count > 0 && <span data-attention-count className="absolute -right-0.5 -top-0.5 min-w-[16px] rounded-full bg-danger-500 px-1 text-center text-[10px] font-semibold leading-4 text-white">{count > 9 ? '9+' : count}</span>}
       </button>
       {open && (
-        <div role="dialog" aria-label="Needs your attention" data-attention-panel className="fixed inset-x-4 top-14 z-30 rounded-xl border border-gray-100 bg-white p-3 shadow-lg md:absolute md:inset-x-auto md:left-0 md:top-full md:mt-1 md:w-80">
+        <div role="dialog" aria-label="Needs your attention" data-attention-panel className="fixed inset-x-4 top-14 z-30 rounded-xl border border-gray-200 bg-white p-3 shadow-lg md:absolute md:inset-x-auto md:left-0 md:top-full md:mt-1 md:w-80">
           <p className="px-1 text-sm font-medium text-ink-900">{isLoading ? 'Checking…' : isError ? 'This could not be loaded.' : headline}</p>
           {isError && <button type="button" onClick={() => refetch()} className="mt-1 px-1 text-sm font-medium text-primary-600 hover:underline">Try again</button>}
           {items.length > 0 && (

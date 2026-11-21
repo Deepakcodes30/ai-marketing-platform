@@ -55,7 +55,7 @@ export default function DetailsStep({ form, set, personas, pillars, products, bu
       </div>
 
       <Advanced changed={contentAdvancedChanged(form).length}>
-        <div className="mt-3 grid gap-4 rounded-xl border border-gray-100 bg-white p-4 sm:grid-cols-2">
+        <div className="mt-3 grid gap-4 rounded-xl border border-gray-200 bg-white p-4 sm:grid-cols-2">
           {form.type === 'post' && (
             <div className="sm:col-span-2"><span className="text-xs font-medium text-gray-500">Platform</span>
               <div className="mt-1.5 flex flex-wrap gap-2">{PLATFORMS.map((p) => <button key={p} type="button" aria-pressed={form.platforms.includes(p)} onClick={() => togglePlatform(p)} className={`${chip(form.platforms.includes(p))} capitalize`}>{p}</button>)}</div>

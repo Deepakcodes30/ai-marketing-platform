@@ -16,7 +16,7 @@ const cap = (s) => String(s || '').charAt(0).toUpperCase() + String(s || '').sli
 
 export default function RecommendationCard({ title, recommendation, confidence, evidence = [], risk, reason, reasonSource = 'ai', compact = false }) {
   return (
-    <div className={`rounded-lg border border-gray-100 bg-white ${compact ? 'p-3' : 'p-4'}`}>
+    <div className={`rounded-lg border border-gray-200 bg-white ${compact ? 'p-3' : 'p-4'}`}>
       {recommendation && (
         <>
           {title && <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">{title}</p>}
