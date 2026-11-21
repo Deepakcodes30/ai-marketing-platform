@@ -12,7 +12,7 @@ export default function Section({ title, link, state, empty, emptyAction, childr
     <section aria-labelledby={id ? `${id}-title` : undefined} id={id}>
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 id={id ? `${id}-title` : undefined} className="font-display text-base font-semibold text-ink-900">{title}</h2>
-        {link && <Link href={link.href} className="shrink-0 text-xs font-medium text-primary-600 hover:underline">{link.label}</Link>}
+        {link && <Link href={link.href} className="shrink-0 text-sm font-medium text-primary-600 hover:underline">{link.label}</Link>}
       </div>
       {loading ? <Skeleton lines={lines} /> : failed ? <ErrorState onRetry={state.refetch ? () => state.refetch() : undefined} /> : empty ? <EmptyState action={emptyAction}>{empty}</EmptyState> : children}
     </section>

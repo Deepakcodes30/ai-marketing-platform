@@ -4,14 +4,62 @@
 @tailwind components;
 @tailwind utilities;
 
-html {
-  /* Slight, app-wide type scale increase (browser default is 16px). This
-     scales every rem-based Tailwind text utility (text-sm, text-base, etc.)
-     proportionally everywhere, rather than hand-editing font-size classes
-     across dozens of files. */
-  font-size: 17px;
+@layer base {
+  html {
+    /* Slight, app-wide type scale increase (browser default is 16px). This
+       scales every rem-based Tailwind text utility (text-sm, text-base, etc.)
+       proportionally everywhere, rather than hand-editing font-size classes
+       across dozens of files. */
+    font-size: 17px;
+    text-rendering: optimizeLegibility;
+    /* thin, quiet scrollbars (Firefox, and Chromium 121+) */
+    scrollbar-width: thin;
+    scrollbar-color: theme('colors.gray.300') transparent;
+  }
+
+  body {
+    @apply bg-gray-50 text-ink-900 font-sans antialiased;
+    /* Inter's single-storey "a" is not used; these two settings give the
+       straighter "1" and the open "6/9" that read better at small sizes. */
+    font-feature-settings: 'cv11' 1, 'ss03' 1;
+  }
+
+  /* Display type is set tighter than body type: Sora is wide, and headings
+     at normal spacing look loose next to the Inter text around them. */
+  h1, h2, h3 {
+    letter-spacing: -0.015em;
+  }
+  h1 {
+    letter-spacing: -0.022em;
+  }
+
+  /* Keyboard focus is always visible and always the brand color. Controls
+     that draw their own focus ring (inputs) opt out with outline-none. */
+  :focus-visible {
+    outline: 2px solid theme('colors.primary.500');
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: theme('colors.primary.100');
+    color: theme('colors.ink.900');
+  }
+
+  /* People who ask their system for less motion get none: transitions and
+     loading pulses become instant. */
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
-body {
-  @apply bg-gray-50 text-ink-900 font-sans antialiased;
+/* Figures that line up: use on any number that sits in a column or a strip. */
+@layer utilities {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
 }

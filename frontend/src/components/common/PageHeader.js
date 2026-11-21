@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { MoreHorizontal } from 'lucide-react';
 
-const PRIMARY = 'inline-flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50';
+const PRIMARY = 'inline-flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white shadow-sm ring-1 ring-inset ring-white/10 transition hover:bg-primary-600 active:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50';
 const ITEM = 'block w-full px-4 py-2 text-left text-sm text-gray-600 hover:bg-gray-50 hover:text-ink-900 disabled:opacity-50';
 
 // The header every workspace page shares: the title, one line saying what the page is for, at most ONE primary action, and everything else in a "More actions"
@@ -19,11 +19,11 @@ export default function PageHeader({ title, description, primary, secondary = []
   }, [open]);
   const Icon = primary && primary.icon;
   return (
-    <header data-page-header className="mb-6">
+    <header data-page-header className="mb-7">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="font-display text-2xl font-bold text-ink-900">{title}</h1>
-          {description && <p data-page-description className="mt-1 text-sm text-gray-500">{description}</p>}
+          {description && <p data-page-description className="mt-1.5 text-sm text-gray-500">{description}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {primary && (primary.href
@@ -31,7 +31,7 @@ export default function PageHeader({ title, description, primary, secondary = []
             : <button type="button" data-primary-action onClick={primary.onClick} disabled={primary.disabled || primary.loading} className={PRIMARY}>{Icon && <Icon size={15} />}{primary.loading ? (primary.loadingLabel || `${primary.label}…`) : primary.label}</button>)}
           {secondary.length > 0 && (
             <div ref={box} className="relative">
-              <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 hover:text-ink-900"><MoreHorizontal size={16} /></button>
+              <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 shadow-sm transition hover:border-gray-300 hover:text-ink-900"><MoreHorizontal size={16} /></button>
               {open && (
                 <div role="menu" data-page-menu className="absolute right-0 top-full z-20 mt-1 w-72 rounded-xl border border-gray-100 bg-white py-1 shadow-lg">
                   {secondary.map((s) => (s.href

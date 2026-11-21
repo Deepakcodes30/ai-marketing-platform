@@ -13,6 +13,7 @@ import CreateMenu from './CreateMenu';
 import CreditsMeter from './CreditsMeter';
 import CreditsNotice from './CreditsNotice';
 import AttentionBell from './AttentionBell';
+import BrandMark from './BrandMark';
 import { showQuickCreate } from '../../utils/quickCreate';
 
 // One sidebar, seven rows: the five places the person works in, a divider, then Settings. Everything else is a page inside one of them (SectionNav), so no page
@@ -27,11 +28,11 @@ function NavRow({ section, active, badge, onNavigate }) {
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
       className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
-        active ? 'bg-primary-50 text-primary-700' : 'text-gray-600 hover:bg-gray-100 hover:text-ink-900'
+        active ? 'bg-ink-700 text-white' : 'text-gray-300 hover:bg-ink-800 hover:text-white'
       }`}
     >
       <span className="flex items-center gap-2.5">
-        <Icon size={17} strokeWidth={2} className={active ? 'text-primary-600' : 'text-gray-400'} />
+        <Icon size={17} strokeWidth={2} className={active ? 'text-primary-300' : 'text-gray-400'} />
         {section.label}
       </span>
       {badge > 0 && <span className="rounded-full bg-danger-500 px-1.5 py-0.5 text-[10px] font-semibold text-white" aria-label={`${badge} need attention`}>{badge}</span>}
@@ -47,17 +48,18 @@ function NavList({ pathname, urgentInboxCount, onNavigate }) {
   return (
     <nav aria-label="Main" className="flex-1 overflow-y-auto p-3">
       <div className="flex flex-col gap-1">{sectionsByKeys(PRIMARY_SECTION_KEYS).map(row)}</div>
-      <div className="my-3 border-t border-gray-100" />
+      <div className="my-3 border-t border-ink-700" />
       <div className="flex flex-col gap-1">{sectionsByKeys(FOOTER_SECTION_KEYS).map(row)}</div>
     </nav>
   );
 }
 
-function Brand({ onNavigate }) {
+// markOnly: on a phone's top bar there is no room for the name beside the buttons, so only the mark shows there (the name is in the menu that opens from it).
+function Brand({ onNavigate, markOnly = false }) {
   return (
-    <Link href="/dashboard" onClick={onNavigate} className="flex items-center gap-2">
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-500 font-display text-sm font-bold text-white">A</div>
-      <span className="truncate font-display text-base font-semibold text-ink-900">AI Marketing Team</span>
+    <Link href="/dashboard" onClick={onNavigate} className="flex items-center gap-2.5">
+      <BrandMark size={32} />
+      <span className={`truncate font-display text-base font-semibold text-white ${markOnly ? 'hidden sm:inline' : ''}`}>AI Marketing Team</span>
     </Link>
   );
 }
@@ -102,13 +104,13 @@ export default function AppLayout({ children, user }) {
   };
 
   const account = (
-    <div className="shrink-0 border-t border-gray-100 p-3">
+    <div className="shrink-0 border-t border-ink-700 p-3">
       <CreditsMeter className="mb-3" />
       <p className="truncate px-3 text-xs text-gray-400">{user?.email}</p>
       <button
         type="button"
         onClick={handleLogout}
-        className="mt-1 w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-gray-600 transition hover:bg-gray-100 hover:text-danger-600"
+        className="mt-1 w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-gray-300 transition hover:bg-ink-800 hover:text-white"
       >
         Log out
       </button>
@@ -118,8 +120,8 @@ export default function AppLayout({ children, user }) {
   return (
     <div className="flex h-screen overflow-hidden bg-gray-50">
       {/* desktop: the persistent sidebar */}
-      <aside className="hidden h-full w-56 shrink-0 flex-col border-r border-gray-200 bg-white md:flex">
-        <div className="shrink-0 border-b border-gray-100 p-4">
+      <aside className="hidden h-full w-60 shrink-0 flex-col bg-ink-900 md:flex">
+        <div className="shrink-0 border-b border-ink-700 p-4">
           <div className="flex items-center justify-between gap-2"><Brand /><AttentionBell organizationId={activeOrganizationId} className="shrink-0" /></div>
           <WorkspaceSwitcher />
           {quickCreate && <CreateMenu className="mt-3" />}
@@ -130,7 +132,7 @@ export default function AppLayout({ children, user }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* small screens: a top bar with a menu button instead of a sidebar that would take 224px of the width */}
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 md:hidden">
+        <header className="flex h-14 shrink-0 items-center gap-3 bg-ink-900 px-4 md:hidden">
           <button
             ref={menuButtonRef}
             type="button"
@@ -138,12 +140,12 @@ export default function AppLayout({ children, user }) {
             aria-label="Open navigation"
             aria-expanded={drawerOpen}
             aria-controls="mobile-navigation"
-            className="relative -ml-1 rounded-lg p-2 text-gray-600 hover:bg-gray-100"
+            className="relative -ml-1 rounded-lg p-2 text-gray-300 hover:bg-ink-700 hover:text-white"
           >
             <Menu size={20} />
             {urgentInboxCount > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-danger-500" />}
           </button>
-          <Brand />
+          <Brand markOnly />
           <div className="ml-auto flex items-center gap-1">
             <AttentionBell organizationId={activeOrganizationId} />
             {quickCreate && <CreateMenu compact />}
@@ -161,14 +163,14 @@ export default function AppLayout({ children, user }) {
 
       {drawerOpen && (
         <div className="fixed inset-0 z-40 md:hidden">
-          <div className="absolute inset-0 bg-ink-900/40" onClick={() => setDrawerOpen(false)} aria-hidden="true" />
-          <aside id="mobile-navigation" role="dialog" aria-modal="true" aria-label="Navigation" className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-white shadow-xl">
-            <div className="flex shrink-0 items-start justify-between border-b border-gray-100 p-4">
+          <div className="absolute inset-0 bg-ink-900/60" onClick={() => setDrawerOpen(false)} aria-hidden="true" />
+          <aside id="mobile-navigation" role="dialog" aria-modal="true" aria-label="Navigation" className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-ink-900 shadow-xl">
+            <div className="flex shrink-0 items-start justify-between border-b border-ink-700 p-4">
               <div className="min-w-0 flex-1">
                 <Brand />
                 <WorkspaceSwitcher />
               </div>
-              <button ref={closeButtonRef} type="button" onClick={() => setDrawerOpen(false)} aria-label="Close navigation" className="-mr-1 ml-2 rounded-lg p-2 text-gray-500 hover:bg-gray-100">
+              <button ref={closeButtonRef} type="button" onClick={() => setDrawerOpen(false)} aria-label="Close navigation" className="-mr-1 ml-2 rounded-lg p-2 text-gray-300 hover:bg-ink-700 hover:text-white">
                 <X size={18} />
               </button>
             </div>

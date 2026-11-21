@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { X } from 'lucide-react';
 
 const SIZE_CLASSES = { lg: 'max-w-lg', xl: 'max-w-3xl' };
 
@@ -23,10 +24,10 @@ export default function Modal({ isOpen, onClose, title, children, size = 'lg' })
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600"
+            className="rounded-full p-1.5 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
             aria-label="Close"
           >
-            ✕
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
         {children}

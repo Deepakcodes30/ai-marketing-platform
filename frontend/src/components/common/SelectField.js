@@ -7,7 +7,7 @@ export default function SelectField({ label, id, error, options, placeholder, ..
       <select
         id={id}
         name={props.name || id}
-        className={`rounded-lg border bg-white px-3.5 py-2.5 text-sm text-ink-900 outline-none transition focus:ring-2 focus:ring-primary-400 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed ${
+        className={`rounded-lg border bg-white px-3.5 py-2.5 text-sm text-ink-900 shadow-sm outline-none transition placeholder:text-gray-400 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed ${
           error ? 'border-danger-500' : 'border-gray-300'
         }`}
         {...props}

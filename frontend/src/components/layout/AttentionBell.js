@@ -22,7 +22,7 @@ export default function AttentionBell({ organizationId, className = '' }) {
   const label = isError ? 'Needs attention (could not be loaded)' : count > 0 ? `Needs attention: ${count}` : 'Needs attention: nothing waiting';
   return (
     <div ref={box} className={`relative ${className}`} data-attention>
-      <button type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="relative rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-ink-900">
+      <button type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="relative rounded-lg p-2 text-gray-300 transition hover:bg-ink-700 hover:text-white">
         <Bell size={18} />
         {count > 0 && <span data-attention-count className="absolute -right-0.5 -top-0.5 min-w-[16px] rounded-full bg-danger-500 px-1 text-center text-[10px] font-semibold leading-4 text-white">{count > 9 ? '9+' : count}</span>}
       </button>
