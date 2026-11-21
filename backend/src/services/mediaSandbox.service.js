@@ -94,6 +94,8 @@ const scrubbedEnv = () => ({
   HOME: os.tmpdir(), // fontconfig (drawtext captions) wants a writable home
   LANG: 'C',
   LC_ALL: 'C',
+  // Only a path to the font list (not a secret): lets drawtext captions find the bundled fonts too.
+  ...(process.env.FONTCONFIG_FILE ? { FONTCONFIG_FILE: process.env.FONTCONFIG_FILE } : {}),
 });
 
 // ---------------------------------------------------------------------

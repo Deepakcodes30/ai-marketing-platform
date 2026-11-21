@@ -9,6 +9,7 @@ const { runIdempotent } = require('./idempotency.service');
 const { isMetaRevokedTokenError } = require('../utils/metaErrors.util');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const aiProvider = require('./ai');
+const { wrapUntrusted, withUntrustedRule } = require('./ai/untrusted');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const AppError = require('../errors/AppError');
@@ -192,8 +193,8 @@ const classifyItem = async (item) => {
   try {
     const raw = await aiProvider.generateText({
       json: true,
-      system: CLASSIFICATION_SYSTEM_PROMPT,
-      prompt: item.content,
+      system: withUntrustedRule(CLASSIFICATION_SYSTEM_PROMPT),
+      prompt: wrapUntrusted('customer message', item.content),
       maxTokens: 60,
     });
     const parsed = parseAiJson(raw);
@@ -303,11 +304,11 @@ const generateSuggestedReply = async (organizationId, userId, itemId) => {
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
 
-  const prompt = `Business context:\n${contextText}\n\nMessage type: ${item.classification || 'unclassified'}\nFrom: ${item.fromName || 'a customer'}\nMessage: "${item.content}"`;
+  const prompt = `Business context:\n${contextText}\n\nMessage type: ${item.classification || 'unclassified'}\n${wrapUntrusted('customer message and sender name', `From: ${item.fromName || 'a customer'}\nMessage: ${item.content}`)}`;
 
   let raw;
   try {
-    raw = await aiProvider.generateText({ json: true, system: REPLY_SYSTEM_PROMPT, prompt, maxTokens: 300 });
+    raw = await aiProvider.generateText({ json: true, system: withUntrustedRule(REPLY_SYSTEM_PROMPT), prompt, maxTokens: 300 });
   } catch (err) {
     console.error('[inbox] suggested reply generation failed:', err.message);
     throw new AppError('Could not generate a reply right now. Please try again.', 502, 'AI_PROVIDER_ERROR');
@@ -424,4 +425,5 @@ module.exports = {
   generateSuggestedReply,
   sendReply,
   importToLanguageIntelligence,
+  classifyItem, // exported so tests can check what the model is sent
 };

@@ -209,6 +209,16 @@ describe('structured slide content', () => {
   });
 });
 
+describe('the machine can draw text at all', () => {
+  // Carousel slides are SVG turned into pictures by the system's fonts. With no usable font installed every letter becomes the same empty box, so
+  // two different words come out identical - and every check below then fails for a reason that has nothing to do with the layouts.
+  test('two different words render differently (fails with a clear message when the server has no fonts)', async () => {
+    const draw = (word) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="120"><rect width="400" height="120" fill="#fff"/><text x="10" y="90" font-family="Inter, 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif" font-size="80" font-weight="800">${word}</text></svg>`)).raw().toBuffer();
+    const [a, b] = await Promise.all([draw('iiii'), draw('WWWW')]);
+    assert.ok(!a.equals(b), 'This machine has no usable fonts: all text renders as identical empty boxes. Check that backend/assets/fonts is present (the app loads its bundled fonts from there) or install a font package on the server.');
+  });
+});
+
 describe('every archetype draws as itself', () => {
   test('each archetype\'s story renders, in 1080 squares, with and without a photo, and the frames differ', async () => {
     const photo = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#3366CC' } }).png().toBuffer();

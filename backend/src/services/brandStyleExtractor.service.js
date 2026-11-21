@@ -1,10 +1,9 @@
 const cheerio = require('cheerio');
-const axios = require('axios');
+const { fetchGuarded } = require('../utils/httpFetch.util');
 const { URL } = require('url');
 
 const HEX_COLOR_REGEX = /#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g;
 const MAX_STYLESHEETS = 2;
-const FETCH_TIMEOUT_MS = 5000;
 const MAX_CSS_SIZE = 500 * 1024;
 
 const normalizeHex = (hex) => {
@@ -61,19 +60,11 @@ const extractGoogleFontNames = ($, fontSet) => {
   });
 };
 
-const fetchStylesheet = async (href) => {
-  try {
-    const response = await axios.get(href, {
-      timeout: FETCH_TIMEOUT_MS,
-      maxContentLength: MAX_CSS_SIZE,
-      headers: { 'User-Agent': 'AIMarketingPlatform-WebsiteImporter/1.0' },
-      validateStatus: (status) => status < 400,
-    });
-    return typeof response.data === 'string' ? response.data : '';
-  } catch {
-    return '';
-  }
-};
+// The stylesheet address comes from the page being imported, so a hostile
+// site controls it. It goes through the same guarded fetch as the page itself
+// (every hop validated before it is requested, connection pinned to the
+// validated address) - never a bare axios call.
+const fetchStylesheet = async (href) => (await fetchGuarded(href, { maxBytes: MAX_CSS_SIZE })) || '';
 
 // Best-effort only — a heuristic, not a guarantee. Works well for typical
 // sites (inline styles, Google Fonts, linked stylesheets) but can surface a
@@ -126,4 +117,4 @@ const extractBrandStyle = async (html, baseUrl) => {
   return { colors, fonts };
 };
 
-module.exports = { extractBrandStyle };
+module.exports = { extractBrandStyle, fetchStylesheet };

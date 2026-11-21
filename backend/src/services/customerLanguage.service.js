@@ -3,6 +3,7 @@ const { CustomerLanguageEntry, CustomerLanguageReport } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const { wrapUntrusted, withUntrustedRule } = require('./ai/untrusted');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -68,13 +69,13 @@ const analyzeLanguage = async (organizationId, userId) => {
     );
   }
 
-  const prompt = entries.map((e) => `[${e.sourceType}] ${e.content}`).join('\n\n');
+  const prompt = entries.map((e) => wrapUntrusted(`customer feedback (${e.sourceType})`, e.content)).join('\n\n');
 
   let raw;
   try {
     raw = await aiProvider.generateText({
       json: true,
-      system: ANALYSIS_SYSTEM_PROMPT,
+      system: withUntrustedRule(ANALYSIS_SYSTEM_PROMPT),
       prompt,
       maxTokens: 3000,
     });

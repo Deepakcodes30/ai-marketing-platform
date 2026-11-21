@@ -1,4 +1,5 @@
 const h = require('../helpers/db');
+require('../helpers/publicDns').install(); // made-up picture hosts need a DNS answer now that picture downloads are guarded
 const { test, describe, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const sharp = require('sharp');

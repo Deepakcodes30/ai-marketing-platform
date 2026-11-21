@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+require('../utils/fonts.util').ensureBundledFonts(); // frame text is drawn with the bundled fonts
 const sharp = require('sharp');
 const { Op } = require('sequelize');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
@@ -77,7 +78,7 @@ const renderShotImage = async (visualText, backgroundColor) => {
   const y = SIZE * 0.5 - (lines.length - 1) * fontSize * 0.65;
 
   const svg = `<svg width="${SIZE}" height="${SIZE}" xmlns="http://www.w3.org/2000/svg">
-    <text x="50%" y="${y}" font-family="Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="bold" fill="#FFFFFF" text-anchor="middle">${tspans}</text>
+    <text x="50%" y="${y}" font-family="Inter, Arial, Helvetica, sans-serif" font-size="${fontSize}" font-weight="bold" fill="#FFFFFF" text-anchor="middle">${tspans}</text>
   </svg>`;
 
   const base = await sharp({ create: { width: SIZE, height: SIZE, channels: 3, background: backgroundColor } })

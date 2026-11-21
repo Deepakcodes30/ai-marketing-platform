@@ -5,6 +5,7 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { scrapeWebsite } = require('./websiteScraper.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const { wrapUntrusted, withUntrustedRule } = require('./ai/untrusted');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -60,7 +61,7 @@ const generateAudit = async (organizationId, userId) => {
   if (websiteUrl) {
     try {
       const scraped = await scrapeWebsite(websiteUrl);
-      websiteText = scraped.pages.map((p) => `--- ${p.url} ---\n${p.text}`).join('\n\n');
+      websiteText = scraped.pages.map((p) => wrapUntrusted(`website page ${p.url}`, p.text)).join('\n\n');
     } catch (err) {
       console.error('[marketingAudit] website scrape failed (continuing without it):', err.message);
     }
@@ -74,7 +75,7 @@ const generateAudit = async (organizationId, userId) => {
   );
   promptParts.push(
     competitorSummary
-      ? `\n\nExisting competitor analysis:\n${competitorSummary}`
+      ? `\n\nExisting competitor analysis (derived from competitors' own web pages):\n${wrapUntrusted('competitor analysis', competitorSummary)}`
       : '\n\nNo competitor analysis available yet.'
   );
 
@@ -82,7 +83,7 @@ const generateAudit = async (organizationId, userId) => {
   try {
     raw = await aiProvider.generateText({
       json: true,
-      system: AUDIT_SYSTEM_PROMPT,
+      system: withUntrustedRule(AUDIT_SYSTEM_PROMPT),
       prompt: promptParts.join(''),
       maxTokens: 4000,
     });

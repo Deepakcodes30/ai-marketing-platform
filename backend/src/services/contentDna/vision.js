@@ -7,7 +7,7 @@
 // words are reduced to plain letters, and anything else it said is thrown away. Words written inside the picture are data, never instructions. A picture that cannot
 // be fetched, a model without vision, or an unreadable answer leaves the post with its planned tags only - the learning never waits for it and never breaks without it.
 const sharp = require('sharp');
-const axios = require('axios');
+const { fetchPublicImage } = require('../../utils/httpFetch.util');
 const { Op } = require('sequelize');
 const aiLog = require('../../utils/aiLog.util');
 const { parseAiJson } = require('../../utils/parseAiJson.util');
@@ -135,8 +135,9 @@ const planVsActual = (planned = {}, v) => {
 // ------------------------------------------------------------------ reading a picture
 
 const asBuffer = async (url) => {
-  const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 15000, maxContentLength: MAX_BYTES, maxBodyLength: MAX_BYTES });
-  return sharp(Buffer.from(res.data)).resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
+  const bytes = await fetchPublicImage(url, { maxBytes: MAX_BYTES, timeoutMs: 15000 }); // guarded: the address comes from outside
+  if (!bytes) throw new Error('picture could not be fetched');
+  return sharp(bytes).resize({ width: MAX_EDGE, height: MAX_EDGE, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
 };
 
 // { status: 'read', visual } | { status: 'unavailable', reason }. Never throws.

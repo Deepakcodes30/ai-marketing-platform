@@ -89,4 +89,26 @@ const assertPublicHttpUrl = async (rawUrl) => {
   return parsed;
 };
 
-module.exports = { assertPublicHttpUrl, isPrivateAddress };
+// assertPublicHttpUrl checks the address, but the HTTP client then resolves
+// the name AGAIN to connect - a hostile DNS server can answer "public" the
+// first time and "127.0.0.1" the second (DNS rebinding). This is passed to
+// the client as its `lookup`, so the very address the socket connects to is
+// the one that was checked: it resolves, refuses if ANY answer is private,
+// and hands back only that vetted answer.
+const pinnedLookup = (hostname, options, callback) => {
+  const cb = typeof options === 'function' ? options : callback;
+  const opts = typeof options === 'function' ? {} : options || {};
+  dns.lookup(hostname, { all: true, family: opts.family || 0 })
+    .then((addresses) => {
+      if (!addresses.length || addresses.some(({ address }) => isPrivateAddress(address))) {
+        const err = new Error('This website address is not allowed.');
+        err.code = 'ESSRFBLOCKED';
+        return cb(err);
+      }
+      if (opts.all) return cb(null, addresses);
+      return cb(null, addresses[0].address, addresses[0].family);
+    })
+    .catch((err) => cb(err));
+};
+
+module.exports = { assertPublicHttpUrl, isPrivateAddress, pinnedLookup };

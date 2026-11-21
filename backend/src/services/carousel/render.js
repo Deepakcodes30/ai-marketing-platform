@@ -8,6 +8,7 @@
 //   - transitions are drawn: a swipe cue, a boundary shape, or nothing
 //   - a progress bar on every frame
 // buildSlideSvg is pure (plan in, SVG text out) so layout can be tested without rendering; renderCarousel does the pixels.
+require('../../utils/fonts.util').ensureBundledFonts(); // slide text is drawn with the bundled fonts, so it looks the same on every server
 const sharp = require('sharp');
 const { textOn, accentOn, seedOf, PHOTO_LAYOUTS } = require('./storyPlan');
 const { ARCHETYPES } = require('./archetypes');
@@ -21,7 +22,7 @@ const PAN_STEP = 80;
 const SPLIT_PHOTO_HEIGHT = 560;
 
 const SANS = "Inter, 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif";
-const SERIF = "Georgia, 'DejaVu Serif', 'Times New Roman', serif";
+const SERIF = "Georgia, 'Noto Serif', 'DejaVu Serif', 'Times New Roman', serif";
 // charW is the average glyph width as a fraction of the font size. It is deliberately generous: overestimating makes text wrap early and shrink, which is
 // safe; underestimating makes it run off the frame.
 const TYPE = {

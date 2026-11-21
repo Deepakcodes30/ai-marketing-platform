@@ -2,6 +2,7 @@
 //   API instances:  RUN_SCHEDULERS=false node src/server.js
 //   worker:         node src/worker.js
 require('./utils/httpErrorLog.util'); // logged axios errors print as a summary, never the request or response body
+require('./utils/fonts.util').ensureBundledFonts(); // the worker also draws slides and video frames
 const { sequelize } = require('./models');
 const { startAllSchedulers } = require('./services/schedulers');
 const { shutdown, HOLDER } = require('./services/schedulerRunner.service');

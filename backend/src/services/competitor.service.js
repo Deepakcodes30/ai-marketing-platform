@@ -6,6 +6,7 @@ const { scrapeWebsite } = require('./websiteScraper.service');
 const { extractSocialLinks } = require('./socialLinkExtractor.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const { wrapUntrusted, withUntrustedRule } = require('./ai/untrusted');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
@@ -86,13 +87,13 @@ const analyzeCompetitor = async (organizationId, userId, competitorId) => {
     throw new AppError(err.message || "Could not access this competitor's website.", 400, 'SCRAPE_ERROR');
   }
 
-  const prompt = pages.map((p) => `--- ${p.url} ---\n${p.text}`).join('\n\n');
+  const prompt = pages.map((p) => wrapUntrusted(`competitor page ${p.url}`, p.text)).join('\n\n');
 
   let raw;
   try {
     raw = await aiProvider.generateText({
       json: true,
-      system: COMPETITOR_ANALYSIS_SYSTEM_PROMPT,
+      system: withUntrustedRule(COMPETITOR_ANALYSIS_SYSTEM_PROMPT),
       prompt,
       maxTokens: 3000,
     });

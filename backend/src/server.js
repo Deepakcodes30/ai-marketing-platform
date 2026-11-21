@@ -1,4 +1,5 @@
 require('./utils/httpErrorLog.util');
+require('./utils/fonts.util').ensureBundledFonts(); // before anything draws text: slides and video frames use the bundled fonts
 const app = require('./app');
 const env = require('./config/env');
 const { sequelize } = require('./models');

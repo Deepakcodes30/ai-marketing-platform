@@ -102,6 +102,25 @@ const batchGenerationRateLimiter = rateLimit({
 
 // Buying: starting a checkout creates an order at the payment provider, so it is limited per person. The provider's webhook is limited per network at a ceiling far
 // above any real burst (it is signed; this only stops a flood of unsigned requests from costing work).
+// Social posts and calendar entries accept real file uploads (images, video)
+// that the server holds in memory while it checks them. Per user, not per IP,
+// for the same reason as the AI limiters. Generous enough for scheduling a
+// busy week of posts, tight enough that one account cannot hammer the server.
+const uploadRateLimiter = rateLimit({
+  store: makeStore('upload'),
+  keyGenerator: keyByUserOrIp,
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    data: null,
+    error: { code: 'RATE_LIMITED', message: 'Too many uploads in a short time. Please wait a few minutes and try again.' },
+    meta: null,
+  },
+});
+
 const billingRateLimiter = rateLimit({
   store: makeStore('billing'), keyGenerator: keyByUserOrIp, windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false,
   message: { success: false, data: null, error: { code: 'RATE_LIMITED', message: 'Too many requests. Please wait a moment and try again.' }, meta: null },
@@ -111,4 +130,4 @@ const webhookRateLimiter = rateLimit({
   message: { success: false, data: null, error: { code: 'RATE_LIMITED', message: 'Too many requests.' }, meta: null },
 });
 
-module.exports = { authRateLimiter, aiRateLimiter, videoRateLimiter, batchGenerationRateLimiter, billingRateLimiter, webhookRateLimiter };
+module.exports = { authRateLimiter, aiRateLimiter, uploadRateLimiter, videoRateLimiter, batchGenerationRateLimiter, billingRateLimiter, webhookRateLimiter };

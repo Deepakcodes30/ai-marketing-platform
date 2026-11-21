@@ -4,7 +4,7 @@ const authenticate = require('../middlewares/authenticate.middleware');
 const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
-const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
+const { aiRateLimiter, uploadRateLimiter } = require('../middlewares/rateLimiter.middleware');
 const { uploadSocialMedia } = require('../middlewares/upload.middleware');
 const {
   createEntrySchema,
@@ -37,6 +37,7 @@ router.get('/:organizationId/calendar-entries', requireFeature('content_calendar
 router.post(
   '/:organizationId/calendar-entries',
   requireFeature('content_calendar'),
+  uploadRateLimiter,
   uploadSocialMedia('media'),
   parsePlatformsField,
   validate(createEntrySchema),

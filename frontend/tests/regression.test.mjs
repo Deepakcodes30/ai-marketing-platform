@@ -26,8 +26,12 @@ describe('every component a page draws is imported or defined', () => {
 });
 
 describe('the screens still talk to endpoints the server really has', () => {
-  const BE = join(import.meta.dirname, '..', '..', '..', 'be', 'backend', 'src', 'routes');
-  const have = existsSync(BE);
+  // The backend sits next to the frontend folder (<project>/backend); the older be/backend layout is still found if someone uses it.
+  const BE = [
+    join(import.meta.dirname, '..', '..', 'backend', 'src', 'routes'),
+    join(import.meta.dirname, '..', '..', '..', 'be', 'backend', 'src', 'routes'),
+  ].find((d) => existsSync(d)) || '';
+  const have = !!BE;
   test('every API root used by the frontend clients is registered on the backend (skipped when the backend folder is not next to this one)', { skip: !have }, () => {
     const routes = readdirSync(BE).map((f) => readFileSync(join(BE, f), 'utf8')).join('\n');
     const missing = new Set();

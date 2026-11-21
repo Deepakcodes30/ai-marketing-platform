@@ -1,7 +1,7 @@
 // The dominant colour family of a post's picture. Reading the picture can fail for ordinary reasons (a private or removed file, an odd format); then there is simply
 // no colour tag - never a guess.
 const sharp = require('sharp');
-const axios = require('axios');
+const { fetchPublicImage } = require('../../utils/httpFetch.util');
 
 // Pure: 8-bit RGB triples -> a family name.
 const familyOf = (pixels) => {
@@ -44,8 +44,8 @@ const colorFamilyOfBuffer = async (buffer) => {
 const colorFamilyOfUrl = async (url) => {
   if (!url || typeof url !== 'string') return null;
   try {
-    const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 10000 });
-    return await colorFamilyOfBuffer(Buffer.from(res.data));
+    const bytes = await fetchPublicImage(url, { maxBytes: 8 * 1024 * 1024, timeoutMs: 10000 }); // guarded: the address comes from outside
+    return bytes ? await colorFamilyOfBuffer(bytes) : null;
   } catch (err) {
     return null;
   }
