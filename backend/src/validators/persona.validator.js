@@ -28,7 +28,8 @@ const createPersonaSchema = Joi.object({
   name: Joi.string().min(1).max(150).required(),
 });
 
-const updatePersonaSchema = Joi.object(personaFieldsSchema).min(1);
+// isPrimary marks the main audience (at most one per business; setting it clears the previous one). It is accepted on update only.
+const updatePersonaSchema = Joi.object({ ...personaFieldsSchema, isPrimary: Joi.boolean() }).min(1);
 
 const bulkCreatePersonasSchema = Joi.object({
   personas: Joi.array().items(createPersonaSchema).min(1).max(10).required(),

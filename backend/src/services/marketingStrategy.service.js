@@ -1,5 +1,6 @@
 const aiLog = require('../utils/aiLog.util');
-const { MarketingAudit, MarketingStrategy } = require('../models');
+const { MarketingAudit } = require('../models');
+const { saveSection } = require('./strategy.service');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { adsSentence } = require('./brainAvailability.service');
@@ -78,19 +79,8 @@ const generateStrategy = async (organizationId, userId, goal) => {
     throw new AppError('Could not parse the strategy. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
-  return MarketingStrategy.create({ organizationId, goal, strategy: analyzed });
+  // A new Strategy version: the new marketing section, with the content section kept as it is.
+  return saveSection(organizationId, 'marketing', { data: analyzed, goal });
 };
 
-const listStrategies = async (organizationId, userId) => {
-  await assertMembership(organizationId, userId);
-  return MarketingStrategy.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
-};
-
-const deleteStrategy = async (organizationId, userId, strategyId) => {
-  await assertMembership(organizationId, userId, EDITOR_ROLES);
-  const strategy = await MarketingStrategy.findOne({ where: { id: strategyId, organizationId } });
-  if (!strategy) throw new AppError('Strategy not found.', 404, 'NOT_FOUND');
-  await strategy.destroy();
-};
-
-module.exports = { generateStrategy, listStrategies, deleteStrategy };
+module.exports = { generateStrategy };

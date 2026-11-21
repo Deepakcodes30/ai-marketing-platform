@@ -13,13 +13,13 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:3100'
 SIDEBAR = ['Home', 'Content', 'Ads', 'Inbox', 'Analytics', 'Settings']
 # every route that uses the app shell, with the sidebar row that must be highlighted
 ROUTES = {
-  '/dashboard': 'Home', '/cmo': 'Home', '/brand-setup': 'Home', '/marketing-goals': 'Home', '/marketing-goals/5': 'Home', '/marketing-strategy': 'Home', '/marketing-audit': 'Home',
+  '/dashboard': 'Home', '/cmo': 'Home', '/brand-setup': 'Home', '/marketing-goals': 'Home', '/marketing-goals/5': 'Home', '/strategy': 'Home', '/marketing-audit': 'Home',
   '/content': 'Content', '/content/drafts': 'Content', '/content/scheduled': 'Content', '/content/published': 'Content', '/content/create': 'Content', '/content/strategy': 'Content', '/content-calendar': 'Content', '/content-batches': 'Content', '/scheduler': 'Content', '/past-posts': 'Content', '/creatives': 'Content', '/hooks': 'Content', '/captions': 'Content', '/scripts': 'Content', '/carousels': 'Content', '/videos': 'Content',
   '/ads': 'Ads', '/ads/campaigns': 'Ads', '/ads/creative': 'Ads', '/ads/insights': 'Ads', '/ads/create': 'Ads', '/meta-ads': 'Ads', '/google-ads': 'Ads', '/campaign-planner': 'Ads', '/campaign-builder': 'Ads', '/campaign-builder?platform=google': 'Ads', '/optimization': 'Ads', '/ad-copy': 'Ads', '/creative-intelligence': 'Ads', '/creative-dna': 'Ads', '/google-creative-intelligence': 'Ads', '/google-intelligence': 'Ads',
   '/inbox': 'Inbox',
   '/analytics': 'Analytics', '/analytics/content': 'Analytics', '/analytics/ads': 'Analytics', '/analytics/audience': 'Analytics', '/analytics/reports': 'Analytics', '/marketing-dashboard': 'Analytics', '/weekly-reports': 'Analytics', '/health-score': 'Analytics', '/experiments': 'Analytics', '/ads/experiments': 'Analytics', '/analytics/experiments': 'Analytics', '/settings/billing': 'Settings', '/settings/advanced': 'Settings', '/settings/usage': 'Settings', '/learning': 'Analytics', '/insights': 'Analytics', '/content-dna': 'Analytics',
   '/settings': 'Settings', '/settings/accounts': 'Settings', '/settings/workspace': 'Settings', '/settings/preferences': 'Settings', '/brand': 'Settings', '/products': 'Settings', '/products/new': 'Settings', '/products/3/edit': 'Settings', '/social-accounts': 'Settings', '/profile': 'Settings', '/brand-voice': 'Content', '/business-brain': 'Settings',
-  '/personas': 'Settings', '/personas/new': 'Settings', '/personas/9': 'Settings', '/competitors': 'Settings', '/competitors/4': 'Settings', '/customer-language': 'Settings', '/content-strategy': 'Content',
+  '/personas': 'Settings', '/personas/new': 'Settings', '/personas/9': 'Settings', '/competitors': 'Settings', '/competitors/4': 'Settings', '/customer-language': 'Settings', 
   '/content-pillars': 'Content', '/content-pillars/new': 'Content', '/content-pillars/2': 'Content', '/workspace': 'Settings',
 }
 fails, checks = [], 0
@@ -106,7 +106,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/content-calendar'); page.wait_for_selector('main nav[aria-label="Content pages"]')
     tabs = [a.inner_text() for a in page.locator('main nav[aria-label="Content pages"] a').all()]
     check(tabs == ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published'], f'Content tabs: {tabs}')
-    page.click('main nav[aria-label="Content pages"] button:has-text("More")'); check(page.locator('[role=menu] a').count() == 13, 'More lists Strategy & voice, Strategy, Pillars, Voice, Content Batches, Scheduler, Past posts and the six creative tools')
+    page.click('main nav[aria-label="Content pages"] button:has-text("More")'); check(page.locator('[role=menu] a').count() == 12, 'More lists Strategy & voice, Pillars, Voice, Content Batches, Scheduler, Past posts and the six creative tools')
     page.keyboard.press('Escape'); check(page.locator('[role=menu]').count() == 0, 'Escape closes More')
     page.click('main nav button:has-text("More")'); page.mouse.click(600, 500); check(page.locator('[role=menu]').count() == 0, 'clicking elsewhere closes More')
     page.click('main nav button:has-text("More")'); page.click('[role=menu] a:has-text("Hooks")'); page.wait_for_url('**/hooks')

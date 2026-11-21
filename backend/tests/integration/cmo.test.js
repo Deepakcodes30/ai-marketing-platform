@@ -23,7 +23,7 @@ const keysOf = (plan) => plan.items.map((i) => i.key);
 const established = async () => {
   const ws = await h.makeWorkspace();
   await h.row('business_brain_versions', { organization_id: ws.org, version: 2 });
-  await h.row('marketing_strategies', { organization_id: ws.org, goal: 'grow', strategy: JSON.stringify({ summary: 'x' }) });
+  await h.addStrategy(ws.org, { goal: 'grow', marketing: { summary: 'x' } });
   await h.row('marketing_goals', { organization_id: ws.org, metric: 'revenue', target_value: 1000, target_date: '2099-01-01' });
   const acct = await h.row('meta_ad_accounts', { organization_id: ws.org, connected_by_user_id: ws.owner.id, status: 'connected', access_token: encrypt('t') });
   const campaign = await h.row('meta_campaigns', { organization_id: ws.org, ad_account_id: acct, status: 'ACTIVE', name: 'Diwali' });
@@ -202,7 +202,7 @@ describe('budget across campaigns and goal forecasts, from real data', () => {
   const org = async () => {
     const ws = await h.makeWorkspace();
     await h.row('business_brain_versions', { organization_id: ws.org, version: 1 });
-    await h.row('marketing_strategies', { organization_id: ws.org, goal: 'grow', strategy: JSON.stringify({ summary: 'x' }) });
+    await h.addStrategy(ws.org, { goal: 'grow', marketing: { summary: 'x' } });
     await h.row('marketing_goals', { organization_id: ws.org, metric: 'revenue', target_value: 1000, target_date: '2099-01-01' });
     const acct = await h.row('meta_ad_accounts', { organization_id: ws.org, connected_by_user_id: ws.owner.id, status: 'connected', access_token: encrypt('t'), currency: 'INR' });
     return { ws, acct };

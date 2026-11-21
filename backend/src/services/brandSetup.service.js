@@ -6,12 +6,11 @@ const {
   Persona,
   CustomerLanguageReport,
   Competitor,
-  ContentStrategy,
-  MarketingStrategy,
   MarketingGoal,
 } = require('../models');
 const { currentGoalWhere } = require('../utils/goalStatus.util');
 const { assertMembership } = require('./organizationAccess.service');
+const { currentMarketing, currentContent } = require('./strategy.service');
 
 const getSetupStatus = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
@@ -35,8 +34,8 @@ const getSetupStatus = async (organizationId, userId) => {
     Persona.count({ where: { organizationId } }),
     CustomerLanguageReport.findOne({ where: { organizationId } }),
     Competitor.count({ where: { organizationId } }),
-    ContentStrategy.findOne({ where: { organizationId } }),
-    MarketingStrategy.findOne({ where: { organizationId } }),
+    currentContent(organizationId),
+    currentMarketing(organizationId),
     MarketingGoal.count({ where: { organizationId, ...currentGoalWhere() } }),
   ]);
 
@@ -49,8 +48,8 @@ const getSetupStatus = async (organizationId, userId) => {
       { key: 'personas', label: 'Personas', description: "Who you're actually writing to - demographics, pain points, motivations.", complete: personaCount > 0, count: personaCount, href: '/personas' },
       { key: 'customerLanguage', label: 'Customer Language', description: 'Real phrases and objections from real customer feedback - import straight from your Inbox, or add manually.', complete: !!customerLanguageReport, href: '/customer-language' },
       { key: 'competitors', label: 'Competitors', description: "Who you're up against, and how you compare.", complete: competitorCount > 0, count: competitorCount, href: '/competitors' },
-      { key: 'contentStrategy', label: 'Content Strategy', description: 'Your overall content approach and direction.', complete: !!contentStrategy, href: '/content-strategy' },
-      { key: 'marketingStrategy', label: 'Marketing Strategy', description: 'Positioning, channels, and messaging - grounds every AI-generated plan.', complete: !!marketingStrategy, href: '/marketing-strategy' },
+      { key: 'contentStrategy', label: 'Content Strategy', description: 'Your overall content approach and direction.', complete: !!contentStrategy, href: '/strategy' },
+      { key: 'marketingStrategy', label: 'Marketing Strategy', description: 'Positioning, channels, and messaging - grounds every AI-generated plan.', complete: !!marketingStrategy, href: '/strategy' },
       { key: 'marketingGoals', label: 'Marketing Goals', description: 'Real, trackable targets for your marketing.', complete: goalCount > 0, count: goalCount, href: '/marketing-goals' },
     ],
   };

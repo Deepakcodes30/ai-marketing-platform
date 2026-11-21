@@ -9,7 +9,7 @@ RICH = {
   'brand-setup': {'items': [
     {'key': 'brandProfile', 'complete': True, 'href': '/brand'}, {'key': 'brandVoice', 'complete': False, 'href': '/brand-voice'}, {'key': 'products', 'complete': True, 'count': 3, 'href': '/products'},
     {'key': 'contentPillars', 'complete': True, 'count': 4, 'href': '/content-pillars'}, {'key': 'personas', 'complete': True, 'count': 2, 'href': '/personas'}, {'key': 'customerLanguage', 'complete': False, 'href': '/customer-language'},
-    {'key': 'competitors', 'complete': False, 'count': 0, 'href': '/competitors'}, {'key': 'contentStrategy', 'complete': True, 'href': '/content-strategy'}]},
+    {'key': 'competitors', 'complete': False, 'count': 0, 'href': '/competitors'}, {'key': 'contentStrategy', 'complete': True, 'href': '/strategy'}]},
   'business-brain/versions': {'versions': [{'id': 1, 'version': 4}], 'latestVersion': 4, 'hasUnsavedChanges': True},
   'home-summary': {'summary': {'needsAttention': {}, 'goals': [], 'upcomingPosts': [], 'ads': None}},
 }

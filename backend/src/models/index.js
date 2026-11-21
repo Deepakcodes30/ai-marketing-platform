@@ -34,6 +34,7 @@ db.MarketingGoal = require('./marketingGoal.model')(sequelize, DataTypes);
 db.MarketingGoalCheckin = require('./marketingGoalCheckin.model')(sequelize, DataTypes);
 db.ContentPillar = require('./contentPillar.model')(sequelize, DataTypes);
 db.ContentStrategy = require('./contentStrategy.model')(sequelize, DataTypes);
+db.Strategy = require('./strategy.model')(sequelize, DataTypes);
 db.CalendarEntry = require('./calendarEntry.model')(sequelize, DataTypes);
 db.BrandVoiceProfile = require('./brandVoiceProfile.model')(sequelize, DataTypes);
 db.Hook = require('./hook.model')(sequelize, DataTypes);
@@ -174,6 +175,8 @@ db.MarketingGoalCheckin.belongsTo(db.MarketingGoal, { foreignKey: 'goalId', as: 
 db.Organization.hasMany(db.ContentPillar, { foreignKey: 'organizationId', as: 'contentPillars' });
 db.ContentPillar.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 
+db.Organization.hasMany(db.Strategy, { foreignKey: 'organizationId', as: 'strategies' });
+db.Strategy.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 db.Organization.hasMany(db.ContentStrategy, { foreignKey: 'organizationId', as: 'contentStrategies' });
 db.ContentStrategy.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 

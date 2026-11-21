@@ -7,7 +7,7 @@ import Spinner from '../../components/common/Spinner';
 import Section from '../../components/home/Section';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
-import { useGetContentStrategiesQuery } from '../../store/api/contentStrategyApi';
+import { useGetStrategyQuery } from '../../store/api/strategyApi';
 import { useGetContentPillarsQuery } from '../../store/api/contentPillarApi';
 import { useGetBrandVoiceQuery } from '../../store/api/brandVoiceApi';
 import { STRATEGY_PARTS, strategySummary, pillarSummary, voiceSummary, readiness } from '../../utils/strategyHub';
@@ -39,12 +39,12 @@ export default function StrategyAndVoicePage() {
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
   const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const skip = { skip: !organizationId };
-  const strategies = useGetContentStrategiesQuery(organizationId, skip);
+  const strategies = useGetStrategyQuery(organizationId, skip);
   const pillars = useGetContentPillarsQuery(organizationId, skip);
   const voice = useGetBrandVoiceQuery(organizationId, skip);
   if (authLoading || workspaceLoading) return <div className="flex min-h-screen items-center justify-center bg-gray-50"><Spinner /></div>;
 
-  const st = strategies.data ? strategySummary(strategies.data.strategies) : null;
+  const st = strategies.data ? strategySummary(strategies.data) : null;
   const pl = pillars.data ? pillarSummary(pillars.data.pillars) : null;
   const vo = voice.data ? voiceSummary(voice.data.profile) : null;
   const line = readiness({ strategy: st, pillars: pl, voice: vo });

@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const { Op, UniqueConstraintError } = require('sequelize');
-const { BusinessBrainVersion, CreativeDnaReport, GoogleAdDnaReport, MarketingStrategy, CampaignDraft, GoogleCampaignDraft } = require('../models');
+const { BusinessBrainVersion, CreativeDnaReport, GoogleAdDnaReport, CampaignDraft, GoogleCampaignDraft } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { diffLines } = require('../utils/lineDiff.util');
@@ -85,7 +85,7 @@ const resolveCreativeDna = async (organizationId, platform) => {
 
 const resolveStrategy = async (organizationId, strategyRow) => {
   if (!strategyRow?.strategy) return null;
-  return { strategyId: strategyRow.id, version: await ordinal(MarketingStrategy, { organizationId }, strategyRow.id), goal: strategyRow.goal, createdAt: strategyRow.createdAt };
+  return { strategyId: strategyRow.id, version: strategyRow.version, goal: strategyRow.goal, createdAt: strategyRow.createdAt };
 };
 
 // Everything a generation needs to stamp: the Brain version (saved now), the Creative DNA report and the strategy it was looking at.

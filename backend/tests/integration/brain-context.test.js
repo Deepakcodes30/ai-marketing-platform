@@ -136,8 +136,8 @@ describe('outside evidence: dated, counted and fenced as material', () => {
 describe('both strategies are shown, each with its date', () => {
   test('marketing strategy and content plan appear together, labelled', async () => {
     const ws = await h.makeWorkspace();
-    await h.row('marketing_strategies', { organization_id: ws.org, goal: 'Double repeat orders', created_at: new Date('2026-05-02T00:00:00Z'), strategy: json({ positioning: 'The calm choice', channels: ['Instagram'] }) });
-    await h.row('content_strategies', { organization_id: ws.org, created_at: new Date('2026-06-09T00:00:00Z'), strategy: json({ frequency: '4 posts a week', contentMix: [{ pillar: 'Education', percentage: 60 }], platformPlans: [{ platform: 'Instagram', plan: 'Reels twice a week' }] }) });
+    await h.addStrategy(ws.org, { goal: 'Double repeat orders', at: new Date('2026-05-02T00:00:00Z'), marketing: { positioning: 'The calm choice', channels: ['Instagram'] } });
+    await h.addStrategy(ws.org, { section: 'content', at: new Date('2026-06-09T00:00:00Z'), content: { frequency: '4 posts a week', contentMix: [{ pillar: 'Education', percentage: 60 }], platformPlans: [{ platform: 'Instagram', plan: 'Reels twice a week' }] } });
     const text = await textOf(ws.org);
     assert.match(text, /Marketing strategy decided for this business \(made 2026-05-02, for the goal: "Double repeat orders"\)/);
     assert.match(text, /- Positioning: The calm choice/);
@@ -149,8 +149,8 @@ describe('both strategies are shown, each with its date', () => {
 
   test('only the latest of each is used', async () => {
     const ws = await h.makeWorkspace();
-    await h.row('content_strategies', { organization_id: ws.org, created_at: new Date('2026-01-01T00:00:00Z'), strategy: json({ frequency: 'OLD-FREQUENCY' }) });
-    await h.row('content_strategies', { organization_id: ws.org, created_at: new Date('2026-02-01T00:00:00Z'), strategy: json({ frequency: 'NEW-FREQUENCY' }) });
+    await h.addStrategy(ws.org, { section: 'content', at: new Date('2026-01-01T00:00:00Z'), content: { frequency: 'OLD-FREQUENCY' } });
+    await h.addStrategy(ws.org, { section: 'content', at: new Date('2026-02-01T00:00:00Z'), content: { frequency: 'NEW-FREQUENCY' } });
     const text = await textOf(ws.org);
     assert.match(text, /NEW-FREQUENCY/);
     assert.doesNotMatch(text, /OLD-FREQUENCY/);
@@ -247,7 +247,7 @@ describe('the ad planners do not repeat what the Brain already says', () => {
       await h.row('personas', { organization_id: ws.org, name: 'ZZ-PERSONA', pain_points: json(['ZZ-PAIN']) });
       await h.row('marketing_goals', { organization_id: ws.org, metric: 'leads', target_value: 321 });
       await h.row('content_pillars', { organization_id: ws.org, name: 'ZZ-PILLAR', objective: 'x' });
-      await h.row('marketing_strategies', { organization_id: ws.org, goal: 'ZZ-STRATEGY-GOAL', strategy: json({ positioning: 'ZZ-POSITIONING' }) });
+      await h.addStrategy(ws.org, { goal: 'ZZ-STRATEGY-GOAL', marketing: { positioning: 'ZZ-POSITIONING' } });
       capture('{}');
       await run(ws).catch(() => {});
       const prompt = sent[0].prompt;

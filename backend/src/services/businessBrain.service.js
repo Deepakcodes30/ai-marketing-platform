@@ -12,12 +12,11 @@ const {
   CompetitorReport,
   MarketingGoal,
   MarketingGoalCheckin,
-  MarketingStrategy,
-  ContentStrategy,
 } = require('../models');
 const { Sequelize } = require('sequelize');
 const { currentGoalWhere } = require('../utils/goalStatus.util');
 const { assertMembership } = require('./organizationAccess.service');
+const { currentMarketing, currentContent } = require('./strategy.service');
 const AppError = require('../errors/AppError');
 const crypto = require('crypto');
 const { wrapUntrusted } = require('./ai/untrusted');
@@ -71,7 +70,8 @@ const buildContext = async (organizationId) => {
   const personas = await Persona.findAll({
     where: { organizationId },
     limit: MAX_PERSONAS_IN_CONTEXT,
-    order: [['createdAt', 'DESC']],
+    // the main audience (if the owner chose one) is always included and listed first; then the most recent
+    order: [['isPrimary', 'DESC'], ['createdAt', 'DESC'], ['id', 'DESC']],
   });
 
   const latestCustomerLanguageReport = await CustomerLanguageReport.findOne({
@@ -96,16 +96,11 @@ const buildContext = async (organizationId) => {
     ],
   });
 
-  const latestStrategy = await MarketingStrategy.findOne({
-    where: { organizationId },
-    order: [['createdAt', 'DESC']],
-  });
+  // The business's one Strategy (see strategy.service): its marketing section and its content section, each as { id, version, goal, strategy, createdAt }.
+  const latestStrategy = await currentMarketing(organizationId);
 
-  // The content strategy lives in its own table today (the two are merged in a later phase); the AI is given both, each labelled with its date.
-  const latestContentStrategy = await ContentStrategy.findOne({
-    where: { organizationId },
-    order: [['createdAt', 'DESC']],
-  });
+  // Both sections of the Strategy are given to the AI, each labelled with the date it was made.
+  const latestContentStrategy = await currentContent(organizationId);
 
   const availability = await gatherAvailability(organizationId);
 
@@ -175,7 +170,7 @@ const formatPersona = (p) => {
     ['prefers these channels', joined(p.preferredChannels, { sep: ', ' })],
     ['content they respond to', joined(p.contentPreferences, { sep: ', ' })],
   ].filter(([, v]) => v);
-  return `- ${p.name}${fields.length ? ` — ${fields.map(([k, v]) => `${k}: ${v}`).join(' | ')}` : ''}`;
+  return `- ${p.name}${p.isPrimary ? ' (PRIMARY audience - the main customer to write for)' : ''}${fields.length ? ` — ${fields.map(([k, v]) => `${k}: ${v}`).join(' | ')}` : ''}`;
 };
 
 const formatMarketingStrategy = (row) => {
@@ -269,7 +264,7 @@ const formatContextAsText = ({
 
   // --- Personas (most recent five; every field the persona holds) ---
   if (personas.length > 0) {
-    lines.push(`\nCustomer personas (${personas.length}, most recent first):`);
+    lines.push(`\nCustomer personas (${personas.length}${personas.some((p) => p.isPrimary) ? ', primary first, then most recent' : ', most recent first'}):`);
     personas.forEach((p) => lines.push(formatPersona(p)));
   }
 

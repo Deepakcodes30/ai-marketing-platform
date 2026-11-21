@@ -4,10 +4,11 @@
 
 const { Op, UniqueConstraintError } = require('sequelize');
 const {
-  CmoPlan, BusinessBrainVersion, MarketingStrategy, MarketingGoal, MetaAdAccount, GoogleAdAccount, OptimizationAction, CampaignOptimizationReview,
+  CmoPlan, BusinessBrainVersion, MarketingGoal, MetaAdAccount, GoogleAdAccount, OptimizationAction, CampaignOptimizationReview,
   Experiment, MarketingLearning, MetaCampaign, GoogleCampaign, OrganizationMember, MarketingGoalCheckin,
 } = require('../models');
 const { currentGoalWhere } = require('../utils/goalStatus.util');
+const { currentMarketing } = require('./strategy.service');
 const { assertMembership } = require('./organizationAccess.service');
 const aiProvider = require('./ai');
 const planner = require('./cmoPlanner');
@@ -71,7 +72,7 @@ const gatherGoalForecasts = async (organizationId, goals, now) => {
 const gatherSnapshot = async (organizationId, { now = new Date() } = {}) => {
   const [brain, strategy, goals, meta, google, pending, reviewRows, runningRows, recentRows, learningRows] = await Promise.all([
     BusinessBrainVersion.findOne({ where: { organizationId }, order: [['version', 'DESC']], attributes: ['version'] }),
-    MarketingStrategy.findOne({ where: { organizationId }, order: [['id', 'DESC']], attributes: ['id', 'goal'] }),
+    currentMarketing(organizationId),
     MarketingGoal.findAll({ where: { organizationId, ...currentGoalWhere() } }), // only goals that are live today: an ended or paused goal must not drive advice
     MetaAdAccount.count({ where: { organizationId, status: 'connected' } }),
     GoogleAdAccount.unscoped().count({ where: { organizationId, status: 'connected' } }),

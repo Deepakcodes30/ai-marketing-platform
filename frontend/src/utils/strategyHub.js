@@ -5,18 +5,17 @@ const day = (iso) => { const t = iso ? new Date(iso) : null; return t && Number.
 
 // The three things, in the order they are used, each with where it is edited (the existing page) and where the AI uses it.
 export const STRATEGY_PARTS = [
-  { key: 'strategy', title: 'Content strategy', href: '/content-strategy', usedFor: 'Used automatically when your content calendar is planned.', manage: 'Open strategy', create: 'Create a strategy' },
+  { key: 'strategy', title: 'Content strategy', href: '/strategy#content', usedFor: 'Used automatically when your content calendar is planned.', manage: 'Open strategy', create: 'Create a strategy' },
   { key: 'pillars', title: 'Content pillars', href: '/content-pillars', usedFor: 'Used automatically when calendars and content are planned. You can also pick one in Create.', manage: 'Manage pillars', create: 'Add pillars' },
   { key: 'voice', title: 'Brand voice', href: '/brand-voice', usedFor: 'Followed automatically whenever the AI writes for your brand.', manage: 'Edit voice', create: 'Set your voice' },
 ];
 
-// Newest strategy first. The strategy in use is the latest one (that is the one the calendar planner reads).
-export const strategySummary = (strategies) => {
-  const list = (Array.isArray(strategies) ? strategies : []).filter((x) => x && x.id != null);
-  if (list.length === 0) return { state: 'empty' };
-  const latest = list.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
-  const s = latest.strategy || {};
-  return { state: 'set', updated: day(latest.createdAt), count: list.length, frequency: clean(s.frequency) || null };
+// The content section of the business's one Strategy (what the calendar planner reads). `data` is { current, versions } from the strategy endpoint.
+export const strategySummary = (data) => {
+  const current = data && data.current;
+  if (!current || !current.content) return { state: 'empty' };
+  const versions = Array.isArray(data.versions) ? data.versions.filter((v) => v && v.content).length : 0;
+  return { state: 'set', updated: day(current.contentAt), count: versions, frequency: clean(current.content.frequency) || null };
 };
 
 export const pillarSummary = (pillars) => {

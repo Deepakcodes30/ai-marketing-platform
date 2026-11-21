@@ -79,7 +79,7 @@ describe('every campaign records which Business Brain, Creative DNA and strategy
   test('Creative DNA and strategy versions are their position among the business\'s own reports', async () => {
     const ctx = await setup();
     for (const hook of ['question', 'stat']) await h.row('creative_dna_reports', { organization_id: ctx.ws.org, winning_hook: hook, ads_analyzed_count: 40, created_by_user_id: ctx.ws.owner.id });
-    await h.row('marketing_strategies', { organization_id: ctx.ws.org, goal: 'Grow sales', strategy: JSON.stringify({ positioning: 'Premium diyas' }) });
+    await h.addStrategy(ctx.ws.org, { goal: 'Grow sales', marketing: { positioning: 'Premium diyas' } });
     const d = await gen(ctx);
     const row = await h.models.CampaignDraft.findByPk(d.id);
     assert.equal(row.creativeDnaVersion, 2);

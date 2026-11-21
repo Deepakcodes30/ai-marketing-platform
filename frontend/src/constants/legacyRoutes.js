@@ -6,6 +6,8 @@ export const LEGACY_ROUTES = [
   { from: '/experiments', to: '/analytics/experiments', redirect: true, label: 'Experiments' },
   { from: '/ads/experiments', to: '/analytics/experiments', redirect: true, label: 'Experiments' },
   { from: '/weekly-reports', to: '/analytics/reports', redirect: true, label: 'AI Weekly Report' },
+  { from: '/marketing-strategy', to: '/strategy', redirect: true, label: 'Marketing Strategy' },
+  { from: '/content-strategy', to: '/strategy', redirect: true, label: 'Content Strategy' },
   { from: '/campaign-planner', use: '/ads?create=campaign', redirect: false, reason: 'keeps the saved plans list and deleting a plan, which the guided flow does not have' },
   { from: '/campaign-builder', use: '/ads?create=campaign', redirect: false, reason: 'holds draft review, approval and publishing of every campaign draft' },
   { from: '/health-score', use: '/analytics#health', redirect: false, reason: 'keeps the full history of past scores' },

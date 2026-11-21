@@ -118,4 +118,29 @@ const mirrorDaily = async (metaCampaignId) => {
   }
 };
 
-module.exports = { mirrorDaily, models, sequelize, row, unique, makeUser, makeOrg, addMember, makeWorkspace, makeMetaBasics, makeMetaDraft };
+// Adds one Strategy version for a business the way the app would have saved it: `section` says which section it added, and the other section is
+// carried over from the version before (so tests state only what is new). Dates default to now.
+const addStrategy = async (organizationId, { section = 'marketing', marketing, content, goal = 'Grow sales', at = new Date() } = {}) => {
+  const [[prev]] = await sequelize.query('SELECT * FROM strategies WHERE organization_id = ? ORDER BY version DESC LIMIT 1', { replacements: [organizationId] });
+  const keep = (v) => (v == null ? null : typeof v === 'string' ? v : JSON.stringify(v));
+  const isM = section === 'marketing';
+  const mData = isM ? marketing : prev && prev.marketing;
+  const cData = isM ? prev && prev.content : content;
+  return row('strategies', {
+    organization_id: organizationId,
+    version: (prev ? prev.version : 0) + 1,
+    marketing_version: isM ? ((prev && prev.marketing_version) || 0) + 1 : prev ? prev.marketing_version : null,
+    content_version: isM ? (prev ? prev.content_version : null) : ((prev && prev.content_version) || 0) + 1,
+    section,
+    origin: 'generated',
+    goal: isM ? goal : prev ? prev.goal : null,
+    marketing: keep(mData),
+    content: keep(cData),
+    marketing_at: isM ? at : prev ? prev.marketing_at : null,
+    content_at: isM ? (prev ? prev.content_at : null) : at,
+    created_at: at,
+    updated_at: at,
+  });
+};
+
+module.exports = { addStrategy, mirrorDaily, models, sequelize, row, unique, makeUser, makeOrg, addMember, makeWorkspace, makeMetaBasics, makeMetaDraft };

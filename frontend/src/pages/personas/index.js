@@ -49,6 +49,11 @@ export default function PersonasPage() {
           >
             <div className="flex items-center justify-between">
               <p className="font-display text-sm font-semibold text-ink-900">{persona.name}</p>
+              {persona.isPrimary && (
+                <span data-primary-persona className="rounded-full bg-success-50 px-2 py-0.5 text-xs font-medium text-success-700">
+                  Main audience
+                </span>
+              )}
               {persona.source === 'ai_generated' && (
                 <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium text-primary-600">
                   AI generated

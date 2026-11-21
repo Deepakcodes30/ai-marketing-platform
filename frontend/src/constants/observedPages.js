@@ -7,7 +7,7 @@ export const OBSERVED_PAGES = [
   { route: '/carousels', label: 'Carousels', now: 'Content → Create' },
   { route: '/videos', label: 'Videos', now: 'Content → Create' },
   { route: '/content-batches', label: 'Content Batches', now: 'Content' },
-  { route: '/content-strategy', label: 'Content Strategy', now: 'Content → Strategy & voice' },
+  { route: '/content-strategy', label: 'Content Strategy (old address)', now: 'Home → Strategy' },
   { route: '/content-pillars', label: 'Content Pillars', now: 'Content → Strategy & voice' },
   { route: '/ad-copy', label: 'Ad Copy', now: 'Ads → Creative' },
   { route: '/campaign-planner', label: 'AI Campaign Planner', now: 'Ads → Create campaign' },
@@ -24,7 +24,7 @@ export const OBSERVED_PAGES = [
   { route: '/health-score', label: 'Marketing Health Score', now: 'Analytics → Overview' },
   { route: '/weekly-reports', label: 'AI Weekly Report (old address)', now: 'Analytics → Reports' },
   { route: '/marketing-audit', label: 'Marketing Audit', now: 'Home' },
-  { route: '/marketing-strategy', label: 'Marketing Strategy', now: 'Home' },
+  { route: '/marketing-strategy', label: 'Marketing Strategy (old address)', now: 'Home → Strategy' },
   { route: '/marketing-dashboard', label: 'Marketing Dashboard', now: 'Analytics → Overview' },
 ];
 

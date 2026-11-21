@@ -37,6 +37,11 @@ export default function PersonaDetailPage() {
     await updatePersona({ organizationId: activeOrganizationId, personaId: id, ...payload });
   };
 
+  // The main audience: the AI writes for this persona first. At most one per business; choosing another replaces it.
+  const handlePrimary = async () => {
+    await updatePersona({ organizationId: activeOrganizationId, personaId: id, isPrimary: !persona.isPrimary });
+  };
+
   const handleDelete = async () => {
     if (!window.confirm('Delete this persona? This cannot be undone.')) return;
     await deletePersona({ organizationId: activeOrganizationId, personaId: id });
@@ -45,7 +50,7 @@ export default function PersonaDetailPage() {
 
   return (
     <AppLayout>
-      <PageHeader title={persona.name} description={persona.source === 'ai_generated' ? 'AI generated' : 'Added manually'} secondary={[{ label: 'Delete persona', onClick: handleDelete, disabled: deleting }]} />
+      <PageHeader title={persona.name} description={persona.source === 'ai_generated' ? 'AI generated' : 'Added manually'} secondary={[{ label: persona.isPrimary ? 'Stop using as main audience' : 'Make this my main audience', onClick: handlePrimary, disabled: saving }, { label: 'Delete persona', onClick: handleDelete, disabled: deleting }]} />
 
       <div className="mt-8">
         {saved && <Notice message="Persona updated." />}

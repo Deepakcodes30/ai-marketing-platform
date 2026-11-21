@@ -1,5 +1,6 @@
 const aiLog = require('../utils/aiLog.util');
-const { ContentPillar, ContentStrategy, CalendarEntry } = require('../models');
+const { ContentPillar, CalendarEntry } = require('../models');
+const { currentContent } = require('./strategy.service');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -156,7 +157,7 @@ const generateCalendarPlan = async (organizationId, userId, startDate, days) => 
     );
   }
 
-  const latestStrategy = await ContentStrategy.findOne({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+  const latestStrategy = await currentContent(organizationId); // the content section of the business's one Strategy
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
   const memory = env.contentMemory.enabled ? (await contentMemory.forOrg(organizationId, { purpose: 'plan' })).memory : { items: [], visuals: [] };

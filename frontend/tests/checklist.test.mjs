@@ -57,7 +57,7 @@ describe('Content', () => {
   });
   test('advanced controls remain: the form keeps its Advanced settings and every old generator is still reachable under More', () => {
     assert.match(read('components/content/create/DetailsStep.js'), /<Advanced\b/); assert.match(read('components/common/Advanced.js'), /Advanced settings/);
-    for (const h of ['/hooks', '/captions', '/scripts', '/carousels', '/videos', '/content-batches', '/content-pillars', '/content-strategy', '/brand-voice', '/scheduler', '/creatives']) assert.equal(all.find((i) => i.href === h)?.more, true, h);
+    for (const h of ['/hooks', '/captions', '/scripts', '/carousels', '/videos', '/content-batches', '/content-pillars', '/brand-voice', '/scheduler', '/creatives']) assert.equal(all.find((i) => i.href === h)?.more, true, h);
   });
   test('existing generation is intact: the generators still call the same endpoints', () => {
     for (const [f, e] of [['hookApi.js', 'hooks/generate'], ['captionApi.js', 'captions/generate'], ['scriptApi.js', 'scripts/generate'], ['carouselApi.js', 'carousels/generate'], ['videoApi.js', 'videos/generate'], ['creativeApi.js', 'creatives/generate']]) assert.match(read('store/api/' + f), new RegExp(e), f);

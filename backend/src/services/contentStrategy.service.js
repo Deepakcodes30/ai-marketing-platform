@@ -1,5 +1,5 @@
 const aiLog = require('../utils/aiLog.util');
-const { ContentStrategy } = require('../models');
+const { saveSection } = require('./strategy.service');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { postingSentence } = require('./brainAvailability.service');
@@ -52,19 +52,8 @@ const generateContentStrategy = async (organizationId, userId) => {
     throw new AppError('Could not parse the generated strategy. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
-  return ContentStrategy.create({ organizationId, strategy: parsed });
+  // A new Strategy version: the new content section, with the marketing section kept as it is.
+  return saveSection(organizationId, 'content', { data: parsed });
 };
 
-const listContentStrategies = async (organizationId, userId) => {
-  await assertMembership(organizationId, userId);
-  return ContentStrategy.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
-};
-
-const deleteContentStrategy = async (organizationId, userId, strategyId) => {
-  await assertMembership(organizationId, userId, EDITOR_ROLES);
-  const record = await ContentStrategy.findOne({ where: { id: strategyId, organizationId } });
-  if (!record) throw new AppError('Content strategy not found.', 404, 'NOT_FOUND');
-  await record.destroy();
-};
-
-module.exports = { generateContentStrategy, listContentStrategies, deleteContentStrategy };
+module.exports = { generateContentStrategy };

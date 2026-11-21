@@ -14,6 +14,7 @@ module.exports = (sequelize, DataTypes) => {
       buyingBarriers: { type: DataTypes.JSON, allowNull: true, field: 'buying_barriers' },
       preferredChannels: { type: DataTypes.JSON, allowNull: true, field: 'preferred_channels' },
       contentPreferences: { type: DataTypes.JSON, allowNull: true, field: 'content_preferences' },
+      isPrimary: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false, field: 'is_primary' },
       source: {
         type: DataTypes.ENUM('manual', 'ai_generated'),
         allowNull: false,
