@@ -66,7 +66,8 @@ export default function WebsiteImportPanel({ organizationId, defaultUrl }) {
       <h2 className="mb-1 font-display text-lg font-semibold text-ink-900">Import from your website</h2>
       <p className="mb-4 text-xs text-gray-400">
         Point this at your website and Claude will read it and pull out the basics — you choose what to
-        keep.
+        keep. Only what you apply to your brand profile is used by the AI; the rest is kept on file but not
+        treated as fact.
       </p>
 
       <form onSubmit={handleImport} className="flex items-end gap-3">
@@ -96,7 +97,7 @@ export default function WebsiteImportPanel({ organizationId, defaultUrl }) {
       {extracted && (
         <div className="mt-6 border-t border-gray-100 pt-5">
           <p className="mb-3 text-sm font-medium text-ink-900">
-            Here&apos;s what we found — check anything you&apos;d like applied to your brand profile:
+            Here&apos;s what we found — check anything you&apos;d like applied to your brand profile so the AI can use it:
           </p>
           <div className="flex flex-col gap-3">
             {Object.keys(FIELD_LABELS).map((field) => (
@@ -160,7 +161,7 @@ export default function WebsiteImportPanel({ organizationId, defaultUrl }) {
 
           {applied && (
             <div className="mt-4">
-              <Notice message="Applied to your brand profile." />
+              <Notice message="Applied to your brand profile. The AI will use it from now on." />
             </div>
           )}
           <FormError message={applyError?.data?.message} />

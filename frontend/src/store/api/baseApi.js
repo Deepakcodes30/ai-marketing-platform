@@ -99,7 +99,6 @@ export const baseApi = createApi({
     'Experiment',
     'CmoPlan',
     'Product',
-    'BusinessBrainAnswers',
     'Competitor',
     'Persona',
     'CustomerLanguageEntry',

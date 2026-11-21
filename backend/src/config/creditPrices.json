@@ -25,8 +25,6 @@
     "creative_brief":           { "credits": 2,  "label": "Creative brief" },
     "campaign_plan":            { "credits": 10, "label": "Campaign plan" },
     "campaign_draft":           { "credits": 15, "label": "Campaign draft" },
-    "brain_answer":             { "credits": 2,  "label": "Business Brain answer" },
-    "brain_ask":                { "credits": 1,  "label": "Ask the Business Brain" },
     "strategy_generate":        { "credits": 8,  "label": "Marketing strategy" },
     "competitor_suggest":       { "credits": 2,  "label": "Suggest competitors" },
     "competitor_analyze":       { "credits": 4,  "label": "Analyze a competitor" },

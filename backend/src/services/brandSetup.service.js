@@ -10,6 +10,7 @@ const {
   MarketingStrategy,
   MarketingGoal,
 } = require('../models');
+const { currentGoalWhere } = require('../utils/goalStatus.util');
 const { assertMembership } = require('./organizationAccess.service');
 
 const getSetupStatus = async (organizationId, userId) => {
@@ -36,7 +37,7 @@ const getSetupStatus = async (organizationId, userId) => {
     Competitor.count({ where: { organizationId } }),
     ContentStrategy.findOne({ where: { organizationId } }),
     MarketingStrategy.findOne({ where: { organizationId } }),
-    MarketingGoal.count({ where: { organizationId } }),
+    MarketingGoal.count({ where: { organizationId, ...currentGoalWhere() } }),
   ]);
 
   return {

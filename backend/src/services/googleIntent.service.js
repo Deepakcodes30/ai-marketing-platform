@@ -210,6 +210,7 @@ const buildLandingPageCandidates = ({ context, defaultUrl }) => {
   };
   add(defaultUrl, 'home', null);
   for (const p of context?.products || []) if (p?.url) add(p.url, 'product', [p.name, p.category].filter(Boolean).join(' '));
+  // Pages from the saved website import are unverified: they are only candidates, and `add` keeps just https pages on the business's own host.
   for (const url of context?.latestImport?.pagesScraped || []) if (typeof url === 'string') add(url, 'page', null);
   return out;
 };

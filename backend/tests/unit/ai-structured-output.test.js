@@ -105,7 +105,7 @@ describe('schemas', () => {
 // Every text-generation call either asks for enforced JSON or is on this short list of calls that return plain prose. A new generator that forgets to ask
 // fails here, instead of quietly going back to fragile "please answer in JSON" parsing.
 describe('every JSON generator asks for structured output', () => {
-  const PLAIN_TEXT = new Set(['cmo.service.js', 'businessBrainQA.service.js']);
+  const PLAIN_TEXT = new Set(['cmo.service.js']);
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
   const root = path.join(__dirname, '../../src/services');
   const skip = (f) => /[\\/](ai|tts|image)[\\/]/.test(f) || PLAIN_TEXT.has(path.basename(f));

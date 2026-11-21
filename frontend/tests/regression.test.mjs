@@ -44,3 +44,28 @@ describe('the screens still talk to endpoints the server really has', () => {
     assert.deepEqual([...missing], []);
   });
 });
+
+describe('the Business Brain page only shows what the AI knows', () => {
+  // The question cards and "ask" box were removed: nothing else read their answers, so every one cost credits for nothing.
+  test('no question cards, ask box or answer calls remain on the page or in its API client', () => {
+    const page = readFileSync(join(SRC, 'pages/business-brain/index.js'), 'utf8');
+    const api = readFileSync(join(SRC, 'store/api/businessBrainApi.js'), 'utf8');
+    for (const bad of [/Ask something else/, /Generate answer/, /useAskBusinessBrain/, /useGenerateStandardAnswer/, /useGetBusinessBrainAnswers/]) {
+      assert.doesNotMatch(page, bad);
+      assert.doesNotMatch(api, bad);
+    }
+    assert.doesNotMatch(api, /business-brain\/(answers|ask)/);
+    assert.match(page, /What the AI knows today/);
+    assert.match(page, /VersionHistory/);
+  });
+});
+
+describe('the website import says only what is applied is used', () => {
+  // Backend rule: a saved website import is an unchecked scrape; applying a field to the Brand Profile is the owner's approval.
+  test('the panel tells the owner that applying is what lets the AI use it', () => {
+    const panel = readFileSync(join(SRC, 'components/brand/WebsiteImportPanel.js'), 'utf8');
+    assert.match(panel, /Only what you apply to your brand\s+profile is used by the AI/);
+    assert.match(panel, /so the AI can use it/);
+    assert.match(panel, /The AI will use it from now on/);
+  });
+});

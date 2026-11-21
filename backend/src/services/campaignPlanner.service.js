@@ -3,12 +3,8 @@ const { CampaignPlan, MetaAdAccount, MetaAudience } = require('../models');
 const brainVersions = require('./businessBrainVersion.service');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
-const { listPersonas } = require('./persona.service');
-const { listGoals } = require('./marketingGoal.service');
-const { listStrategies } = require('./marketingStrategy.service');
 const { getGuidanceText } = require('./learning.service');
 const { listHooks } = require('./hook.service');
-const { listPillars } = require('./contentPillar.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const schemas = require('./ai/schemas');
@@ -65,13 +61,10 @@ const generatePlan = async (organizationId, userId, data) => {
     realAudiences = await MetaAudience.findAll({ where: { adAccountId: adAccount.id } });
   }
 
-  const [businessContext, personas, goals, hooks, pillars, strategies, dnaContext] = await Promise.all([
+  // Personas, goals, content pillars and strategies come from the Business Brain context below - they are not fetched and appended again here.
+  const [businessContext, hooks, dnaContext] = await Promise.all([
     buildContext(organizationId),
-    listPersonas(organizationId, userId).catch(() => []),
-    listGoals(organizationId, userId).catch(() => []),
     listHooks(organizationId, userId).catch(() => []),
-    listPillars(organizationId, userId).catch(() => []),
-    listStrategies(organizationId, userId).catch(() => []),
     getGuidanceText(organizationId, 'meta').catch(() => null),
   ]);
 
@@ -81,24 +74,6 @@ const generatePlan = async (organizationId, userId, data) => {
     `Stated goal: "${data.goalDescription}"`,
   ];
 
-  if (personas.length > 0) {
-    promptParts.push(
-      `\nExisting customer personas:\n${personas
-        .map((p) => `- ${p.name}: ${JSON.stringify(p.demographics || {})} | pain points: ${JSON.stringify(p.painPoints || [])}`)
-        .join('\n')}`
-    );
-  }
-  if (goals.length > 0) {
-    promptParts.push(`\nActive marketing goals:\n${goals.map((g) => `- ${g.metric}: target ${g.targetValue}`).join('\n')}`);
-  }
-  if (strategies.length > 0) {
-    promptParts.push(
-      `\nExisting marketing strategy (positioning/channels/messaging already decided for this business):\n${strategies
-        .slice(0, 2)
-        .map((s) => `- Goal: ${s.goal}\n  Strategy: ${JSON.stringify(s.strategy)}`)
-        .join('\n')}`
-    );
-  }
   if (realAudiences.length > 0) {
     promptParts.push(
       `\nReal custom audiences already set up on this ad account:\n${realAudiences.map((a) => `- "${a.name}" (${a.subtype}, ~${a.approximateCount || 'unknown'} people)`).join('\n')}`
@@ -106,9 +81,6 @@ const generatePlan = async (organizationId, userId, data) => {
   }
   if (hooks.length > 0) {
     promptParts.push(`\nExisting hooks already written:\n${hooks.slice(0, 10).map((h) => `- [${h.hookType}] ${h.text}`).join('\n')}`);
-  }
-  if (pillars.length > 0) {
-    promptParts.push(`\nContent pillars:\n${pillars.map((p) => `- ${p.name}`).join('\n')}`);
   }
   if (dnaContext) {
     promptParts.push(`\n${dnaContext}`);

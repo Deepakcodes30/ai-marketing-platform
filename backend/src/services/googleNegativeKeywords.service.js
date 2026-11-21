@@ -140,6 +140,8 @@ const businessSelfText = (context) => {
   if (o) parts.push(o.name, o.industry, o.businessType, o.description, o.targetMarket);
   if (b) parts.push(b.name, b.description, b.mission, b.vision, ...(b.values || []), b.targetCustomer, b.positioning, b.usp, typeof b.products === 'string' ? b.products : '');
   for (const p of products) parts.push(p.name, p.category, p.usp);
+  // The saved website import is unverified (nobody has approved it). It is only used here as extra words that make a negative keyword
+  // MORE likely to be vetoed - never as a fact told to the AI - so a wrong scrape can only make this check more careful.
   const d = latestImport?.extractedData;
   if (d) parts.push(d.brandMessaging, ...(d.existingMarketingCopy || []), ...(d.faqs || []).map((f) => f.question), ...(d.customerPromises || []));
   return parts.filter((x) => typeof x === 'string' && x.trim()).join(' . ');

@@ -1,5 +1,7 @@
 const Joi = require('joi');
 
+const { GOAL_STATUSES } = require('../utils/goalStatus.util');
+
 const METRICS = ['revenue', 'customers', 'leads', 'roas', 'cac', 'website_traffic', 'social_growth', 'engagement'];
 
 const createGoalSchema = Joi.object({
@@ -13,6 +15,7 @@ const updateGoalSchema = Joi.object({
   targetValue: Joi.number().positive(),
   startDate: Joi.date().iso().allow(null),
   targetDate: Joi.date().iso().allow(null),
+  status: Joi.string().valid(...GOAL_STATUSES),
 }).min(1);
 
 const createCheckinSchema = Joi.object({

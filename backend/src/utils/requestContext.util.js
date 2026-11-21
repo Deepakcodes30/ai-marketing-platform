@@ -48,4 +48,12 @@ const getActor = () => {
 // the HTTP request the current work belongs to, or null for background work
 const getRequest = () => (storage.getStore() || {}).req || null;
 
-module.exports = { runWithRequestId, getRequestId, newId, runAs, getActor, getRequest };
+// The fingerprint of the Business Brain text most recently built for the current request or job (see services/businessBrain.service). It rides along in the same
+// context, so the call that follows can record it without any call site passing it. Outside a request or job there is nowhere to keep it and it is simply not set.
+const setContextFingerprint = (fingerprint) => {
+  const store = storage.getStore();
+  if (store) store.contextFingerprint = fingerprint;
+};
+const getContextFingerprint = () => (storage.getStore() || {}).contextFingerprint || null;
+
+module.exports = { runWithRequestId, getRequestId, newId, runAs, getActor, getRequest, setContextFingerprint, getContextFingerprint };

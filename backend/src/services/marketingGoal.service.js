@@ -4,6 +4,7 @@ const { getFollowerGrowth } = require('./socialGrowth.service');
 const { getDashboardSummary } = require('./metaAds.service');
 const AppError = require('../errors/AppError');
 const { Op } = require('sequelize');
+const { currentGoalWhere } = require('../utils/goalStatus.util');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
@@ -20,9 +21,11 @@ const createGoal = async (organizationId, userId, data) => {
   return MarketingGoal.create({ ...data, organizationId });
 };
 
-const listGoals = async (organizationId, userId) => {
+// current: true returns only goals that are live today (active, started, not past their target date) - what Home and the AI should show.
+// The goals page asks for everything, so ended, paused and finished goals stay visible there.
+const listGoals = async (organizationId, userId, { current = false } = {}) => {
   await assertMembership(organizationId, userId);
-  return MarketingGoal.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']], ...withLatestCheckin });
+  return MarketingGoal.findAll({ where: { organizationId, ...(current ? currentGoalWhere() : {}) }, order: [['createdAt', 'DESC']], ...withLatestCheckin });
 };
 
 const getGoal = async (organizationId, userId, goalId) => {

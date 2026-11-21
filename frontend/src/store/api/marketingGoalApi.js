@@ -18,6 +18,15 @@ export const marketingGoalApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['MarketingGoal'],
     }),
+    // Change a goal's status (active, paused, completed, archived) or its target value or dates.
+    updateMarketingGoal: builder.mutation({
+      query: ({ organizationId, goalId, ...body }) => ({
+        url: `/organizations/${organizationId}/marketing-goals/${goalId}`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: (result, error, { goalId }) => [{ type: 'MarketingGoal', id: goalId }, 'MarketingGoal'],
+    }),
     deleteMarketingGoal: builder.mutation({
       query: ({ organizationId, goalId }) => ({
         url: `/organizations/${organizationId}/marketing-goals/${goalId}`,
@@ -48,6 +57,7 @@ export const {
   useGetMarketingGoalsQuery,
   useGetMarketingGoalQuery,
   useCreateMarketingGoalMutation,
+  useUpdateMarketingGoalMutation,
   useDeleteMarketingGoalMutation,
   useAddGoalCheckinMutation,
   useAddAutoGoalCheckinMutation,

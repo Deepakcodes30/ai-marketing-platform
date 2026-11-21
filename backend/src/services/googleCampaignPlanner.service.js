@@ -3,9 +3,6 @@ const { GoogleCampaignPlan, GoogleAdAccount } = require('../models');
 const brainVersions = require('./businessBrainVersion.service');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
-const { listPersonas } = require('./persona.service');
-const { listGoals } = require('./marketingGoal.service');
-const { listStrategies } = require('./marketingStrategy.service');
 const { listReports: listGoogleAdDnaReports } = require('./googleCreativeIntelligence.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
@@ -62,11 +59,9 @@ const generatePlan = async (organizationId, userId, data) => {
     if (!adAccount) throw new AppError('Ad account not found.', 404, 'NOT_FOUND');
   }
 
-  const [businessContext, personas, goals, strategies, googleDnaReports] = await Promise.all([
+  // Personas, goals and strategies come from the Business Brain context below - they are not fetched and appended again here.
+  const [businessContext, googleDnaReports] = await Promise.all([
     buildContext(organizationId),
-    listPersonas(organizationId, userId).catch(() => []),
-    listGoals(organizationId, userId).catch(() => []),
-    listStrategies(organizationId, userId).catch(() => []),
     listGoogleAdDnaReports(organizationId, userId).catch(() => []),
   ]);
 
@@ -76,24 +71,6 @@ const generatePlan = async (organizationId, userId, data) => {
     `Stated goal: "${data.goalDescription}"`,
   ];
 
-  if (personas.length > 0) {
-    promptParts.push(
-      `\nExisting customer personas:\n${personas
-        .map((p) => `- ${p.name}: ${JSON.stringify(p.demographics || {})} | pain points: ${JSON.stringify(p.painPoints || [])}`)
-        .join('\n')}`
-    );
-  }
-  if (goals.length > 0) {
-    promptParts.push(`\nActive marketing goals:\n${goals.map((g) => `- ${g.metric}: target ${g.targetValue}`).join('\n')}`);
-  }
-  if (strategies.length > 0) {
-    promptParts.push(
-      `\nExisting marketing strategy (positioning/channels/messaging already decided for this business):\n${strategies
-        .slice(0, 2)
-        .map((s) => `- Goal: ${s.goal}\n  Strategy: ${JSON.stringify(s.strategy)}`)
-        .join('\n')}`
-    );
-  }
   const latestGoogleDna = googleDnaReports[0];
   if (latestGoogleDna) {
     promptParts.push(`\nReal proven Google ad copy patterns for this business:\n${latestGoogleDna.narrative}`);

@@ -3,9 +3,11 @@
 //   * only numbers and names are stored - never a prompt, an output or any content;
 //   * who it was for comes from the request/job context (utils/requestContext.util), so no call site has to pass a business around.
 const env = require('../../config/env');
-const { getRequestId, getActor } = require('../../utils/requestContext.util');
+const { getRequestId, getActor, getContextFingerprint } = require('../../utils/requestContext.util');
 
 const pending = new Set();
+// Only text calls are written from the Brain text; a picture or video call in the same request is not.
+const kindUsesContext = (kind) => !kind || kind === 'text';
 const int = (n) => (Number.isFinite(n) && n >= 0 ? Math.round(n) : null);
 
 // record({ kind, provider, model, operation, status, durationMs, usage: { inputTokens, outputTokens, cachedTokens, images, videos, characters } })
@@ -35,6 +37,7 @@ const record = (call) => {
       images: int(usage.images),
       videos: int(usage.videos),
       characters: int(usage.characters),
+      contextFingerprint: kindUsesContext(call.kind) ? getContextFingerprint() : null,
       durationMs: int(call.durationMs),
     };
     work = AiUsageEvent.create(row).then(() => true, (err) => {

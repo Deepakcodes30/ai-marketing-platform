@@ -2,15 +2,17 @@ const aiLog = require('../utils/aiLog.util');
 const { MarketingAudit, MarketingStrategy } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const { adsSentence } = require('./brainAvailability.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
-const STRATEGY_SYSTEM_PROMPT = `You are a senior marketing strategist creating a marketing strategy for a business, based on their stated goal and all available business context below (which includes personas, competitor insights, and customer feedback themes where available). Ground the strategy in the actual details given. Don't invent facts not supported by the context. If some context is missing (e.g. no personas defined yet), work with what's given and note in the relevant section that more data would sharpen it.
+// The sentence about ad accounts / past results is built from what is actually connected (see brainAvailability.service), not assumed.
+const STRATEGY_SYSTEM_PROMPT = (availability) => `You are a senior marketing strategist creating a marketing strategy for a business, based on their stated goal and all available business context below (which includes personas, competitor insights, and customer feedback themes where available). Ground the strategy in the actual details given. Don't invent facts not supported by the context. If some context is missing (e.g. no personas defined yet), work with what's given and note in the relevant section that more data would sharpen it.
 
-Important: this business has no advertising account connected and no historical campaign performance data. Present the advertising strategy and budget allocation as a reasoned starting plan to test and refine — not as something backed by this business's own past results.
+Important: ${adsSentence(availability)}
 
 Respond with ONLY a JSON object, no other text, no markdown fences, matching exactly this shape:
 {
@@ -61,7 +63,7 @@ const generateStrategy = async (organizationId, userId, goal) => {
   try {
     raw = await aiProvider.generateText({
       json: true,
-      system: STRATEGY_SYSTEM_PROMPT,
+      system: STRATEGY_SYSTEM_PROMPT(context.availability),
       prompt: promptParts.join(''),
       maxTokens: 6000,
     });

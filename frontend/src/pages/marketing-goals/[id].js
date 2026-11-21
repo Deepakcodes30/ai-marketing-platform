@@ -6,7 +6,9 @@ import {
   useAddGoalCheckinMutation,
   useAddAutoGoalCheckinMutation,
   useDeleteMarketingGoalMutation,
+  useUpdateMarketingGoalMutation,
 } from '../../store/api/marketingGoalApi';
+import { PHASES, phaseOf, phaseNote, statusActions } from '../../utils/goals';
 import { useGetOrganizationQuery } from '../../store/api/organizationApi';
 import AppLayout from '../../components/layout/AppLayout';
 import PageHeader from '../../components/common/PageHeader';
@@ -55,6 +57,7 @@ export default function MarketingGoalDetailPage() {
 
   const [actualValue, setActualValue] = useState('');
   const [note, setNote] = useState('');
+  const [newDate, setNewDate] = useState('');
 
   const { data, isLoading: goalLoading } = useGetMarketingGoalQuery(
     { organizationId: activeOrganizationId, goalId: id },
@@ -64,6 +67,7 @@ export default function MarketingGoalDetailPage() {
   const [addCheckin, { isLoading: adding, error: addError }] = useAddGoalCheckinMutation();
   const [addAutoCheckin, { isLoading: autoAdding, error: autoAddError }] = useAddAutoGoalCheckinMutation();
   const [deleteGoal, { isLoading: deleting }] = useDeleteMarketingGoalMutation();
+  const [updateGoal, { isLoading: updating, error: updateError }] = useUpdateMarketingGoalMutation();
 
   if (authLoading || workspaceLoading || goalLoading || !data) {
     return (
@@ -96,6 +100,19 @@ export default function MarketingGoalDetailPage() {
     }
   };
 
+  const phase = phaseOf(goal);
+  const actions = statusActions(phase);
+  const setStatus = (status) => updateGoal({ organizationId: activeOrganizationId, goalId: id, status });
+  const extendDate = async () => {
+    if (!newDate) return;
+    try {
+      await updateGoal({ organizationId: activeOrganizationId, goalId: id, targetDate: newDate }).unwrap();
+      setNewDate('');
+    } catch {
+      // surfaced via updateError
+    }
+  };
+
   const handleDelete = async () => {
     if (!window.confirm('Delete this goal and all its logged progress? This cannot be undone.')) return;
     await deleteGoal({ organizationId: activeOrganizationId, goalId: id });
@@ -104,10 +121,30 @@ export default function MarketingGoalDetailPage() {
 
   return (
     <AppLayout>
-      <PageHeader title={METRIC_LABELS[goal.metric]} description={`Target: ${formatValue(goal.targetValue, unit, currency)}${goal.targetDate ? ` by ${goal.targetDate}` : ''}`} secondary={[{ label: 'Delete goal', onClick: handleDelete, disabled: deleting }]} />
+      <PageHeader title={METRIC_LABELS[goal.metric]} description={`Target: ${formatValue(goal.targetValue, unit, currency)}${goal.targetDate ? ` by ${goal.targetDate}` : ''}`} primary={{ label: actions.primary.label, onClick: () => setStatus(actions.primary.status), disabled: updating }}
+        secondary={[...actions.secondary.map((a) => ({ label: a.label, onClick: () => setStatus(a.status), disabled: updating })), { label: 'Delete goal', onClick: handleDelete, disabled: deleting }]}
+      />
+
+      <div className="mt-2 max-w-4xl">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${PHASES[phase][1]}`}>{PHASES[phase][0]}</span>
+          <p className="text-sm text-gray-500">{phaseNote(phase)}</p>
+        </div>
+        <FormError message={updateError?.data?.message} />
+        {(phase === 'ended' || phase === 'current') && (
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <div className="w-44">
+              <TextField id="newTargetDate" type="date" label={phase === 'ended' ? 'New target date' : 'Change target date'} value={newDate} onChange={(e) => setNewDate(e.target.value)} />
+            </div>
+            <Button type="button" onClick={extendDate} isLoading={updating} disabled={!newDate} className="mb-0.5">
+              Save date
+            </Button>
+          </div>
+        )}
+      </div>
 
       {latest && (
-        <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
+        <div className="mt-6 max-w-4xl rounded-lg border border-gray-200 bg-white p-5">
           <div className="h-3 w-full overflow-hidden rounded-full bg-gray-100">
             <div className="h-full rounded-full bg-primary-500" style={{ width: `${progress}%` }} />
           </div>
@@ -118,9 +155,9 @@ export default function MarketingGoalDetailPage() {
         </div>
       )}
 
-      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl bg-white p-6 shadow-sm">
-          <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Log progress</h2>
+      <div className="mt-8 grid max-w-4xl grid-cols-1 gap-6 lg:grid-cols-2">
+        <section className="rounded-lg border border-gray-200 bg-white p-5">
+          <h2 className="mb-4 font-display text-base font-semibold text-ink-900">Log progress</h2>
           <form onSubmit={handleLog} className="flex flex-col gap-4">
             <FormError message={addError?.data?.message} />
             <TextField
@@ -169,8 +206,8 @@ export default function MarketingGoalDetailPage() {
           )}
         </section>
 
-        <section className="rounded-2xl bg-white p-6 shadow-sm">
-          <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">History</h2>
+        <section className="rounded-lg border border-gray-200 bg-white p-5">
+          <h2 className="mb-4 font-display text-base font-semibold text-ink-900">History</h2>
           <div className="flex max-h-72 flex-col gap-2 overflow-y-auto">
             {checkins.length === 0 && <p className="text-sm text-gray-400">No check-ins logged yet.</p>}
             {checkins.map((c) => (

@@ -22,6 +22,7 @@ const summariseContext = (context, text) => ({
   hasBrandVoice: Boolean(context.brandVoice),
   hasCustomerLanguage: Boolean(context.latestCustomerLanguageReport),
   hasStrategy: Boolean(context.latestStrategy),
+  hasContentStrategy: Boolean(context.latestContentStrategy),
 });
 
 // Saves the text as a new version unless it equals the latest one. Two requests racing to write the same next number are settled by the unique

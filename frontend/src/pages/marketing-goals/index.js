@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import { useGetMarketingGoalsQuery, useCreateMarketingGoalMutation } from '../../store/api/marketingGoalApi';
+import { PHASES, phaseOf, groupGoals } from '../../utils/goals';
 import { useGetOrganizationQuery } from '../../store/api/organizationApi';
 import AppLayout from '../../components/layout/AppLayout';
 import PageHeader from '../../components/common/PageHeader';
@@ -38,8 +39,11 @@ function GoalCard({ goal, currency }) {
   const progress = latest ? Math.min(100, Math.round((latest.actualValue / goal.targetValue) * 1000) / 10) : null;
 
   return (
-    <Link href={`/marketing-goals/${goal.id}`} className="rounded-2xl bg-white p-5 shadow-sm transition hover:border-primary-300">
-      <p className="font-display text-sm font-semibold text-ink-900">{meta.label}</p>
+    <Link href={`/marketing-goals/${goal.id}`} className="rounded-lg border border-gray-200 bg-white p-4 transition hover:border-primary-300">
+      <div className="flex items-start justify-between gap-2">
+        <p className="font-display text-sm font-semibold text-ink-900">{meta.label}</p>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${PHASES[phaseOf(goal)][1]}`}>{PHASES[phaseOf(goal)][0]}</span>
+      </div>
       <p className="mt-1 text-xs text-gray-500">
         Target: {formatValue(goal.targetValue, meta.unit, currency)}
         {goal.targetDate && ` by ${goal.targetDate}`}
@@ -60,6 +64,21 @@ function GoalCard({ goal, currency }) {
   );
 }
 
+function GoalGroup({ title, hint, goals, currency }) {
+  if (goals.length === 0) return null;
+  return (
+    <section className="mt-8">
+      {title && <h2 className="font-display text-base font-semibold text-ink-900">{title}</h2>}
+      {hint && <p className="mt-1 text-sm text-gray-500">{hint}</p>}
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {goals.map((goal) => (
+          <GoalCard key={goal.id} goal={goal} currency={currency} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export default function MarketingGoalsPage() {
   const { isLoading: authLoading } = useAuthGuard();
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
@@ -68,6 +87,7 @@ export default function MarketingGoalsPage() {
   const [metric, setMetric] = useState('revenue');
   const [targetValue, setTargetValue] = useState('');
   const [targetDate, setTargetDate] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
 
   const { data, isLoading: goalsLoading } = useGetMarketingGoalsQuery(activeOrganizationId, {
     skip: !activeOrganizationId,
@@ -84,6 +104,7 @@ export default function MarketingGoalsPage() {
   }
 
   const goals = data?.goals || [];
+  const groups = groupGoals(goals);
   const currency = orgData?.organization?.currency || '';
 
   const handleCreate = async (e) => {
@@ -104,10 +125,10 @@ export default function MarketingGoalsPage() {
 
   return (
     <AppLayout>
-      <PageHeader title="Marketing goals" description="Set targets and log progress manually — automatic tracking will connect as later phases (ads, analytics, social, customer data) get built." />
+      <PageHeader title="Marketing goals" description="Set targets and log progress. The AI plans around the goals that are current today, so finish or archive the ones you are done with." />
 
-      <div className="mt-8 rounded-2xl bg-white p-6 shadow-sm">
-        <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Add a goal</h2>
+      <div className="mt-6 max-w-4xl rounded-lg border border-gray-200 bg-white p-5">
+        <h2 className="mb-4 font-display text-base font-semibold text-ink-900">Add a goal</h2>
         <form onSubmit={handleCreate} className="flex flex-wrap items-end gap-4">
           <div className="w-48">
             <SelectField
@@ -148,12 +169,17 @@ export default function MarketingGoalsPage() {
         <p className="mt-3 text-xs text-gray-400">{METRICS[metric].note}</p>
       </div>
 
-      <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {goals.length === 0 && <p className="col-span-full text-sm text-gray-400">No goals yet — add one above.</p>}
-        {goals.map((goal) => (
-          <GoalCard key={goal.id} goal={goal} currency={currency} />
-        ))}
-      </div>
+      {goals.length === 0 && <p className="mt-8 text-sm text-gray-500">No goals yet. Add one above.</p>}
+      <GoalGroup title="Current" hint="The AI uses these (up to three, nearest deadline first) when it plans." goals={groups.live} currency={currency} />
+      <GoalGroup title="Needs a decision or finished" hint="Ended, paused or completed. The AI no longer uses these." goals={groups.finished} currency={currency} />
+      {groups.archived.length > 0 && (
+        <div className="mt-8">
+          <button type="button" onClick={() => setShowArchived((v) => !v)} className="text-sm font-medium text-gray-500 hover:text-gray-700">
+            {showArchived ? 'Hide' : 'Show'} archived ({groups.archived.length})
+          </button>
+          {showArchived && <GoalGroup title="" goals={groups.archived} currency={currency} />}
+        </div>
+      )}
     </AppLayout>
   );
 }

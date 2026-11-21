@@ -25,6 +25,7 @@ const {
 const { MIN_ADS_FOR_REPORT: GOOGLE_MIN_ADS_FOR_REPORT } = require('./googleCreativeIntelligence.service');
 const { assertMembership } = require('./organizationAccess.service');
 const { listGoals } = require('./marketingGoal.service');
+const { currentGoalWhere } = require('../utils/goalStatus.util');
 const { getDashboardSummary } = require('./metaAds.service');
 const { MIN_ADS_FOR_REPORT } = require('./creativeDna.service');
 
@@ -54,7 +55,7 @@ const getHomeSummary = async (organizationId, userId) => {
     contentItemsReadyCount,
     googleDraftAwaitingReviewCount,
   ] = await Promise.all([
-    listGoals(organizationId, userId),
+    listGoals(organizationId, userId, { current: true }),
     SocialPost.findAll({
       where: { organizationId, status: 'scheduled', scheduledAt: { [Op.gte]: new Date() } },
       include: [{ model: SocialAccount, as: 'socialAccount', attributes: ['platform', 'accountName'] }],
@@ -139,7 +140,7 @@ const getSetupChecklist = async (organizationId, userId) => {
   const [brandProfile, personaCount, goalCount, socialAccountCount, creativeCount] = await Promise.all([
     BrandProfile.findOne({ where: { organizationId } }),
     Persona.count({ where: { organizationId } }),
-    MarketingGoal.count({ where: { organizationId } }),
+    MarketingGoal.count({ where: { organizationId, ...currentGoalWhere() } }), // an ended goal does not count as having one
     SocialAccount.count({ where: { organizationId, status: 'connected' } }),
     Creative.count({ where: { organizationId, status: 'completed' } }),
   ]);
