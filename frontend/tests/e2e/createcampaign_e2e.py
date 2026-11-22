@@ -45,7 +45,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/ads/create'); page.wait_for_selector('#create-goal')
     check(page.locator('h1').inner_text() == 'Create campaign', 'title is Create campaign')
     check(page.evaluate("[...document.querySelectorAll('main a')].filter(a => !a.closest('nav') && a.textContent.includes('Create campaign')).length") == 0, 'no second Create button on this page')
-    check(page.locator('main nav[aria-label="Ads pages"] a[aria-current="page"]').inner_text() == 'Create campaign', 'shown as the current tab in the Ads bar')
+    check(page.locator('main nav[aria-label="Ads pages"] a[aria-current="page"]').inner_text() == 'Overview', 'sits under Ads → Overview in the Ads bar (Create campaign is a button, not a tab)')
     check(page.locator('[data-step][aria-current=step]').inner_text().split()[0] == '1', 'step 1 is current')
     opts = [o.inner_text() for o in page.locator('#adAccountId option').all()]
     check(opts == ['Choose an ad account', 'Main'], f'only the connected account is offered {opts}')

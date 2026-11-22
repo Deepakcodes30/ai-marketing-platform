@@ -34,7 +34,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/campaign-planner'); page.wait_for_selector('[data-new-flow]'); check(page.locator('[data-new-flow] a[href="/ads?create=campaign"]').count() == 1, 'planner points at the guided flow')
     page.click('[data-new-flow] a'); page.wait_for_url('**/ads/create**'); check(True, 'and that link works end to end')
     print('navigation no longer lists moved pages')
-    page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"] button:has-text("More")'); page.click('main nav[aria-label="Ads pages"] button:has-text("More")'); check('old address' not in page.locator('[role=menu]').inner_text(), 'Ads More has no old address')
+    page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"]'); check('old address' not in page.locator('main nav[aria-label="Ads pages"]').inner_text(), 'Ads pages has no old address')
     page.keyboard.press('Escape'); page.goto(BASE + '/analytics'); page.wait_for_selector('main nav[aria-label="Analytics pages"]'); check(page.locator('main nav[aria-label="Analytics pages"] button:has-text("More")').count() == 0 and 'AI Weekly Report' not in page.locator('main nav[aria-label="Analytics pages"]').inner_text(), 'Analytics has no More menu and no separate weekly report')
     check(not errs, f'no page errors {errs[:2]}'); ctx.close()
 

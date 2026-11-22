@@ -1,6 +1,7 @@
 const AppError = require('../errors/AppError');
 const { redactMessage, summarizeHttpError } = require('../utils/httpErrorLog.util');
 const { getRequestId } = require('../utils/requestContext.util');
+const schemaStatus = require('../services/schemaStatus.service');
 
 // An unexpected error, described without dumping the error object: database errors carry the SQL and its parameter values (emails, hashes), axios errors
 // carry request headers with access tokens. The message is redacted and the stack (frames only) is kept so the failure can still be found.
@@ -16,7 +17,7 @@ const logUnexpected = (err, req) => {
   }));
 };
 
-const errorHandler = (err, req, res, next) => {
+const errorHandler = async (err, req, res, next) => {
   if (err instanceof AppError) {
     return res.status(err.statusCode).json({
       success: false,
@@ -27,6 +28,14 @@ const errorHandler = (err, req, res, next) => {
   }
 
   logUnexpected(err, req);
+
+  // The code is newer than the database (a migration was never run): say so, instead of a generic failure the page can only answer with "Try again".
+  if (schemaStatus.isSchemaError(err)) {
+    const status = await schemaStatus.check({ force: true }).catch(() => null);
+    const message = schemaStatus.describe(status) || `The database needs updating for this version of the app. Run "${schemaStatus.FIX}" in the backend folder, then restart the server.`;
+    console.error(`[database] ${message}`);
+    return res.status(503).json({ success: false, data: null, error: { code: 'SCHEMA_OUT_OF_DATE', message }, meta: null });
+  }
 
   return res.status(500).json({
     success: false,

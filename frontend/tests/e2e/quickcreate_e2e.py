@@ -13,7 +13,7 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); calls = mock(ctx, DATA); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
     print('where it shows')
-    for r, want in [('/dashboard', 1), ('/content', 1), ('/content/strategy', 1), ('/ads', 1), ('/ads/campaigns', 1), ('/analytics', 0), ('/inbox', 0), ('/settings', 0), ('/insights', 0)]:
+    for r, want in [('/dashboard', 1), ('/content', 1), ('/content/strategy', 1), ('/ads', 1), ('/ads/campaigns', 1), ('/analytics', 1), ('/inbox', 1), ('/settings', 1), ('/insights', 1)]:
         page.goto(BASE + r); page.wait_for_selector('header[data-page-header]'); page.wait_for_timeout(300); check(page.locator('aside [data-quick-create]').count() == want, f'{r}: Create menu {"shown" if want else "not shown"}')
     check(page.locator('aside nav[aria-label="Main"] a').count() == 6, 'sidebar still has six rows')
     print('the menu')
@@ -45,6 +45,6 @@ with sync_playwright() as p:
     page.locator('header [data-quick-create] button').click(); page.wait_for_selector('[data-create-menu]'); check(noscroll(page), 'phone: no horizontal scroll with the menu open')
     box = page.locator('[data-create-menu]').bounding_box(); check(box['x'] >= 0 and box['x'] + box['width'] <= 376, f'phone: menu stays on screen {box}')
     page.click('[data-create="video"]'); page.wait_for_url('**/content/create?type=video'); page.wait_for_selector('#promo'); check(True, 'phone: a door works')
-    page.goto(BASE + '/analytics'); page.wait_for_selector('header[data-page-header]'); check(page.locator('header [data-quick-create]').count() == 0, 'phone: not shown on Analytics'); ctx.close()
+    page.goto(BASE + '/analytics'); page.wait_for_selector('header[data-page-header]'); check(page.locator('header [data-quick-create]').count() == 1, 'phone: shown on Analytics too'); ctx.close()
     b.close()
 print(f'\n{checks} checks, {len(fails)} failed'); sys.exit(1 if fails else 0)

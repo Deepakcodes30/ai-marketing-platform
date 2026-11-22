@@ -85,11 +85,11 @@ describe('navigation and untouched pages', () => {
     assert.equal(ads.href, '/ads'); assert.deepEqual(ads.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Campaigns', 'Creative', 'Insights']);
   });
   test('every old Ads page still opens, now inside Campaigns, Creative, Insights or Create campaign', () => {
-    const { LEGACY_ROUTES } = legacy; const listed = ads.items.map((i) => i.href);
+    const { LEGACY_ROUTES } = legacy; const listed = ads.items.flatMap((i) => [i.href, ...(i.also || [])]);
     for (const h of ['/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-intelligence', '/creative-dna', '/google-creative-intelligence', '/google-intelligence']) {
       const r = LEGACY_ROUTES.find((x) => x.redirect && x.from === h); assert.ok(r, h); assert.ok(listed.includes(r.to.split(/[?#]/)[0]), `${h} opens ${r.to}, which is in Ads`); assert.ok(!listed.includes(h), `${h} is not a place of its own`);
     }
-    assert.deepEqual(ads.items.filter((i) => i.more).map((i) => i.href), ['/ads/create']);
+    assert.equal(ads.items.filter((i) => i.more).length, 0, 'no More dropdown on Ads: Create campaign is the button on the page');
   });
   test('Experiments live under Analytics, not Ads (final target navigation)', () => { assert.ok(!ads.items.some((i) => /experiments/.test(i.href))); assert.ok(NAV_SECTIONS.find((s) => s.key === 'analytics').items.some((i) => i.href === '/analytics/experiments' && !i.more)); });
   test('the hubs only read: no mutations are imported', () => {

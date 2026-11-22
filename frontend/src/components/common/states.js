@@ -24,6 +24,11 @@ export function EmptyState({ children, action }) {
   return <div data-state="empty" className="border-l-2 border-gray-200 py-1 pl-3"><p className="text-sm text-gray-500">{children}</p><Action action={action} /></div>;
 }
 
+// The server's database is behind the app (a migration was never run). Whoever runs the server needs the exact fix; a customer only needs to know it is not their
+// doing and that retrying will not help.
+export const isOutdated = (error) => !!error && error.status === 503 && error.data?.code === 'SCHEMA_OUT_OF_DATE';
+export const outdatedMessage = (error) => (process.env.NODE_ENV !== 'production' && error?.data?.message) || 'This part of the app is being updated and is not available right now. Please check back shortly.';
+
 // Failed: say so plainly and offer the way out - "Try again", and optionally somewhere else to go.
 // A refusal (403) is not a failure to retry: the plan does not include the feature, or the person's role does not allow it. Retrying cannot change that, so say what the server
 // said and, when it is the plan, point at the page where it can be changed.
@@ -33,6 +38,14 @@ export function ErrorState({ onRetry, message = 'This could not be loaded.', act
     return (
       <div data-state="denied">
         <p className="text-sm text-gray-500">{error.data?.message || "You don't have access to this."}{' '}{notInPlan && <Link href="/settings/billing" className="font-medium text-primary-600 hover:underline">See plans</Link>}</p>
+        <Action action={action} />
+      </div>
+    );
+  }
+  if (isOutdated(error)) {
+    return (
+      <div data-state="outdated">
+        <p className="text-sm text-gray-500">{outdatedMessage(error)}</p>
         <Action action={action} />
       </div>
     );

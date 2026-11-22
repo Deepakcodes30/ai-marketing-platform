@@ -11,12 +11,12 @@ const read = (p) => readFileSync(join(SRC, p), 'utf8');
 describe('the Create shortcut', () => {
   test('four doors: Content, Carousel, Video, Ad campaign', () => { assert.deepEqual(q.QUICK_CREATE.map((x) => x.label), ['Content', 'Carousel', 'Video', 'Ad campaign']); });
   test('every door is a link into an existing workflow page', () => {
-    const pages = new Set(NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.href)));
+    const pages = new Set(NAV_SECTIONS.flatMap((s) => s.items.flatMap((i) => [i.href, ...(i.also || [])])));
     for (const x of q.QUICK_CREATE) { const path = x.href.split('?')[0]; assert.ok(pages.has(path), `${path} is a real page`); assert.ok(read(`pages${path}.js`).length > 500, path); }
   });
   test('no little generators are offered globally', () => { for (const x of q.QUICK_CREATE) assert.ok(!/hook|caption|script/i.test(x.label + x.href), x.label); });
-  test('it appears on Home, Content and Ads only', () => {
-    for (const k of ['home', 'content', 'ads']) assert.equal(q.showQuickCreate(k), true, k); for (const k of ['inbox', 'analytics', 'settings', undefined]) assert.equal(q.showQuickCreate(k), false, String(k));
+  test('it appears on every page: Inbox, Analytics and Settings too', () => {
+    for (const k of ['home', 'content', 'ads', 'inbox', 'analytics', 'settings', undefined]) assert.equal(q.showQuickCreate(k), true, String(k));
   });
   test('?type= is accepted only for the three content types', () => {
     assert.equal(q.typeFromQuery('carousel'), 'carousel'); assert.equal(q.typeFromQuery(['video', 'post']), 'video'); assert.equal(q.typeFromQuery('post'), 'post');
@@ -26,7 +26,7 @@ describe('the Create shortcut', () => {
 
 describe('where it lives', () => {
   const shell = read('components/layout/AppLayout.js'); const menu = read('components/layout/CreateMenu.js'); const page = read('pages/content/create.js');
-  test('the app shell shows it for those sections, in the sidebar and the phone top bar', () => { assert.equal((shell.match(/<CreateMenu/g) || []).length, 2); assert.match(shell, /showQuickCreate\(currentSection\.key\)/); });
+  test('the app shell shows it for those sections, in the sidebar and the phone top bar', () => { assert.equal((shell.match(/<CreateMenu/g) || []).length, 2); assert.match(shell, /showQuickCreate\(currentSection && currentSection\.key\)/); assert.ok(!/QUICK_CREATE_SECTIONS/.test(read('utils/quickCreate.js'))); });
   test('the menu is accessible and closes on Escape, outside click and navigation', () => { assert.match(menu, /aria-haspopup="menu"/); assert.match(menu, /aria-expanded/); assert.match(menu, /role="menu"/); assert.match(menu, /Escape/); assert.match(menu, /mousedown/); assert.match(menu, /router\.asPath/); });
   test('Create content opens past the first question once the accounts are known, and only once', () => {
     assert.match(page, /typeFromQuery\(router\.query\.type\)/); assert.match(page, /presetDone/); assert.match(page, /accountsQuery\.isSuccess \|\| accountsQuery\.isError/);

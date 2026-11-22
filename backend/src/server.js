@@ -7,12 +7,24 @@ const { startAllSchedulers } = require('./services/schedulers');
 const { shutdown: shutdownSchedulers } = require('./services/schedulerRunner.service');
 const { describeSandbox } = require('./services/mediaSandbox.service');
 const { assertEmailReady, describeEmail } = require('./services/email.service');
+const schemaStatus = require('./services/schemaStatus.service');
 
 const start = async () => {
   try {
     assertEmailReady(); // a server that could not send a verification or reset email should not start (and never prints links in production)
     await sequelize.authenticate();
     console.log('Database connection established.');
+
+    // A database that is behind the code makes whole pages fail ("Try again"), so say so now and stop, unless told to carry on (ALLOW_PENDING_MIGRATIONS=true).
+    const schema = await schemaStatus.check({ force: true });
+    const behind = schemaStatus.describe(schema);
+    if (behind) {
+      console.error(`\n[database] ${behind}\n[database] Pending: ${schema.pending.map((f) => f.replace(/\.js$/, '')).join(', ')}\n`);
+      if (process.env.ALLOW_PENDING_MIGRATIONS !== 'true') {
+        console.error('[database] Not starting. (Set ALLOW_PENDING_MIGRATIONS=true to start anyway; pages that need the new tables or columns will report an error.)');
+        process.exit(1);
+      }
+    }
 
     app.listen(env.port, () => {
       console.log(`Server running on port ${env.port} [${env.nodeEnv}]`);

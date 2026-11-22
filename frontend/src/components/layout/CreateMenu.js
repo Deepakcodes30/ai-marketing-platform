@@ -4,7 +4,7 @@ import { useRouter } from 'next/router';
 import { Plus, ChevronDown } from 'lucide-react';
 import { QUICK_CREATE } from '../../utils/quickCreate';
 
-// One "Create" button with four doors. It sits in the app shell on Home, Content and Ads. Choosing an entry opens the page that already does that job.
+// One "Create" button with four doors. It sits in the app shell on every page. Choosing an entry opens the page that already does that job.
 export default function CreateMenu({ className = '', compact = false }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);

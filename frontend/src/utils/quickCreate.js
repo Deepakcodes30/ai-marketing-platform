@@ -7,9 +7,9 @@ export const QUICK_CREATE = [
   { key: 'campaign', label: 'Ad campaign', hint: 'Meta or Google, you approve first', href: '/ads/create' },
 ];
 
-// Where the shortcut appears: the places a person starts making things. Inbox, Analytics and Settings are for reading and configuring.
-export const QUICK_CREATE_SECTIONS = ['home', 'content', 'ads'];
-export const showQuickCreate = (sectionKey) => QUICK_CREATE_SECTIONS.includes(sectionKey);
+// The shortcut is always there, on every page inside the app, so starting something new is one click away wherever the person is (Inbox and Analytics included).
+// It takes the section only so a caller can still ask; no section hides it.
+export const showQuickCreate = () => true;
 
 // "/content/create?type=carousel" opens the flow already past the first question. Anything else is ignored and the person is simply asked.
 const TYPES = ['post', 'carousel', 'video'];

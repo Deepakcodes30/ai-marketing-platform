@@ -33,7 +33,12 @@ app.use(
   express.static(path.join(__dirname, '..', 'uploads'))
 );
 
-app.get('/health', (req, res) => res.json({ status: 'ok' }));
+// "ok" stays for anything that only checks the process is up; "database" says whether it is as new as the code (see schemaStatus.service).
+app.get('/health', async (req, res) => {
+  const schema = await require('./services/schemaStatus.service').check().catch(() => null);
+  const behind = schema && schema.pending && schema.pending.length;
+  res.json({ status: 'ok', database: behind ? 'behind' : 'current', ...(behind ? { pendingMigrations: schema.pending.length } : {}) });
+});
 
 app.use('/api/v1', routes);
 

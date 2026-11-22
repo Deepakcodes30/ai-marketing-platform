@@ -42,11 +42,10 @@ export const NAV_SECTIONS = [
     label: 'Ads',
     href: '/ads',
     items: [
-      { href: '/ads', label: 'Overview' },
+      { href: '/ads', label: 'Overview', also: ['/ads/create'] }, // Create campaign is the button on every Ads page and in the global Create menu, not a tab
       { href: '/ads/campaigns', label: 'Campaigns' },
       { href: '/ads/creative', label: 'Creative' },
       { href: '/ads/insights', label: 'Insights' },
-      { href: '/ads/create', label: 'Create campaign', more: true },
     ],
   },
   {

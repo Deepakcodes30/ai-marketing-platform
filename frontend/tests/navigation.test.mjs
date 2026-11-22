@@ -80,7 +80,7 @@ describe('highlighting: nested pages belong to their section', () => {
     assert.equal(key('/workspace/new'), 'settings:/workspace');
   });
   test('real paths, trailing slashes, queries and hashes resolve the same way', () => {
-    assert.equal(key('/personas/42'), 'settings:/settings'); assert.equal(key('/ads/create/'), 'ads:/ads/create'); assert.equal(key('/ads/create?platform=google'), 'ads:/ads/create');
+    assert.equal(key('/personas/42'), 'settings:/settings'); assert.equal(key('/ads/create/'), 'ads:/ads'); assert.equal(key('/ads/create?platform=google'), 'ads:/ads');
     assert.equal(key('/inbox#top'), 'inbox:/inbox');
   });
   test('a longer name is never mistaken for a shorter one that prefixes it', () => {

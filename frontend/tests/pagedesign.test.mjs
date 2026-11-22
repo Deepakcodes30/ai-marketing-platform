@@ -34,6 +34,11 @@ describe('one set of loading, empty and error states', () => {
     assert.match(st, /error\.status === 403/); assert.match(st, /FEATURE_NOT_INCLUDED/); assert.match(st, /href="\/settings\/billing"/); assert.match(st, /data-state="denied"/);
     const section = read('components/home/Section.js'); assert.match(section, /<ErrorState error=\{state\.error\}/);
   });
+  test('a database that is behind the app says so (503 SCHEMA_OUT_OF_DATE) instead of "Try again", in blocks, pages and the bell', () => {
+    assert.match(st, /SCHEMA_OUT_OF_DATE/); assert.match(st, /data-state="outdated"/);
+    assert.match(st, /NODE_ENV !== 'production'/, 'the exact fix is shown to whoever runs the server, a customer sees a plain notice');
+    const bell = read('components/layout/AttentionBell.js'); assert.match(bell, /isOutdated\(state\.error\)/);
+  });
   test('states exist with the same wording everywhere', () => { assert.match(st, /export function Skeleton/); assert.match(st, /export function EmptyState/); assert.match(st, /export function ErrorState/); assert.match(st, /This could not be loaded\./); assert.match(st, /Try again/); });
   test('Section, Content lists, Experiments, Campaigns and Strategy use them instead of their own markup', () => {
     assert.match(read('components/home/Section.js'), /ErrorState/); assert.match(read('components/home/Section.js'), /EmptyState/);

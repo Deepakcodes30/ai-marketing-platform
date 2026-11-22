@@ -117,7 +117,7 @@ with sync_playwright() as p:
     page.go_forward(); page.wait_for_url('**/brand-voice'); check(active_row(page, 'aside') == 'Content', 'forward works')
     page.reload(); page.wait_for_selector('aside nav[aria-label="Main"]'); check(page.url.endswith('/brand-voice') and active_row(page, 'aside') == 'Content', 'refresh keeps the page and the highlight')
     page.click('aside nav[aria-label="Main"] a:has-text("Ads")'); page.wait_for_url('**/ads'); page.wait_for_selector('aside nav a[aria-current="page"]:has-text("Ads")'); check(active_row(page, 'aside') == 'Ads', 'Ads row opens the Ads overview and highlights')
-    page.click('main nav[aria-label="Ads pages"] button:has-text("More")'); page.click('[role=menu] a:has-text("Create campaign")'); page.wait_for_url('**/ads/create')
+    page.click('main a:has-text("Create campaign")'); page.wait_for_url('**/ads/create**')
     page.click('aside nav[aria-label="Main"] a:has-text("Analytics")'); page.wait_for_url('**/analytics')
     check('Experiments' not in sidebar_labels(page), 'Experiments are not a top-level item')
     check(page.locator('main nav[aria-label="Analytics pages"] button:has-text("More")').count() == 0, 'Analytics has no More menu: Experiments is a tab, everything else is a view')

@@ -3,12 +3,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { Bell } from 'lucide-react';
 import useNeedsAttention from '../../hooks/useNeedsAttention';
+import { isOutdated, outdatedMessage } from '../common/states';
 
 // The compact indicator for "Needs your attention", in the app shell on every page. It shows how many things are waiting and opens the same list Home shows. There
 // is no notifications page: each row goes to the page where the thing is dealt with.
 export default function AttentionBell({ organizationId, className = '' }) {
   const router = useRouter();
-  const { items, count, headline, isLoading, isError, refetch } = useNeedsAttention(organizationId, { polling: 60000 });
+  const { items, count, headline, state, isLoading, isError, refetch } = useNeedsAttention(organizationId, { polling: 60000 });
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => { setOpen(false); }, [router.asPath]);
@@ -28,8 +29,8 @@ export default function AttentionBell({ organizationId, className = '' }) {
       </button>
       {open && (
         <div role="dialog" aria-label="Needs your attention" data-attention-panel className="fixed inset-x-4 top-14 z-30 rounded-xl border border-gray-200 bg-white p-3 shadow-lg md:absolute md:inset-x-auto md:left-0 md:top-full md:mt-1 md:w-80">
-          <p className="px-1 text-sm font-medium text-ink-900">{isLoading ? 'Checking…' : isError ? 'This could not be loaded.' : headline}</p>
-          {isError && <button type="button" onClick={() => refetch()} className="mt-1 px-1 text-sm font-medium text-primary-600 hover:underline">Try again</button>}
+          <p className="px-1 text-sm font-medium text-ink-900">{isLoading ? 'Checking…' : isError ? (isOutdated(state.error) ? outdatedMessage(state.error) : 'This could not be loaded.') : headline}</p>
+          {isError && !isOutdated(state.error) && <button type="button" onClick={() => refetch()} className="mt-1 px-1 text-sm font-medium text-primary-600 hover:underline">Try again</button>}
           {items.length > 0 && (
             <ul className="mt-2 max-h-80 divide-y divide-gray-100 overflow-y-auto">
               {items.map((item) => (

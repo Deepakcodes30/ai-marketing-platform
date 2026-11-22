@@ -74,7 +74,7 @@ export default function AppLayout({ children, user }) {
     (summaryData?.summary?.needsAttention?.escalatedComplaintCount || 0) + (summaryData?.summary?.needsAttention?.unreadInboxCount || 0);
 
   const currentSection = sectionForPath(router.pathname);
-  const quickCreate = !!currentSection && showQuickCreate(currentSection.key);
+  const quickCreate = showQuickCreate(currentSection && currentSection.key);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuButtonRef = useRef(null);
   const closeButtonRef = useRef(null);

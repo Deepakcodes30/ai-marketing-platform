@@ -26,7 +26,7 @@ with sync_playwright() as p:
         check(resp.status == 200 and page.url.endswith(t.split('&')[0] if False else t) and 'could not be found' not in page.inner_text('body'), f'{t} opens, not redirected')
     page.goto(BASE + '/settings/advanced'); page.wait_for_selector('[data-tool]'); page.click('[data-tool="/insights?view=content-dna"] a'); page.wait_for_url('**/insights?view=content-dna'); check(True, 'a row click navigates'); page.go_back(); page.wait_for_selector('[data-tool]'); check(True, 'Back returns to the directory')
     print('their old places are now views inside Ads')
-    page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"] button:has-text("More")'); page.click('main nav[aria-label="Ads pages"] button:has-text("More")'); more = page.locator('[role=menu] a').all_inner_texts(); check(more == ['Create campaign'], f'Ads More holds only Create campaign {more}')
+    page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"]'); check(page.locator('main nav[aria-label="Ads pages"] button:has-text("More")').count() == 0, 'Ads has no More dropdown')
     check(not errs, f'no page errors {errs[:2]}'); ctx.close()
     ctx = b.new_context(viewport={'width': 375, 'height': 800}, bypass_csp=True); mock(ctx, RICH); page = ctx.new_page(); page.goto(BASE + '/settings/advanced'); page.wait_for_selector('[data-tool]'); page.wait_for_timeout(400); check(noscroll(page), 'phone: no horizontal scroll'); ctx.close(); b.close()
 print(f'\n{checks} checks, {len(fails)} failed'); sys.exit(1 if fails else 0)

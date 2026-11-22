@@ -93,9 +93,9 @@ describe('the host pages', () => {
 });
 
 describe('Ads navigation', () => {
-  test('Overview, Campaigns, Creative, Insights are the tabs; Create campaign is the only page under More', () => {
+  test('Overview, Campaigns, Creative, Insights are the tabs; there is no More dropdown (Create campaign is the page button)', () => {
     const ads = NAV_SECTIONS.find((s) => s.key === 'ads');
-    assert.deepEqual(ads.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Campaigns', 'Creative', 'Insights']); assert.deepEqual(ads.items.filter((i) => i.more).map((i) => i.href), ['/ads/create']);
+    assert.deepEqual(ads.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Campaigns', 'Creative', 'Insights']); assert.equal(ads.items.filter((i) => i.more).length, 0);
   });
   test('no screen links to an old Ads address any more', () => {
     for (const from of Object.keys(OLD)) for (const f of ['utils/ads.js', 'utils/home.js', 'utils/analytics.js', 'utils/settingsHub.js', 'utils/createCampaign.js']) assert.ok(!new RegExp(`['"\\x60]${from}['"\\x60?]`).test(read(f)), `${f} still links to ${from}`);

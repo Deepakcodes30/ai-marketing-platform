@@ -68,11 +68,9 @@ with sync_playwright() as p:
     check('CTR drop' in text(page, '#anomalies') and 'CPA spike' not in text(page, '#anomalies'), 'Google anomalies only')
     page.screenshot(path='/tmp/claude-0/ads_insights.png')
 
-    print('old pages still reachable: More holds only Create campaign; every old address lands on its view')
+    print('old pages still reachable: Ads has no More dropdown; every old address lands on its view')
     page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"]')
-    page.click('main nav[aria-label="Ads pages"] button:has-text("More")')
-    labels = [x.inner_text() for x in page.locator('[role=menu] a').all()]
-    check(labels == ['Create campaign'], f'More lists only Create campaign {labels}')
+    check(page.locator('main nav[aria-label="Ads pages"] button:has-text("More")').count() == 0, 'Ads has no More dropdown')
     for r, view in [('/meta-ads', 'manage'), ('/google-ads', 'manage'), ('/campaign-planner', 'plans'), ('/campaign-builder?platform=google', 'drafts'), ('/optimization', 'optimization')]:
         pg = ctx.new_page(); pg.goto(BASE + r); pg.wait_for_selector(f'#campaign-view[data-view="{view}"]', timeout=20000); check('/ads/campaigns' in pg.url and f'view={view}' in pg.url, f'{r} opens Campaigns, view {view}'); pg.close()
     ctx.close()
