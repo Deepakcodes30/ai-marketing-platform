@@ -28,7 +28,7 @@ with sync_playwright() as p:
     print('overview with data')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); calls = mock(ctx, RICH); page = ctx.new_page()
     page.goto(BASE + '/content'); page.wait_for_selector('h1:has-text("Content")'); page.wait_for_selector('#needs-review li'); page.wait_for_timeout(500)
-    check(tabs(page) == ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published', 'Library'], f'tabs: {tabs(page)}')
+    check(tabs(page) == ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library'], f'tabs: {tabs(page)}')
     check(cur(page) == 'Overview', 'Overview is the current tab')
     strip = text(page, 'section[aria-label="Content overview"]')
     check(all(w in strip for w in ['AWAITING APPROVAL', 'SCHEDULED', 'PUBLISHED', 'FAILED TO PUBLISH']) or all(w.lower() in strip.lower() for w in ['Awaiting approval', 'Scheduled', 'Published', 'Failed to publish']), 'four counts shown')
@@ -47,7 +47,7 @@ with sync_playwright() as p:
     check(any(m == 'PATCH' and re.search(r'/organizations/1/social-posts/1/reject$', pth) for m, pth in calls), 'Reject calls the Scheduler endpoint')
     check(noscroll(page), 'no horizontal scroll'); page.screenshot(path='/tmp/claude-0/content_desktop.png', full_page=True)
     # tab clicks
-    for label, url, h1 in (('Drafts', '/content/drafts', 'Drafts'), ('Scheduled', '/content/scheduled', 'Scheduled'), ('Published', '/content/published', 'Published'), ('Calendar', '/content-calendar', 'Content calendar'), ('Create', '/content/create', None)):
+    for label, url, h1 in (('Drafts', '/content/drafts', 'Drafts'), ('Scheduled', '/content/scheduled', 'Scheduled'), ('Published', '/content/published', 'Published'), ('Calendar', '/content-calendar', 'Content calendar')):
         page.click(f'main nav[aria-label="Content pages"] a:text-is("{label}")'); page.wait_for_url('**' + url)
         page.wait_for_selector(f'main nav[aria-label="Content pages"] a[aria-current="page"]:text-is("{label}")', timeout=10000)
         check(cur(page) == label, f'{label} tab highlights itself')

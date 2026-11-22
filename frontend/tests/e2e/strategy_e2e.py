@@ -45,7 +45,7 @@ with sync_playwright() as p:
 
     print('navigation: behind Content')
     ctx, calls = new(b, SET); page = ctx.new_page(); page.goto(BASE + '/content'); page.wait_for_selector('main nav[aria-label="Content pages"]')
-    check(tabs(page) == ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published', 'Library'], 'the seven content tabs are unchanged')
+    check(tabs(page) == ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library'], 'the six content tabs are unchanged (Create is a button, not a tab)')
     page.click('main nav[aria-label="Content pages"] button:has-text("More")'); more = page.locator('[role=menu] a').all_inner_texts()
     check(all(x in more for x in ['Strategy & voice', 'Content Pillars', 'Brand Voice']), f'they are under More: {more}')
     page.click('[role=menu] a:has-text("Strategy & voice")'); page.wait_for_url('**/content/strategy'); page.wait_for_selector('#readiness')

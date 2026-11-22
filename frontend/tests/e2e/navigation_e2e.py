@@ -105,7 +105,7 @@ with sync_playwright() as p:
     print('desktop: section bar, More, click-through, back/forward, refresh')
     page.goto(BASE + '/content-calendar'); page.wait_for_selector('main nav[aria-label="Content pages"]')
     tabs = [a.inner_text() for a in page.locator('main nav[aria-label="Content pages"] a').all()]
-    check(tabs == ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published', 'Library'], f'Content tabs: {tabs}')
+    check(tabs == ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library'], f'Content tabs: {tabs}')
     page.click('main nav[aria-label="Content pages"] button:has-text("More")'); check(page.locator('[role=menu] a').count() == 3, 'More lists Strategy & voice, Pillars and Brand Voice')
     page.keyboard.press('Escape'); check(page.locator('[role=menu]').count() == 0, 'Escape closes More')
     page.click('main nav button:has-text("More")'); page.mouse.click(600, 500); check(page.locator('[role=menu]').count() == 0, 'clicking elsewhere closes More')

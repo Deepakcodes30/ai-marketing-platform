@@ -25,9 +25,8 @@ export const NAV_SECTIONS = [
     label: 'Content',
     href: '/content',
     items: [
-      { href: '/content', label: 'Overview' },
+      { href: '/content', label: 'Overview', also: ['/content/create'] }, // Create content is the button on the page and in the global Create menu, not a tab
       { href: '/content-calendar', label: 'Calendar' },
-      { href: '/content/create', label: 'Create' },
       { href: '/content/drafts', label: 'Drafts' },
       { href: '/content/scheduled', label: 'Scheduled' },
       { href: '/content/published', label: 'Published' },

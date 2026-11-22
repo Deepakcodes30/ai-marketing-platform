@@ -16,7 +16,7 @@ describe('the final target navigation', () => {
     assert.deepEqual(NAV_SECTIONS.map((s) => s.label), ['Home', 'Content', 'Ads', 'Inbox', 'Analytics', 'Settings']);
     assert.deepEqual(PRIMARY_SECTION_KEYS, ['home', 'content', 'ads', 'inbox', 'analytics']); assert.deepEqual(FOOTER_SECTION_KEYS, ['settings']);
   });
-  test('Content: Overview, Calendar, Create, Drafts, Scheduled, Published, Library', () => { assert.deepEqual(tabs('content'), ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published', 'Library']); });
+  test('Content: Overview, Calendar, Drafts, Scheduled, Published, Library', () => { assert.deepEqual(tabs('content'), ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library']); });
   test('Ads: Overview, Campaigns, Creative, Insights', () => { assert.deepEqual(tabs('ads'), ['Overview', 'Campaigns', 'Creative', 'Insights']); });
   test('Analytics: Overview, Content, Ads, Audience, AI Insights, Reports, Experiments', () => { assert.deepEqual(tabs('analytics'), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments']); });
   test('Settings: Brand & Business, Connected accounts, Workspace, Billing, Preferences', () => { assert.deepEqual(tabs('settings'), ['Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Preferences']); });

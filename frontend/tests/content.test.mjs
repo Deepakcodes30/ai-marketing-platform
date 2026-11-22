@@ -79,8 +79,8 @@ describe('batches and snippets', () => {
 
 describe('the Content section', () => {
   const content = nav.NAV_SECTIONS.find((s) => s.key === 'content');
-  test('tabs are Overview, Calendar, Create, Drafts, Scheduled, Published, Library - in that order, with strategy and voice under More', () => {
-    assert.deepEqual(content.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published', 'Library']);
+  test('tabs are Overview, Calendar, Drafts, Scheduled, Published, Library - in that order, with strategy and voice under More', () => {
+    assert.deepEqual(content.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library']);
     assert.deepEqual(content.items.filter((i) => i.more).map((i) => i.href), ['/content/strategy', '/content-pillars', '/brand-voice']);
   });
   test('the sidebar row opens the new Overview; the old addresses now open the Library', () => {

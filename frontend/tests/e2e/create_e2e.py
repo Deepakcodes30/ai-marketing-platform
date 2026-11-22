@@ -49,7 +49,7 @@ with sync_playwright() as p:
     ctx, calls, bodies = new(b); page = ctx.new_page()
     page.goto(BASE + '/content/create'); page.wait_for_selector('h2:has-text("What do you want to create?")')
     check([x.inner_text().split('\n')[0] for x in page.locator('button[data-type]').all()] == ['Social post', 'Carousel', 'Video', 'Ad creative'], 'four options')
-    check(page.locator('main nav[aria-label="Content pages"] a[aria-current="page"]').inner_text() == 'Create', 'the Create tab is current')
+    check(page.locator('main nav[aria-label="Content pages"] a[aria-current="page"]').inner_text() == 'Overview', 'Create sits under Content → Overview (no Create tab)')
     check(page.locator('#promo').count() == 0, 'nothing else is asked yet')
     page.screenshot(path='/tmp/claude-0/create_type.png')
 
