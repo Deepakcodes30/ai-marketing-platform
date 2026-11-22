@@ -1908,7 +1908,16 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   if (draft.status !== 'draft' && draft.status !== 'failed') {
     throw new AppError('This campaign has already been processed.', 400, 'VALIDATION_ERROR');
   }
-  const account = await MetaAdAccount.unscoped().findByPk(draft.adAccountId);
+  // The ad account must still be connected: it can be disconnected between planning and approval, and then the campaign would be refused by Meta partway through. Checked first,
+  // before anything is written, and says what to do (the Page below is treated the same way).
+  const account = await MetaAdAccount.unscoped().findOne({ where: { id: draft.adAccountId, organizationId, status: 'connected' } });
+  if (!account) {
+    throw new AppError(
+      'The Meta ad account for this campaign is no longer connected. Reconnect it under Meta Ads settings, then approve again, or reject this draft and generate a new one with another ad account. Nothing was created on Meta.',
+      400,
+      'AD_ACCOUNT_DISCONNECTED'
+    );
+  }
   const accessToken = decrypt(account.accessToken);
 
   // Looks an object up on Meta by exact name under its parent - used only to adopt something an earlier, interrupted attempt already created.

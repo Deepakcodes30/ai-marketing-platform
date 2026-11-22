@@ -4,6 +4,13 @@ const axios = require('axios');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// SPEND SAFEGUARD. This platform only ever creates things paused; a person switches them on in Meta Ads Manager. If any code path ever asks Meta for an ACTIVE object, the real
+// account would start spending, so the fake refuses it and the test that caused it fails.
+const refuseActive = (url, body, params) => {
+  const status = String((params && params.status) || (body && typeof body === 'object' && body.status) || '').toUpperCase();
+  if (status === 'ACTIVE') throw new Error(`SPEND BLOCKED in tests: a request to ${url} asked Meta for status ACTIVE. This platform must create everything PAUSED.`);
+};
+
 // `firedEvents`: null means every pixel event has fired; an array lists the only events that have. `eventCheckFails` makes the event lookup itself error.
 const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, eventCheckFails = false } = {}) => {
   const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages, firedEvents, eventCheckFails };
@@ -31,6 +38,7 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
   axios.post = async (url, body, opts = {}) => {
     if (latencyMs) await sleep(latencyMs);
     const params = opts.params || {};
+    refuseActive(url, body, params);
     const m = url.match(/\/([^/]+)\/(campaigns|adsets|ads|adcreatives)$/);
     if (!m) {
       const n0 = state.posts.length + 1;
@@ -56,6 +64,11 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
     state,
     failAt: (at, mode) => { state.plan = { at, mode }; },
     clearFailure: () => { state.plan = null; },
+    // Everything created so far is paused, and nothing was ever asked to be active (the fake would have thrown).
+    assertAllPaused: () => {
+      const bad = state.objects.filter((o) => String(o.status || '').toUpperCase() !== 'PAUSED' && o.kind !== 'adcreatives');
+      if (bad.length) throw new Error(`SPEND SAFETY: ${bad.length} object(s) on the fake Meta are not PAUSED: ${bad.map((o) => `${o.kind}:${o.status}`).join(', ')}`);
+    },
     count: (kind) => state.objects.filter((o) => o.kind === kind).length,
     counts: () => Object.fromEntries(['campaigns', 'adsets', 'adcreatives', 'ads'].map((k) => [k, state.objects.filter((o) => o.kind === k).length])),
     // pretend time has passed for what already exists (so adoption's "created since the attempt began" logic sees it)

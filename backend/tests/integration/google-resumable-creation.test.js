@@ -111,7 +111,7 @@ describe('Google Search creation is resumable', () => {
   test('a campaign of the same name that is NOT this draft\'s is never adopted', async () => {
     const c = await setup();
     const name = (await reload(c)).name;
-    g.account.mutate('campaigns', { operations: [{ create: { name, campaignBudget: 'customers/1234567890/campaignBudgets/someone-elses' } }] });
+    g.account.mutate('campaigns', { operations: [{ create: { name, status: 'PAUSED', campaignBudget: 'customers/1234567890/campaignBudgets/someone-elses' } }] });
     await assert.rejects(() => approve(c), (e) => /DUPLICATE_CAMPAIGN_NAME/.test(e.message));
     assert.equal((await reload(c)).googleCampaignId, null);
   });
@@ -143,13 +143,13 @@ describe('Performance Max adoption', () => {
     assert.equal(await b.findExistingPerformanceMax({ headers, customerId: '1234567890', draft }), null);
     // someone else's campaign with the same name, on its own budget
     const theirBudget = g.account.mutate('campaignBudgets', { operations: [{ create: { name: 'Their budget' } }] }).results[0].resourceName;
-    g.account.mutate('campaigns', { operations: [{ create: { name: draft.name, advertisingChannelType: 'PERFORMANCE_MAX', campaignBudget: theirBudget } }] });
+    g.account.mutate('campaigns', { operations: [{ create: { name: draft.name, status: 'PAUSED', advertisingChannelType: 'PERFORMANCE_MAX', campaignBudget: theirBudget } }] });
     assert.equal(await b.findExistingPerformanceMax({ headers, customerId: '1234567890', draft }), null);
     // Google refuses a duplicate name, so take the other campaign away before this draft's own request runs
     g.account.objects.find((o) => o.path === 'campaigns' && o.body.campaignBudget === theirBudget).removed = true;
     // this draft's own, created by a request whose answer was lost
     g.account.failAt('googleAds', 1, 'lost-response');
-    const own = { mutateOperations: [{ campaignBudgetOperation: { create: { name: pmax.pmaxBudgetName(draft) } } }, { campaignOperation: { create: { name: draft.name, advertisingChannelType: 'PERFORMANCE_MAX' } } }] };
+    const own = { mutateOperations: [{ campaignBudgetOperation: { create: { name: pmax.pmaxBudgetName(draft) } } }, { campaignOperation: { create: { name: draft.name, status: 'PAUSED', advertisingChannelType: 'PERFORMANCE_MAX' } } }] };
     assert.throws(() => g.account.mutateAll(own), /socket hang up/);
     g.account.clearFaults();
     const found = await b.findExistingPerformanceMax({ headers, customerId: '1234567890', draft });
@@ -192,7 +192,7 @@ describe('an edit or removal made on Google between attempts is respected', () =
     const draft = await reload(c);
     const ag = draft.adGroups[0]; const ad = ag.ads[0];
     const budget = g.account.mutate('campaignBudgets', { operations: [{ create: { name: `${draft.name} Budget #${draft.id}`.slice(0, 120) } }] }).results[0].resourceName;
-    const camp = g.account.mutate('campaigns', { operations: [{ create: { name: draft.name, campaignBudget: budget } }] }).results[0].resourceName;
+    const camp = g.account.mutate('campaigns', { operations: [{ create: { name: draft.name, status: 'PAUSED', campaignBudget: budget } }] }).results[0].resourceName;
     const grp = g.account.mutate('adGroups', { operations: [{ create: { name: ag.name, campaign: camp } }] }).results[0].resourceName;
     g.account.mutate('adGroupAds', { operations: [{ create: { adGroup: grp, status: 'PAUSED', ad: { finalUrls: [ad.finalUrl], responsiveSearchAd: { headlines: ad.headlines.map((text) => ({ text })), descriptions: [] } } } }] });
     await approve(c);

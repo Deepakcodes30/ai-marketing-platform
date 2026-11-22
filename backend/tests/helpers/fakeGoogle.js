@@ -15,7 +15,20 @@ const makeAccount = () => {
   const fault = (path) => { const i = acct.plan.findIndex((f) => f.path === path && f.at === nth(path)); return i >= 0 ? acct.plan[i] : null; };
   const err = (msg) => { const e = new Error(msg); e.response = { data: { error: { message: msg } } }; return e; };
 
+  // SPEND SAFEGUARD. A campaign is only ever created PAUSED and never switched on by this platform; a person does that in Google Ads. Anything else would start real spending,
+  // so the fake refuses it and the test that caused it fails.
+  const refuseSpend = (path, body) => {
+    for (const o of body.operations || []) {
+      if (path === 'campaigns' && o.create && String(o.create.status || '').toUpperCase() !== 'PAUSED') throw new Error(`SPEND BLOCKED in tests: a Google campaign was created with status "${o.create.status}". This platform must create campaigns PAUSED.`);
+      if (path === 'campaigns' && o.update && String(o.update.status || '').toUpperCase() === 'ENABLED') throw new Error('SPEND BLOCKED in tests: a request asked Google to ENABLE a campaign.');
+    }
+  };
+  acct.assertAllPaused = () => {
+    const bad = acct.objects.filter((o) => o.path === 'campaigns' && !o.removed && String(o.body.status || '').toUpperCase() !== 'PAUSED');
+    if (bad.length) throw new Error(`SPEND SAFETY: ${bad.length} Google campaign(s) are not PAUSED.`);
+  };
   acct.mutate = (path, body) => {
+    refuseSpend(path, body);
     const ops = (body.operations || []).map((o) => o.create).filter(Boolean);
     acct.mutations.push({ path, ops });
     const f = fault(path);
@@ -100,6 +113,7 @@ const makeAccount = () => {
     const out = [];
     let campaignRn = null; const budget = (body.mutateOperations || []).find((o) => o.campaignBudgetOperation)?.campaignBudgetOperation.create;
     const campaign = (body.mutateOperations || []).find((o) => o.campaignOperation)?.campaignOperation.create;
+    if (campaign && String(campaign.status || '').toUpperCase() !== 'PAUSED') throw new Error(`SPEND BLOCKED in tests: a Performance Max campaign was created with status "${campaign.status}". This platform must create campaigns PAUSED.`);
     if (campaign && live('campaigns').some((x) => x.body.name === campaign.name)) throw err('DUPLICATE_CAMPAIGN_NAME');
     const b = add('campaignBudgets', budget); out.push({ campaignBudgetResult: { resourceName: b.resourceName } });
     const c = add('campaigns', { ...campaign, campaignBudget: b.resourceName }); campaignRn = c.resourceName; out.push({ campaignResult: { resourceName: c.resourceName } });
