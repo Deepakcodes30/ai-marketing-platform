@@ -30,10 +30,10 @@ export const hookApi = baseApi.injectEndpoints({
       invalidatesTags: ['Hook'],
     }),
     generateHooks: builder.mutation({
-      query: ({ organizationId, topic, pillarName }) => ({
+      query: ({ organizationId, ...body }) => ({
         url: `/organizations/${organizationId}/hooks/generate`,
         method: 'POST',
-        body: { topic, pillarName },
+        body,
       }),
     }),
     bulkCreateHooks: builder.mutation({

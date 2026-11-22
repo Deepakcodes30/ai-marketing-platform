@@ -1,6 +1,7 @@
 // The "Create content" flow as plain data and functions (no React, no network), so every rule can be tested.
 // One question - "What do you want to create?" - then a goal and what is being promoted. The existing generators are the engines; this file only decides
-// which one a choice goes to and writes the brief they receive. Their endpoints take a single `topic` text, so the goal and the optional extras travel inside it.
+// which one a choice goes to and builds the typed request they receive: the subject as `topic`, and every choice as its own field (product, audience and pillar
+// as ids), so the server resolves them to real records instead of reading them out of a sentence.
 
 export const CONTENT_TYPES = [
   { key: 'post', label: 'Social post', hint: 'A caption written for the platforms you pick, ready to save as a draft.', engine: 'captions' },
@@ -26,25 +27,45 @@ export const VIDEO_TYPES = [
   { value: 'founder_video', label: 'Founder video' }, { value: 'product_demo', label: 'Product demonstration' }, { value: 'educational', label: 'Educational' }, { value: 'testimonial', label: 'Testimonial' },
 ];
 
-// What each engine will accept for `topic` (the server's own limits).
+// What each engine will accept for `topic` (the server's own limits). `topic` is now ONLY what the piece is about; the goal, product, audience, pillar, tone, hook style
+// and call to action travel as their own fields (see `choices`), so none of them can be cut off to make a long sentence fit.
 export const TOPIC_LIMITS = { post: { min: 3, max: 200 }, carousel: { min: 5, max: 300 }, video: { min: 3, max: 200 } };
+export const DIRECTION_MAX = 600;
 
 const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+const idOf = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : undefined; };
 
-// The text sent as `topic`: what is being promoted, then the goal and any optional extras. Too long -> the extras are dropped from the end first
-// (hook style, CTA, tone, audience), then the promoted text is cut. The goal is kept as long as there is room. Returns '' when there is nothing to promote.
-export const buildBrief = ({ type, goal, promo, audience, tone, cta, hookStyle }) => {
-  const limit = TOPIC_LIMITS[type];
-  const base = clean(promo);
+// The subject of the piece, cut to the engine's limit. Returns '' when there is nothing to promote.
+export const subjectOf = ({ type, promo }) => {
+  const limit = TOPIC_LIMITS[type]; const base = clean(promo);
   if (!limit || !base) return '';
-  const g = GOALS.find((x) => x.key === goal);
-  const extras = [g && `goal: ${g.phrase}`, clean(audience) && `for ${clean(audience)}`, clean(tone) && `tone: ${clean(tone).toLowerCase()}`, clean(cta) && `call to action: ${clean(cta)}`, type === 'post' && clean(hookStyle) && `hook style: ${clean(hookStyle).toLowerCase()}`].filter(Boolean);
-  const join = (b, list) => (list.length ? `${b} (${list.join('; ')})` : b);
-  let list = extras.slice();
-  while (list.length && join(base, list).length > limit.max) list.pop();
-  let out = join(base, list);
-  if (out.length > limit.max) out = base.slice(0, limit.max - 1).trimEnd() + '…';
-  return out.slice(0, limit.max);
+  return base.length > limit.max ? `${base.slice(0, limit.max - 1).trimEnd()}…` : base;
+};
+
+// The person's choices as typed fields: ids for the things that exist in the workspace (product, audience, pillar), the goal as a key, the rest as short text.
+// Empty choices are left out so the server falls back to its defaults (the main audience, no forced product).
+export const choices = (form) => {
+  const out = {
+    objective: form.goal || undefined,
+    productId: idOf(form.productId), personaId: idOf(form.personaId), pillarId: idOf(form.pillarId),
+    tone: clean(form.tone) || undefined, cta: clean(form.cta) || undefined,
+    hookStyle: form.type === 'post' ? clean(form.hookStyle) || undefined : undefined,
+    direction: clean(form.direction).slice(0, DIRECTION_MAX) || undefined,
+  };
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
+};
+
+// What a chosen product has not got that stronger copy would use. The same list the server checks (contextPack.missingProductFacts).
+export const missingProductFacts = (product) => {
+  if (!product) return [];
+  const has = (v) => (Array.isArray(v) ? v.filter(Boolean).length > 0 : !!v);
+  const out = [];
+  if (!has(product.description)) out.push('description');
+  if (!has(product.features)) out.push('features');
+  if (!has(product.benefits)) out.push('benefits');
+  if (product.price === null || product.price === undefined || product.price === '') out.push('price');
+  if (!has(product.images)) out.push('photos');
+  return out;
 };
 
 export const promoProblem = (type, promo) => {
@@ -74,25 +95,30 @@ export const canSubmit = ({ type, goal, promo, platforms }) => {
 };
 
 // The first request each choice makes. A social post starts with hooks (the caption is written around the one picked), a video starts with a script
-// (the video is made from it once edited), a carousel is made straight away. Only fields that endpoint already accepts are sent.
+// (the video is made from it once edited), a carousel is made straight away.
 export const requestFor = (form) => {
-  const topic = buildBrief(form);
-  const pillarName = clean(form.pillarName) || undefined;
-  if (form.type === 'post') return { engine: 'hooks', args: { topic, pillarName } };
-  if (form.type === 'carousel') return { engine: 'carousels', args: { topic, pillarName, productName: clean(form.productName) || undefined, archetype: form.archetype || undefined } };
-  if (form.type === 'video') return { engine: 'scripts', args: { topic, pillarName, scriptType: form.scriptType || 'reels' } };
+  const topic = subjectOf(form);
+  const fields = choices(form);
+  if (form.type === 'post') return { engine: 'hooks', args: { topic, ...fields } };
+  if (form.type === 'carousel') return { engine: 'carousels', args: { topic, ...fields, archetype: form.archetype || undefined } };
+  if (form.type === 'video') return { engine: 'scripts', args: { topic, ...fields, scriptType: form.scriptType || 'reels' } };
   return null;
 };
 
 // Second step of a social post: captions written around the saved hook.
-export const captionsRequest = (form, hookId) => ({ topic: buildBrief(form), pillarName: clean(form.pillarName) || undefined, hookId: hookId || undefined, platforms: form.platforms });
-// A carousel's caption: no hook, same brief, one platform (the first chosen/connected one).
-export const carouselCaptionRequest = (form, accounts) => ({ topic: buildBrief({ ...form, type: 'post' }), pillarName: clean(form.pillarName) || undefined, platforms: defaultPlatforms(accounts).slice(0, 1) });
+export const captionsRequest = (form, hookId) => ({ topic: subjectOf({ ...form, type: 'post' }), ...choices({ ...form, type: 'post' }), hookId: hookId || undefined, platforms: form.platforms });
+// A carousel's caption: no hook, same choices, one platform (the first chosen/connected one).
+export const carouselCaptionRequest = (form, accounts) => ({ topic: subjectOf({ ...form, type: 'post' }), ...choices({ ...form, type: 'post', hookStyle: '' }), platforms: defaultPlatforms(accounts).slice(0, 1) });
 // Video: the form fields for videos/generate once a script has been saved.
 export const videoFields = (form, scriptId) => ({ scriptId: String(scriptId), includeVoiceover: String(!!form.voiceover), includeCaptions: 'true' });
 
 // A generated caption, as saved to the caption library.
-export const captionToSave = (c, { topic, pillarName }) => ({ platform: c.platform, text: c.text, hashtags: c.hashtags || [], topic, pillarName: pillarName || undefined });
+// `generatedText` is the caption exactly as the server wrote it and `cta` the call to action added to it: with the signed token they let the server see that the
+// text it quality-checked is still the text being saved (see captions bulk-create).
+export const captionToSave = (c, { topic, pillarName }, { cta, generatedText } = {}) => ({
+  platform: c.platform, text: c.text, hashtags: c.hashtags || [], topic, pillarName: pillarName || undefined,
+  ...(c.qualityToken ? { qualityToken: c.qualityToken, generatedText: generatedText !== undefined ? generatedText : c.text, appendedCta: clean(cta) || undefined } : {}),
+});
 
 // Where the person goes to see the finished thing.
 export const resultLink = (type) => ({ post: { href: '/content/drafts', label: 'Open Drafts' }, carousel: { href: '/content/library?type=carousels', label: 'Open the carousel' }, video: { href: '/content/library?type=videos', label: 'Open the video' } }[type] || null);

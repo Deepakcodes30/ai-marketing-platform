@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const { requestFields } = require('../services/contentRequest');
 const { ARCHETYPE_KEYS } = require('../services/carousel/archetypes');
 
 const generateCarouselSchema = Joi.object({
@@ -15,6 +16,7 @@ const generateCarouselSchema = Joi.object({
   archetype: Joi.string().valid(...ARCHETYPE_KEYS).allow('', null),
   // Optional: the generated background picture that runs across the slides. Defaults to what the archetype calls for.
   useGeneratedBackdrop: Joi.boolean(),
+  ...requestFields,
 });
 
 module.exports = { generateCarouselSchema };

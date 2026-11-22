@@ -1,10 +1,16 @@
 const catchAsync = require('../utils/catchAsync.util');
 const { success } = require('../utils/apiResponse.util');
 const captionService = require('../services/caption.service');
-const { generateCaptions } = require('../services/captionGeneration.service');
+const { createPostCopy, stampFromToken } = require('../services/contentPipeline.service');
+
+// Text that came back from the browser keeps the quality verdict the server gave it only if its signed token matches the text (see contentPipeline.stampFromToken).
+const withQuality = async (organizationId, body) => {
+  const { qualityToken, generatedText, appendedCta, ...rest } = body;
+  return { ...rest, ...(await stampFromToken({ organizationId, token: qualityToken, text: rest.text, hashtags: rest.hashtags, generatedText, appendedCta })) };
+};
 
 const create = catchAsync(async (req, res) => {
-  const caption = await captionService.createCaption(req.params.organizationId, req.user.id, req.body);
+  const caption = await captionService.createCaption(req.params.organizationId, req.user.id, await withQuality(req.params.organizationId, req.body));
   return success(res, { caption }, null, 201);
 });
 
@@ -29,15 +35,15 @@ const remove = catchAsync(async (req, res) => {
 });
 
 const generate = catchAsync(async (req, res) => {
-  const captions = await generateCaptions(req.params.organizationId, req.user.id, req.body);
-  return success(res, { captions });
+  const result = await createPostCopy({ organizationId: req.params.organizationId, userId: req.user.id, params: req.body });
+  return success(res, result);
 });
 
 const bulkCreate = catchAsync(async (req, res) => {
   const created = [];
   for (const c of req.body.captions) {
     const caption = await captionService.createCaption(req.params.organizationId, req.user.id, {
-      ...c,
+      ...(await withQuality(req.params.organizationId, c)),
       source: 'ai_generated',
     });
     created.push(caption);

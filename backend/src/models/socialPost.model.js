@@ -26,6 +26,9 @@ module.exports = (sequelize, DataTypes) => {
       platformPostId: { type: DataTypes.STRING, allowNull: true, field: 'platform_post_id' },
       errorMessage: { type: DataTypes.TEXT, allowNull: true, field: 'error_message' },
       createdByUserId: { type: DataTypes.INTEGER, allowNull: false, field: 'created_by_user_id' },
+      qualityStatus: { type: DataTypes.ENUM('passed', 'needs_review', 'unjudged', 'failed'), allowNull: true, field: 'quality_status' },
+      qualityEvaluationId: { type: DataTypes.INTEGER, allowNull: true, field: 'quality_evaluation_id' },
+      generationProvenance: { type: DataTypes.JSON, allowNull: true, field: 'generation_provenance' },
       source: {
         type: DataTypes.ENUM('manual', 'from_calendar'),
         allowNull: false,

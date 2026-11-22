@@ -1,5 +1,7 @@
 // Saving and reading evaluations. Saving never throws into the caller: a failure to record a score must not fail the content it describes.
 const { QualityEvaluation } = require('../../models');
+const env = require('../../config/env');
+const { RUBRIC_VERSION } = require('./rubrics');
 const { assertMembership } = require('../organizationAccess.service');
 
 // What is kept per metric and per round, no more.
@@ -11,6 +13,8 @@ const record = async ({ organizationId, subjectType, subjectId = null, kind, she
       overall: sheet.overall, verdict: sheet.verdict, rounds: Math.max(0, history.length - 1),
       metrics: { metrics: sheet.metrics, weakest: sheet.weakest, floors: sheet.floors, partial: sheet.partial, passed: sheet.passed, generic: sheet.generic || null, repetition: sheet.repetition || null },
       history,
+      rubricVersion: RUBRIC_VERSION,
+      judgeModel: `${env.ai.provider}:${env.ai.model}`.slice(0, 100),
     });
   } catch (err) {
     console.error(JSON.stringify({ event: 'quality_record_failed', errorType: err && err.name }));

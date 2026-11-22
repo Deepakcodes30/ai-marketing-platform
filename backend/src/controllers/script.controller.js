@@ -29,8 +29,9 @@ const remove = catchAsync(async (req, res) => {
 });
 
 const generate = catchAsync(async (req, res) => {
-  const script = await generateScript(req.params.organizationId, req.user.id, req.body);
-  return success(res, { script });
+  const used = {};
+  const script = await generateScript(req.params.organizationId, req.user.id, req.body, used);
+  return success(res, { script, notes: used.pack ? used.pack.notes : [] });
 });
 
 module.exports = { create, list, update, remove, generate };

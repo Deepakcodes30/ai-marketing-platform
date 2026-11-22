@@ -4,6 +4,8 @@
 // Overall score -> verdict.   below 6.5 reject | 6.5 to under 7.5 improve | 7.5 to under 8.5 acceptable | 8.5 and above strong
 const THRESHOLDS = { reject: 6.5, improve: 7.5, acceptable: 8.5 };
 const VERDICTS = ['reject', 'improve', 'acceptable', 'strong'];
+// Stored with every score so a result can be traced to the exact rubric that produced it. Change it whenever the metrics, weights, floors or thresholds change.
+const RUBRIC_VERSION = 'content-2026.11';
 
 const verdictFor = (overall) => (overall < THRESHOLDS.reject ? 'reject' : overall < THRESHOLDS.improve ? 'improve' : overall < THRESHOLDS.acceptable ? 'acceptable' : 'strong');
 const passes = (verdict) => verdict === 'acceptable' || verdict === 'strong';
@@ -39,4 +41,4 @@ const FLOORS = {
   productAccuracyReject: 5,
 };
 
-module.exports = { THRESHOLDS, VERDICTS, verdictFor, passes, CONTENT_METRICS, CREATIVE_METRICS, FLOORS };
+module.exports = { RUBRIC_VERSION, THRESHOLDS, VERDICTS, verdictFor, passes, CONTENT_METRICS, CREATIVE_METRICS, FLOORS };

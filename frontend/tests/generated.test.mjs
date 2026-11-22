@@ -10,7 +10,7 @@ const read = (p) => readFileSync(join(SRC, p), 'utf8');
 describe('hooks', () => {
   test('hookOptions keeps hooks with text, trims, defaults the type, drops junk', () => {
     const o = g.hookOptions([{ type: 'pain', text: ' Tired of X? ' }, { text: 'No type' }, { type: 'desire', text: '   ' }, null, { type: 'curiosity', text: 'Odd', repeatsRecent: true }]);
-    assert.deepEqual(o, [{ type: 'pain', text: 'Tired of X?', repeatsRecent: false }, { type: 'curiosity', text: 'No type', repeatsRecent: false }, { type: 'curiosity', text: 'Odd', repeatsRecent: true }]);
+    assert.deepEqual(o, [{ type: 'pain', text: 'Tired of X?', repeatsRecent: false, unsupportedClaims: [] }, { type: 'curiosity', text: 'No type', repeatsRecent: false, unsupportedClaims: [] }, { type: 'curiosity', text: 'Odd', repeatsRecent: true, unsupportedClaims: [] }]);
     for (const bad of [undefined, null, 'x', {}]) assert.deepEqual(g.hookOptions(bad), []);
   });
   test('hookToSave uses the edited wording, falls back to the original, and respects the 500/200 limits', () => {

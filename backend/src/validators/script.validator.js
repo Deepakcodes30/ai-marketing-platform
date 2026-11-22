@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const { requestFields } = require('../services/contentRequest');
 
 const SCRIPT_TYPES = [
   'reels',
@@ -39,6 +40,7 @@ const generateScriptSchema = Joi.object({
   topic: Joi.string().min(3).max(200).required(),
   pillarName: Joi.string().max(100).allow('', null),
   hookId: Joi.number().integer().allow(null),
+  ...requestFields,
 });
 
 module.exports = { createScriptSchema, updateScriptSchema, generateScriptSchema, SCRIPT_TYPES };

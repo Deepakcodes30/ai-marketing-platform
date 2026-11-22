@@ -1,7 +1,7 @@
 const aiLog = require('../utils/aiLog.util');
 const { Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
-const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const { buildPack, GROUNDING_RULE } = require('./contextPack.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const schemas = require('./ai/schemas');
@@ -36,11 +36,13 @@ Respond with ONLY a JSON object, no other text, no markdown fences, matching exa
   "estimatedLength": "string (e.g. '30 seconds')"
 }`;
 
-const generateScript = async (organizationId, userId, { scriptType, topic, pillarName, hookId }) => {
+const generateScript = async (organizationId, userId, params, outPack = {}) => {
+  const { scriptType, topic, pillarName, hookId } = params;
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
-  const context = await buildContext(organizationId);
-  const contextText = formatContextAsText(context);
+  const pack = await buildPack({ organizationId, task: 'video', request: { ...params, topic, pillarName } });
+  outPack.pack = pack;
+  const contextText = pack.text;
 
   let hookText = null;
   if (hookId) {
@@ -50,7 +52,7 @@ const generateScript = async (organizationId, userId, { scriptType, topic, pilla
 
   const promptParts = [
     `Topic: ${topic}`,
-    pillarName ? `\nContent pillar: ${pillarName}` : '',
+    pack.request.pillarName ? `\nContent pillar: ${pack.request.pillarName}` : '',
     hookText ? `\nExisting hook to use as the opening: "${hookText}"` : '',
     `\n\nBusiness context:\n${contextText}`,
   ];
@@ -60,7 +62,7 @@ const generateScript = async (organizationId, userId, { scriptType, topic, pilla
     raw = await aiProvider.generateText({
       json: true,
       schema: schemas.videoScript,
-      system: SCRIPT_SYSTEM_PROMPT(scriptType),
+      system: `${SCRIPT_SYSTEM_PROMPT(scriptType)}\n\n${GROUNDING_RULE}`,
       prompt: promptParts.join(''),
       maxTokens: 2500,
     });

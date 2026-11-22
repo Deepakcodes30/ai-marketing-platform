@@ -22,7 +22,13 @@ const updateCaption = async (organizationId, userId, captionId, data) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const caption = await Caption.findOne({ where: { id: captionId, organizationId } });
   if (!caption) throw new AppError('Caption not found.', 404, 'NOT_FOUND');
-  await caption.update(data);
+  const updates = { ...data };
+  // Edited copy must be read again, and is re-checked for promises the business never made (see contentPipeline.statusAfterEdit).
+  if (caption.qualityStatus && typeof data.text === 'string' && data.text !== caption.text) {
+    updates.qualityStatus = await require('./contentPipeline.service').statusAfterEdit({ organizationId, previousStatus: caption.qualityStatus, provenance: caption.generationProvenance, text: data.text });
+    updates.generationProvenance = { ...(caption.generationProvenance || {}), editedAfterCheck: true };
+  }
+  await caption.update(updates);
   return caption;
 };
 

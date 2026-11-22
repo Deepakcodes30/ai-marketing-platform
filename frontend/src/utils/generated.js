@@ -8,7 +8,7 @@ const cut = (s, max) => clean(s).slice(0, max);
 // Generated hooks: [{ type, text }]. Anything without text is dropped; the type falls back to "curiosity" (a valid hook type) so a save is never rejected for it.
 export const hookOptions = (hooks) => (Array.isArray(hooks) ? hooks : [])
   .filter((h) => h && clean(h.text).trim())
-  .map((h) => ({ type: clean(h.type).trim() || 'curiosity', text: clean(h.text).trim(), repeatsRecent: !!h.repeatsRecent }));
+  .map((h) => ({ type: clean(h.type).trim() || 'curiosity', text: clean(h.text).trim(), repeatsRecent: !!h.repeatsRecent, unsupportedClaims: Array.isArray(h.unsupportedClaims) ? h.unsupportedClaims.filter((c) => c && c.text) : [] }));
 
 // What is saved to the hook library when the person picks (and maybe edits) one. The generators then read it by id, so the edited wording is what is used.
 export const hookToSave = (option, text, { topic, pillarName }) => ({ hookType: option.type, text: cut(clean(text).trim() || option.text, 500), topic: cut(topic, 200) || undefined, pillarName: clean(pillarName).trim() || undefined });

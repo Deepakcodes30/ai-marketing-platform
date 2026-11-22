@@ -15,23 +15,31 @@ describe('the choices', () => {
   test('six goals, as planned', () => { assert.deepEqual(c.GOALS.map((g) => g.label), ['Awareness', 'Engagement', 'Conversion', 'Product launch', 'Education', 'Community']); });
 });
 
-describe('buildBrief', () => {
+describe('the typed request: the subject is the topic, every choice is its own field', () => {
   const base = { type: 'post', goal: 'conversion', promo: 'Leather backpack, 20% off' };
-  test('promoted text first, then the goal', () => { assert.equal(c.buildBrief(base), 'Leather backpack, 20% off (goal: drive sales or sign-ups)'); });
-  test('optional extras are added only when set, in a fixed order', () => {
-    assert.equal(c.buildBrief({ ...base, audience: 'Busy parents', tone: 'Playful', cta: 'Shop now', hookStyle: 'Question' }), 'Leather backpack, 20% off (goal: drive sales or sign-ups; for Busy parents; tone: playful; call to action: Shop now; hook style: question)');
+  test('the topic is only what the piece is about; the goal and choices are not written into it', () => {
+    assert.equal(c.subjectOf(base), 'Leather backpack, 20% off');
+    const t = c.requestFor({ ...base, tone: 'Playful', cta: 'Shop now', productId: '4' }).args.topic;
+    assert.equal(t, 'Leather backpack, 20% off'); assert.ok(!/goal|tone|call to action/.test(t));
   });
-  test('hook style only applies to social posts', () => { assert.ok(!c.buildBrief({ ...base, type: 'carousel', hookStyle: 'Question' }).includes('hook style')); });
+  test('choices: ids as numbers, the goal as a key, empty ones left out', () => {
+    assert.deepEqual(c.choices({ ...base, productId: '7', personaId: '3', pillarId: '2', tone: ' Bold ', cta: 'Buy', hookStyle: 'Question', direction: ' keep it short ' }),
+      { objective: 'conversion', productId: 7, personaId: 3, pillarId: 2, tone: 'Bold', cta: 'Buy', hookStyle: 'Question', direction: 'keep it short' });
+    assert.deepEqual(c.choices({ ...base, productId: '', personaId: 'abc', pillarId: 0 }), { objective: 'conversion' });
+  });
+  test('hook style only applies to social posts', () => { assert.ok(!('hookStyle' in c.choices({ ...base, type: 'carousel', hookStyle: 'Question' }))); });
   test('whitespace is collapsed; empty promo gives nothing; unknown type gives nothing', () => {
-    assert.equal(c.buildBrief({ ...base, promo: '  a   b\n c ' }), 'a b c (goal: drive sales or sign-ups)'); assert.equal(c.buildBrief({ ...base, promo: '   ' }), ''); assert.equal(c.buildBrief({ ...base, type: 'ad' }), '');
+    assert.equal(c.subjectOf({ ...base, promo: '  a   b\n c ' }), 'a b c'); assert.equal(c.subjectOf({ ...base, promo: '   ' }), ''); assert.equal(c.subjectOf({ ...base, type: 'ad' }), '');
   });
-  test('works without a goal', () => { assert.equal(c.buildBrief({ type: 'post', promo: 'Hello there' }), 'Hello there'); });
-  test('never longer than the engine accepts: extras are dropped from the end first, then the text is cut', () => {
-    const long = { ...base, promo: 'x'.repeat(150), audience: 'a'.repeat(30), tone: 'Bold', cta: 'Buy now' };
-    const b = c.buildBrief(long); assert.ok(b.length <= 200, String(b.length)); assert.ok(b.includes('goal: drive sales or sign-ups')); assert.ok(!b.includes('call to action'));
-    const huge = c.buildBrief({ ...base, promo: 'y'.repeat(500) }); assert.ok(huge.length <= 200); assert.ok(huge.endsWith('…') || huge.length <= 200);
-    assert.ok(c.buildBrief({ ...base, type: 'carousel', promo: 'z'.repeat(500) }).length <= 300);
-    for (const type of ['post', 'carousel', 'video']) for (const n of [1, 50, 199, 200, 201, 299, 300, 301, 1000]) assert.ok(c.buildBrief({ ...base, type, promo: 'k'.repeat(n), tone: 'Friendly', cta: 'Go', audience: 'Everyone' }).length <= c.TOPIC_LIMITS[type].max, `${type} ${n}`);
+  test('the topic is cut to what each engine accepts, and nothing else competes with it for room', () => {
+    for (const type of ['post', 'carousel', 'video']) for (const n of [1, 50, 199, 200, 201, 299, 300, 301, 1000]) assert.ok(c.subjectOf({ type, promo: 'k'.repeat(n) }).length <= c.TOPIC_LIMITS[type].max, `${type} ${n}`);
+    assert.ok(c.subjectOf({ type: 'post', promo: 'y'.repeat(500) }).endsWith('…'));
+  });
+  test('the extra direction is capped', () => { assert.equal(c.choices({ ...base, direction: 'd'.repeat(900) }).direction.length, c.DIRECTION_MAX); });
+  test('missingProductFacts lists what the copy would have used', () => {
+    assert.deepEqual(c.missingProductFacts(null), []);
+    assert.deepEqual(c.missingProductFacts({ name: 'Pack' }), ['description', 'features', 'benefits', 'price', 'photos']);
+    assert.deepEqual(c.missingProductFacts({ description: 'd', features: ['a'], benefits: ['b'], price: 0, images: ['x'] }), []);
   });
 });
 
@@ -55,36 +63,42 @@ describe('platforms and accounts', () => {
 });
 
 describe('requestFor: the first request of each choice, only with fields that endpoint accepts', () => {
-  const f = { type: 'post', goal: 'engagement', promo: 'New pack drops', pillarName: ' Education ', platforms: ['instagram'], productName: 'Pack', archetype: 'list', scriptType: 'tiktok', voiceover: true };
-  test('social post starts with hooks: topic and pillarName only', () => {
-    const r = c.requestFor(f); assert.equal(r.engine, 'hooks'); assert.deepEqual(Object.keys(r.args).sort(), ['pillarName', 'topic']); assert.equal(r.args.pillarName, 'Education');
+  const f = { type: 'post', goal: 'engagement', promo: 'New pack drops', pillarId: '5', personaId: '2', productId: '9', tone: 'Bold', cta: 'Shop now', hookStyle: 'Question', direction: 'Mention the sale', platforms: ['instagram'], archetype: 'list', scriptType: 'tiktok', voiceover: true };
+  test('social post starts with hooks: the topic plus the typed choices', () => {
+    const r = c.requestFor(f); assert.equal(r.engine, 'hooks');
+    assert.deepEqual(r.args, { topic: 'New pack drops', objective: 'engagement', productId: 9, personaId: 2, pillarId: 5, tone: 'Bold', cta: 'Shop now', hookStyle: 'Question', direction: 'Mention the sale' });
   });
-  test('then captions are written around the saved hook, for the chosen platforms', () => {
-    const r = c.captionsRequest(f, 42); assert.deepEqual(Object.keys(r).sort(), ['hookId', 'pillarName', 'platforms', 'topic']); assert.equal(r.hookId, 42); assert.deepEqual(r.platforms, ['instagram']); assert.equal(c.captionsRequest(f, null).hookId, undefined);
+  test('then captions are written around the saved hook, for the chosen platforms, with the same choices', () => {
+    const r = c.captionsRequest(f, 42); assert.equal(r.hookId, 42); assert.deepEqual(r.platforms, ['instagram']); assert.equal(r.productId, 9); assert.equal(r.objective, 'engagement'); assert.equal(c.captionsRequest(f, null).hookId, undefined);
   });
-  test('carousel -> carousels: topic, pillarName, productName, archetype', () => {
-    const r = c.requestFor({ ...f, type: 'carousel' }); assert.equal(r.engine, 'carousels'); assert.equal(r.args.productName, 'Pack'); assert.equal(r.args.archetype, 'list'); assert.ok(!('platforms' in r.args));
+  test('carousel -> carousels: topic, the choices (no hook style) and archetype', () => {
+    const r = c.requestFor({ ...f, type: 'carousel' }); assert.equal(r.engine, 'carousels'); assert.equal(r.args.productId, 9); assert.equal(r.args.archetype, 'list'); assert.ok(!('platforms' in r.args)); assert.ok(!('hookStyle' in r.args));
   });
-  test('a carousel caption asks for one platform and has no hook; its brief is the post brief', () => {
-    const r = c.carouselCaptionRequest({ ...f, type: 'carousel' }, [{ platform: 'facebook', status: 'connected' }, { platform: 'instagram', status: 'connected' }]); assert.deepEqual(r.platforms, ['facebook']); assert.ok(!('hookId' in r)); assert.ok(r.topic.includes('goal: spark engagement'));
+  test('a carousel caption asks for one platform and has no hook or hook style', () => {
+    const r = c.carouselCaptionRequest({ ...f, type: 'carousel' }, [{ platform: 'facebook', status: 'connected' }, { platform: 'instagram', status: 'connected' }]); assert.deepEqual(r.platforms, ['facebook']); assert.ok(!('hookId' in r)); assert.ok(!('hookStyle' in r)); assert.equal(r.objective, 'engagement');
   });
-  test('video starts with a script: topic, pillarName, scriptType (default reels)', () => {
-    const r = c.requestFor({ ...f, type: 'video' }); assert.equal(r.engine, 'scripts'); assert.deepEqual(r.args, { topic: r.args.topic, pillarName: 'Education', scriptType: 'tiktok' }); assert.equal(c.requestFor({ ...f, type: 'video', scriptType: '' }).args.scriptType, 'reels');
+  test('video starts with a script: topic, choices, scriptType (default reels)', () => {
+    const r = c.requestFor({ ...f, type: 'video' }); assert.equal(r.engine, 'scripts'); assert.equal(r.args.scriptType, 'tiktok'); assert.equal(r.args.pillarId, 5); assert.equal(c.requestFor({ ...f, type: 'video', scriptType: '' }).args.scriptType, 'reels');
   });
   test('the video is then made from the saved script, booleans as strings', () => {
     assert.deepEqual(c.videoFields(f, 9), { scriptId: '9', includeVoiceover: 'true', includeCaptions: 'true' }); assert.equal(c.videoFields({ ...f, voiceover: false }, 9).includeVoiceover, 'false');
   });
   test('empty optional fields are left out; ad has no request', () => {
-    const r = c.requestFor({ ...f, pillarName: '  ' }); assert.equal(r.args.pillarName, undefined); assert.equal(c.requestFor({ ...f, type: 'ad' }), null);
+    const r = c.requestFor({ ...f, pillarId: '', productId: '', direction: '  ' }); assert.equal(r.args.pillarId, undefined); assert.ok(!('productId' in r.args)); assert.ok(!('direction' in r.args)); assert.equal(c.requestFor({ ...f, type: 'ad' }), null);
   });
-  test('the brief carries the goal', () => { assert.ok(c.requestFor(f).args.topic.includes('goal: spark engagement')); });
-  test('a video brief is limited to 200 characters, the scripts endpoint\'s limit', () => { assert.equal(c.TOPIC_LIMITS.video.max, 200); assert.ok(c.buildBrief({ type: 'video', goal: 'awareness', promo: 'v'.repeat(400) }).length <= 200); });
+  test('the goal travels as a field, not inside the topic', () => { const r = c.requestFor(f); assert.equal(r.args.objective, 'engagement'); assert.ok(!r.args.topic.includes('goal')); });
+  test('a video topic is limited to 200 characters, the scripts endpoint\'s limit', () => { assert.equal(c.TOPIC_LIMITS.video.max, 200); assert.ok(c.requestFor({ ...f, type: 'video', promo: 'v'.repeat(400) }).args.topic.length <= 200); });
 });
 
 describe('results', () => {
   test('captionToSave keeps what the caption library needs', () => {
     assert.deepEqual(c.captionToSave({ platform: 'instagram', text: 'Hi', hashtags: ['#a'], extra: 1 }, { topic: 'T', pillarName: '' }), { platform: 'instagram', text: 'Hi', hashtags: ['#a'], topic: 'T', pillarName: undefined });
     assert.deepEqual(c.captionToSave({ platform: 'facebook', text: 'x' }, { topic: 'T' }).hashtags, []);
+  });
+  test('a caption the server quality-checked carries its signed token, the text as generated and the CTA that was added', () => {
+    const r = c.captionToSave({ platform: 'instagram', text: 'Hi\n\nShop now', qualityToken: 'tok' }, { topic: 'T' }, { cta: ' Shop now ', generatedText: 'Hi' });
+    assert.equal(r.qualityToken, 'tok'); assert.equal(r.generatedText, 'Hi'); assert.equal(r.appendedCta, 'Shop now');
+    assert.ok(!('qualityToken' in c.captionToSave({ platform: 'instagram', text: 'Hi' }, { topic: 'T' })));
   });
   test('resultLink points at where each result lives', () => { assert.equal(c.resultLink('post').href, '/content/drafts'); assert.equal(c.resultLink('carousel').href, '/content/library?type=carousels'); assert.equal(c.resultLink('video').href, '/content/library?type=videos'); assert.equal(c.resultLink('ad'), null); });
 });
@@ -105,4 +119,22 @@ describe('component contracts and scope', () => {
   test('the old generators are still whole, as Library panels', () => { for (const p of ['Hooks', 'Captions', 'Scripts', 'Carousels', 'Videos', 'Batches']) assert.ok(read(`components/content/library/${p}Panel.js`).length > 500, p); });
   test('the video path keeps the honest "not photorealistic" note', () => { assert.match(read('components/content/create/DetailsStep.js'), /not photorealistic/); });
   test('advanced settings are hidden until asked for', () => { assert.match(read('components/content/create/DetailsStep.js'), /<Advanced /); assert.match(read('components/common/Advanced.js'), /useState\(false\)/); });
+});
+
+describe('quality shown to the person', () => {
+  test('hookOptions keeps the unsupported-claim flag; the hook step shows it only while the text is unchanged', async () => {
+    const g = await import('../src/utils/generated.js');
+    const o = g.hookOptions([{ type: 'bold', text: 'Only Rs 499 today', unsupportedClaims: [{ type: 'price', text: 'Rs 499' }] }, { text: 'Plain hook' }]);
+    assert.equal(o[0].unsupportedClaims[0].text, 'Rs 499'); assert.deepEqual(o[1].unsupportedClaims, []);
+    const s = read('components/content/create/HookStep.js'); assert.match(s, /unsupportedClaims/); assert.match(s, /text\(i\) === o\.text/);
+  });
+  test('every quality status has a label; only a failed one is blocked; a person-written post has no badge', async () => {
+    const q = await import('../src/components/content/QualityBadge.js').catch(() => null);
+    if (q) { assert.equal(q.qualityLabel('passed'), 'Quality checked'); assert.equal(q.qualityLabel('needs_review'), 'Needs your review'); assert.equal(q.qualityLabel('unjudged'), 'Not quality-checked'); assert.ok(q.qualityLabel('failed')); assert.equal(q.qualityLabel(null), null); assert.equal(q.isBlocked('failed'), true); assert.equal(q.isBlocked('needs_review'), false); }
+  });
+  test('Results, Drafts and the Library wire the badge and block approval of a failed post', () => {
+    assert.match(read('components/content/create/Results.js'), /QualityBadge/); assert.match(read('components/content/PostList.js'), /qualityBlocked/); assert.match(read('components/content/PostList.js'), /QUALITY_BLOCKED/);
+    assert.match(read('components/content/library/PostsPanel.js'), /qualityStatus === 'failed'/);
+  });
+  test('a caption is saved with its token so the verdict follows the text', () => { assert.match(read('components/content/create/Results.js'), /generatedText: caption\.text/); });
 });

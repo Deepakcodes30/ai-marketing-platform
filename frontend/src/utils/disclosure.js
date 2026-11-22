@@ -9,9 +9,9 @@ export const changedLabel = (n) => (n > 0 ? `${n} changed` : '');
 
 // Which hidden fields exist for a content type, so the count only mentions fields the person could actually see when they open it.
 export const CONTENT_ADVANCED = {
-  post: ['pillarName', 'audience', 'tone', 'hookStyle', 'cta'],
-  carousel: ['pillarName', 'audience', 'tone', 'cta', 'productName', 'archetype'],
-  video: ['pillarName', 'scriptType', 'voiceover'],
+  post: ['pillarId', 'personaId', 'productId', 'tone', 'hookStyle', 'cta', 'direction'],
+  carousel: ['pillarId', 'personaId', 'productId', 'tone', 'cta', 'archetype', 'direction'],
+  video: ['pillarId', 'personaId', 'productId', 'scriptType', 'voiceover', 'direction'],
 };
 export const contentAdvancedChanged = (form) => changedKeys(form, CONTENT_ADVANCED[form && form.type] || [], { scriptType: 'reels' });
 

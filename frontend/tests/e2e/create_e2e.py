@@ -6,15 +6,15 @@ sys.argv = sys.argv[:2] if len(sys.argv) > 1 else ['x']
 exec(src)  # BASE, CORS, check, mock, noscroll, text, fails, checks
 
 DATA = {
-  'personas': {'personas': [{'id': 1, 'name': 'Busy Parents'}, {'id': 2, 'name': 'Student Travellers'}]},
+  'personas': {'personas': [{'id': 1, 'name': 'Busy Parents', 'isPrimary': True}, {'id': 2, 'name': 'Student Travellers'}]},
   'content-pillars': {'pillars': [{'id': 1, 'name': 'Education'}, {'id': 2, 'name': 'Social proof'}]},
   'products': {'products': [{'id': 1, 'name': 'Leather Backpack', 'images': []}]},
   'social-accounts': {'accounts': [{'id': 11, 'platform': 'facebook', 'accountName': 'My Page', 'status': 'connected'}]},
-  'hooks/generate': {'hooks': [{'type': 'pain', 'text': 'Tired of bags that fall apart?'}, {'type': 'curiosity', 'text': 'What if one bag lasted ten years?'}, {'type': 'desire', 'text': 'The last backpack you will buy.'}]},
+  'hooks/generate': {'hooks': [{'type': 'pain', 'text': 'Tired of bags that fall apart?'}, {'type': 'curiosity', 'text': 'What if one bag lasted ten years?'}, {'type': 'desire', 'text': 'The last backpack you will buy.', 'unsupportedClaims': [{'type': 'award', 'text': 'award-winning'}]}], 'notes': [{'code': 'PRODUCT_FACTS_MISSING', 'message': 'Leather Backpack has no description saved, so the copy stays general about it.'}]},
   'hooks/bulk-create': {'hooks': [{'id': 3}]},
   'scripts/generate': {'script': {'hook': 'Stop scrolling', 'scenes': [{'visual': 'Bag on desk', 'voiceover': 'Meet the bag', 'duration': '0-3s'}, {'visual': 'Close-up of stitching', 'voiceover': 'Built to last', 'duration': '3-8s'}], 'cta': 'Shop now', 'estimatedLength': '15 seconds'}},
   'scripts': {'script': {'id': 8}},
-  'captions/generate': {'captions': [{'platform': 'facebook', 'text': 'Meet the backpack that lasts.', 'hashtags': ['#gear']}, {'platform': 'instagram', 'text': 'Pack light, go far.', 'hashtags': []}]},
+  'captions/generate': {'captions': [{'platform': 'facebook', 'text': 'Meet the backpack that lasts.', 'hashtags': ['#gear'], 'qualityToken': 'tok-f'}, {'platform': 'instagram', 'text': 'Pack light, go far.', 'hashtags': [], 'qualityToken': 'tok-i'}], 'quality': {'status': 'needs_review', 'reasons': ['Hook strength 6/10: make the opening more specific']}, 'notes': []},
   'captions/bulk-create': {'captions': [{'id': 7}]},
   'social-posts/from-caption/7': {'post': {'id': 99, 'status': 'draft'}},
   'carousels/generate': {'carousel': {'id': 5, 'status': 'completed', 'coverHeadline': 'Why premium bags last', 'coverSubtext': 'Three reasons', 'cta': 'Shop now', 'slides': [{'heading': 'Full-grain leather', 'body': 'Ages well', 'role': 'proof'}, {'heading': 'Lifetime repair', 'body': '', 'role': 'benefit'}, {'heading': 'Shop now', 'body': '', 'isCta': True}], 'plan': {'warnings': ['slide 2: the text was too long for the frame and was shortened']}}},
@@ -70,14 +70,16 @@ with sync_playwright() as p:
     page.click('button:has-text("Advanced settings")'); check(page.locator('#advanced').count() == 0, 'it closes again'); check(text(page, '[data-changed]') == '3 changed', 'closed button says 3 hidden choices were changed')
     page.click('button:has-text("Advanced settings")'); check(page.locator('[aria-label="Tone"]').input_value() == 'Playful' and page.locator('[aria-label="Call to action"]').input_value() == 'Shop now', 'closing and reopening keeps the values')
     page.click('button:has-text("Create social post")'); page.wait_for_selector('#hooks li')
-    h = body(bodies, '/hooks/generate'); check(h and h['topic'] == 'Leather backpack, 20% off (goal: drive sales or sign-ups; tone: playful; call to action: Shop now)' and h['pillarName'] == 'Education' and 'platforms' not in h, f'hooks got the brief: {h}')
+    h = body(bodies, '/hooks/generate'); check(h and h['topic'] == 'Leather backpack, 20% off' and h['pillarId'] == 1 and h['objective'] == 'conversion' and h['tone'] == 'Playful' and h['cta'] == 'Shop now' and 'pillarName' not in h and 'platforms' not in h, f'hooks got the brief: {h}')
     check(page.locator('#hooks li').count() == 3, 'three hook options'); check(page.locator('#part-hook').input_value() == 'Tired of bags that fall apart?', 'first hook selected and shown in an editable box')
+    check(page.locator('#hooks [data-unsupported]').count() == 1 and 'award-winning' in text(page, '#hooks [data-unsupported]'), 'a hook that claims something unverified is flagged'); check('no description saved' in text(page, '#notes'), 'the server note about missing product facts is shown')
     page.locator('#hooks li').nth(1).click(); check(page.locator('#part-hook').input_value() == 'What if one bag lasted ten years?', 'picking another hook shows it')
     page.fill('#part-hook', 'What if one bag lasted a decade?')
     page.click('button:has-text("Use this hook")'); page.wait_for_selector('#results li')
     hb = body(bodies, '/hooks/bulk-create'); check(hb and hb['hooks'][0]['text'] == 'What if one bag lasted a decade?' and hb['hooks'][0]['hookType'] == 'curiosity', f'the EDITED hook is what is saved: {hb}')
-    cb = body(bodies, '/captions/generate'); check(cb and cb['hookId'] == 3 and sorted(cb['platforms']) == ['facebook', 'instagram'] and cb['pillarName'] == 'Education', f'captions are written around the saved hook: {cb}')
+    cb = body(bodies, '/captions/generate'); check(cb and cb['hookId'] == 3 and sorted(cb['platforms']) == ['facebook', 'instagram'] and cb['pillarId'] == 1 and cb['objective'] == 'conversion', f'captions are written around the saved hook: {cb}')
     check(page.locator('#results li').count() == 2, 'two caption options')
+    check(page.locator('#results [data-quality="needs_review"]').count() == 2 and 'Hook strength' in page.locator('#results li').first.inner_text(), 'each caption shows its quality status and the reason')
     fb = page.locator('#results li[data-platform="facebook"]'); ig = page.locator('#results li[data-platform="instagram"]')
     check('What if one bag lasted a decade?' in fb.inner_text(), 'the hook is shown as a part of the content')
     check(fb.locator('textarea').count() == 2 and fb.locator('textarea').first.input_value() == 'Meet the backpack that lasts.' and fb.locator('textarea').nth(1).input_value() == 'Shop now', 'caption and CTA are separate editable parts, CTA prefilled from the form')
@@ -85,6 +87,7 @@ with sync_playwright() as p:
     fb.locator('textarea').first.fill('Meet the backpack that lasts a decade.'); fb.locator('textarea').nth(1).fill('Order today')
     fb.locator('button:has-text("Save as draft")').click(); fb.locator('[role=status]').wait_for()
     sb = body(bodies, '/captions/bulk-create'); check(sb and sb['captions'][0]['text'] == 'Meet the backpack that lasts a decade.\n\nOrder today' and sb['captions'][0]['platform'] == 'facebook', f'edited caption + edited CTA saved: {sb}')
+    check(sb['captions'][0].get('qualityToken') == 'tok-f' and sb['captions'][0].get('generatedText') == 'Meet the backpack that lasts.' and sb['captions'][0].get('appendedCta') == 'Order today', f'the signed token, the generated text and the appended CTA travel with the save: {sb}')
     pb = body(bodies, '/social-posts/from-caption/7'); check(pb == {'socialAccountId': 11}, f'then made a post from it with no schedule (a draft): {pb}')
     check('Saved as a draft' in fb.inner_text() and fb.locator('a[href="/content/drafts"]').count() == 1, 'confirms and links to Drafts')
     check(not any('publish' in pth for pth, _ in bodies), 'nothing is published')
@@ -107,7 +110,7 @@ with sync_playwright() as p:
     ctx, calls, bodies = new(b); page = ctx.new_page(); start(page, 'carousel'); fill(page, 'Education', 'Why premium backpacks are worth it')
     page.click('button:has-text("Advanced settings")'); check(page.locator('#advanced button[aria-pressed]').count() == 0, 'no platform picker for a carousel')
     page.select_option('[aria-label="Visual style"]', 'list'); page.select_option('[aria-label="Product"]', 'Leather Backpack'); page.click('button:has-text("Create carousel")'); page.wait_for_selector('section[aria-label="Generated content"]')
-    g = body(bodies, '/carousels/generate'); check(g and g['topic'].startswith('Why premium backpacks are worth it (goal: educate the audience') and g['archetype'] == 'list' and g['productName'] == 'Leather Backpack', f'carousel request: {g}')
+    g = body(bodies, '/carousels/generate'); check(g and g['topic'] == 'Why premium backpacks are worth it' and g['objective'] == 'education' and g['archetype'] == 'list' and g['productId'] == 1 and 'productName' not in g, f'carousel request: {g}')
     gc = body(bodies, '/captions/generate'); check(gc and gc['platforms'] == ['facebook'] and 'hookId' not in gc, f'caption requested for one platform, no hook: {gc}')
     gen = text(page, 'section[aria-label="Generated content"]')
     check('Why premium bags last' in gen and 'Full-grain leather' in gen and 'Lifetime repair' in gen and 'slide 2' in gen.lower() and 'slide 3' in gen.lower(), 'hook and slide structure shown')
@@ -122,7 +125,7 @@ with sync_playwright() as p:
     ctx, calls, bodies = new(b); page = ctx.new_page(); start(page, 'video'); fill(page, 'Awareness', 'Our brand story in 30 seconds')
     check('not photorealistic' in text(page, 'form'), 'honest note shown'); page.click('button:has-text("Advanced settings")'); page.select_option('[aria-label="Video type"]', 'tiktok'); page.check('text=Add a voiceover')
     page.click('button:has-text("Create video")'); page.wait_for_selector('section[aria-label="Generated content"]')
-    sg = body(bodies, '/scripts/generate'); check(sg and sg['scriptType'] == 'tiktok' and sg['topic'] == 'Our brand story in 30 seconds (goal: build awareness)', f'script request: {sg}')
+    sg = body(bodies, '/scripts/generate'); check(sg and sg['scriptType'] == 'tiktok' and sg['topic'] == 'Our brand story in 30 seconds' and sg['objective'] == 'awareness', f'script request: {sg}')
     check(not any(pth.endswith('/videos/generate') for pth, _ in bodies), 'no video is made before the script is approved')
     check(page.locator('#part-hook').input_value() == 'Stop scrolling' and page.locator('#script-lines textarea').count() == 2 and page.locator('#scene-plan textarea').count() == 2 and page.locator('#part-cta').input_value() == 'Shop now', 'Hook, Script, Scene plan and CTA are all shown as editable parts')
     page.fill('#part-hook', 'Stop scrolling now'); page.fill('[aria-label="Script line 2"]', 'Built to last for years'); page.fill('[aria-label="Scene 1 visual"]', 'Bag on a desk, morning light'); page.fill('[aria-label="Scene 2 duration"]', '3-9s'); page.click('[aria-label="Remove scene 1"]')

@@ -2,6 +2,7 @@
 // The model only ever supplies its own opinion of each metric; the average, the verdict and every measured number are computed here.
 const sharp = require('sharp');
 const { verdictFor, passes, FLOORS, VERDICTS } = require('./rubrics');
+const { claimNotes } = require('./claims');
 
 const round1 = (n) => Math.round(n * 10) / 10;
 const clampScore = (n) => Math.min(10, Math.max(0, Math.round(Number(n) * 2) / 2)); // 0-10 in halves
@@ -27,6 +28,7 @@ const buildSheet = (rubric, metrics) => {
 // The editorial notes handed back to the generator: the fixes the judge proposed for the weakest metrics that actually scored low.
 // Anti-generic notes come first: they name the exact phrases to remove.
 const improvementNotes = (sheet, below = 8) => [
+  ...claimNotes(sheet.claims), // an unsupported promise is the first thing to remove
   ...(sheet.generic && sheet.generic.notes ? sheet.generic.notes : []),
   ...(sheet.repetition && sheet.repetition.notes ? sheet.repetition.notes : []),
   ...sheet.weakest
@@ -37,6 +39,8 @@ const improvementNotes = (sheet, below = 8) => [
 // A draft that passes beats one that does not; then the higher score; then the less generic one.
 const better = (a, b) => {
   if (!b) return true;
+  const blocked = (s) => (s.claims && s.claims.blocked ? s.claims.blocked.length : 0);
+  if (blocked(a) !== blocked(b)) return blocked(a) < blocked(b); // fewer unsupported claims beats everything else
   if (a.passed !== b.passed) return a.passed;
   if (a.overall !== b.overall) return a.overall > b.overall;
   return ((a.generic && a.generic.score) || 0) < ((b.generic && b.generic.score) || 0);

@@ -24,8 +24,9 @@ const remove = catchAsync(async (req, res) => {
 });
 
 const generate = catchAsync(async (req, res) => {
-  const hooks = await generateHooks(req.params.organizationId, req.user.id, req.body.topic, req.body.pillarName);
-  return success(res, { hooks });
+  const used = {};
+  const hooks = await generateHooks(req.params.organizationId, req.user.id, req.body.topic, req.body.pillarName, undefined, undefined, req.body, used);
+  return success(res, { hooks, notes: used.pack ? used.pack.notes : [] });
 });
 
 const bulkCreate = catchAsync(async (req, res) => {

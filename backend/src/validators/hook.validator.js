@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const { requestFields } = require('../services/contentRequest');
 
 const HOOK_TYPES = [
   'curiosity',
@@ -27,6 +28,7 @@ const updateHookSchema = Joi.object({
 const generateHooksSchema = Joi.object({
   topic: Joi.string().min(3).max(200).required(),
   pillarName: Joi.string().max(100).allow('', null),
+  ...requestFields,
 });
 
 const bulkCreateHooksSchema = Joi.object({

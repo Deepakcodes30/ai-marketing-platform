@@ -4,13 +4,13 @@ const { generateCalendarEntries } = require('./calendarGeneration.service');
 const { generateHooks } = require('./hookGeneration.service');
 const { createHook } = require('./hook.service');
 const { generateCaptions } = require('./captionGeneration.service');
+const { buildPack } = require('./contextPack.service');
+const { reviewPost } = require('./contentPipeline.service');
 const { createCaption } = require('./caption.service');
 const { generateCreative } = require('./creativeGeneration.service');
-const { judgeAndImprovePost } = require('./qualityJudge/postText');
 const contentMemory = require('./contentMemory');
 const dnaGuidance = require('./contentDna/guidance');
 const { STEERING_TARGET } = require('./contentDna/lineage');
-const qualityStore = require('./qualityJudge/store');
 const { generateReel } = require('./videoGeneration.service');
 const { generateCarousel } = require('./carouselGeneration.service');
 const { createPost } = require('./socialPost.service');
@@ -206,11 +206,14 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
   try {
     // The words of the post: GENERATE the captions around the planned hook -> QUALITY JUDGE -> improve and generate again if they are weak. A judge that cannot
     // run leaves the first draft as it was.
+    // The same pipeline as the manual Create Content flow: one context pack for this piece, the same quality rubric, the same claim guard, the same provenance.
+    const pack = await buildPack({ organizationId, task: 'social_post', request: { topic: entry.topic, pillarName: entry.pillar, cta: entry.cta, productName: productName || undefined, platforms } });
     const firstDraft = {
       hookText: entry.hook,
-      captions: await generateCaptions(organizationId, userId, { topic: entry.topic, pillarName: entry.pillar, hookText: entry.hook, platforms, memoryText, dna }),
+      captions: await generateCaptions(organizationId, userId, { topic: entry.topic, pillarName: entry.pillar, hookText: entry.hook, platforms, memoryText, dna, pack }),
     };
-    const judged = await judgeAndImprovePost({ organizationId, userId, entry, platforms, draft: firstDraft, memoryText, memory });
+    const reviewed = await reviewPost({ organizationId, userId, pack, entry, platforms, draft: firstDraft, memoryText, memory, source: 'batch', subjectType: 'batch_item', subjectId: item.id });
+    const judged = { draft: reviewed.draft };
     const hook = await createHook(organizationId, userId, {
       text: judged.draft.hookText,
       hookType: 'benefit', // Content Calendar's own hook text doesn't carry a hookType classification - a reasonable default, refinable via regeneration
@@ -228,10 +231,15 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
         hookId: hook.id,
         contentBatchItemId: item.id,
         source: 'ai_generated',
+        qualityStatus: reviewed.quality.status,
+        qualityEvaluationId: reviewed.quality.evaluationId,
+        generationProvenance: reviewed.provenance,
       });
     }
-    await qualityStore.record({ organizationId, subjectType: 'batch_item', subjectId: item.id, kind: 'content', sheet: judged.sheet, history: judged.history });
-    if (judged.sheet && !judged.sheet.passed) qualityNote = `Quality judge: ${judged.sheet.verdict} (${judged.sheet.overall}/10) after ${judged.history.length - 1} improvement round(s). Review the copy before posting.`;
+    const q = reviewed.quality;
+    if (q.status === 'failed') qualityNote = `Quality check: blocked. ${q.reasons.join(' ')} Edit the copy before scheduling.`;
+    else if (q.status === 'needs_review') qualityNote = `Quality judge: ${q.verdict} (${q.overall}/10) after ${q.rounds} improvement round(s). Review the copy before posting.`;
+    else if (q.status === 'unjudged') qualityNote = 'Quality check did not run for this copy. Read it before posting.';
 
     // One combined decision: does this entry's format call for a real
     // video, which style, and - when no single product was forced for
@@ -458,14 +466,14 @@ const regenerateCaptions = async (organizationId, userId, itemId) => {
   const batch = await ContentBatch.findByPk(item.batchId);
 
   await Caption.destroy({ where: { contentBatchItemId: item.id } });
-  const captionVariants = await generateCaptions(organizationId, userId, {
-    topic: entry.topic,
-    pillarName: entry.pillarName,
-    hookId: item.hookId,
-    platforms: batch.platforms,
-    dna: await dnaForEntry(organizationId, entry.id),
-  });
-  for (const variant of captionVariants) {
+  // regenerated copy goes through the same pipeline (context pack, claim guard, quality judge) as the first version
+  const hook = item.hookId ? await Hook.findOne({ where: { id: item.hookId, organizationId } }) : null;
+  const dna = await dnaForEntry(organizationId, entry.id);
+  const loaded = await contentMemory.forOrg(organizationId, { excludeEntryIds: [entry.id] });
+  const pack = await buildPack({ organizationId, task: 'social_post', request: { topic: entry.topic, pillarName: entry.pillarName, cta: entry.cta, productName: batch.productName || undefined, platforms: batch.platforms } });
+  const first = { hookText: hook ? hook.text : null, captions: await generateCaptions(organizationId, userId, { topic: entry.topic, pillarName: entry.pillarName, hookId: item.hookId, hookText: hook ? hook.text : undefined, platforms: batch.platforms, dna, memoryText: loaded.text, pack }) };
+  const reviewed = await reviewPost({ organizationId, userId, pack, entry: { topic: entry.topic, pillar: entry.pillarName, cta: entry.cta, contentConcept: entry.contentConcept }, platforms: batch.platforms, draft: first, memoryText: loaded.text, memory: loaded.memory, lockHook: true, source: 'batch', subjectType: 'batch_item', subjectId: item.id });
+  for (const variant of reviewed.draft.captions) {
     await createCaption(organizationId, userId, {
       platform: variant.platform,
       topic: entry.topic,
@@ -475,6 +483,9 @@ const regenerateCaptions = async (organizationId, userId, itemId) => {
       hookId: item.hookId,
       contentBatchItemId: item.id,
       source: 'ai_generated',
+      qualityStatus: reviewed.quality.status,
+      qualityEvaluationId: reviewed.quality.evaluationId,
+      generationProvenance: reviewed.provenance,
     });
   }
   return item;
@@ -660,6 +671,12 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
   if (!item) throw new AppError('Content item not found.', 404, 'NOT_FOUND');
   if (item.status !== 'ready') throw new AppError('This item is not ready to schedule.', 400, 'VALIDATION_ERROR');
 
+  // Copy that promises something the business never said cannot be scheduled until it is edited (editing re-checks it).
+  const blocked = item.captions.filter((c) => c.qualityStatus === 'failed' && accountsByPlatform[c.platform]);
+  if (blocked.length) {
+    throw new AppError(`The ${blocked.map((c) => c.platform).join(' and ')} caption did not pass the quality check, so it cannot be scheduled yet. Edit the text, or write your own, and try again.`, 422, 'QUALITY_BLOCKED');
+  }
+
   const createdPosts = [];
   for (const caption of item.captions) {
     const socialAccountId = accountsByPlatform[caption.platform];
@@ -679,6 +696,9 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
       sourceId,
       // the link back to the plan: without it a result could never be traced to the hook, carousel or picture that produced it
       calendarEntryId: item.calendarEntryId || undefined,
+      qualityStatus: caption.qualityStatus || undefined,
+      qualityEvaluationId: caption.qualityEvaluationId || undefined,
+      generationProvenance: caption.generationProvenance || undefined,
     });
     createdPosts.push(post);
   }

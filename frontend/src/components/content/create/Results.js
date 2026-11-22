@@ -6,13 +6,14 @@ import { useCreateSocialPostFromCaptionMutation } from '../../../store/api/socia
 import { accountsFor, captionToSave, resultLink } from '../../../utils/createContent';
 import { captionWithCta, editScene, removeScene, scriptReady } from '../../../utils/generated';
 import Part from './Part';
+import QualityBadge, { Notes, isBlocked } from '../QualityBadge';
 
 const errText = (e) => e?.data?.message || (e ? 'That did not go through. Try again.' : '');
 const btn = 'rounded-lg bg-primary-500 px-3.5 py-2 text-sm font-medium text-white hover:bg-primary-600 disabled:opacity-50';
 const linkBtn = 'text-sm font-medium text-primary-600 hover:underline';
 
 // One generated caption with its parts: the hook it was written around (fixed), the caption and the CTA (both editable), then where it goes.
-function PostOption({ caption, hookText, defaultCta, accounts, organizationId, meta }) {
+function PostOption({ caption, hookText, defaultCta, accounts, organizationId, meta, quality }) {
   const matching = accountsFor(accounts, caption.platform);
   const [text, setText] = useState(caption.text || '');
   const [cta, setCta] = useState(defaultCta || '');
@@ -25,7 +26,7 @@ function PostOption({ caption, hookText, defaultCta, accounts, organizationId, m
   const key = `${caption.platform}`;
 
   const save = async () => {
-    const res = await saveCaption({ organizationId, captions: [captionToSave({ ...caption, text: captionWithCta(text, cta) }, meta)] });
+    const res = await saveCaption({ organizationId, captions: [captionToSave({ ...caption, text: captionWithCta(text, cta) }, meta, { cta, generatedText: caption.text })] });
     const id = res.data?.captions?.[0]?.id;
     if (!id) return;
     if (!accountId) { setSaved('library'); return; }
@@ -35,7 +36,8 @@ function PostOption({ caption, hookText, defaultCta, accounts, organizationId, m
 
   return (
     <li className="rounded-2xl bg-white p-5 shadow-sm" data-platform={caption.platform}>
-      <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium capitalize text-primary-600">{caption.platform}</span>
+      <div className="flex flex-wrap items-start gap-2"><span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium capitalize text-primary-600">{caption.platform}</span>
+        {quality && <QualityBadge status={quality.status} reasons={quality.reasons} />}</div>
       <Part id={`${key}-hook`} label="Hook" hint="The opening line you picked"><p className="mt-1 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{hookText}</p></Part>
       <Part id={`${key}-caption`} label="Caption" hint="Edit freely" value={text} onChange={setText} rows={5} max={3000} />
       {caption.hashtags?.length > 0 && <p className="mt-1 text-xs text-primary-600">{caption.hashtags.join(' ')}</p>}
@@ -66,25 +68,28 @@ function PostOption({ caption, hookText, defaultCta, accounts, organizationId, m
   );
 }
 
-export function PostGenerated({ captions, hookText, defaultCta, accounts, organizationId, meta, onAgain, onEdit, onHook }) {
+export function PostGenerated({ captions, hookText, defaultCta, accounts, organizationId, meta, quality, notes, onAgain, onEdit, onHook }) {
   return (
     <section aria-label="Generated content">
       <h2 className="font-display text-lg font-semibold text-ink-900">Your post</h2>
       <p className="mt-1 text-sm text-gray-500">Edit any part. Nothing is posted until you approve it.</p>
+      <Notes notes={notes} />
+      {quality && isBlocked(quality.status) && <p role="alert" id="blocked-note" className="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-600">This copy states something the business has not confirmed. Remove it, or change the brief to include it, before you approve it.</p>}
       {captions.length === 0 ? <p className="mt-4 text-sm text-gray-500">The AI did not return any captions. Try a different hook or change the brief.</p>
-        : <ul className="mt-4 flex flex-col gap-4" id="results">{captions.map((c, i) => <PostOption key={`${i}-${c.platform}`} caption={c} hookText={hookText} defaultCta={defaultCta} accounts={accounts} organizationId={organizationId} meta={meta} />)}</ul>}
+        : <ul className="mt-4 flex flex-col gap-4" id="results">{captions.map((c, i) => <PostOption key={`${i}-${c.platform}`} caption={c} hookText={hookText} defaultCta={defaultCta} accounts={accounts} organizationId={organizationId} meta={meta} quality={quality} />)}</ul>}
       <div className="mt-5 flex flex-wrap gap-4"><button type="button" onClick={onHook} className={linkBtn}>Pick a different hook</button><button type="button" onClick={onEdit} className={linkBtn}>Change the brief</button><button type="button" onClick={onAgain} className={linkBtn}>Create something else</button></div>
     </section>
   );
 }
 
 // A generated script, shown as the parts of a video: Hook, Script (what is said), Scene plan (what is shown and for how long), CTA. All editable; the video is made from the edited version.
-export function VideoGenerated({ parts, setParts, busy, error, onMake, onAgain, onEdit }) {
+export function VideoGenerated({ parts, setParts, busy, error, notes, onMake, onAgain, onEdit }) {
   const set = (patch) => setParts({ ...parts, ...patch });
   return (
     <section aria-label="Generated content" className="rounded-2xl bg-white p-6 shadow-sm">
       <h2 className="font-display text-lg font-semibold text-ink-900">Your video script</h2>
       <p className="mt-1 text-sm text-gray-500">Edit any part, then make the video from it. {parts.estimatedLength && `About ${parts.estimatedLength}.`}</p>
+      <Notes notes={notes} />
       <Part id="hook" label="Hook" hint="The opening line" value={parts.hook} onChange={(v) => set({ hook: v })} rows={2} max={500} />
       <Part id="script" label="Script" hint="What is said, scene by scene">
         <ol className="mt-1 flex flex-col gap-2" id="script-lines">{parts.scenes.map((s, i) => (
@@ -112,7 +117,7 @@ export function VideoGenerated({ parts, setParts, busy, error, onMake, onAgain, 
 }
 
 // A finished carousel: its parts, plus a caption to go with it. The slides are designed images, so their wording is shown rather than edited.
-export function CarouselGenerated({ parts, caption, captionError, organizationId, meta, onAgain, onEdit }) {
+export function CarouselGenerated({ parts, caption, captionError, captionQuality, notes, organizationId, meta, onAgain, onEdit }) {
   const [text, setText] = useState(caption?.text || '');
   const [saveCaption, { isLoading: saving, isSuccess: saved, error: saveError }] = useBulkCreateCaptionsMutation();
   const link = resultLink('carousel');
@@ -127,8 +132,12 @@ export function CarouselGenerated({ parts, caption, captionError, organizationId
       </Part>
       <Part id="cta" label="Call to action" hint="The last slide"><p className="mt-1 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{parts.cta || 'No call to action.'}</p></Part>
       {captionError ? <p className="mt-4 text-sm text-gray-500">A caption could not be written this time. You can write one when you post it.</p> : (
-        <Part id="caption" label="Caption" hint="Edit freely" value={text} onChange={setText} rows={4} max={3000} />
+        <>
+          <Part id="caption" label="Caption" hint="Edit freely" value={text} onChange={setText} rows={4} max={3000} />
+          {captionQuality && <div className="mt-1"><QualityBadge status={captionQuality.status} reasons={captionQuality.reasons} /></div>}
+        </>
       )}
+      <Notes notes={notes} />
       {parts.warnings.length > 0 && <ul className="mt-4 list-disc pl-5 text-xs text-amber-700" id="warnings">{parts.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
       {saveError && <p role="alert" className="mt-2 text-xs text-danger-500">{errText(saveError)}</p>}
       <div className="mt-5 flex flex-wrap items-center gap-4">

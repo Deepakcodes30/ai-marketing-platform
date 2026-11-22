@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
 import Advanced from '../../common/Advanced';
 import { contentAdvancedChanged } from '../../../utils/disclosure';
-import { CONTENT_TYPES, GOALS, PLATFORMS, TONES, HOOK_STYLES, VIDEO_TYPES, TOPIC_LIMITS, promoProblem, canSubmit } from '../../../utils/createContent';
+import { CONTENT_TYPES, GOALS, PLATFORMS, TONES, HOOK_STYLES, VIDEO_TYPES, TOPIC_LIMITS, DIRECTION_MAX, promoProblem, canSubmit, missingProductFacts } from '../../../utils/createContent';
 
 const ARCHETYPES = { editorial: 'Editorial', educational: 'Educational', product_led: 'Product-led', comparison: 'Comparison', storytelling: 'Storytelling', data: 'Data', contrarian: 'Contrarian', before_after: 'Before / After', list: 'List', founder_pov: 'Founder POV' };
 const field = 'mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-ink-900 outline-none focus:ring-2 focus:ring-primary-400';
@@ -13,6 +13,8 @@ export default function DetailsStep({ form, set, personas, pillars, products, bu
   const type = CONTENT_TYPES.find((t) => t.key === form.type);
   const limit = TOPIC_LIMITS[form.type];
   const problem = form.promo ? promoProblem(form.type, form.promo) : null;
+  const chosenProduct = products.find((p) => String(p.id) === String(form.productId)) || null;
+  const missing = missingProductFacts(chosenProduct);
   const togglePlatform = (p) => set({ platforms: form.platforms.includes(p) ? form.platforms.filter((x) => x !== p) : [...form.platforms, p] });
 
   if (form.type === 'ad') {
@@ -44,14 +46,14 @@ export default function DetailsStep({ form, set, personas, pillars, products, bu
         {problem && <p className="mt-1 text-xs text-danger-500">{problem}</p>}
         {form.type === 'post' && products.length > 0 && (
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-gray-400">Or pick a product:
-            {products.slice(0, 6).map((p) => <button key={p.id} type="button" onClick={() => set({ promo: p.name })} className="rounded-full border border-gray-200 px-2.5 py-1 text-gray-600 hover:border-primary-200">{p.name}</button>)}
+            {products.slice(0, 6).map((p) => <button key={p.id} type="button" aria-pressed={String(form.productId) === String(p.id)} onClick={() => set({ productId: String(form.productId) === String(p.id) ? '' : String(p.id), promo: form.promo || p.name })} className={`rounded-full border px-2.5 py-1 hover:border-primary-200 ${String(form.productId) === String(p.id) ? 'border-primary-300 bg-primary-50 text-primary-700' : 'border-gray-200 text-gray-600'}`}>{p.name}</button>)}
           </div>
         )}
       </div>
 
       <div className="mt-5 rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600" id="audience-note">
         <p className="font-medium text-gray-700">Audience</p>
-        <p className="mt-0.5">{personas.length > 0 ? `Written for your customers (${personas.slice(0, 3).map((p) => p.name).join(', ')}${personas.length > 3 ? ' and more' : ''}), using your Business Brain and what has worked before.` : 'Written for your customers, using your Business Brain and what has worked before. Add a persona in Settings to sharpen this.'} Nothing to set up here.</p>
+        <p className="mt-0.5">{personas.length > 0 ? `Written for ${personas.find((p) => p.isPrimary) ? `your main audience (${personas.find((p) => p.isPrimary).name})` : 'your customers'}, using your Business Brain and what has worked before. Pick a different audience, or a product, under Advanced settings.` : 'Written for your customers, using your Business Brain and what has worked before. Add an audience in Settings to sharpen this.'}</p>
       </div>
 
       <Advanced changed={contentAdvancedChanged(form).length}>
@@ -62,11 +64,14 @@ export default function DetailsStep({ form, set, personas, pillars, products, bu
             </div>
           )}
           <label className="text-xs font-medium text-gray-500">Content pillar
-            <select aria-label="Content pillar" value={form.pillarName} onChange={(e) => set({ pillarName: e.target.value })} className={field}><option value="">Let the AI choose</option>{pillars.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}</select></label>
-          {form.type !== 'video' && (
-            <label className="text-xs font-medium text-gray-500">Audience segment
-              <select aria-label="Audience segment" value={form.audience} onChange={(e) => set({ audience: e.target.value })} className={field}><option value="">All my customers</option>{personas.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}</select></label>
-          )}
+            <select aria-label="Content pillar" value={form.pillarId} onChange={(e) => set({ pillarId: e.target.value })} className={field}><option value="">Let the AI choose</option>{pillars.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <label className="text-xs font-medium text-gray-500">Audience segment
+            <select aria-label="Audience segment" value={form.personaId} onChange={(e) => set({ personaId: e.target.value })} className={field}><option value="">{personas.some((p) => p.isPrimary) ? 'My main audience' : 'My customers in general'}</option>{personas.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <div>
+            <label className="text-xs font-medium text-gray-500">Product
+              <select aria-label="Product" value={form.productId} onChange={(e) => set({ productId: e.target.value })} className={field}><option value="">No specific product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+            {missing.length > 0 && <p id="product-missing" className="mt-1 text-xs text-gray-500">{chosenProduct.name} has no {missing.join(', ')} saved, so the copy will stay general about it. <Link href="/settings?view=products" className="font-medium text-primary-600 hover:underline">Add them</Link> for stronger copy.</p>}
+          </div>
           {form.type !== 'video' && (
             <label className="text-xs font-medium text-gray-500">Tone
               <select aria-label="Tone" value={form.tone} onChange={(e) => set({ tone: e.target.value })} className={field}><option value="">Use my brand voice</option>{TONES.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
@@ -81,8 +86,6 @@ export default function DetailsStep({ form, set, personas, pillars, products, bu
           )}
           {form.type === 'carousel' && (
             <>
-              <label className="text-xs font-medium text-gray-500">Product
-                <select aria-label="Product" value={form.productName} onChange={(e) => set({ productName: e.target.value })} className={field}><option value="">None</option>{products.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}</select></label>
               <label className="text-xs font-medium text-gray-500">Visual style
                 <select aria-label="Visual style" value={form.archetype} onChange={(e) => set({ archetype: e.target.value })} className={field}><option value="">Auto (best fit)</option>{Object.entries(ARCHETYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             </>
@@ -94,6 +97,8 @@ export default function DetailsStep({ form, set, personas, pillars, products, bu
               <label className="flex items-center gap-2 self-end text-sm text-gray-700"><input type="checkbox" checked={form.voiceover} onChange={(e) => set({ voiceover: e.target.checked })} />Add a voiceover</label>
             </>
           )}
+          <label className="text-xs font-medium text-gray-500 sm:col-span-2">Anything else the AI should know (optional)
+            <textarea aria-label="Extra direction" rows={2} value={form.direction} maxLength={DIRECTION_MAX} onChange={(e) => set({ direction: e.target.value })} placeholder="e.g. Mention the monsoon sale, keep it under three sentences" className={field} /></label>
         </div>
       </Advanced>
 

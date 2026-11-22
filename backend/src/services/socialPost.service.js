@@ -10,6 +10,7 @@ const { decrypt } = require('../utils/tokenEncryption.util');
 const { isVideoMimeType, storedExtension } = require('../middlewares/upload.middleware');
 const storage = require('./storage');
 const env = require('../config/env');
+const { statusAfterEdit } = require('./contentPipeline.service');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -119,6 +120,10 @@ const createPost = async (organizationId, userId, data, files) => {
     status: data.scheduledAt ? 'scheduled' : 'draft',
     createdByUserId: userId,
     source: calendarEntryId ? 'from_calendar' : 'manual',
+    // set only by the server's own callers (a checked caption becoming a post), never from a request body: the validators strip these
+    qualityStatus: data.qualityStatus || null,
+    qualityEvaluationId: data.qualityEvaluationId || null,
+    generationProvenance: data.generationProvenance || null,
   });
   return post;
 };
@@ -171,7 +176,10 @@ const createFromCaption = async (organizationId, userId, captionId, socialAccoun
   }
 
   const text = caption.hashtags?.length ? `${caption.text}\n\n${caption.hashtags.join(' ')}` : caption.text;
-  return createPost(organizationId, userId, { socialAccountId, caption: text, scheduledAt });
+  return createPost(organizationId, userId, {
+    socialAccountId, caption: text, scheduledAt,
+    qualityStatus: caption.qualityStatus || undefined, qualityEvaluationId: caption.qualityEvaluationId || undefined, generationProvenance: caption.generationProvenance || undefined,
+  });
 };
 
 const listPosts = async (organizationId, userId) => {
@@ -192,6 +200,11 @@ const updatePost = async (organizationId, userId, postId, data, files) => {
   }
 
   const updates = { caption: data.caption };
+  // Edited copy is no longer the text that was quality-checked: it must be read again, and is re-checked for promises the business never made.
+  if (post.qualityStatus && typeof data.caption === 'string' && data.caption !== post.caption) {
+    updates.qualityStatus = await statusAfterEdit({ organizationId, previousStatus: post.qualityStatus, provenance: post.generationProvenance, text: data.caption });
+    updates.generationProvenance = { ...(post.generationProvenance || {}), editedAfterCheck: true };
+  }
   if ('scheduledAt' in data) {
     updates.scheduledAt = data.scheduledAt;
     updates.status = data.scheduledAt ? 'scheduled' : 'draft';
@@ -222,6 +235,9 @@ const approvePost = async (organizationId, userId, postId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const post = await SocialPost.findOne({ where: { id: postId, organizationId } });
   if (!post) throw new AppError('Post not found.', 404, 'NOT_FOUND');
+  if (post.qualityStatus === 'failed') {
+    throw new AppError('This post did not pass the quality check (it says something the business has not stated, such as a price, discount, guarantee or deadline). Edit the text, then approve it.', 422, 'QUALITY_BLOCKED');
+  }
   await post.update({ approvalStatus: 'approved' });
   if (post.calendarEntryId) {
     await CalendarEntry.update({ approvalStatus: 'approved' }, { where: { id: post.calendarEntryId, organizationId } });

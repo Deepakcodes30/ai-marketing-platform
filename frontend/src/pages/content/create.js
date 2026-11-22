@@ -21,10 +21,10 @@ import { useGetContentPillarsQuery } from '../../store/api/contentPillarApi';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
 import { typeFromQuery } from '../../utils/quickCreate';
-import { defaultPlatforms, requestFor, captionsRequest, carouselCaptionRequest, videoFields, buildBrief } from '../../utils/createContent';
+import { defaultPlatforms, requestFor, captionsRequest, carouselCaptionRequest, videoFields, subjectOf } from '../../utils/createContent';
 import { hookOptions, hookToSave, scriptParts, scriptToSave, carouselParts } from '../../utils/generated';
 
-const BLANK = { type: '', goal: '', promo: '', audience: '', tone: '', cta: '', hookStyle: '', pillarName: '', productName: '', archetype: '', scriptType: 'reels', voiceover: false, platforms: [] };
+const BLANK = { type: '', goal: '', promo: '', personaId: '', tone: '', cta: '', hookStyle: '', pillarId: '', productId: '', direction: '', archetype: '', scriptType: 'reels', voiceover: false, platforms: [] };
 const msg = (res, fallback) => res.error?.data?.message || fallback;
 
 // One front door for making content. What, why and what for; then an editable "Generated content" made from the existing generators
@@ -49,9 +49,11 @@ export default function CreateContentPage() {
   const [hooks, setHooks] = useState([]);
   const [hookText, setHookText] = useState('');
   const [captions, setCaptions] = useState([]);
+  const [quality, setQuality] = useState(null);
+  const [notes, setNotes] = useState([]);
   const [script, setScript] = useState(null);
   const [carousel, setCarousel] = useState(null);
-  const [carouselCaption, setCarouselCaption] = useState({ caption: null, failed: false });
+  const [carouselCaption, setCarouselCaption] = useState({ caption: null, failed: false, quality: null });
   const [genHooks, h] = useGenerateHooksMutation();
   const [saveHooks, sh] = useBulkCreateHooksMutation();
   const [genCaptions, c] = useGenerateCaptionsMutation();
@@ -74,7 +76,7 @@ export default function CreateContentPage() {
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const pick = (type) => { setError(''); setForm((f) => ({ ...BLANK, ...f, type, platforms: type === 'post' ? defaultPlatforms(accounts) : [] })); setStep('details'); };
   const restart = () => { setForm(BLANK); setHooks([]); setCaptions([]); setScript(null); setCarousel(null); setError(''); setStep('type'); };
-  const meta = { topic: buildBrief(form), pillarName: form.pillarName };
+  const meta = { topic: subjectOf(form), pillarName: (pillars.find((p) => String(p.id) === String(form.pillarId)) || {}).name || '' };
 
   const loadHooks = async () => {
     const req = requestFor(form);
@@ -82,7 +84,7 @@ export default function CreateContentPage() {
     if (res.error) { setError(msg(res, 'Could not write hooks. Try again in a moment.')); return false; }
     const opts = hookOptions(res.data?.hooks);
     if (opts.length === 0) { setError('The AI did not return any hooks. Try changing the brief.'); return false; }
-    setHooks(opts); setStep('hook'); return true;
+    setHooks(opts); setNotes(res.data?.notes || []); setStep('hook'); return true;
   };
 
   const submit = async () => {
@@ -93,14 +95,14 @@ export default function CreateContentPage() {
     if (req.engine === 'scripts') {
       const res = await genScript({ organizationId, ...req.args });
       if (res.error) { setError(msg(res, 'Could not write the script. Try again in a moment.')); return; }
-      setScript(scriptParts(res.data?.script)); setStep('result'); return;
+      setScript(scriptParts(res.data?.script)); setNotes(res.data?.notes || []); setStep('result'); return;
     }
     const res = await genCarousel({ organizationId, ...req.args });
     if (res.error) { setError(msg(res, 'That did not work. Try again in a moment.')); return; }
     setCarousel(carouselParts(res.data?.carousel));
     const cap = await genCaptions({ organizationId, ...carouselCaptionRequest(form, accounts) });
     const first = cap.data?.captions?.[0] || null;
-    setCarouselCaption({ caption: first, failed: !first });
+    setCarouselCaption({ caption: first, failed: !first, quality: cap.data?.quality || null });
     setStep('result');
   };
 
@@ -111,12 +113,12 @@ export default function CreateContentPage() {
     if (!hookId) { setError(msg(saved, 'Could not keep that hook. Try again.')); return; }
     const res = await genCaptions({ organizationId, ...captionsRequest(form, hookId) });
     if (res.error) { setError(msg(res, 'Could not write the caption. Try again in a moment.')); return; }
-    setHookText(text); setCaptions(res.data?.captions || []); setStep('result');
+    setHookText(text); setCaptions(res.data?.captions || []); setQuality(res.data?.quality || null); setNotes(res.data?.notes || []); setStep('result');
   };
 
   const makeVideo = async () => {
     setError('');
-    const saved = await saveScript({ organizationId, ...scriptToSave(script, { scriptType: form.scriptType || 'reels', topic: meta.topic, pillarName: form.pillarName }) });
+    const saved = await saveScript({ organizationId, ...scriptToSave(script, { scriptType: form.scriptType || 'reels', topic: meta.topic, pillarName: meta.pillarName }) });
     const id = saved.data?.script?.id;
     if (!id) { setError(msg(saved, 'Could not save the script. Try again.')); return; }
     const fd = new FormData(); Object.entries(videoFields(form, id)).forEach(([key, val]) => fd.append(key, val));
@@ -131,10 +133,10 @@ export default function CreateContentPage() {
       <div className="max-w-3xl">
         {step === 'type' && <TypeStep onPick={pick} />}
         {step === 'details' && <DetailsStep form={form} set={set} personas={personas} pillars={pillars} products={products} busy={busy} error={error} onBack={() => setStep('type')} onSubmit={submit} />}
-        {step === 'hook' && <HookStep options={hooks} busy={c.isLoading || sh.isLoading} error={error} onUse={useHook} onBack={() => { setError(''); setStep('details'); }} onRegenerate={loadHooks} />}
-        {step === 'result' && form.type === 'post' && <PostGenerated captions={captions} hookText={hookText} defaultCta={form.cta} accounts={accounts} organizationId={organizationId} meta={meta} onHook={() => setStep('hook')} onAgain={restart} onEdit={() => setStep('details')} />}
-        {step === 'result' && form.type === 'video' && script && <VideoGenerated parts={script} setParts={setScript} busy={ss.isLoading || v.isLoading} error={error} onMake={makeVideo} onAgain={restart} onEdit={() => setStep('details')} />}
-        {step === 'result' && form.type === 'carousel' && carousel && <CarouselGenerated parts={carousel} caption={carouselCaption.caption} captionError={carouselCaption.failed} organizationId={organizationId} meta={meta} onAgain={restart} onEdit={() => setStep('details')} />}
+        {step === 'hook' && <HookStep options={hooks} notes={notes} busy={c.isLoading || sh.isLoading} error={error} onUse={useHook} onBack={() => { setError(''); setStep('details'); }} onRegenerate={loadHooks} />}
+        {step === 'result' && form.type === 'post' && <PostGenerated captions={captions} hookText={hookText} defaultCta={form.cta} accounts={accounts} organizationId={organizationId} meta={meta} quality={quality} notes={notes} onHook={() => setStep('hook')} onAgain={restart} onEdit={() => setStep('details')} />}
+        {step === 'result' && form.type === 'video' && script && <VideoGenerated parts={script} setParts={setScript} notes={notes} busy={ss.isLoading || v.isLoading} error={error} onMake={makeVideo} onAgain={restart} onEdit={() => setStep('details')} />}
+        {step === 'result' && form.type === 'carousel' && carousel && <CarouselGenerated parts={carousel} caption={carouselCaption.caption} captionError={carouselCaption.failed} captionQuality={carouselCaption.quality} notes={notes} organizationId={organizationId} meta={meta} onAgain={restart} onEdit={() => setStep('details')} />}
         {step === 'made' && <MadeCard type="video" onAgain={restart} onEdit={() => setStep('result')} />}
         {(step === 'type' || step === 'details') && <p className="mt-8 text-sm text-gray-500">Need a week of posts at once? <Link href="/content/library?type=batches" className="font-medium text-primary-600 hover:underline">Plan a week of content</Link>.</p>}
       </div>

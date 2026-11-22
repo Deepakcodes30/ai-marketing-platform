@@ -17,7 +17,7 @@ const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { buildDisplayUrl } = require('./privateAsset.service');
 const { Carousel, Product, ContentOpportunity } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
-const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const { buildPack, GROUNDING_RULE } = require('./contextPack.service');
 const { compositeLogo, fetchAsBuffer } = require('./creativeGeneration.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
@@ -52,7 +52,7 @@ const describeOpportunity = (o) => [
 // anything the model wrote.
 const planStory = async ({ topic, contextText, opportunity, photoAvailable, brandColors, archetype, feedback, memoryText }) => {
   const groundingText = [contextText, topic, opportunity ? describeOpportunity(opportunity) : ''].join('\n');
-  const system = buildSystemPrompt({ archetype });
+  const system = `${buildSystemPrompt({ archetype })}\n\n${GROUNDING_RULE}`;
   const base = [
     `Topic: ${topic}`,
     photoAvailable ? 'A real product photo IS available: the photo layouts may be used.' : 'No product photo is available: do NOT use the photo layouts.',
@@ -91,7 +91,8 @@ const planStory = async ({ topic, contextText, opportunity, photoAvailable, bran
   throw new AppError('Could not build a usable carousel from the generated plan. Please try again.', 502, 'AI_PARSE_ERROR');
 };
 
-const generateCarousel = async (organizationId, userId, { topic, pillarName, productName, useProductPhoto, useProductPhotoForCover, opportunityId, archetype: requestedArchetype, useGeneratedBackdrop, memoryText: givenMemory, memory: givenMemoryObject, dna: givenDna }) => {
+const generateCarousel = async (organizationId, userId, params) => {
+  const { topic, pillarName, productName, useProductPhoto, useProductPhotoForCover, opportunityId, archetype: requestedArchetype, useGeneratedBackdrop, memoryText: givenMemory, memory: givenMemoryObject, dna: givenDna } = params;
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   let opportunity = null;
@@ -102,15 +103,18 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
 
   // `useProductPhotoForCover` is the old name for the same switch (the photo now runs through the whole carousel, not just the cover)
   const wantPhoto = (useProductPhoto !== undefined ? useProductPhoto : useProductPhotoForCover !== undefined ? useProductPhotoForCover : true) !== false;
+  // the context the writer sees is the pack for this carousel: the chosen (or topic-named) product and audience, not the whole catalogue
+  const pack = await buildPack({ organizationId, task: 'carousel', request: { ...params, topic, pillarName, productName } });
+  const contextText = pack.text;
+  const brandProfile = pack.facts.brandProfile;
+  // the product whose photo runs through the slides: the selected one (by id, else by name) when it has photos
   let product = null;
-  if (productName && wantPhoto) {
+  const packedProduct = pack.facts.product;
+  if (wantPhoto && packedProduct) product = packedProduct.images?.length ? packedProduct : null;
+  else if (productName && wantPhoto) {
     product = await Product.findOne({ where: { organizationId, name: productName } });
     if (product && !product.images?.length) product = null;
   }
-
-  const context = await buildContext(organizationId);
-  const contextText = formatContextAsText(context);
-  const brandProfile = context.brandProfile;
 
   // who decides the archetype: the person, else the Content Opportunity Engine, else the planner picks for itself
   // what this brand's own posts showed works comes last: it is only a default, and never overrides a choice that was made
@@ -131,7 +135,7 @@ const generateCarousel = async (organizationId, userId, { topic, pillarName, pro
     contentJudged = await runQualityLoop({
       draft: plan,
       maxRounds: env.quality.maxImproveRounds,
-      judge: (p) => judgeContent({ ai: aiService, subject: subjectOf(p), facts: contextText, brandVoice: context.brandVoice, recent, memory }),
+      judge: (p) => judgeContent({ ai: aiService, subject: subjectOf(p), facts: contextText, brandVoice: pack.brandVoice, recent, memory }),
       improve: (p, sheet) => planStory({ ...planArgs, archetype: p.archetype || archetype, feedback: improvementNotes(sheet) }),
     });
     plan = contentJudged.draft;

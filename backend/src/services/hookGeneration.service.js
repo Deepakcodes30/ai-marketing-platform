@@ -1,6 +1,7 @@
 const aiLog = require('../utils/aiLog.util');
 const { assertMembership } = require('./organizationAccess.service');
-const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const { buildPack, GROUNDING_RULE } = require('./contextPack.service');
+const { checkClaims } = require('./qualityJudge/claims');
 const contentDnaGuidance = require('./contentDna/guidance');
 const { getGuidanceText } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -32,21 +33,24 @@ Respond with ONLY a JSON object, no other text, no markdown fences, matching exa
 }`;
 
 // memoryText: a ready Content Memory block (undefined = load it here, '' = none)
-const generateHooks = async (organizationId, userId, topic, pillarName, memoryText, givenDna) => {
+// `request`: the typed choices (productId, personaId, pillarId, objective, tone, hookStyle, cta, direction); `outPack`, when given, receives the context pack
+// that was used, so a caller can show the person its notes (a product with missing facts, a general audience).
+const generateHooks = async (organizationId, userId, topic, pillarName, memoryText, givenDna, request = {}, outPack = {}) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
-  const [context, dnaContext] = await Promise.all([
-    buildContext(organizationId),
+  const [pack, dnaContext] = await Promise.all([
+    buildPack({ organizationId, task: 'hooks', request: { ...request, topic, pillarName } }),
     getGuidanceText(organizationId, 'meta').catch(() => null),
   ]);
-  const contextText = formatContextAsText(context);
+  outPack.pack = pack;
+  const contextText = pack.text;
   const loaded = memoryText === undefined ? await forOrg(organizationId) : null;
   const memory = loaded ? loaded.text : memoryText || '';
   const dna = givenDna === undefined ? await contentDnaGuidance.forOrg(organizationId) : givenDna;
 
   const promptParts = [
     `Topic: ${topic}`,
-    pillarName ? `\nContent pillar: ${pillarName}` : '',
+    pack.request.pillarName ? `\nContent pillar: ${pack.request.pillarName}` : '',
     dnaContext ? `\n\n${dnaContext}` : '',
     `\n\nBusiness context:\n${contextText}`,
     memory ? `\n\n${memory}` : '',
@@ -58,7 +62,7 @@ const generateHooks = async (organizationId, userId, topic, pillarName, memoryTe
     raw = await aiProvider.generateText({
       json: true,
       schema: schemas.hooks,
-      system: HOOK_SYSTEM_PROMPT,
+      system: `${HOOK_SYSTEM_PROMPT}\n\n${GROUNDING_RULE}`,
       prompt: promptParts.join(''),
       maxTokens: 2000,
     });
@@ -73,12 +77,18 @@ const generateHooks = async (organizationId, userId, topic, pillarName, memoryTe
     throw new AppError('Could not parse the generated hooks. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
+  // an opening line that promises something the business never said (a discount, a guarantee, an award) is flagged, so it is not picked by mistake
+  const flagClaims = (list) => list.map((h) => {
+    const claims = h && typeof h.text === 'string' ? checkClaims(h.text, pack.facts) : null;
+    return claims && claims.blocked.length ? { ...h, unsupportedClaims: claims.blocked.map((c) => ({ type: c.type, text: c.text })) } : h;
+  });
+
   // hooks that repeat a recent hook (or its opening habit) are marked, so a person choosing among the ten does not pick an old one
   if (loaded && loaded.memory.items.length) {
     const hooks = loaded.memory.items.map((i) => i.hook).filter(Boolean);
-    return parsed.hooks.map((h) => (h && typeof h.text === 'string' && findRepetition({ hook: h.text, captions: [] }, { hooks, captions: [] }).length ? { ...h, repeatsRecent: true } : h));
+    return flagClaims(parsed.hooks.map((h) => (h && typeof h.text === 'string' && findRepetition({ hook: h.text, captions: [] }, { hooks, captions: [] }).length ? { ...h, repeatsRecent: true } : h)));
   }
-  return parsed.hooks;
+  return flagClaims(parsed.hooks);
 };
 
 module.exports = { generateHooks };

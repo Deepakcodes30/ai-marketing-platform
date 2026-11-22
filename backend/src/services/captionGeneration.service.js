@@ -2,7 +2,7 @@ const contentDnaGuidance = require('./contentDna/guidance');
 const aiLog = require('../utils/aiLog.util');
 const { Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
-const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const { buildPack, GROUNDING_RULE } = require('./contextPack.service');
 const { getGuidanceText } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
@@ -36,16 +36,19 @@ Only include the platforms actually requested.`;
 
 // `hookText` builds the captions around that opening line without a stored hook (used while a draft is being improved). `feedback` is a list of editor's notes
 // on the previous draft, applied on top of the same prompt.
-const generateCaptions = async (organizationId, userId, { topic, pillarName, hookId, platforms, hookText: hookOverride, feedback, memoryText, dna: givenDna }) => {
+// The person's typed choices (productId, personaId, pillarId, objective, tone, hookStyle, cta, direction) arrive beside `topic`; `pack` is a ready context pack
+// (see contextPack.service) when the caller already built one for this piece, so it is not built twice.
+const generateCaptions = async (organizationId, userId, params) => {
+  const { topic, pillarName, hookId, platforms, hookText: hookOverride, feedback, memoryText, dna: givenDna } = params;
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const requestedPlatforms = platforms?.length ? platforms : PLATFORMS;
 
-  const [context, dnaContext] = await Promise.all([
-    buildContext(organizationId),
+  const [pack, dnaContext] = await Promise.all([
+    params.pack || buildPack({ organizationId, task: 'social_post', request: { ...params, topic, pillarName, platforms: requestedPlatforms } }),
     getGuidanceText(organizationId, 'meta').catch(() => null),
   ]);
-  const contextText = formatContextAsText(context);
+  const contextText = pack.text;
   const memory = await textFor(organizationId, memoryText);
   const dna = givenDna === undefined ? await contentDnaGuidance.forOrg(organizationId) : givenDna;
 
@@ -57,7 +60,7 @@ const generateCaptions = async (organizationId, userId, { topic, pillarName, hoo
 
   const promptParts = [
     `Topic: ${topic}`,
-    pillarName ? `\nContent pillar: ${pillarName}` : '',
+    pack.request.pillarName ? `\nContent pillar: ${pack.request.pillarName}` : pillarName ? `\nContent pillar: ${pillarName}` : '',
     hookText ? `\nExisting hook to build around: "${hookText}"` : '',
     `\nPlatforms requested: ${requestedPlatforms.join(', ')}`,
     `\n\nBusiness context:\n${contextText}`,
@@ -72,7 +75,7 @@ const generateCaptions = async (organizationId, userId, { topic, pillarName, hoo
     raw = await aiProvider.generateText({
       json: true,
       schema: schemas.captions,
-      system: CAPTION_SYSTEM_PROMPT,
+      system: `${CAPTION_SYSTEM_PROMPT}\n\n${GROUNDING_RULE}`,
       prompt: promptParts.join(''),
       maxTokens: 3000,
     });

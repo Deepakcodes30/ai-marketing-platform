@@ -223,7 +223,7 @@ function PostCard({ post, organizationId }) {
             Edit
           </button>
           {post.approvalStatus !== 'approved' && (
-            <button type="button" onClick={() => approve({ organizationId, postId: post.id })} disabled={approving} className="text-xs font-medium text-primary-600 hover:underline">
+            <button type="button" onClick={() => approve({ organizationId, postId: post.id })} disabled={approving || post.qualityStatus === 'failed'} title={post.qualityStatus === 'failed' ? 'Edit the caption to remove the unverified claim first' : undefined} className="text-xs font-medium text-primary-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50">
               Approve
             </button>
           )}

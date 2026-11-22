@@ -12,6 +12,8 @@ module.exports = (sequelize, DataTypes) => {
       rounds: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
       metrics: { type: DataTypes.JSON, allowNull: false },
       history: { type: DataTypes.JSON, allowNull: true },
+      rubricVersion: { type: DataTypes.STRING(40), allowNull: true, field: 'rubric_version' },
+      judgeModel: { type: DataTypes.STRING(100), allowNull: true, field: 'judge_model' },
     },
     { tableName: 'quality_evaluations', underscored: true, timestamps: true }
   );

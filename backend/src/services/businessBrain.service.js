@@ -207,7 +207,9 @@ const formatContextAsText = ({
   latestStrategy,
   latestContentStrategy,
   availability,
-}) => {
+}, opts = {}) => {
+  // opts lets a task-specific context pack (services/contextPack.service) label what it has narrowed down, so the text never claims something false
+  // such as "no products have been added" when a product simply was not selected for this piece. Without opts the text is exactly what it always was.
   const lines = [];
   // A saved website import (latestImport) is deliberately NOT printed here: it is an unchecked scrape. Whatever the owner applied to the
   // Brand Profile counts as approved and appears below; the raw import stays available on the context object for the few features that
@@ -248,10 +250,10 @@ const formatContextAsText = ({
 
   // --- Products ---
   if (products.length > 0) {
-    lines.push(`\nProducts (${products.length}):`);
+    lines.push(opts.productsHeading || `\nProducts (${products.length}):`);
     products.forEach((p) => lines.push(formatProduct(p, organization.currency)));
   } else {
-    lines.push('\nNo products have been added to the catalogue yet.');
+    lines.push(opts.emptyProductsText || '\nNo products have been added to the catalogue yet.');
   }
 
   // --- Content pillars ---
@@ -264,7 +266,7 @@ const formatContextAsText = ({
 
   // --- Personas (most recent five; every field the persona holds) ---
   if (personas.length > 0) {
-    lines.push(`\nCustomer personas (${personas.length}${personas.some((p) => p.isPrimary) ? ', primary first, then most recent' : ', most recent first'}):`);
+    lines.push(opts.personasHeading || `\nCustomer personas (${personas.length}${personas.some((p) => p.isPrimary) ? ', primary first, then most recent' : ', most recent first'}):`);
     personas.forEach((p) => lines.push(formatPersona(p)));
   }
 
@@ -332,4 +334,4 @@ const getContext = async (organizationId, userId) => {
   return formatContextAsText(context);
 };
 
-module.exports = { buildContext, formatContextAsText, getContext, contextFingerprint };
+module.exports = { buildContext, formatContextAsText, getContext, contextFingerprint, formatProduct, formatPersona };
