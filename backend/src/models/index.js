@@ -22,6 +22,7 @@ db.Competitor = require('./competitor.model')(sequelize, DataTypes);
 db.CompetitorReport = require('./competitorReport.model')(sequelize, DataTypes);
 db.Persona = require('./persona.model')(sequelize, DataTypes);
 db.ContentOpportunity = require('./contentOpportunity.model')(sequelize, DataTypes);
+db.CreativeAssetProfile = require('./creativeAssetProfile.model')(sequelize, DataTypes);
 db.CreativeBrief = require('./creativeBrief.model')(sequelize, DataTypes);
 db.QualityEvaluation = require('./qualityEvaluation.model')(sequelize, DataTypes);
 db.ExternalPost = require('./externalPost.model')(sequelize, DataTypes);
@@ -385,5 +386,20 @@ db.Video.belongsTo(db.Script, { foreignKey: 'scriptId', as: 'script' });
 
 db.Organization.hasMany(db.MarketingStrategy, { foreignKey: 'organizationId', as: 'marketingStrategies' });
 db.MarketingStrategy.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+
+// Every generated asset keeps a CreativeAssetProfile (see services/creativeAssetProfile.service). The service is required lazily because it requires this file,
+// and it never throws: refreshing a profile cannot fail the asset it describes.
+const PROFILE_TYPES = { Creative: 'creative', Carousel: 'carousel', Video: 'video' };
+const PROFILE_TRIGGERS = ['status', 'quality', 'qualityStatus', 'reviewed', 'plan', 'slides', 'scenes', 'imageUrl', 'opportunityId', 'productId', 'sourceProductId', 'creativeBriefId', 'scriptId', 'overlay'];
+for (const [modelName, assetType] of Object.entries(PROFILE_TYPES)) {
+  db[modelName].addHook('afterSave', 'creativeAssetProfile', async (instance) => {
+    const changed = typeof instance.changed === 'function' ? instance.changed() : false;
+    if (Array.isArray(changed) && !changed.some((k) => PROFILE_TRIGGERS.includes(k))) return;
+    await require('../services/creativeAssetProfile.service').refresh(assetType, instance);
+  });
+  db[modelName].addHook('afterDestroy', 'creativeAssetProfile', async (instance) => {
+    await require('../services/creativeAssetProfile.service').remove(assetType, instance);
+  });
+}
 
 module.exports = db;

@@ -83,13 +83,14 @@ export function PostGenerated({ captions, hookText, defaultCta, accounts, organi
 }
 
 // A generated script, shown as the parts of a video: Hook, Script (what is said), Scene plan (what is shown and for how long), CTA. All editable; the video is made from the edited version.
-export function VideoGenerated({ parts, setParts, busy, error, notes, onMake, onAgain, onEdit }) {
+export function VideoGenerated({ parts, setParts, busy, error, notes, review, onMake, onAgain, onEdit }) {
   const set = (patch) => setParts({ ...parts, ...patch });
   return (
     <section aria-label="Generated content" className="rounded-2xl bg-white p-6 shadow-sm">
       <h2 className="font-display text-lg font-semibold text-ink-900">Your video script</h2>
       <p className="mt-1 text-sm text-gray-500">Edit any part, then make the video from it. {parts.estimatedLength && `About ${parts.estimatedLength}.`}</p>
       <Notes notes={notes} />
+      {review && review.status !== 'passed' && <div id="script-review" className="mt-3"><QualityBadge status={review.status} reasons={review.reasons} /></div>}
       <Part id="hook" label="Hook" hint="The opening line" value={parts.hook} onChange={(v) => set({ hook: v })} rows={2} max={500} />
       <Part id="script" label="Script" hint="What is said, scene by scene">
         <ol className="mt-1 flex flex-col gap-2" id="script-lines">{parts.scenes.map((s, i) => (

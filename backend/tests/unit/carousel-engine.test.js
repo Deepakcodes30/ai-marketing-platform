@@ -164,12 +164,12 @@ describe('slide drawing', () => {
     }
   });
   test('content at its maximum length still fits every layout', async () => {
-    const long = 'Wordy '.repeat(40).trim().slice(0, 90);
+    const long = 'Wordy '.repeat(40).trim().slice(0, sp.LIMITS.compareText);
     const cases = {
       split_compare: { compare: { leftLabel: 'L'.repeat(24), leftText: long, rightLabel: 'R'.repeat(24), rightText: long } },
       before_after: { compare: { leftLabel: 'L'.repeat(24), leftText: long, rightLabel: 'R'.repeat(24), rightText: long } },
-      big_stat: { stat: { value: '1,234,567.8', label: long + ' ' + long.slice(0, 29), bars: Array.from({ length: 4 }, (_, i) => ({ label: 'B'.repeat(24), value: i + 1 })) } },
-      checklist: { items: Array.from({ length: 5 }, () => 'I'.repeat(70)) },
+      big_stat: { stat: { value: '1,234,567.8', label: (long + ' ' + long).slice(0, sp.LIMITS.statLabel), bars: Array.from({ length: sp.MAX_BARS }, (_, i) => ({ label: 'B'.repeat(24), value: i + 1 })) } },
+      checklist: { items: Array.from({ length: 5 }, () => 'I'.repeat(sp.LIMITS.item)) },
     };
     for (const [layout, extra] of Object.entries(cases)) {
       const plan = withSlide(3, { layout, headline: 'H '.repeat(40).trim().slice(0, 90), body: 'b'.repeat(120), ...extra });

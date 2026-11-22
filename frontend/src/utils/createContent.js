@@ -47,7 +47,7 @@ export const subjectOf = ({ type, promo }) => {
 export const choices = (form) => {
   const out = {
     objective: form.goal || undefined,
-    productId: idOf(form.productId), personaId: idOf(form.personaId), pillarId: idOf(form.pillarId),
+    productId: idOf(form.productId), personaId: idOf(form.personaId), pillarId: idOf(form.pillarId), opportunityId: idOf(form.opportunityId),
     tone: clean(form.tone) || undefined, cta: clean(form.cta) || undefined,
     hookStyle: form.type === 'post' ? clean(form.hookStyle) || undefined : undefined,
     direction: clean(form.direction).slice(0, DIRECTION_MAX) || undefined,

@@ -36,6 +36,7 @@ const { judgeCarouselVisual } = require('./qualityJudge/creativeJudge');
 const { runQualityLoop } = require('./qualityJudge/loop');
 const { improvementNotes, better } = require('./qualityJudge/score');
 const qualityStore = require('./qualityJudge/store');
+const { checkClaims } = require('./qualityJudge/claims');
 const aiService = require('./ai');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -221,6 +222,10 @@ const generateCarousel = async (organizationId, userId, params) => {
       }
     }
     plan.continuity = built.continuity;
+    // the same claim guard as post copy: every price, offer, statistic or award on the slides must be in the business's own facts
+    const claims = checkClaims(plan.slides.map((sl) => `${sl.headline || ''}. ${sl.body || ''}`).join('\n'), pack.facts);
+    plan.claims = { blocked: claims.blocked.map((c) => ({ type: c.type, text: c.text })), warnings: claims.warnings.map((c) => ({ type: c.type, text: c.text })) };
+    for (const c of claims.blocked.slice(0, 3)) plan.warnings.push(`Unverified claim: ${c.reason}`);
     if (built.backdropFailed) plan.warnings.push('The generated background picture was not available, so the carousel was drawn with shared graphics instead.');
     const { frames } = built;
     frames.forEach((f, i) => {

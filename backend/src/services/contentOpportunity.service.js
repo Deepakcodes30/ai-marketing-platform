@@ -17,7 +17,7 @@ const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const schemas = require('./ai/schemas');
 const AppError = require('../errors/AppError');
-const { ContentOpportunity } = require('../models');
+const { ContentOpportunity, Product, ContentPillar } = require('../models');
 const archetypes = require('./carousel/archetypes');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -148,8 +148,21 @@ const validateOpportunities = (rawList, contextText) => {
 
 // ------------------------------------------------------------------ generation
 
-const generateOpportunities = async (organizationId, userId, { count = DEFAULT_COUNT, productName, pillarName, format } = {}) => {
+const generateOpportunities = async (organizationId, userId, { count = DEFAULT_COUNT, productName: givenProductName, pillarName: givenPillarName, productId, pillarId, format } = {}) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
+
+  // a product or pillar chosen by id must be this workspace's own; its name is what the idea is stored and focused on
+  let productName = givenProductName; let pillarName = givenPillarName;
+  if (productId) {
+    const product = await Product.findOne({ where: { id: productId, organizationId }, attributes: ['name'] });
+    if (!product) throw new AppError('The selected product no longer exists. Pick another one or none.', 404, 'NOT_FOUND');
+    productName = product.name;
+  }
+  if (pillarId) {
+    const pillar = await ContentPillar.findOne({ where: { id: pillarId, organizationId }, attributes: ['name'] });
+    if (!pillar) throw new AppError('The selected content pillar no longer exists. Pick another one.', 404, 'NOT_FOUND');
+    pillarName = pillar.name;
+  }
 
   const wanted = Math.min(Math.max(parseInt(count, 10) || DEFAULT_COUNT, 1), MAX_COUNT);
   const context = await buildContext(organizationId);

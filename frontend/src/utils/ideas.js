@@ -1,0 +1,41 @@
+// Content ideas (the Content Opportunity Engine's suggestions) as plain data and functions, so every rule can be tested. An idea becomes the starting point of a
+// piece in Create content: it fills in what the person would otherwise type, and travels with the request (as `opportunityId`) so the writer builds on its angle.
+import { TOPIC_LIMITS } from './createContent';
+
+// What the idea is for, as the goal chips understand it. A starting point only: the person can change it.
+const GOAL_BY_CONTENT_TYPE = {
+  educational: 'education', how_to: 'education', myth_busting: 'education',
+  product_showcase: 'conversion', offer_promotion: 'conversion', problem_solution: 'conversion', comparison: 'conversion',
+  social_proof: 'engagement', storytelling: 'engagement', behind_the_scenes: 'community',
+};
+export const goalForIdea = (idea) => GOAL_BY_CONTENT_TYPE[idea && idea.contentType] || 'awareness';
+
+// The engine's formats are carousel, image, video, story and text. Create makes a post, a carousel or a video; an image or story idea becomes a post.
+export const typeForIdea = (idea) => (idea && idea.format === 'carousel' ? 'carousel' : idea && idea.format === 'video' ? 'video' : 'post');
+
+const byName = (list, name) => (name ? (list || []).find((x) => String(x.name || '').toLowerCase() === String(name).toLowerCase()) : null);
+const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+
+// -> the patch to apply to the Create form for this idea. Product and pillar are matched by name inside the person's own lists; no match leaves the field empty.
+export const ideaToForm = (idea, { products = [], pillars = [], defaultPlatforms = [] } = {}) => {
+  const type = typeForIdea(idea);
+  const limit = TOPIC_LIMITS[type].max;
+  const subject = clean(idea.angle);
+  const product = byName(products, idea.productName);
+  const pillar = byName(pillars, idea.pillarName);
+  return {
+    type, goal: goalForIdea(idea),
+    promo: subject.length > limit ? `${subject.slice(0, limit - 1).trimEnd()}…` : subject,
+    opportunityId: String(idea.id),
+    productId: product ? String(product.id) : '',
+    pillarId: pillar ? String(pillar.id) : '',
+    archetype: type === 'carousel' && idea.archetype ? idea.archetype : '',
+    platforms: type === 'post' ? defaultPlatforms : [],
+  };
+};
+
+// The ideas worth offering: not dismissed and not already used, newest first, a handful.
+export const offerable = (ideas = [], n = 5) => (Array.isArray(ideas) ? ideas : []).filter((i) => i && (i.status === 'suggested' || i.status === 'approved')).slice(0, n);
+
+export const EMOTION_LABEL = { surprise: 'Surprise', curiosity: 'Curiosity', trust: 'Trust', desire: 'Desire', relief: 'Relief', urgency: 'Urgency', belonging: 'Belonging', confidence: 'Confidence', joy: 'Joy' };
+export const FORMAT_LABEL = { carousel: 'Carousel', image: 'Image post', video: 'Video', story: 'Story', text: 'Text post' };

@@ -9,7 +9,7 @@ const field = 'mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3
 const chip = (on) => `rounded-full px-3 py-1.5 text-xs font-medium transition ${on ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`;
 
 // Goal, what is being promoted, the audience (taken from what the app already knows), and the optional extras behind "Advanced".
-export default function DetailsStep({ form, set, personas, pillars, products, busy, error, onBack, onSubmit }) {
+export default function DetailsStep({ form, set, idea, onClearIdea, personas, pillars, products, busy, error, onBack, onSubmit }) {
   const type = CONTENT_TYPES.find((t) => t.key === form.type);
   const limit = TOPIC_LIMITS[form.type];
   const problem = form.promo ? promoProblem(form.type, form.promo) : null;
@@ -32,6 +32,15 @@ export default function DetailsStep({ form, set, personas, pillars, products, bu
     <form aria-label={`Create a ${type.label.toLowerCase()}`} onSubmit={(e) => { e.preventDefault(); if (canSubmit(form) && !busy) onSubmit(); }}>
       <button type="button" onClick={onBack} className="text-sm text-primary-600 hover:underline">← Change what to create</button>
       <h2 className="mt-3 font-display text-lg font-semibold text-ink-900">{type.label}</h2>
+
+      {idea && form.opportunityId && (
+        <div id="idea-card" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p className="font-medium">Built on your idea: {idea.angle}</p>
+          <p className="mt-1 text-xs text-amber-800">For {idea.audience}. {idea.insight}</p>
+          {Array.isArray(idea.evidence) && idea.evidence.length > 0 && <p className="mt-1 text-xs text-amber-800">Rests on: {idea.evidence.join(' · ')}</p>}
+          <button type="button" onClick={onClearIdea} className="mt-2 text-xs font-medium text-amber-900 underline">Write without this idea</button>
+        </div>
+      )}
 
       <fieldset className="mt-5">
         <legend className="text-sm font-medium text-gray-700">What is the goal?</legend>

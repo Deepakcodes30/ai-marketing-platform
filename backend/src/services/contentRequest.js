@@ -2,7 +2,7 @@
 // being written into one short `topic` sentence, so none of them can be cut off or misread. The backend turns ids into verified records here, always inside the
 // person's own workspace, and the AI is given those records (see contextPack.service), never just a name.
 const Joi = require('joi');
-const { Product, ProductVariant, Persona, ContentPillar } = require('../models');
+const { Product, ProductVariant, Persona, ContentPillar, ContentOpportunity } = require('../models');
 const AppError = require('../errors/AppError');
 
 const OBJECTIVES = {
@@ -19,6 +19,8 @@ const requestFields = {
   productId: Joi.number().integer().positive().allow(null),
   personaId: Joi.number().integer().positive().allow(null),
   pillarId: Joi.number().integer().positive().allow(null),
+  // a content opportunity the person picked from the engine's suggestions: the angle, insight and evidence the piece is built on
+  opportunityId: Joi.number().integer().positive().allow(null),
   objective: Joi.string().valid(...Object.keys(OBJECTIVES)).allow('', null),
   tone: Joi.string().max(40).allow('', null),
   hookStyle: Joi.string().max(40).allow('', null),
@@ -34,6 +36,7 @@ const pickRequest = (o = {}) => ({
   productId: o.productId ? Number(o.productId) : null,
   personaId: o.personaId ? Number(o.personaId) : null,
   pillarId: o.pillarId ? Number(o.pillarId) : null,
+  opportunityId: o.opportunityId ? Number(o.opportunityId) : null,
   objective: OBJECTIVES[o.objective] ? o.objective : null,
   tone: clean(o.tone) || null,
   hookStyle: clean(o.hookStyle) || null,
@@ -48,7 +51,7 @@ const pickRequest = (o = {}) => ({
 // not a silent fallback to "no product".
 const resolveRequest = async (organizationId, input) => {
   const req = pickRequest(input);
-  let product = null; let persona = null; let pillar = null;
+  let product = null; let persona = null; let pillar = null; let opportunity = null;
   if (req.productId) {
     product = await Product.findOne({ where: { id: req.productId, organizationId }, include: [{ model: ProductVariant, as: 'variants' }] });
     if (!product) throw new AppError('The selected product no longer exists. Pick another one or none.', 404, 'NOT_FOUND');
@@ -61,7 +64,11 @@ const resolveRequest = async (organizationId, input) => {
     pillar = await ContentPillar.findOne({ where: { id: req.pillarId, organizationId } });
     if (!pillar) throw new AppError('The selected content pillar no longer exists. Pick another one.', 404, 'NOT_FOUND');
   }
-  return { ...req, product, persona, pillar, pillarName: pillar ? pillar.name : req.pillarName };
+  if (req.opportunityId) {
+    opportunity = await ContentOpportunity.findOne({ where: { id: req.opportunityId, organizationId } });
+    if (!opportunity) throw new AppError('The selected content idea no longer exists. Pick another one or none.', 404, 'NOT_FOUND');
+  }
+  return { ...req, product, persona, pillar, opportunity, pillarName: pillar ? pillar.name : req.pillarName };
 };
 
 module.exports = { OBJECTIVES, requestFields, pickRequest, resolveRequest };

@@ -12,13 +12,17 @@ DATA = {
   'social-accounts': {'accounts': [{'id': 11, 'platform': 'facebook', 'accountName': 'My Page', 'status': 'connected'}]},
   'hooks/generate': {'hooks': [{'type': 'pain', 'text': 'Tired of bags that fall apart?'}, {'type': 'curiosity', 'text': 'What if one bag lasted ten years?'}, {'type': 'desire', 'text': 'The last backpack you will buy.', 'unsupportedClaims': [{'type': 'award', 'text': 'award-winning'}]}], 'notes': [{'code': 'PRODUCT_FACTS_MISSING', 'message': 'Leather Backpack has no description saved, so the copy stays general about it.'}]},
   'hooks/bulk-create': {'hooks': [{'id': 3}]},
-  'scripts/generate': {'script': {'hook': 'Stop scrolling', 'scenes': [{'visual': 'Bag on desk', 'voiceover': 'Meet the bag', 'duration': '0-3s'}, {'visual': 'Close-up of stitching', 'voiceover': 'Built to last', 'duration': '3-8s'}], 'cta': 'Shop now', 'estimatedLength': '15 seconds'}},
+  'scripts/generate': {'script': {'hook': 'Stop scrolling', 'scenes': [{'visual': 'Bag on desk', 'voiceover': 'Meet the bag', 'duration': '0-3s'}, {'visual': 'Close-up of stitching', 'voiceover': 'Built to last', 'duration': '3-8s'}], 'cta': 'Shop now', 'estimatedLength': '15 seconds'}, 'review': {'status': 'needs_review', 'reasons': ['Pacing 4/10: 1 scene has more words than the time allows']}},
   'scripts': {'script': {'id': 8}},
   'captions/generate': {'captions': [{'platform': 'facebook', 'text': 'Meet the backpack that lasts.', 'hashtags': ['#gear'], 'qualityToken': 'tok-f'}, {'platform': 'instagram', 'text': 'Pack light, go far.', 'hashtags': [], 'qualityToken': 'tok-i'}], 'quality': {'status': 'needs_review', 'reasons': ['Hook strength 6/10: make the opening more specific']}, 'notes': []},
   'captions/bulk-create': {'captions': [{'id': 7}]},
   'social-posts/from-caption/7': {'post': {'id': 99, 'status': 'draft'}},
   'carousels/generate': {'carousel': {'id': 5, 'status': 'completed', 'coverHeadline': 'Why premium bags last', 'coverSubtext': 'Three reasons', 'cta': 'Shop now', 'slides': [{'heading': 'Full-grain leather', 'body': 'Ages well', 'role': 'proof'}, {'heading': 'Lifetime repair', 'body': '', 'role': 'benefit'}, {'heading': 'Shop now', 'body': '', 'isCta': True}], 'plan': {'warnings': ['slide 2: the text was too long for the frame and was shortened']}}},
   'videos/generate': {'video': {'id': 6, 'status': 'generating'}},
+  'content-opportunities': {'opportunities': [
+    {'id': 21, 'contentType': 'problem_solution', 'format': 'carousel', 'archetype': 'comparison', 'angle': 'The rainy-commute stress test', 'audience': 'Frequent flyers', 'insight': 'Waterproofing beats size', 'desiredEmotion': 'relief', 'productName': 'Leather Backpack', 'pillarName': 'Education', 'evidence': ['Waterproof laptop backpack'], 'status': 'suggested'},
+    {'id': 22, 'contentType': 'storytelling', 'format': 'video', 'angle': 'Already used idea', 'audience': 'Anyone', 'insight': 'x', 'desiredEmotion': 'joy', 'evidence': [], 'status': 'used'}]},
+  'content-opportunities/generate': {'opportunities': [], 'dropped': {}},
   'home-summary': {'summary': {'needsAttention': {}, 'goals': [], 'upcomingPosts': [], 'ads': None}},
 }
 
@@ -121,12 +125,30 @@ with sync_playwright() as p:
     ctx, calls, bodies = new(b, fail=('captions/generate',)); page = ctx.new_page(); start(page, 'carousel'); fill(page, 'Education', 'Why premium backpacks are worth it'); page.click('button:has-text("Create carousel")'); page.wait_for_selector('section[aria-label="Generated content"]', timeout=15000)
     check('Why premium bags last' in text(page, 'section[aria-label="Generated content"]') and 'caption could not be written' in text(page, 'section[aria-label="Generated content"]'), 'carousel still shown when only its caption failed'); ctx.close()
 
+    print('start from an idea')
+    ctx, calls, bodies = new(b); page = ctx.new_page(); page.goto(BASE + '/content/create'); page.wait_for_selector('h2:has-text("What do you want to create?")')
+    check(page.locator('#idea-list').count() == 0, 'ideas stay hidden until asked for'); page.click('#ideas button:has-text("Show ideas")'); page.wait_for_selector('#idea-list li')
+    check(page.locator('#idea-list li').count() == 1 and 'Already used idea' not in text(page, '#idea-list'), 'only ideas not yet used are offered'); check('Waterproof laptop backpack' in text(page, '#idea-list li'), 'the facts an idea rests on are shown')
+    page.click('#idea-list button:has-text("Use this idea")'); page.wait_for_selector('#idea-card')
+    check('Create carousel' in text(page, 'form'), 'a carousel idea opens the carousel form'); check(page.input_value('#promo') == 'The rainy-commute stress test', 'the subject is filled in from the idea')
+    check(page.locator('[role=radio][aria-checked=true]').inner_text() == 'Conversion', 'a goal is suggested')
+    page.click('button:has-text("Advanced settings")'); check(page.locator('[aria-label="Product"]').input_value() == '1' and page.locator('[aria-label="Content pillar"]').input_value() == '1' and page.locator('[aria-label="Visual style"]').input_value() == 'comparison', 'product, pillar and visual style are matched from the idea')
+    page.click('button:has-text("Create carousel")'); page.wait_for_selector('section[aria-label="Generated content"]')
+    gi = body(bodies, '/carousels/generate'); check(gi and gi['opportunityId'] == 21 and gi['productId'] == 1 and gi['archetype'] == 'comparison', f'the idea travels with the request: {gi}')
+    gci = body(bodies, '/captions/generate'); check(gci and gci['opportunityId'] == 21, f'and with the caption request: {gci}'); ctx.close()
+    ctx, calls, bodies = new(b); page = ctx.new_page(); page.goto(BASE + '/content/create'); page.click('#ideas button:has-text("Show ideas")'); page.wait_for_selector('#idea-list li'); page.click('#idea-list button:has-text("Use this idea")'); page.wait_for_selector('#idea-card')
+    page.click('#idea-card button:has-text("Write without this idea")'); check(page.locator('#idea-card').count() == 0, 'the idea can be dropped')
+    page.click('button:has-text("Create carousel")'); page.wait_for_selector('section[aria-label="Generated content"]'); gd = body(bodies, '/carousels/generate'); check(gd and 'opportunityId' not in gd, f'a dropped idea is not sent: {gd}'); ctx.close()
+    ctx, calls, bodies = new(b, fail=('content-opportunities',)); page = ctx.new_page(); page.goto(BASE + '/content/create'); page.click('#ideas button:has-text("Show ideas")'); page.wait_for_selector('#ideas [role=alert]')
+    check(page.locator('button[data-type="post"]').count() == 1, 'if ideas cannot load, the four options still work'); ctx.close()
+
     print('video')
     ctx, calls, bodies = new(b); page = ctx.new_page(); start(page, 'video'); fill(page, 'Awareness', 'Our brand story in 30 seconds')
     check('not photorealistic' in text(page, 'form'), 'honest note shown'); page.click('button:has-text("Advanced settings")'); page.select_option('[aria-label="Video type"]', 'tiktok'); page.check('text=Add a voiceover')
     page.click('button:has-text("Create video")'); page.wait_for_selector('section[aria-label="Generated content"]')
     sg = body(bodies, '/scripts/generate'); check(sg and sg['scriptType'] == 'tiktok' and sg['topic'] == 'Our brand story in 30 seconds' and sg['objective'] == 'awareness', f'script request: {sg}')
     check(not any(pth.endswith('/videos/generate') for pth, _ in bodies), 'no video is made before the script is approved')
+    check(page.locator('#script-review [data-quality="needs_review"]').count() == 1 and 'Pacing' in text(page, '#script-review'), 'the script review is shown before any video is made')
     check(page.locator('#part-hook').input_value() == 'Stop scrolling' and page.locator('#script-lines textarea').count() == 2 and page.locator('#scene-plan textarea').count() == 2 and page.locator('#part-cta').input_value() == 'Shop now', 'Hook, Script, Scene plan and CTA are all shown as editable parts')
     page.fill('#part-hook', 'Stop scrolling now'); page.fill('[aria-label="Script line 2"]', 'Built to last for years'); page.fill('[aria-label="Scene 1 visual"]', 'Bag on a desk, morning light'); page.fill('[aria-label="Scene 2 duration"]', '3-9s'); page.click('[aria-label="Remove scene 1"]')
     check(page.locator('#scene-plan li').count() == 1 and page.locator('#script-lines li').count() == 1, 'removing a scene removes it from the script and the plan')

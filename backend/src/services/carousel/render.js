@@ -25,6 +25,8 @@ const SANS = "Inter, 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif";
 const SERIF = "Georgia, 'Noto Serif', 'DejaVu Serif', 'Times New Roman', serif";
 // charW is the average glyph width as a fraction of the font size. It is deliberately generous: overestimating makes text wrap early and shrink, which is
 // safe; underestimating makes it run off the frame.
+// The smallest text any frame may carry: 32px on the 1080 frame is about 11.6px on a 390px-wide phone, the least that stays comfortably readable.
+const READABLE = 32;
 const TYPE = {
   bold_sans: { heading: { family: SANS, weight: 800, charW: 0.6, spacing: -0.5 }, body: { family: SANS, weight: 400, charW: 0.56 } },
   clean_sans: { heading: { family: SANS, weight: 600, charW: 0.58, spacing: 0 }, body: { family: SANS, weight: 400, charW: 0.56 } },
@@ -165,7 +167,7 @@ const boundaryShapes = (plan, accentFor) => plan.slides
 const pill = ({ x, y, text, right = false }) => {
   const w = Math.round(text.length * 30 * 0.7 + 52);
   const left = right ? x - w : x;
-  return `<rect x="${left}" y="${y}" width="${w}" height="54" rx="27" fill="#000000" fill-opacity="0.6"/><text x="${left + w / 2}" y="${y + 37}" font-family="${SANS}" font-size="30" font-weight="800" letter-spacing="1" fill="#FFFFFF" text-anchor="middle">${escapeXml(text.toUpperCase())}</text>`;
+  return `<rect x="${left}" y="${y}" width="${w}" height="54" rx="27" fill="#000000" fill-opacity="0.6"/><text x="${left + w / 2}" y="${y + 37}" font-family="${SANS}" font-size="32" font-weight="800" letter-spacing="1" fill="#FFFFFF" text-anchor="middle">${escapeXml(text.toUpperCase())}</text>`;
 };
 
 const buildSlideSvg = ({ plan, index, hasPhoto, masterAlpha }) => {
@@ -224,46 +226,46 @@ const buildSlideSvg = ({ plan, index, hasPhoto, masterAlpha }) => {
   const noteFit = (fit) => { if (fit.truncated) truncated = true; };
 
   if (layout === 'photo_full') {
-    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: wide, headMax: isHook ? 104 : 90, headMin: 44, bodyMax: 42, bodyMin: 28, fill: fg, anchor, x, align: 'bottom' });
+    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: wide, headMax: isHook ? 104 : 90, headMin: 44, bodyMax: 42, bodyMin: 32, fill: fg, anchor, x, align: 'bottom' });
     parts.push(`<rect x="${MARGIN}" y="${Math.max(TEXT_TOP, Math.round(layoutInfo.startY - 34))}" width="96" height="10" fill="${accent}"/>`);
   } else if (layout === 'closeup') {
-    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: wide, headMax: 80, headMin: 40, bodyMax: 40, bodyMin: 26, fill: fg, anchor, x, align: 'bottom' });
+    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: wide, headMax: 80, headMin: 40, bodyMax: 40, bodyMin: 32, fill: fg, anchor, x, align: 'bottom' });
     parts.push(`<rect x="${MARGIN}" y="${Math.max(TEXT_TOP, Math.round(layoutInfo.startY - 34))}" width="96" height="10" fill="${accent}"/>`);
     parts.push(`<circle cx="${SIZE - MARGIN - 56}" cy="${TEXT_TOP + 40}" r="56" fill="none" stroke="#FFFFFF" stroke-width="6"/><line x1="${SIZE - MARGIN - 16}" y1="${TEXT_TOP + 80}" x2="${SIZE - MARGIN + 6}" y2="${TEXT_TOP + 102}" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>`);
   } else if (layout === 'photo_split') {
-    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: { top: SPLIT_PHOTO_HEIGHT + 50, bottom: TEXT_BOTTOM, width: TEXT_WIDTH }, headMax: 70, headMin: 36, bodyMax: 36, bodyMin: 26, fill: fg, anchor, x, align: 'top' });
+    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: { top: SPLIT_PHOTO_HEIGHT + 50, bottom: TEXT_BOTTOM, width: TEXT_WIDTH }, headMax: 70, headMin: 36, bodyMax: 36, bodyMin: 32, fill: fg, anchor, x, align: 'top' });
     parts.push(`<rect x="${MARGIN}" y="${SPLIT_PHOTO_HEIGHT + 22}" width="96" height="10" fill="${accent}"/>`);
   } else if (layout === 'numbered') {
     const ordinal = plan.slides.slice(0, index + 1).filter((s) => effectiveLayout(s, hasPhoto) === 'numbered').length;
     parts.push(`<text x="${MARGIN - 6}" y="${TEXT_TOP + 210}" font-family="${SANS}" font-size="230" font-weight="900" letter-spacing="-6" fill="${accent}">${String(ordinal).padStart(2, '0')}</text>`);
-    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: { top: TEXT_TOP + 270, bottom: TEXT_BOTTOM, width: TEXT_WIDTH }, headMax: 72, headMin: 38, bodyMax: 40, bodyMin: 26, fill: fg, anchor, x, align: 'top' });
+    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: { top: TEXT_TOP + 270, bottom: TEXT_BOTTOM, width: TEXT_WIDTH }, headMax: 72, headMin: 38, bodyMax: 40, bodyMin: 32, fill: fg, anchor, x, align: 'top' });
   } else if (layout === 'quote') {
     parts.push(`<text x="${MARGIN - 10}" y="${TEXT_TOP + 230}" font-family="${SERIF}" font-size="300" font-weight="700" fill="${accent}">&#8220;</text>`);
-    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: { top: TEXT_TOP + 250, bottom: TEXT_BOTTOM, width: TEXT_WIDTH }, headMax: 70, headMin: 38, bodyMax: 36, bodyMin: 26, fill: fg, anchor, x, align: 'top', italic: type === TYPE.editorial_serif });
+    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: { top: TEXT_TOP + 250, bottom: TEXT_BOTTOM, width: TEXT_WIDTH }, headMax: 70, headMin: 38, bodyMax: 36, bodyMin: 32, fill: fg, anchor, x, align: 'top', italic: type === TYPE.editorial_serif });
   } else if (layout === 'cta_card') {
-    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: { top: TEXT_TOP + 60, bottom: TEXT_BOTTOM - 60, width: TEXT_WIDTH - 120 }, headMax: 100, headMin: 44, bodyMax: 42, bodyMin: 28, fill: fg, anchor, x, align: 'center' });
+    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: { top: TEXT_TOP + 60, bottom: TEXT_BOTTOM - 60, width: TEXT_WIDTH - 120 }, headMax: 100, headMin: 44, bodyMax: 42, bodyMin: 32, fill: fg, anchor, x, align: 'center' });
     parts.push(`<rect x="${SIZE / 2 - 60}" y="${Math.max(TEXT_TOP, Math.round(layoutInfo.startY - 54))}" width="120" height="10" fill="${accent}"/>`);
   } else if (layout === 'poster') {
     // contrarian: the type IS the picture
-    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: { top: TEXT_TOP, bottom: TEXT_BOTTOM, width: TEXT_WIDTH }, headMax: 150, headMin: 56, bodyMax: 38, bodyMin: 26, fill: fg, anchor, x, align: 'center' });
+    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: { top: TEXT_TOP, bottom: TEXT_BOTTOM, width: TEXT_WIDTH }, headMax: 150, headMin: 56, bodyMax: 38, bodyMin: 32, fill: fg, anchor, x, align: 'center' });
     parts.push(`<rect x="${MARGIN}" y="${TEXT_TOP - 20}" width="140" height="14" fill="${accent}"/>`);
   } else if (layout === 'split_compare') {
     const c = slide.compare;
-    const head = stackText({ headline: slide.headline, body: '', type, region: { top: TEXT_TOP, bottom: TEXT_TOP + 230, width: TEXT_WIDTH }, headMax: 64, headMin: 34, bodyMax: 30, bodyMin: 24, fill: fg, anchor, x, align: 'top' });
+    const head = stackText({ headline: slide.headline, body: '', type, region: { top: TEXT_TOP, bottom: TEXT_TOP + 230, width: TEXT_WIDTH }, headMax: 64, headMin: 34, bodyMax: 32, bodyMin: 32, fill: fg, anchor, x, align: 'top' });
     parts.push(head.svg);
-    const cardTop = 400; const cardH = 400; const gap = 76; const cardW = (TEXT_WIDTH - gap) / 2;
+    const cardTop = 400; const cardH = 340; const gap = 76; const cardW = (TEXT_WIDTH - gap) / 2;
     [['left', MARGIN, fg, 0.09], ['right', MARGIN + cardW + gap, ds.accentColor, 0.24]].forEach(([side, cx, tint, op]) => {
       const label = side === 'left' ? c.leftLabel : c.rightLabel;
       const text = side === 'left' ? c.leftText : c.rightText;
       parts.push(`<rect x="${cx}" y="${cardTop}" width="${cardW}" height="${cardH}" rx="28" fill="${tint}" fill-opacity="${op}"/>`);
-      if (label) parts.push(`<text x="${cx + 28}" y="${cardTop + 56}" font-family="${SANS}" font-size="30" font-weight="800" letter-spacing="1" fill="${accent}">${escapeXml(label.toUpperCase())}</text>`);
-      const fit = fitText({ text: text, width: cardW - 56, maxHeight: cardH - 110, maxSize: 44, minSize: 26, lineHeight: 1.25, charW: bodyStrong.charW });
+      if (label) parts.push(`<text x="${cx + 28}" y="${cardTop + 56}" font-family="${SANS}" font-size="32" font-weight="800" letter-spacing="1" fill="${accent}">${escapeXml(label.toUpperCase())}</text>`);
+      const fit = fitText({ text: text, width: cardW - 56, maxHeight: cardH - 110, maxSize: 44, minSize: 32, lineHeight: 1.25, charW: bodyStrong.charW });
       noteFit(fit);
       parts.push(textLines({ lines: fit.lines, x: cx + 28, y: cardTop + 86, size: fit.size, lineHeight: 1.25, font: bodyStrong, fill: fg }));
     });
-    parts.push(`<circle cx="${SIZE / 2}" cy="${cardTop + cardH / 2}"  r="34" fill="${ds.accentColor}"/><text x="${SIZE / 2}" y="${cardTop + cardH / 2 + 11}" font-family="${SANS}" font-size="28" font-weight="900" fill="${textOn(ds.accentColor)}" text-anchor="middle">VS</text>`);
+    parts.push(`<circle cx="${SIZE / 2}" cy="${cardTop + cardH / 2}"  r="34" fill="${ds.accentColor}"/><text x="${SIZE / 2}" y="${cardTop + cardH / 2 + 11}" font-family="${SANS}" font-size="32" font-weight="900" fill="${textOn(ds.accentColor)}" text-anchor="middle">VS</text>`);
     if (slide.body) {
-      const v = fitText({ text: slide.body, width: TEXT_WIDTH, maxHeight: TEXT_BOTTOM - (cardTop + cardH + 36), maxSize: 38, minSize: 24, lineHeight: 1.3, charW: bodyStrong.charW });
+      const v = fitText({ text: slide.body, width: TEXT_WIDTH, maxHeight: TEXT_BOTTOM - (cardTop + cardH + 36), maxSize: 38, minSize: 32, lineHeight: 1.3, charW: bodyStrong.charW });
       noteFit(v);
       parts.push(textLines({ lines: v.lines, x: MARGIN, y: cardTop + cardH + 36, size: v.size, lineHeight: 1.3, font: bodyStrong, fill: fg }));
     }
@@ -272,11 +274,11 @@ const buildSlideSvg = ({ plan, index, hasPhoto, masterAlpha }) => {
     const c = slide.compare;
     parts.push(`<rect x="${SIZE / 2 - 3}" y="440" width="6" height="${SIZE - 440}" fill="#FFFFFF"/><circle cx="${SIZE / 2}" cy="540" r="46" fill="#FFFFFF"/><polygon points="${SIZE / 2 - 26},540 ${SIZE / 2 - 10},527 ${SIZE / 2 - 10},553" fill="#111111"/><polygon points="${SIZE / 2 + 26},540 ${SIZE / 2 + 10},527 ${SIZE / 2 + 10},553" fill="#111111"/>`);
     parts.push(pill({ x: MARGIN, y: 130, text: c.leftLabel }) + pill({ x: SIZE - MARGIN, y: 130, text: c.rightLabel, right: true }));
-    const head = stackText({ headline: slide.headline, body: '', type, region: { top: 214, bottom: 420, width: TEXT_WIDTH }, headMax: 68, headMin: 36, bodyMax: 30, bodyMin: 24, fill: '#FFFFFF', anchor, x, align: 'top' });
+    const head = stackText({ headline: slide.headline, body: '', type, region: { top: 214, bottom: 420, width: TEXT_WIDTH }, headMax: 68, headMin: 36, bodyMax: 32, bodyMin: 32, fill: '#FFFFFF', anchor, x, align: 'top' });
     parts.push(head.svg);
     const colW = 430;
     [[c.leftText, MARGIN], [c.rightText, SIZE / 2 + 36]].forEach(([text, cx]) => {
-      const fit = fitText({ text, width: colW, maxHeight: TEXT_BOTTOM - 640, maxSize: 38, minSize: 24, lineHeight: 1.28, charW: bodyStrong.charW });
+      const fit = fitText({ text, width: colW, maxHeight: TEXT_BOTTOM - 640, maxSize: 38, minSize: 32, lineHeight: 1.28, charW: bodyStrong.charW });
       noteFit(fit);
       parts.push(textLines({ lines: fit.lines, x: cx, y: 640, size: fit.size, lineHeight: 1.28, font: bodyStrong, fill: '#FFFFFF' }));
     });
@@ -284,14 +286,14 @@ const buildSlideSvg = ({ plan, index, hasPhoto, masterAlpha }) => {
   } else if (layout === 'big_stat') {
     const st = slide.stat;
     const hasBars = st.bars && st.bars.length >= 2;
-    const kick = stackText({ headline: slide.headline, body: '', type, region: { top: TEXT_TOP, bottom: TEXT_TOP + 170, width: TEXT_WIDTH }, headMax: 56, headMin: 32, bodyMax: 30, bodyMin: 24, fill: fg, anchor, x, align: 'top' });
+    const kick = stackText({ headline: slide.headline, body: '', type, region: { top: TEXT_TOP, bottom: TEXT_TOP + 170, width: TEXT_WIDTH }, headMax: 56, headMin: 32, bodyMax: 32, bodyMin: 32, fill: fg, anchor, x, align: 'top' });
     parts.push(kick.svg);
     const valueMax = hasBars ? 190 : 250;
     const valueSize = Math.max(90, Math.min(valueMax, Math.floor(TEXT_WIDTH / (Math.max(1, st.value.length) * 0.72))));
     const valueY = TEXT_TOP + (hasBars ? 190 : 250);
     parts.push(`<text x="${MARGIN - 6}" y="${valueY + valueSize * 0.8}" font-family="${SANS}" font-size="${valueSize}" font-weight="900" letter-spacing="-4" fill="${accent}">${escapeXml(st.value)}</text>`);
     const labelTop = valueY + valueSize * 0.95 + 20;
-    const label = fitText({ text: st.label, width: TEXT_WIDTH, maxHeight: hasBars ? 100 : 150, maxSize: 42, minSize: 26, lineHeight: 1.25, charW: bodyStrong.charW });
+    const label = fitText({ text: st.label, width: TEXT_WIDTH, maxHeight: hasBars ? 100 : 150, maxSize: 42, minSize: 32, lineHeight: 1.25, charW: bodyStrong.charW });
     noteFit(label);
     parts.push(textLines({ lines: label.lines, x: MARGIN, y: labelTop, size: label.size, lineHeight: 1.25, font: bodyStrong, fill: fg }));
     if (hasBars) {
@@ -299,16 +301,17 @@ const buildSlideSvg = ({ plan, index, hasPhoto, masterAlpha }) => {
       st.bars.forEach((b, k) => {
         const y0 = 600 + k * 58;
         const w = Math.max(14, Math.round((TEXT_WIDTH - 140) * (b.value / max)));
-        parts.push(`<text x="${MARGIN}" y="${y0 + 20}" font-family="${SANS}" font-size="26" font-weight="600" fill="${fg}" fill-opacity="0.85">${escapeXml(b.label)}</text>`);
-        parts.push(`<rect x="${MARGIN}" y="${y0 + 28}" width="${w}" height="18" rx="9" fill="${k === 0 ? accent : fg}" fill-opacity="${k === 0 ? 1 : 0.45}"/><text x="${MARGIN + w + 14}" y="${y0 + 45}" font-family="${SANS}" font-size="26" font-weight="800" fill="${fg}">${escapeXml(String(b.value))}</text>`);
+        parts.push(`<text x="${MARGIN}" y="${y0 + 20}" font-family="${SANS}" font-size="32" font-weight="600" fill="${fg}" fill-opacity="0.85">${escapeXml(b.label)}</text>`);
+        parts.push(`<rect x="${MARGIN}" y="${y0 + 28}" width="${w}" height="18" rx="9" fill="${k === 0 ? accent : fg}" fill-opacity="${k === 0 ? 1 : 0.45}"/><text x="${MARGIN + w + 14}" y="${y0 + 45}" font-family="${SANS}" font-size="32" font-weight="800" fill="${fg}">${escapeXml(String(b.value))}</text>`);
       });
     }
     if (slide.body) {
       // the note sits below whatever came before it, never on top of it
-      const above = hasBars ? 836 : labelTop + label.height + 24;
-      const top = Math.max(above, hasBars ? 836 : TEXT_BOTTOM - 150) + 24;
+      const barsEnd = hasBars ? 600 + st.bars.length * 58 + 4 : 0;
+      const above = hasBars ? barsEnd : labelTop + label.height + 24;
+      const top = Math.max(above, hasBars ? barsEnd : TEXT_BOTTOM - 150) + 24;
       if (TEXT_BOTTOM - top >= 44) {
-        const note = fitText({ text: slide.body, width: TEXT_WIDTH, maxHeight: TEXT_BOTTOM - top, maxSize: 32, minSize: 22, lineHeight: 1.3, charW: type.body.charW });
+        const note = fitText({ text: slide.body, width: TEXT_WIDTH, maxHeight: TEXT_BOTTOM - top, maxSize: 32, minSize: 32, lineHeight: 1.3, charW: type.body.charW });
         noteFit(note);
         parts.push(`<rect x="${MARGIN}" y="${top - 18}" width="72" height="6" fill="${accent}"/>` + textLines({ lines: note.lines, x: MARGIN, y: top, size: note.size, lineHeight: 1.3, font: type.body, fill: fg }));
       } else {
@@ -319,10 +322,10 @@ const buildSlideSvg = ({ plan, index, hasPhoto, masterAlpha }) => {
   } else if (layout === 'checklist') {
     const items = slide.items;
     const variant = (ARCHETYPES[plan.archetype] && ARCHETYPES[plan.archetype].checklistVariant) || 'diagram';
-    const head = stackText({ headline: slide.headline, body: '', type, region: { top: TEXT_TOP, bottom: TEXT_TOP + 190, width: TEXT_WIDTH }, headMax: 64, headMin: 34, bodyMax: 30, bodyMin: 24, fill: fg, anchor, x, align: 'top' });
+    const head = stackText({ headline: slide.headline, body: '', type, region: { top: TEXT_TOP, bottom: TEXT_TOP + 190, width: TEXT_WIDTH }, headMax: 64, headMin: 34, bodyMax: 32, bodyMin: 32, fill: fg, anchor, x, align: 'top' });
     parts.push(head.svg);
     const listTop = TEXT_TOP + 240;
-    const listBottom = slide.body ? TEXT_BOTTOM - 80 : TEXT_BOTTOM;
+    const listBottom = slide.body ? TEXT_BOTTOM - 130 : TEXT_BOTTOM;
     const rowH = Math.min(150, Math.floor((listBottom - listTop) / items.length));
     if (variant === 'diagram') {
       const cx = MARGIN + 36;
@@ -337,19 +340,19 @@ const buildSlideSvg = ({ plan, index, hasPhoto, masterAlpha }) => {
         parts.push(`<text x="${MARGIN}" y="${y0 + rowH / 2 + 30}" font-family="${SANS}" font-size="90" font-weight="900" letter-spacing="-3" fill="${accent}">${k + 1}</text>`);
         if (k < items.length - 1) parts.push(`<line x1="${MARGIN}" y1="${y0 + rowH - 4}" x2="${SIZE - MARGIN}" y2="${y0 + rowH - 4}" stroke="${fg}" stroke-opacity="0.2" stroke-width="2"/>`);
       }
-      const fit = fitText({ text: item, width: SIZE - MARGIN - textX, maxHeight: rowH - 20, maxSize: 42, minSize: 22, lineHeight: 1.2, charW: bodyStrong.charW });
+      const fit = fitText({ text: item, width: SIZE - MARGIN - textX, maxHeight: rowH - 20, maxSize: 42, minSize: 32, lineHeight: 1.2, charW: bodyStrong.charW });
       noteFit(fit);
       parts.push(textLines({ lines: fit.lines, x: textX, y: y0 + (rowH - fit.height) / 2, size: fit.size, lineHeight: 1.2, font: bodyStrong, fill: fg }));
     });
     if (slide.body) {
-      const foot = fitText({ text: slide.body, width: TEXT_WIDTH, maxHeight: 70, maxSize: 30, minSize: 22, lineHeight: 1.25, charW: type.body.charW });
+      const foot = fitText({ text: slide.body, width: TEXT_WIDTH, maxHeight: 125, maxSize: 34, minSize: 32, lineHeight: 1.25, charW: type.body.charW });
       noteFit(foot);
-      parts.push(textLines({ lines: foot.lines, x: MARGIN, y: TEXT_BOTTOM - 70, size: foot.size, lineHeight: 1.25, font: type.body, fill: fg }));
+      parts.push(textLines({ lines: foot.lines, x: MARGIN, y: TEXT_BOTTOM - 125, size: foot.size, lineHeight: 1.25, font: type.body, fill: fg }));
     }
     layoutInfo = head;
   } else {
     parts.push(`<rect x="${MARGIN}" y="${TEXT_TOP}" width="96" height="10" fill="${accent}"/>`);
-    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: { top: TEXT_TOP + 40, bottom: TEXT_BOTTOM, width: TEXT_WIDTH }, headMax: isHook ? 104 : 92, headMin: 44, bodyMax: 44, bodyMin: 28, fill: fg, anchor, x, align: 'center' });
+    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: { top: TEXT_TOP + 40, bottom: TEXT_BOTTOM, width: TEXT_WIDTH }, headMax: isHook ? 104 : 92, headMin: 44, bodyMax: 44, bodyMin: 32, fill: fg, anchor, x, align: 'center' });
   }
   if (layoutInfo.svg && !['split_compare', 'before_after', 'big_stat', 'checklist'].includes(layout)) parts.push(layoutInfo.svg);
   const info = flag(layoutInfo);

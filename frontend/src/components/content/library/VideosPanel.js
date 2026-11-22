@@ -1,5 +1,6 @@
 // Moved here from its own page (/videos): the videos panel of Content > Library. The page body is unchanged apart from the page frame, so nothing it did is lost.
 import { useState } from 'react';
+import QualityBadge from '../QualityBadge';
 import { useSelector } from 'react-redux';
 import { useGetVideosQuery, useGenerateVideoMutation, useDeleteVideoMutation } from '../../../store/api/videoApi';
 import { useGetScriptsQuery } from '../../../store/api/scriptApi';
@@ -52,6 +53,13 @@ function VideoCard({ video, organizationId }) {
       {video.status === 'completed' && video.videoUrl && (
         // eslint-disable-next-line jsx-a11y/media-has-caption
         <video src={video.videoUrl} controls className="w-full rounded-lg bg-black" />
+      )}
+
+      {video.status === 'completed' && video.qualityStatus && (
+        <div className="mt-2" data-video-quality={video.qualityStatus}>
+          <QualityBadge status={video.qualityStatus} reasons={video.quality?.reasons || []} />
+          {video.quality?.notChecked?.length > 0 && <p className="mt-1 text-xs text-gray-400">Checked automatically: script, pacing, captions and the finished file. Not checked: what the pictures show.</p>}
+        </div>
       )}
 
       <p className="mt-2 text-xs text-gray-400">

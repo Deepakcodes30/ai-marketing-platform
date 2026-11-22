@@ -5,7 +5,9 @@ require('../utils/fonts.util').ensureBundledFonts(); // frame text is drawn with
 const sharp = require('sharp');
 const { Op } = require('sequelize');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
-const { Video, Script, Product, BrandProfile } = require('../models');
+const { Video, Script, Product, BrandProfile, ContentOpportunity } = require('../models');
+const { reviewVideo } = require('./qualityJudge/videoReview');
+const { buildPack } = require('./contextPack.service');
 const { assertMembership } = require('./organizationAccess.service');
 const { generateScript } = require('./scriptGeneration.service');
 const { createScript } = require('./script.service');
@@ -91,11 +93,12 @@ const renderShotImage = async (visualText, backgroundColor) => {
 // to for a slideshow-style video: opening hook, each scene, closing CTA.
 const buildShotsFromScript = (script) => {
   const shots = [];
-  if (script.hook) shots.push({ visual: 'Opening hook', voiceover: script.hook });
+  // the first frame is the hook itself and the last is the call to action, not a label naming them
+  if (script.hook) shots.push({ visual: script.hook, voiceover: script.hook });
   for (const scene of script.scenes || []) {
     shots.push({ visual: scene.visual || scene.voiceover || '', voiceover: scene.voiceover || scene.visual || '' });
   }
-  if (script.cta) shots.push({ visual: 'Call to action', voiceover: script.cta });
+  if (script.cta) shots.push({ visual: script.cta, voiceover: script.cta });
   return shots;
 };
 
@@ -132,7 +135,7 @@ const buildOneShotClip = async ({ shot, workDir, index, includeVoiceover, includ
     clipPath = withAudioPath;
   }
 
-  if (includeCaptions && shot.voiceover) {
+  if (includeCaptions && shot.voiceover && String(shot.visual).trim() !== String(shot.voiceover).trim()) {
     const captionTextPath = path.join(workDir, `shot-${index}-caption.txt`);
     fs.writeFileSync(captionTextPath, wrapText(shot.voiceover, 40).join('\n'));
     const withCaptionPath = path.join(workDir, `shot-${index}-final.mp4`);
@@ -393,6 +396,31 @@ const recoverVideos = async ({ now = new Date(), minAgeMs = env.fal.waitTimeoutM
   return stats;
 };
 
+// Reviews a rendered video. A failure to review is recorded as "no review" and never fails the video.
+const reviewFinishedVideo = async ({ organizationId, script, shots, useVoiceover, useCaptions, hasMusic, finalPath, clips }) => {
+  const out = { quality: null, status: null, opportunityId: script.opportunityId || null, productId: null };
+  try {
+    const [durationSec, hasAudio] = await Promise.all([getDuration(finalPath).catch(() => null), hasAudioStream(finalPath).catch(() => null)]);
+    let opportunity = null;
+    if (script.opportunityId) opportunity = await ContentOpportunity.findOne({ where: { id: script.opportunityId, organizationId } });
+    if (!opportunity) out.opportunityId = null;
+    let facts = null; let productName = null;
+    try {
+      const pack = await buildPack({ organizationId, task: 'video', request: { topic: script.topic, productName: opportunity && opportunity.productName, pillarName: script.pillarName } });
+      facts = pack.facts; productName = pack.facts.product ? pack.facts.product.name : null; out.productId = pack.facts.product ? pack.facts.product.id : null;
+    } catch (err) { /* no facts: the claim guard is skipped, the structural review still runs */ }
+    const review = reviewVideo(script, shots, {
+      productName, captions: useCaptions, voiceover: useVoiceover, music: hasMusic, facts,
+      measured: { durationSec: Number.isFinite(durationSec) ? Math.round(durationSec * 10) / 10 : null, hasAudio, shotSeconds: clips.map((c) => Math.round(c.duration * 10) / 10) },
+    });
+    out.quality = review; out.status = review.status;
+    if (opportunity && ['suggested', 'approved'].includes(opportunity.status)) await opportunity.update({ status: 'used' });
+  } catch (err) {
+    console.error(JSON.stringify({ event: 'video_review_failed', errorType: err && err.name }));
+  }
+  return out;
+};
+
 const generateVideo = async (organizationId, userId, data, musicFile) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
@@ -488,7 +516,9 @@ const generateVideo = async (organizationId, userId, data, musicFile) => {
       filename: `video-${video.id}-${randomFilenameToken()}.mp4`,
     });
 
-    await video.update({ status: 'completed', videoUrl, musicUrl });
+    // the video-specific review: structure from the script, plus what was measured in the finished file. It never stops the video being kept; it says what to check.
+    const review = await reviewFinishedVideo({ organizationId, script, shots, useVoiceover, useCaptions, hasMusic: !!musicFile, finalPath, clips });
+    await video.update({ status: 'completed', videoUrl, musicUrl, quality: review.quality, qualityStatus: review.status, opportunityId: review.opportunityId, productId: review.productId || video.productId });
     return video;
   } catch (err) {
     console.error('[videoGeneration] failed:', err);
@@ -533,4 +563,4 @@ const getReelSpendSummary = async (organizationId, userId) => {
   };
 };
 
-module.exports = { generateVideo, generateReel, recoverVideos, getReelSpendSummary, listVideos, deleteVideo };
+module.exports = { buildShotsFromScript, generateVideo, generateReel, recoverVideos, getReelSpendSummary, listVideos, deleteVideo };

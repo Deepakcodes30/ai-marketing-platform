@@ -35,13 +35,26 @@ const missingProductFacts = (product) => {
   return out;
 };
 
-const requestBlock = ({ objective, tone, hookStyle, cta, direction, topic }, { product, persona, audienceNote }) => {
+// The idea the person picked from the Content Opportunity Engine. Its evidence was checked against the business context when it was made, but the idea itself is
+// the engine's suggestion, so it steers the angle and never counts as a verified fact a claim can rest on.
+const opportunityLines = (o) => [
+  `- Content idea the person chose (build the piece on this angle):`,
+  `    Angle: ${clip(o.angle, 400)}`,
+  `    Who it is for: ${clip(o.audience, 200)}`,
+  `    Their problem: ${clip(o.painPoint, 300)}`,
+  `    The insight: ${clip(o.insight, 300)}`,
+  `    Feeling to create: ${o.desiredEmotion}; business goal: ${clip(o.businessObjective, 200)}`,
+  ...(Array.isArray(o.evidence) && o.evidence.length ? [`    Business facts it rests on: ${o.evidence.map((e) => clip(e, 160)).join(' | ')}`] : []),
+];
+
+const requestBlock = ({ objective, tone, hookStyle, cta, direction, topic }, { product, persona, audienceNote, opportunity }) => {
   const lines = ['This request (the person\'s own choices for this one piece; follow them first, then the business facts below):'];
   if (topic) lines.push(`- Subject: ${clip(topic, 300)}`);
   if (objective) lines.push(`- Goal: ${OBJECTIVES[objective]}`);
   if (product) lines.push(`- Product to feature: ${product.name} (full verified facts below)`);
   else lines.push('- No product is selected for this piece: do not force a product into it unless the subject is about one.');
   if (persona) lines.push(`- Audience: ${persona.name}`);
+  if (opportunity) lines.push(...opportunityLines(opportunity));
   if (audienceNote) lines.push(`- ${audienceNote}`);
   if (tone) lines.push(`- Tone: ${tone}`);
   if (hookStyle) lines.push(`- Hook style: ${hookStyle}`);
@@ -62,7 +75,8 @@ const buildPack = async ({ organizationId, task = 'social_post', request = {}, c
   let product = resolved.product;
   let productSource = product ? 'selected' : null;
   if (!product) {
-    const named = request.productName ? (ctx.products || []).find((p) => p.name === request.productName) : null;
+    const wantedName = request.productName || (resolved.opportunity && resolved.opportunity.productName) || null;
+    const named = wantedName ? (ctx.products || []).find((p) => p.name === wantedName) : null;
     const hit = named || matchProductInTopic(ctx.products, resolved.topic);
     if (hit) { product = hit; productSource = named ? 'named' : 'matched_from_topic'; }
   }
@@ -101,7 +115,9 @@ const buildPack = async ({ organizationId, task = 'social_post', request = {}, c
     productsHeading: '\nProduct for this piece (the only product facts you may state):',
     personasHeading: persona && personaSource === 'selected' ? '\nAudience for this piece (chosen by the person):' : persona && personaSource === 'primary' ? '\nAudience for this piece (the main customer):' : '\nAudience details on file:',
   });
-  const text = `${requestBlock({ ...resolved }, { product, persona, audienceNote })}\n\n${body}`;
+  // the carousel planner shows the idea to the model itself, so it is not repeated in that pack
+  const opportunity = resolved.opportunity || null;
+  const text = `${requestBlock({ ...resolved }, { product, persona, audienceNote, opportunity: task === 'carousel' ? null : opportunity })}\n\n${body}`;
 
   return {
     text,
@@ -110,8 +126,10 @@ const buildPack = async ({ organizationId, task = 'social_post', request = {}, c
       personaId: persona ? persona.id : null, personaSource,
       pillarId: resolved.pillar ? resolved.pillar.id : null,
       objective: resolved.objective, platforms: request.platforms || null,
+      opportunityId: opportunity ? opportunity.id : null,
     },
     audienceSpecificity,
+    opportunity: opportunity ? { id: opportunity.id, angle: opportunity.angle, audience: opportunity.audience, evidence: opportunity.evidence || [], status: opportunity.status } : null,
     notes,
     sources: {
       goalIds: scoped.activeGoals.map((g) => g.id),

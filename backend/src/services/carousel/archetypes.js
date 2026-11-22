@@ -54,7 +54,8 @@ const ARCHETYPES = {
     guide: 'A narrative that builds frame by frame; big atmospheric visuals; fewer words per frame; the picture flows from one frame into the next.',
     layouts: ['photo_full', 'statement', 'quote', 'photo_split', 'cta_card'],
     signature: null,
-    design: { typography: 'editorial_serif' },
+    // without its generated backdrop a story must still not look like an editorial carousel: a soft glow and a warm grade give it its own atmosphere
+    design: { typography: 'editorial_serif', backgroundStyle: 'soft_glow', imageTreatment: 'warm_grade' },
     backdrop: true,
   },
   data: {

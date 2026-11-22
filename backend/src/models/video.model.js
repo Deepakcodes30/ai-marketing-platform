@@ -28,6 +28,10 @@ module.exports = (sequelize, DataTypes) => {
       providerRequestId: { type: DataTypes.STRING(120), allowNull: true, field: 'provider_request_id' },
       creditHoldId: { type: DataTypes.BIGINT, allowNull: true, field: 'credit_hold_id' },
       recoveryClaimedAt: { type: DataTypes.DATE, allowNull: true, field: 'recovery_claimed_at' },
+      // the video-specific review (see services/qualityJudge/videoReview) and the content opportunity it was built from
+      qualityStatus: { type: DataTypes.ENUM('passed', 'needs_review', 'failed'), allowNull: true, field: 'quality_status' },
+      quality: { type: DataTypes.JSON, allowNull: true },
+      opportunityId: { type: DataTypes.INTEGER, allowNull: true, field: 'opportunity_id' },
       metaVideos: { type: DataTypes.JSON, allowNull: true, field: 'meta_videos' },
     },
     {

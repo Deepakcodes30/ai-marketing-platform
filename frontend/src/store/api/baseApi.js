@@ -91,6 +91,7 @@ export const baseApi = createApi({
   baseQuery: baseQueryWithReauth,
   tagTypes: [
     'Learning',
+    'ContentOpportunity',
     'Credits',
     'Billing',
     'GoogleIntelligence',

@@ -38,8 +38,9 @@ export const editScene = (scenes, index, patch) => scenes.map((s, i) => (i === i
 export const removeScene = (scenes, index) => scenes.filter((_, i) => i !== index);
 
 // The payload that saves an edited script (its fields have the server's own limits), so a video can be made from exactly what the person approved.
-export const scriptToSave = (parts, { scriptType, topic, pillarName }) => ({
+export const scriptToSave = (parts, { scriptType, topic, pillarName, opportunityId }) => ({
   scriptType,
+  ...(Number.isInteger(opportunityId) && opportunityId > 0 ? { opportunityId } : {}),
   topic: cut(topic, 200) || undefined,
   hook: cut(parts.hook, 500),
   scenes: parts.scenes.slice(0, 20).map((s) => ({ visual: cut(s.visual, 500), voiceover: cut(s.voiceover, 500), duration: cut(s.duration, 50) })),

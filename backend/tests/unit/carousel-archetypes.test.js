@@ -191,7 +191,7 @@ describe('structured slide content', () => {
     const ba = only('before_after', S('problem', 'before_after', { compare: { leftText: 'Aching', rightText: 'Comfortable' } }));
     assert.deepEqual([ba.plan.slides[1].compare.leftLabel, ba.plan.slides[1].compare.rightLabel], ['Before', 'After']);
     const cmp = only('comparison', S('problem', 'split_compare', { compare: { ...CMP, leftText: 'x'.repeat(200) } }));
-    assert.equal(cmp.plan.slides[1].compare.leftText.length, 90);
+    assert.equal(cmp.plan.slides[1].compare.leftText.length, sp.LIMITS.compareText);
   });
   test('a checklist needs three to five items; extra items are cut, too few means the layout is not used', () => {
     const long = only('educational', S('recap', 'checklist', { items: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] }));

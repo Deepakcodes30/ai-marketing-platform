@@ -7,7 +7,7 @@
 //                  needs_review  scored below acceptable (or edited since it was checked): a person must read it
 //                  unjudged      the judge could not run (off, error, unreadable answer): nothing is claimed about its quality
 //                  failed        rejected by the judge, or it promises something the business never said (price, discount, guarantee, deadline, award, ...)
-const { Hook, Product, ProductVariant, BrandProfile, Organization } = require('../models');
+const { Hook, Product, ProductVariant, BrandProfile, Organization, ContentOpportunity } = require('../models');
 const env = require('../config/env');
 const { buildPack } = require('./contextPack.service');
 const { generateCaptions } = require('./captionGeneration.service');
@@ -49,6 +49,8 @@ const provenanceFor = ({ pack, source, quality, platforms }) => ({
   selection: { ...pack.selection, platforms: platforms || pack.selection.platforms || null },
   audienceSpecificity: pack.audienceSpecificity,
   sources: pack.sources,
+  // the content idea the piece was built on, with the business facts that idea rests on
+  opportunity: pack.opportunity ? { id: pack.opportunity.id, angle: String(pack.opportunity.angle || '').slice(0, 300), evidence: (pack.opportunity.evidence || []).slice(0, 4) } : null,
   notes: (pack.notes || []).map((n) => n.code),
   ownWords: String(pack.facts.ownWords || '').slice(0, 600), // the person's own brief: what a later edit may still claim
 
@@ -102,6 +104,8 @@ const createPostCopy = async ({ organizationId, userId, params }) => {
     lockHook: true, // the person's own hook, or none at all (a carousel's caption): the judge improves the captions, never invents an opening line
     source: 'manual', subjectType: 'manual_post',
   });
+  // the idea is spent once copy has been written from it
+  if (pack.opportunity && ['suggested', 'approved'].includes(pack.opportunity.status)) await ContentOpportunity.update({ status: 'used' }, { where: { id: pack.opportunity.id, organizationId } }).catch(() => null);
   const captions = reviewed.draft.captions.map((c) => ({
     ...c,
     hookId: params.hookId || null,

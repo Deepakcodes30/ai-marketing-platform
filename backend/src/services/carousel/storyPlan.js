@@ -20,8 +20,8 @@ const GRAPHIC_LANGUAGES = ['none', 'geometric_shapes', 'thin_lines', 'dots', 'ri
 
 const MIN_SLIDES = 5;
 const MAX_SLIDES = 9;
-const LIMITS = { concept: 400, visualTheme: 200, headline: 90, body: 220, visual: 240, label: 24, compareText: 90, statValue: 12, statLabel: 120, barLabel: 24, item: 70 };
-const MAX_BARS = 4;
+const LIMITS = { concept: 400, visualTheme: 200, headline: 90, body: 220, visual: 240, label: 24, compareText: 70, statValue: 12, statLabel: 90, barLabel: 24, item: 40 }; // a checklist item is one short line at phone-readable size
+const MAX_BARS = 3; // three bars at phone-readable size leave room for the note under them
 const MIN_ITEMS = 3;
 const MAX_ITEMS = 5;
 const MAX_HEADLINE_WORDS = 12;
@@ -221,7 +221,26 @@ const validateStoryPlan = (parsed, { brandColors, archetype: fixedArchetype, pho
     if (slides.filter((s) => sig.layouts.includes(s.layout) && usable(s.layout)).length < sig.min) return { error: 'archetype_signature_missing' };
   }
 
+  // one coherent story: no slide may say what an earlier one already said
+  warnings.push(...repeatedSlides(slides));
+
   return { plan: { archetype: archetypeKey, concept, format, visualTheme, designSystem, slides, warnings }, warnings };
+};
+
+// Slides whose words (headline plus body) are nearly the same as an earlier slide's. Only a warning: the person sees it, the carousel is not refused.
+const wordSet = (t) => new Set(String(t || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2));
+const overlap = (a, b) => { if (!a.size || !b.size) return 0; let n = 0; for (const w of a) if (b.has(w)) n += 1; return n / Math.min(a.size, b.size); };
+// the same headline, or the same headline and body words almost entirely (shared filler words alone do not count)
+const REPEAT_HEADLINE = 0.8; const REPEAT_ALL = 0.9;
+const repeatedSlides = (slides) => {
+  const out = []; const heads = slides.map((s) => wordSet(s.headline)); const sets = slides.map((s) => wordSet(`${s.headline} ${s.body}`));
+  for (let i = 1; i < slides.length - 1; i += 1) { // the cover and the call to action may echo each other on purpose
+    for (let j = 0; j < i; j += 1) {
+      if (j === 0 && slides[0].role === 'hook') continue;
+      if ((heads[i].size >= 2 && overlap(heads[i], heads[j]) >= REPEAT_HEADLINE) || (sets[i].size >= 4 && overlap(sets[i], sets[j]) >= REPEAT_ALL)) { out.push(`slide ${i + 1} repeats slide ${j + 1}: say something new or remove it`); break; }
+    }
+  }
+  return out;
 };
 
 // What the model is told when its first answer was refused: a fixed sentence per problem, never its own text.
@@ -304,6 +323,7 @@ Respond with ONLY a JSON object, no other text, no markdown fences, in exactly t
 const seedOf = (plan) => crypto.createHash('sha256').update(`${plan.concept}|${plan.slides.length}`).digest().readUInt32BE(0);
 
 module.exports = {
+  repeatedSlides, MAX_BARS,
   FORMATS, ROLES, LAYOUTS, TRANSITIONS, BACKGROUND_STYLES, TYPOGRAPHY, IMAGE_TREATMENTS, GRAPHIC_LANGUAGES,
   MIN_SLIDES, MAX_SLIDES, LIMITS, DEFAULT_LAYOUT_BY_ROLE, REJECTION_TEXT, buildSystemPrompt, numbersIn, PHOTO_LAYOUTS, LAYOUT_NEEDS,
   normalizeHex, luminance, contrastRatio, textOn, accentOn, resolveDesignSystem, validateStoryPlan, seedOf,

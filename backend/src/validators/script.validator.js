@@ -27,6 +27,7 @@ const createScriptSchema = Joi.object({
   cta: Joi.string().max(200).allow('', null),
   estimatedLength: Joi.string().max(50).allow('', null),
   pillarName: Joi.string().max(100).allow('', null),
+  opportunityId: Joi.number().integer().positive().allow(null),
 });
 
 const updateScriptSchema = Joi.object({

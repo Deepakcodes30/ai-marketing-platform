@@ -4,7 +4,7 @@ const LOOK = {
   passed: { label: 'Quality checked', cls: 'bg-emerald-50 text-emerald-700' },
   needs_review: { label: 'Needs your review', cls: 'bg-amber-50 text-amber-700' },
   unjudged: { label: 'Not quality-checked', cls: 'bg-gray-100 text-gray-600' },
-  failed: { label: 'Blocked: unverified claim', cls: 'bg-danger-50 text-danger-600' },
+  failed: { label: 'Blocked until fixed', cls: 'bg-danger-50 text-danger-600' },
 };
 export const qualityLabel = (status) => (LOOK[status] ? LOOK[status].label : null);
 export const isBlocked = (status) => status === 'failed';
