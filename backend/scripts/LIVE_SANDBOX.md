@@ -21,6 +21,30 @@ It cannot be run by the test suite and was not run by the developer who wrote it
    `SELECT id, platform_account_id FROM social_accounts WHERE platform='facebook';`), plus the workspace id and the owner's user id.
 4. Pick a **public https image** (any picture) for the ad.
 
+**If your sandbox account is not in the platform's ad-account list after connecting** (Meta does not always list sandbox accounts), register it by hand. This only *reads* the account from
+Meta using the login you already connected and saves one ad-account row; it creates nothing on Meta and is refused unless the account is on the allow-list:
+
+```bash
+export LIVE_SANDBOX_CONFIRM=I_AM_USING_A_TEST_ACCOUNT
+export LIVE_SANDBOX_META_ACCOUNT_IDS=act_<sandbox number>
+node scripts/live-sandbox-check.js --platform meta --register --org <workspace id> --user <owner id> --sandbox-account act_<sandbox number>          # dry run
+node scripts/live-sandbox-check.js --platform meta --register --org <workspace id> --user <owner id> --sandbox-account act_<sandbox number> --go     # saves it
+```
+
+If Meta answers "(#200) Ad account owner has NOT grant ads_management or ads_read permission", the login saved by the normal Connect screen was not given access to the sandbox account. Generate
+a token for it instead: open https://developers.facebook.com/tools/explorer, choose your app, "Get User Access Token", tick `ads_management`, `ads_read` and `business_management`, Generate, and
+check that `GET act_<sandbox number>?fields=name,account_status` works there. Then give the token to the script without typing it into your shell history:
+
+```bash
+read -s LIVE_SANDBOX_META_TOKEN; export LIVE_SANDBOX_META_TOKEN      # paste the token, press Enter (nothing is shown)
+node scripts/live-sandbox-check.js --platform meta --register ... --go
+```
+
+The token is saved encrypted with the ad account. Explorer tokens last only an hour or two, so run the live check soon after; if it expires, repeat this step.
+
+It prints the new ad account id, which you then pass as `--ad-account`. Note the platform's background sync will also try to read this account; Meta's sandbox has no Insights API, so
+expect harmless sync errors for it in the log. You can disconnect it in the platform when you are done.
+
 Sandbox limits to expect: Meta supports only a subset of APIs there (no Insights, not visible in Ads Manager). If a step fails with "not supported in sandbox", that is a sandbox limit, not a
 platform fault: send the output and we will tell the two apart.
 
@@ -61,3 +85,9 @@ Exit code `0` = every step passed; `1` = something failed (read the `FAIL` lines
 
 Send the printed output (it contains no secrets). The line after `FAIL` is the message Meta or Google returned. If a `Cleanup` line fails, it tells you which campaign to delete by hand in the
 test account.
+
+## "This Page is not available for this ad account" on a Meta sandbox
+
+The platform asks Meta (`GET act_N/promote_pages`) which Pages an ad account may advertise as, and refuses anything not listed. That is right for real accounts. Meta's sandbox accounts return an
+empty list, so the check always refuses them. Add `--assume-page-eligible` to the `--go` command: that single read-only request, for the allow-listed sandbox account only, is answered locally with the
+Page you pass in `--page`. Everything else (campaign, ad set, creative, ad) still goes to Meta for real. Production code is not changed.

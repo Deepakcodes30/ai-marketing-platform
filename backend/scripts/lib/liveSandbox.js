@@ -9,6 +9,7 @@
 //     asserts it is paused, and always removes it again (and the draft rows it made), even when a step fails.
 const axios = require('axios');
 
+const VERSION = 'v5 (register + supplied token + sandbox Page stand-in)';
 const CONFIRM = 'I_AM_USING_A_TEST_ACCOUNT';
 const digits = (v) => String(v == null ? '' : v).replace(/\D/g, '');
 const list = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -56,6 +57,20 @@ const installGuard = () => {
   });
 };
 
+// Meta's sandbox accounts answer GET act_N/promote_pages with an empty list, so the platform's own "this Page may advertise from this ad account" check (which is right for real accounts)
+// always refuses them. With --assume-page-eligible, and ONLY for the allow-listed sandbox account, that one read-only request is answered locally with the Page being tested.
+// Production code is untouched; everything else (creating the campaign, ad set, creative and ad) still goes to Meta for real. Returns a function that removes the stand-in.
+const installPageStandIn = ({ metaAdAccountId, pagePlatformId }) => {
+  const id = axios.interceptors.request.use((config) => {
+    const m = /\/(act_\d+)\/promote_pages\b/.exec(String(config.url || ''));
+    if (m && String(config.method || 'get').toLowerCase() === 'get' && digits(m[1]) === digits(metaAdAccountId)) {
+      config.adapter = async (cfg) => ({ data: { data: [{ id: String(pagePlatformId) }] }, status: 200, statusText: 'OK', headers: {}, config: cfg });
+    }
+    return config;
+  });
+  return () => axios.interceptors.request.eject(id);
+};
+
 const makeReport = () => {
   const steps = [];
   const add = (step, ok, detail = '') => { steps.push({ step, ok, detail: String(detail) }); return ok; };
@@ -64,7 +79,7 @@ const makeReport = () => {
 const msg = (err) => err?.response?.data?.error?.message || err?.response?.data?.error?.error_user_msg || err?.message || String(err);
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
-const runMeta = async ({ orgId, userId, adAccountId, pageId, imageUrl, budget, go = false, env = process.env, models = require('../../src/models'), services = null, now = () => Date.now() }) => {
+const runMeta = async ({ orgId, userId, adAccountId, pageId, imageUrl, budget, go = false, assumePageEligible = false, env = process.env, models = require('../../src/models'), services = null, now = () => Date.now() }) => {
   const report = makeReport();
   const { MetaAdAccount, CampaignDraft, CampaignDraftAdSet, CampaignDraftAd, Creative, CreativeAssetProfile } = models;
   const { decrypt } = require('../../src/utils/tokenEncryption.util');
@@ -102,8 +117,13 @@ const runMeta = async ({ orgId, userId, adAccountId, pageId, imageUrl, budget, g
 
   installGuard();
   const made = { draft: null, creative: null, metaCampaignId: null, name: null };
+  let removePageStandIn = null;
   try {
     installGuardNote(report);
+    if (assumePageEligible) {
+      removePageStandIn = installPageStandIn({ metaAdAccountId: account.metaAdAccountId, pagePlatformId: pageRow.platformAccountId });
+      report.add('Page check simulated (sandbox only)', true, `Meta's sandbox lists no Pages for its ad account, so the platform's "is this Page allowed for this ad account" read is answered locally with Page ${pageRow.platformAccountId}. Nothing else is simulated.`);
+    }
     made.creative = await Creative.create({ organizationId: orgId, creativeType: 'social_post', prompt: 'live sandbox check', aspectRatio: '1:1', status: 'completed', imageUrl, reviewed: true });
     await profiles.refresh('creative', await Creative.findByPk(made.creative.id));
     await selection.setApproval(orgId, userId, 'creative', made.creative.id, 'approved');
@@ -132,6 +152,7 @@ const runMeta = async ({ orgId, userId, adAccountId, pageId, imageUrl, budget, g
   } catch (err) {
     report.add(err.step || 'A step failed', false, msg(err));
   } finally {
+    if (removePageStandIn) removePageStandIn();
     // always leave nothing behind: the campaign on Meta (its ad sets and ads go with it), then our own rows
     // A lost answer can leave a campaign on Meta that we never got the id of: look for it by its (unique, time-stamped) name.
     if (!made.metaCampaignId && made.name) {
@@ -246,6 +267,53 @@ const runGoogle = async ({ orgId, userId, adAccountId, finalUrl, budget, go = fa
   return report;
 };
 
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Meta does not always list a sandbox ad account when someone connects (it is returned by /me/adaccounts only for some logins). This adds it by hand: it reads the account straight from
+// Meta using the login this workspace already connected, and, only with --go, saves ONE ad-account row. It never creates anything on Meta, and it is refused unless the account is on the
+// allow-list, so a real ad account cannot be registered (or later used) by mistake.
+const registerMetaSandbox = async ({ orgId, userId, sandboxAccountId, fromAdAccountId = null, token = null, go = false, env = process.env, models = require('../../src/models') }) => {
+  const report = makeReport();
+  const { MetaAdAccount } = models;
+  const { decrypt } = require('../../src/utils/tokenEncryption.util');
+  const config = require('../../src/config/env');
+  const base = `https://graph.facebook.com/${config.meta.marketingApiVersion}`;
+  const actId = `act_${digits(sandboxAccountId)}`;
+
+  const problems = gates({ platform: 'meta', accountKey: actId, env });
+  if (problems.length) { report.add('Safety checks', false, problems.join(' ')); return report; }
+  report.add('Safety checks', true, `Confirmed test account ${actId}; allow-listed.`);
+
+  // The login to use: a token the person generated for the sandbox (Graph API Explorer), else the one already saved with a connected ad account of this workspace.
+  let accessToken = token; let borrowed = null;
+  if (accessToken) {
+    report.add('Using the access token you supplied', true, 'it is saved encrypted with the ad account, like any connected login. Graph API Explorer tokens are short-lived (about an hour or two), so run the live check soon after.');
+  } else {
+    const where = { organizationId: orgId, status: 'connected', ...(fromAdAccountId ? { id: fromAdAccountId } : {}) };
+    const lender = await MetaAdAccount.unscoped().findOne({ where, order: [['updatedAt', 'DESC']] });
+    if (!lender) { report.add('Find a connected Meta login in this workspace', false, 'Connect Meta Ads in the platform first (Ads > Campaigns > Manage), then run this again.'); return report; }
+    report.add('Find a connected Meta login in this workspace', true, `using the login saved with ad account #${lender.id} (${lender.metaAdAccountId})`);
+    if (lender.metaAdAccountId === actId) { report.add('Already registered', true, `Ad account #${lender.id} is already this sandbox account.`); return report; }
+    accessToken = decrypt(lender.accessToken); borrowed = lender.accessToken;
+  }
+
+  let info;
+  try {
+    const res = await axios.get(`${base}/${actId}`, { params: { access_token: accessToken, fields: 'id,name,currency,timezone_name,account_status' } });
+    info = res.data;
+    if (!info?.id) throw new Error('Meta returned no account details.');
+    report.add('Meta lets this login read the sandbox account', true, `name=${info.name}, account_status=${info.account_status}, currency=${info.currency}`);
+  } catch (err) { report.add('Meta lets this login read the sandbox account', false, `${msg(err)} - the login must have a role on the sandbox account and have granted ads_management and ads_read. If this login was saved from the normal Connect screen, generate a token in Graph API Explorer and pass it with LIVE_SANDBOX_META_TOKEN (see LIVE_SANDBOX.md).`); return report; }
+
+  if (!go) { report.add('Dry run', true, `Would save the sandbox account ${actId} ("${info.name}") in workspace #${orgId}, reusing that login. Run again with --go to do it.`); return report; }
+  try {
+    const existing = await MetaAdAccount.unscoped().findOne({ where: { organizationId: orgId, metaAdAccountId: info.id } });
+    const values = { name: info.name, currency: info.currency, timezoneName: info.timezone_name, accountStatus: String(info.account_status), accessToken: borrowed || require('../../src/utils/tokenEncryption.util').encrypt(accessToken), status: 'connected' };
+    const row = existing ? await existing.update(values) : await MetaAdAccount.create({ organizationId: orgId, metaAdAccountId: info.id, connectedByUserId: userId, ...values });
+    report.add('Sandbox ad account saved in the platform', true, `ad account id #${row.id} (${info.id})  <- use this number as --ad-account`);
+  } catch (err) { report.add('Sandbox ad account saved in the platform', false, msg(err)); }
+  return report;
+};
+
 const format = (report) => report.steps.map((s) => `${s.ok ? '  PASS' : '  FAIL'}  ${s.step}${s.detail ? ` - ${s.detail}` : ''}`).join('\n');
 
-module.exports = { CONFIRM, gates, spendProblem, installGuard, runMeta, runGoogle, format };
+module.exports = { VERSION, CONFIRM, gates, spendProblem, installGuard, installPageStandIn, runMeta, runGoogle, registerMetaSandbox, format };
