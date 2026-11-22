@@ -24,6 +24,7 @@ const { buildGoogleDecisionRecord, REASONING_KEYS: DECISION_REASONING_KEYS } = r
 const { sanitizeReasoning } = require('./decisionRecord/shared');
 const { getLatestDnaContext } = require('./googleCreativeIntelligence.service');
 const adAssets = require('./adAssetSelection.service');
+const planFreshness = require('./planFreshness.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { buildDisplayUrl } = require('./privateAsset.service');
 const { googleAdsHeaders } = require('../utils/googleAdsHeaders.util');
@@ -203,11 +204,33 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   let plan = null;
   if (data.campaignPlanId) {
     plan = await GoogleCampaignPlan.findOne({ where: { id: data.campaignPlanId, organizationId } });
+    if (!plan) throw new AppError('That campaign plan was not found in this workspace.', 404, 'NOT_FOUND');
   }
-  // The plan's recommendation is the default, an explicit choice wins.
+  // A saved plan is only used if it is still true for THIS campaign (account, currency, budget, goal, Business Brain and strategy as they were when it was written).
+  // If something material changed the build stops before any work is paid for; the person chooses a new plan or to use the old one as background only.
+  let planFreshnessRecord = null;
+  let planIsHistory = false;
+  if (plan) {
+    const stamp = await brainVersions.stampFor(organizationId, 'google');
+    planFreshnessRecord = planFreshness.check({
+      plan,
+      request: { adAccountId: adAccount.id, currency: adAccount.currencyCode, budgetAmount: data.budgetAmount, goalDescription: data.goalDescription },
+      versions: { businessBrain: stamp.businessBrainVersion, strategy: stamp.strategyVersion },
+    });
+    if (planFreshnessRecord.status === 'changed') {
+      if (!data.reuseOutdatedPlan) throw new AppError(planFreshness.outOfDateMessage(planFreshnessRecord), 409, 'PLAN_OUT_OF_DATE', planFreshness.outOfDateDetails(planFreshnessRecord));
+      planFreshnessRecord.reusedAsHistory = true;
+      planIsHistory = true;
+    }
+  }
+  // The plan's recommendation is the default, an explicit choice wins. (A plan reused only as background does not decide anything.)
   // Both Search and Performance Max are built end to end now - the planner
   // can recommend either and the builder will build it.
-  const channelType = data.campaignType || plan?.recommendedChannelType || 'SEARCH';
+  const channelType = data.campaignType || (planIsHistory ? null : plan?.recommendedChannelType) || 'SEARCH';
+  const planBinding = {
+    freshness: planFreshnessRecord,
+    adherence: !plan ? null : planIsHistory ? { planId: plan.id, asHistory: true } : { planId: plan.id, channelType: { planned: plan.recommendedChannelType, final: channelType, kept: channelType === plan.recommendedChannelType, ...(channelType !== plan.recommendedChannelType ? { reason: 'You chose a different campaign type than the plan recommended.' } : {}) } },
+  };
   if (!['SEARCH', 'PERFORMANCE_MAX'].includes(channelType)) {
     throw new AppError('campaignType must be SEARCH or PERFORMANCE_MAX.', 400, 'VALIDATION_ERROR');
   }
@@ -259,7 +282,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   const decisionInputs = await brainVersions.snapshotInputs({ organizationId, platform: 'google', context: businessContext, text: formatContextAsText(businessContext) });
 
   if (channelType === 'PERFORMANCE_MAX') {
-    return generatePerformanceMaxDraft({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, decisionInputs, learning, bidding, conversionSetup: conversionSetupRecord, locationTargeting: locationRecord });
+    return generatePerformanceMaxDraft({ organizationId, userId, data, adAccount, plan, planBinding, planIsHistory, finalUrl, businessContext, dnaContext, decisionInputs, learning, bidding, conversionSetup: conversionSetupRecord, locationTargeting: locationRecord });
   }
 
   // The keyword list. There is NO fallback that invents one: this used to become a single BROAD keyword made of the first three words of the
@@ -272,7 +295,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
 
   const intentCtx = buildIntentContext(businessContext);
   const { groups: keywordGroups, report: keywordReport } = await resolveKeywordGroups({
-    plan,
+    plan: planIsHistory ? null : plan, // a plan reused only as background does not supply keywords
     userKeywords: data.seedKeywords || [],
     goalDescription: data.goalDescription,
     businessText: businessSelfText(businessContext),
@@ -291,7 +314,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     `Goal: "${data.goalDescription}"`,
     `Real ad group themes and keywords to write ads for:\n${keywordGroups.map((g) => `- ${g.adGroupName}: ${g.keywords.map((k) => k.text).join(', ')}`).join('\n')}\n\nSEARCH INTENT - each ad group has ONE intent; write its ads for ITS searchers, not generic copy:\n${keywordGroups.map(intentGuidance).join('\n')}\n\nWrite exactly one ad group in your response for EACH theme above, and use each theme's name EXACTLY as written above for that ad group's "name".`,
   ];
-  if (plan?.adCopyStrategy) promptParts.push(`\nAd copy strategy: ${plan.adCopyStrategy}`);
+  if (plan?.adCopyStrategy) promptParts.push(`\n${planIsHistory ? `${planFreshness.historyNote(planBinding.freshness)}\nOutdated ad copy strategy` : 'Ad copy strategy'}: ${plan.adCopyStrategy}`);
   if (dnaContext) promptParts.push(`\n${dnaContext}`);
 
   let raw;
@@ -386,6 +409,9 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     organizationId,
     adAccountId: adAccount.id,
     googleCampaignPlanId: plan?.id || null,
+    goalDescription: data.goalDescription,
+    planFreshness: planBinding.freshness,
+    planAdherence: planBinding.adherence,
     createdByUserId: userId,
     name: parsed.campaignName,
     advertisingChannelType: 'SEARCH',
@@ -814,7 +840,7 @@ const fetchBudgetAdvisory = async ({ adAccount, dailyBudget, currency }) => {
   }
 };
 
-const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAccount, plan, finalUrl, businessContext, dnaContext, decisionInputs, learning, bidding, conversionSetup, locationTargeting }) => {
+const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAccount, plan, planBinding, planIsHistory, finalUrl, businessContext, dnaContext, decisionInputs, learning, bidding, conversionSetup, locationTargeting }) => {
   const [organization, brandProfile] = await Promise.all([
     Organization.findByPk(organizationId),
     BrandProfile.findOne({ where: { organizationId } }),
@@ -848,7 +874,7 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
     `Goal: "${data.goalDescription}"`,
     `Landing page: ${finalUrl}`,
   ];
-  if (plan?.adCopyStrategy) promptParts.push(`\nAd copy strategy: ${plan.adCopyStrategy}`);
+  if (plan?.adCopyStrategy) promptParts.push(`\n${planIsHistory ? `${planFreshness.historyNote(planBinding.freshness)}\nOutdated ad copy strategy` : 'Ad copy strategy'}: ${plan.adCopyStrategy}`);
   if (dnaContext) promptParts.push(`\n${dnaContext}`);
 
   let raw;
@@ -877,6 +903,9 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
     organizationId,
     adAccountId: adAccount.id,
     googleCampaignPlanId: plan?.id || null,
+    goalDescription: data.goalDescription,
+    planFreshness: planBinding.freshness,
+    planAdherence: planBinding.adherence,
     createdByUserId: userId,
     name: campaignName,
     advertisingChannelType: 'PERFORMANCE_MAX',
@@ -1751,6 +1780,9 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   if (typeof draft.containsEuPoliticalAdvertising !== 'boolean') {
     throw new AppError('This draft was created before Google required an EU political advertising declaration, and has none on record. Reject it and generate a new draft, which will ask you to answer it.', 400, 'VALIDATION_ERROR');
   }
+
+  // The campaign review: anything it marks as a blocker stops a first approval, before anything is sent to Google. (A draft resuming after a failure is not re-reviewed.)
+  if (draft.status === 'draft') await require('./campaignScorecard.service').gateApproval('google', organizationId, userId, draftId);
 
   if (draft.advertisingChannelType === 'PERFORMANCE_MAX') {
     await approvePerformanceMaxDraft({ organizationId, userId, draft });

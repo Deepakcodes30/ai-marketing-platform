@@ -118,9 +118,15 @@ const googleKeywordGroups = (matchTypes) => root({ keywordGroups: list(keywordGr
 const googleCampaignPlan = ({ channelTypes, matchTypes } = {}) => root({
   recommendedChannelType: enumOf(channelTypes),
   adGroupStructure: string,
-  budgetAllocation: string,
+  budgetAllocation: list(object({ label: string, percentage: number })),
   keywordGroups: list(keywordGroup(matchTypes)),
   adCopyStrategy: string, testingStrategy: string, reasoning: string,
+});
+
+// The AI review of a whole proposed campaign (campaignScorecard.service). areas: the judgments it may give.
+const campaignReview = ({ areas } = {}) => root({
+  areas: list(object({ area: enumOf(areas), verdict: enumOf(['good', 'concern']), note: string }, ['area', 'verdict', 'note'])),
+  recommendations: stringList,
 });
 
 const reasoning = object({ creativeWhy: string, risks: stringList });
@@ -147,5 +153,5 @@ module.exports = {
   hooks, captions, hookRewrite, contentJudge, adCopy, videoScript,
   calendarPlan, calendarEntry,
   contentStrategy, contentPillars, personas, brandVoice, contentOpportunities,
-  campaignPlan, googleKeywordGroups, googleCampaignPlan, googleSearchCampaign, googlePmaxCampaign, googleCopySuggestions, googleConversionPick,
+  campaignPlan, campaignReview, googleKeywordGroups, googleCampaignPlan, googleSearchCampaign, googlePmaxCampaign, googleCopySuggestions, googleConversionPick,
 };

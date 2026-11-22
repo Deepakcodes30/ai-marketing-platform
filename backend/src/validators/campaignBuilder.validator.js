@@ -28,6 +28,8 @@ const generateDraftSchema = Joi.object({
   // record of that pairing, not just that it's connected to this app.
   pageId: Joi.number().integer().required(),
   campaignPlanId: Joi.number().integer().allow(null, ''),
+  // Set when the person has seen that the saved plan is out of date and chose to use it as background only.
+  reuseOutdatedPlan: Joi.boolean().default(false),
   goalDescription: Joi.string().min(5).max(1000).required(),
   // The person's budget decision. Both are required and neither is ever changed by the AI.
   // DAILY: budgetAmount is spent per day, shared across all ad sets. LIFETIME: budgetAmount is the total for the whole run.

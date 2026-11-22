@@ -14,6 +14,8 @@ router.use(authenticate); // every route below this line is a protected route
 router.get('/:organizationId/campaign-drafts', requireFeature('ai_campaign_builder'), controller.list);
 router.get('/:organizationId/campaign-drafts/available-creatives', requireFeature('ai_campaign_builder'), controller.listAvailableCreatives);
 router.get('/:organizationId/campaign-drafts/eligible-pages', requireFeature('ai_campaign_builder'), controller.listEligiblePages);
+router.get('/:organizationId/campaign-drafts/:draftId/review', requireFeature('ai_campaign_builder'), controller.getReview);
+router.post('/:organizationId/campaign-drafts/:draftId/ai-review', requireFeature('ai_campaign_builder'), aiRateLimiter, creditGate('campaign_review'), controller.runAiReview);
 router.get('/:organizationId/campaign-drafts/:draftId/decision-record', requireFeature('ai_campaign_builder'), controller.getDecisionRecord);
 router.get('/:organizationId/campaign-drafts/:draftId', requireFeature('ai_campaign_builder'), controller.getOne);
 router.post(

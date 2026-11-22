@@ -13,6 +13,8 @@ import { useGenerateCampaignPlanMutation } from '../../store/api/campaignPlanner
 import { useGenerateGoogleCampaignPlanMutation } from '../../store/api/googleCampaignPlannerApi';
 import { useGenerateCampaignDraftMutation, useApproveCampaignDraftMutation, useRejectCampaignDraftMutation, useGetEligiblePagesQuery } from '../../store/api/campaignBuilderApi';
 import ProvenanceNotice from '../../components/learning/ProvenanceNotice';
+import CampaignReviewPanel, { PlanOutOfDate, PlanUse, BlockedNote, useCampaignReview } from '../../components/common/CampaignReviewPanel';
+import { outOfDate, withReuse } from '../../utils/campaignReview';
 import { campaignExtrasChanged } from '../../utils/disclosure';
 import { platformLabel, MANAGE_HREF } from '../../utils/ads';
 import {
@@ -70,6 +72,7 @@ export default function CreateCampaignPage() {
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState(null);
   const [touched, setTouched] = useState(false);
+  const [stale, setStale] = useState(null); // a plan that no longer matches: what changed, and the two ways forward
   // Arriving from "Create more like this": the goal is suggested once, and the person can change it.
   const router = useRouter();
   useEffect(() => {
@@ -91,7 +94,8 @@ export default function CreateCampaignPage() {
   const form = { platform, goal, budgetType, budgetAmount, adAccountId: accountId, currency };
   const problem = goalError(form) || (!currency || currency.length !== 3 ? 'Enter the 3-letter currency of this ad account.' : null);
 
-  const restart = () => { setStep('goal'); setPlan(null); setPlanFor(null); setDraft(null); setMessage(null); setConfirming(false); setPageChoice(null); setTouched(false); };
+  const review = useCampaignReview('meta', organizationId, step === 'review' ? draft : null);
+  const restart = () => { setStale(null); setStep('goal'); setPlan(null); setPlanFor(null); setDraft(null); setMessage(null); setConfirming(false); setPageChoice(null); setTouched(false); };
 
   const recommend = async (e) => {
     e.preventDefault(); setTouched(true); setMessage(null); if (problem) return;
@@ -100,10 +104,13 @@ export default function CreateCampaignPage() {
     if (r.data && r.data.plan) { setPlan(r.data.plan); setPlanFor(platform); setStep('recommend'); } else setMessage(apiMessage(r));
   };
 
-  const approveAndBuild = async () => {
-    setMessage(null);
+  const approveAndBuild = async (reuse = false) => {
+    setMessage(null); setStale(null);
     const err = buildError({ pageId, endDate }); if (err) { setMessage(err); return; }
-    const r = await build({ organizationId, ...draftPayload({ plan, goal, budgetType, budgetAmount, adAccountId: accountId, pageId, endDate, specialAdCategory: special }) });
+    const request = { organizationId, ...draftPayload({ plan, goal, budgetType, budgetAmount, adAccountId: accountId, pageId, endDate, specialAdCategory: special }) };
+    const r = await build(reuse === true ? withReuse(request) : request);
+    const old = outOfDate(r.error);
+    if (old) { setStale(old); return; }
     if (r.data && r.data.draft) { setDraft(r.data.draft); setStep('review'); } else setMessage(apiMessage(r));
   };
   const approveDraft = async () => {
@@ -197,9 +204,10 @@ export default function CreateCampaignPage() {
               <p id="google-next" className="mt-5 rounded-xl bg-gray-50 p-4 text-sm text-gray-600">Google needs a few answers only you can give (where it runs, how conversions are tracked, the EU political ads declaration). Next you will see them with this recommendation already filled in.</p>
             )}
             <ErrorLine message={message} />
+            <PlanOutOfDate details={stale} busy={building} onReuse={() => approveAndBuild(true)} onNewPlan={restart} />
             <div className="mt-5 flex flex-wrap gap-2">
               {planFor === 'meta'
-                ? <button type="button" onClick={approveAndBuild} disabled={building || !pageId} className={PRIMARY}>{building ? 'Building your campaign…' : 'Approve & build'}</button>
+                ? <button type="button" onClick={() => approveAndBuild()} disabled={building || !pageId} className={PRIMARY}>{building ? 'Building your campaign…' : 'Approve & build'}</button>
                 : <Link href={googleBuildHref({ plan, goal, budgetAmount, adAccountId: accountId })} className={PRIMARY}>Approve & build</Link>}
               <button type="button" onClick={restart} className={SECONDARY}>Change my goal</button>
             </div>
@@ -210,7 +218,7 @@ export default function CreateCampaignPage() {
           <section id="review" aria-label="Review" className="rounded-2xl bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><h2 className="font-display text-lg font-semibold text-ink-900">{step === 'done' && sum.created ? 'Your campaign is created' : step === 'done' ? 'Approved' : 'Review your campaign'}</h2><p className="mt-1 text-sm text-gray-500">{sum.name}</p></div>
-              <span id="draft-status" className="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-600">{sum.statusText}</span>
+              <span id="draft-status" className="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-600">{step === 'review' && sum.editable && !review.canApprove ? 'Needs fixes before approval' : sum.statusText}</span>
             </div>
             <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
               <div><dt className="text-xs uppercase tracking-wide text-gray-400">Budget</dt><dd className="text-ink-900">{sum.budget}</dd></div>
@@ -219,13 +227,16 @@ export default function CreateCampaignPage() {
               <div><dt className="text-xs uppercase tracking-wide text-gray-400">Structure</dt><dd className="text-ink-900">{sum.adSets} ad {sum.adSets === 1 ? 'set' : 'sets'}, {sum.ads} {sum.ads === 1 ? 'ad' : 'ads'}</dd></div>
             </dl>
             {draft && draft.id && <ProvenanceNotice organizationId={organizationId} targetType="meta_campaign_draft" targetId={draft.id} />}
-            {step === 'review' && sum.editable && <p className="mt-4 rounded-lg border border-primary-100 bg-primary-50 px-3.5 py-2.5 text-sm text-primary-700">The build checks passed. Nothing exists on Meta yet, and everything is created paused even after you approve.</p>}
+            {draft && <PlanUse draft={draft} />}
+            {step === 'review' && sum.editable && draft && <CampaignReviewPanel platform="meta" organizationId={organizationId} draft={draft} />}
+            {step === 'review' && sum.editable && review.canApprove && <p className="mt-4 rounded-lg border border-primary-100 bg-primary-50 px-3.5 py-2.5 text-sm text-primary-700">The build checks passed. Nothing exists on Meta yet, and everything is created paused even after you approve.</p>}
             {sum.created && <p id="created-note" className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800">Created paused on Meta. Switch it on in Meta Ads Manager when you are ready to spend.</p>}
             {sum.failed && <p id="failed-note" role="alert" className="mt-4 text-sm text-danger-600">{sum.error || 'Creation failed.'} <button type="button" onClick={approveDraft} disabled={approving} className="font-medium underline">Try again</button></p>}
             <ErrorLine message={message} />
+            {step === 'review' && sum.editable && !confirming && !review.canApprove && <BlockedNote blockers={review.blockers} />}
             {step === 'review' && sum.editable && !confirming && (
               <div className="mt-5 flex flex-wrap gap-2">
-                <button type="button" onClick={() => setConfirming(true)} className={PRIMARY}>Approve campaign</button>
+                <button type="button" onClick={() => setConfirming(true)} disabled={!review.canApprove} className={PRIMARY}>Approve campaign</button>
                 <button type="button" onClick={rejectDraft} disabled={rejecting} className={SECONDARY}>Start over</button>
                 <Link href="/ads/campaigns?view=drafts" className="px-2 py-2.5 text-sm font-medium text-primary-600 hover:underline">Edit details</Link>
               </div>

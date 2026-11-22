@@ -49,6 +49,16 @@ export const campaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['CampaignDraft', 'HomeSummary', 'MetaCampaign'],
     }),
+    // The pre-approval scorecard (plain-code checks) and the stored AI review.
+    getCampaignReview: builder.query({
+      query: ({ organizationId, draftId }) => `/organizations/${organizationId}/campaign-drafts/${draftId}/review`,
+      providesTags: ['CampaignDraft'],
+    }),
+    // The optional AI review: costs credits, so it only runs when the person asks.
+    runCampaignAiReview: builder.mutation({
+      query: ({ organizationId, draftId }) => ({ url: `/organizations/${organizationId}/campaign-drafts/${draftId}/ai-review`, method: 'POST' }),
+      invalidatesTags: ['CampaignDraft', 'HomeSummary', 'Credits'],
+    }),
     getAvailableCreatives: builder.query({
       query: (organizationId) => `/organizations/${organizationId}/campaign-drafts/available-creatives`,
       providesTags: ['CampaignDraft'],
@@ -76,6 +86,8 @@ export const {
   useGetCampaignDraftsQuery,
   useGetCampaignDraftQuery,
   useGenerateCampaignDraftMutation,
+  useGetCampaignReviewQuery,
+  useRunCampaignAiReviewMutation,
   useUpdateDraftAdSetMutation,
   useUpdateDraftBudgetMutation,
   useRejectCampaignDraftMutation,

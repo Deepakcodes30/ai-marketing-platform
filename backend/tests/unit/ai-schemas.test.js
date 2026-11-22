@@ -119,7 +119,7 @@ describe('replies shaped like the prompts ask are accepted; broken ones are not'
   });
   test('a Performance Max plan may have no keyword groups', () => {
     const schema = schemas.googleCampaignPlan({ channelTypes: ['SEARCH', 'PERFORMANCE_MAX'], matchTypes: ['BROAD', 'PHRASE', 'EXACT'] });
-    const plan = { recommendedChannelType: 'PERFORMANCE_MAX', adGroupStructure: 'a', budgetAllocation: 'b', keywordGroups: [], adCopyStrategy: 'c', testingStrategy: 't', reasoning: 'r' };
+    const plan = { recommendedChannelType: 'PERFORMANCE_MAX', adGroupStructure: 'a', budgetAllocation: [{ label: 'All', percentage: 100 }], keywordGroups: [], adCopyStrategy: 'c', testingStrategy: 't', reasoning: 'r' };
     assert.deepEqual(validate(schema, plan), []);
     const search = { ...plan, recommendedChannelType: 'SEARCH', keywordGroups: [{ adGroupName: 'g', intent: 'BRAND', keywords: [{ text: 'k', matchType: 'EXACT' }] }] };
     assert.deepEqual(validate(schema, search), []);

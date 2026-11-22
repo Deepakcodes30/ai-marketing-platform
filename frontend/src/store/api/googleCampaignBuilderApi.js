@@ -14,6 +14,16 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
+    // The pre-approval scorecard (plain-code checks) and the stored AI review.
+    getGoogleCampaignReview: builder.query({
+      query: ({ organizationId, draftId }) => `/organizations/${organizationId}/google-campaign-drafts/${draftId}/review`,
+      providesTags: ['GoogleCampaignDraft'],
+    }),
+    // The optional AI review: costs credits, so it only runs when the person asks.
+    runGoogleCampaignAiReview: builder.mutation({
+      query: ({ organizationId, draftId }) => ({ url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/ai-review`, method: 'POST' }),
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'Credits'],
+    }),
     rejectGoogleCampaignDraft: builder.mutation({
       query: ({ organizationId, draftId }) => ({
         url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/reject`,
@@ -133,6 +143,8 @@ export const {
   useRebuildRemovedGoogleCampaignPartsMutation,
   useGetGoogleCampaignDraftsQuery,
   useGenerateGoogleCampaignDraftMutation,
+  useGetGoogleCampaignReviewQuery,
+  useRunGoogleCampaignAiReviewMutation,
   useRejectGoogleCampaignDraftMutation,
   useApproveGoogleCampaignDraftMutation,
   useGetEligibleGoogleCreativesQuery,

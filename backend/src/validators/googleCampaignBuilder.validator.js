@@ -6,6 +6,8 @@ const { MODES, PRESENCE } = require('../services/googleLocation.service');
 const generateDraftSchema = Joi.object({
   adAccountId: Joi.number().integer().required(),
   campaignPlanId: Joi.number().integer().allow(null, ''),
+  // Set when the person has seen that the saved plan is out of date and chose to use it as background only.
+  reuseOutdatedPlan: Joi.boolean().default(false),
   goalDescription: Joi.string().min(5).max(1000).required(),
   budgetAmount: Joi.number().positive().required(),
   finalUrl: Joi.string().uri().allow(null, ''),

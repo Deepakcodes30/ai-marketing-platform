@@ -111,4 +111,16 @@ const rebuildRemoved = catchAsync(async (req, res) => {
   return success(res, result);
 });
 
-module.exports = { rebuildRemoved, getDecisionRecord, audiences, checkVideos, retryAssetAutomation, retryAiMax, updateDraftKeywords, updateNegativeKeywords, locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };
+const getReview = catchAsync(async (req, res) => {
+  const review = await require('../services/campaignScorecard.service').reviewDraft('google', req.params.organizationId, req.user.id, req.params.draftId);
+  return success(res, review);
+});
+
+const runAiReview = catchAsync(async (req, res) => {
+  const aiReview = await require('../services/campaignScorecard.service').runAiReview('google', req.params.organizationId, req.user.id, req.params.draftId);
+  return success(res, { aiReview });
+});
+
+module.exports = {
+  getReview,
+  runAiReview, rebuildRemoved, getDecisionRecord, audiences, checkVideos, retryAssetAutomation, retryAiMax, updateDraftKeywords, updateNegativeKeywords, locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };

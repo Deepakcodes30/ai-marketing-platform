@@ -34,6 +34,11 @@ module.exports = (sequelize, DataTypes) => {
       businessBrainVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'business_brain_version' },
       creativeDnaVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_dna_version' },
       strategyVersion: { type: DataTypes.INTEGER, allowNull: true, field: 'strategy_version' },
+      // The saved plan this was built from, whether it was still true then, what the build kept from it, and the optional AI review (Phase 5).
+      goalDescription: { type: DataTypes.TEXT, allowNull: true, field: 'goal_description' },
+      planFreshness: { type: DataTypes.JSON, allowNull: true, field: 'plan_freshness' },
+      planAdherence: { type: DataTypes.JSON, allowNull: true, field: 'plan_adherence' },
+      aiReview: { type: DataTypes.JSON, allowNull: true, field: 'ai_review' },
       status: { type: DataTypes.ENUM('draft', 'approved', 'approved_needs_attention', 'failed'), allowNull: false, defaultValue: 'draft' },
       approvedByUserId: { type: DataTypes.INTEGER, allowNull: true, field: 'approved_by_user_id' },
       approvedAt: { type: DataTypes.DATE, allowNull: true, field: 'approved_at' },

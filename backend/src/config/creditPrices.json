@@ -25,6 +25,7 @@
     "creative_brief":           { "credits": 2,  "label": "Creative brief" },
     "campaign_plan":            { "credits": 10, "label": "Campaign plan" },
     "campaign_draft":           { "credits": 15, "label": "Campaign draft" },
+    "campaign_review":          { "credits": 2,  "label": "AI campaign review" },
     "strategy_generate":        { "credits": 8,  "label": "Marketing strategy" },
     "competitor_suggest":       { "credits": 2,  "label": "Suggest competitors" },
     "competitor_analyze":       { "credits": 4,  "label": "Analyze a competitor" },

@@ -37,6 +37,8 @@ router.patch(
   validate(updateAssetGroupSchema),
   controller.updateAssetGroup
 );
+router.get('/:organizationId/google-campaign-drafts/:draftId/review', requireFeature('google_campaign_builder'), controller.getReview);
+router.post('/:organizationId/google-campaign-drafts/:draftId/ai-review', requireFeature('google_campaign_builder'), aiRateLimiter, creditGate('campaign_review'), controller.runAiReview);
 router.get('/:organizationId/google-campaign-drafts/:draftId/decision-record', requireFeature('google_campaign_builder'), controller.getDecisionRecord);
 router.get('/:organizationId/google-campaign-drafts/:draftId', requireFeature('google_campaign_builder'), controller.getOne);
 router.post(

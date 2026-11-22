@@ -36,6 +36,7 @@ const { generateCreative } = require('./creativeGeneration.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const adAssets = require('./adAssetSelection.service');
+const planFreshness = require('./planFreshness.service');
 // how many assets of each type the AI is shown (best fit first)
 const ASSETS_OFFERED_PER_TYPE = 12;
 const { allocateBudget, rebalance } = require('../utils/budgetAllocation.util');
@@ -1148,6 +1149,25 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   let plan = null;
   if (data.campaignPlanId) {
     plan = await CampaignPlan.findOne({ where: { id: data.campaignPlanId, organizationId } });
+    if (!plan) throw new AppError('That campaign plan was not found in this workspace.', 404, 'NOT_FOUND');
+  }
+  // A saved plan is only used if it is still true for THIS campaign: same account, currency, budget, goal and the same Business Brain and strategy it was written
+  // against. If something material changed the build stops (before any generation is paid for) and the person chooses: make a new plan, or reuse the old one as
+  // background only. Reused that way it is shown to the AI as history and is not enforced.
+  let planFreshnessRecord = null;
+  let planIsHistory = false;
+  if (plan) {
+    const stamp = await brainVersions.stampFor(organizationId, 'meta');
+    planFreshnessRecord = planFreshness.check({
+      plan,
+      request: { adAccountId: adAccount.id, currency: adAccount.currency, budgetAmount: data.budgetAmount, budgetType: data.budgetType, goalDescription: data.goalDescription },
+      versions: { businessBrain: stamp.businessBrainVersion, strategy: stamp.strategyVersion },
+    });
+    if (planFreshnessRecord.status === 'changed') {
+      if (!data.reuseOutdatedPlan) throw new AppError(planFreshness.outOfDateMessage(planFreshnessRecord), 409, 'PLAN_OUT_OF_DATE', planFreshness.outOfDateDetails(planFreshnessRecord));
+      planFreshnessRecord.reusedAsHistory = true;
+      planIsHistory = true;
+    }
   }
 
   // The actual one-click improvement: when requested, generate real,
@@ -1267,9 +1287,14 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     );
   }
   if (plan) {
+    if (planIsHistory) promptParts.push(`\n${planFreshness.historyNote(planFreshnessRecord)}`);
     promptParts.push(
-      `\nA prior strategic plan for this budget/goal recommended:\nObjective: ${plan.recommendedObjective}\nStructure: ${plan.campaignStructure}\nAudiences: ${JSON.stringify(plan.audienceRecommendations)}\nCreative strategy: ${plan.creativeStrategy}`
+      `\n${planIsHistory ? 'An OUTDATED' : 'The agreed'} strategic plan recommended:\nObjective: ${plan.recommendedObjective}\nStructure: ${plan.campaignStructure}\nAudiences: ${JSON.stringify(plan.audienceRecommendations)}\nCreative strategy: ${plan.creativeStrategy}`
     );
+    // An agreed plan is a decision, not a suggestion: the build continues it. The AI may only depart from the objective if the account cannot support it, and must say so.
+    if (!planIsHistory) {
+      promptParts.push(`\nThe objective is already decided: "objective" MUST be ${plan.recommendedObjective}, and the audiences and creative strategy above are the ones to build. Depart from the objective ONLY if this ad account cannot support it, and then begin decisionReasoning.objectiveWhy with "Deviation:" and say exactly why.`);
+    }
   }
   if (dnaContext) {
     promptParts.push(`\n${dnaContext}`);
@@ -1297,6 +1322,23 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     carousel: new Set(pool.filter((e) => e.assetType === 'carousel').map((e) => e.assetId)),
     video: new Set(pool.filter((e) => e.assetType === 'video').map((e) => e.assetId)),
   };
+  // The agreed plan's objective is kept unless the account really cannot run it AND the AI said so. Anything else the AI proposed is replaced, and what happened is recorded.
+  let planAdherence = null;
+  if (plan && !planIsHistory && VALID_OBJECTIVES.includes(plan.recommendedObjective)) {
+    const planned = plan.recommendedObjective;
+    const proposed = parsed.objective;
+    const plannedNeedsPixel = getMetaConfigForObjective(planned).needsPixel;
+    const accountCannot = plannedNeedsPixel && !adAccount.primaryPixelId;
+    const explained = /^\s*deviation:/i.test(String(parsed.decisionReasoning?.objectiveWhy || ''));
+    const departs = proposed !== planned && accountCannot && explained;
+    if (proposed !== planned && !departs) parsed.objective = planned;
+    planAdherence = {
+      planId: plan.id,
+      objective: { planned, proposedByAi: proposed, final: parsed.objective, kept: parsed.objective === planned, ...(departs ? { reason: 'This ad account has no Pixel chosen, so a website-conversion objective cannot run.' } : {}) },
+    };
+  } else if (plan) {
+    planAdherence = { planId: plan.id, asHistory: true };
+  }
   const validInterestIds = new Set(realInterests.map((i) => i.id));
   const budgetStrategy = ['ABO', 'CBO'].includes(parsed.budgetStrategy) ? parsed.budgetStrategy : 'ABO';
   // The person's choice, validated at the API. Whatever the AI wrote for budgetType (it is no longer asked) is ignored.
@@ -1446,6 +1488,9 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     businessBrainVersion: decisionInputs.brain.version,
     creativeDnaVersion: decisionInputs.dna?.version ?? null,
     strategyVersion: decisionInputs.strategy?.version ?? null,
+    goalDescription: data.goalDescription,
+    planFreshness: planFreshnessRecord,
+    planAdherence,
     status: 'draft',
   });
   const createdAdSets = [];
@@ -1863,7 +1908,6 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   if (draft.status !== 'draft' && draft.status !== 'failed') {
     throw new AppError('This campaign has already been processed.', 400, 'VALIDATION_ERROR');
   }
-
   const account = await MetaAdAccount.unscoped().findByPk(draft.adAccountId);
   const accessToken = decrypt(account.accessToken);
 
@@ -2052,6 +2096,9 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       }
     }
   }
+  // The campaign review: anything it marks as a blocker stops a first approval, before anything is sent to Meta. It runs after the checks above so their specific
+  // messages come first; it adds what they do not cover (no creative, no location, empty copy). A draft resuming after a failure is not re-reviewed.
+  if (draft.status === 'draft') await require('./campaignScorecard.service').gateApproval('meta', organizationId, userId, draftId);
   // Videos: uploaded into this ad account's library, processed, and given a
   // thumbnail, one at a time, before any Meta object is created.
   // With several ads per ad set, a draft can reference several distinct
@@ -2496,6 +2543,7 @@ module.exports = {
   AD_PLACEMENTS,
   PLACEMENT_TARGETING,
   checkPlacementCompatibility,
+  resolveAdAssets,
   applyPlacementTargeting,
   findBudgetProblem,
   findAllocationProblem,

@@ -57,4 +57,16 @@ const approve = catchAsync(async (req, res) => {
   return success(res, { draft });
 });
 
-module.exports = { generate, list, getOne, getDecisionRecord, updateAdSet, updateBudget, updateAdCreative, listAvailableCreatives, listEligiblePages, reject, approve };
+const getReview = catchAsync(async (req, res) => {
+  const review = await require('../services/campaignScorecard.service').reviewDraft('meta', req.params.organizationId, req.user.id, req.params.draftId);
+  return success(res, review);
+});
+
+const runAiReview = catchAsync(async (req, res) => {
+  const aiReview = await require('../services/campaignScorecard.service').runAiReview('meta', req.params.organizationId, req.user.id, req.params.draftId);
+  return success(res, { aiReview });
+});
+
+module.exports = {
+  getReview,
+  runAiReview, generate, list, getOne, getDecisionRecord, updateAdSet, updateBudget, updateAdCreative, listAvailableCreatives, listEligiblePages, reject, approve };

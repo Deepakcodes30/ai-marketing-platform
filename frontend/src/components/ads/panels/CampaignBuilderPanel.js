@@ -58,6 +58,8 @@ import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
 import { selectionNote, adChip } from '../../../utils/adAssets';
 import DecisionRecordPanel, { VersionChips } from '../../common/DecisionRecordPanel';
+import CampaignReviewPanel, { PlanOutOfDate, PlanUse, BlockedNote, useCampaignReview } from '../../common/CampaignReviewPanel';
+import { outOfDate, withReuse } from '../../../utils/campaignReview';
 
 const STATUS_STYLES = {
   draft: 'bg-gray-100 text-gray-600',
@@ -462,6 +464,8 @@ function DraftCard({ draft, organizationId }) {
   const [reject, { isLoading: rejecting }] = useRejectCampaignDraftMutation();
   const [approve, { isLoading: approving, error: approveError }] = useApproveCampaignDraftMutation();
   const [confirming, setConfirming] = useState(false);
+  const review = useCampaignReview('meta', organizationId, draft);
+  const canApprove = review.canApprove;
 
   const isEditable = draft.status === 'draft';
   const totalBudget = draft.budgetAmount != null ? Number(draft.budgetAmount) : draft.adSets.reduce((sum, as) => sum + Number(as.budgetAmount), 0);
@@ -503,6 +507,7 @@ function DraftCard({ draft, organizationId }) {
         </span>
       </div>
       <VersionChips draft={draft} />
+      <PlanUse draft={draft} />
       <DecisionRecordPanel organizationId={organizationId} draftId={draft.id} platform="meta" />
 
       {draft.status === 'failed' && (
@@ -531,6 +536,8 @@ function DraftCard({ draft, organizationId }) {
         ))}
       </div>
 
+      {isEditable && <CampaignReviewPanel platform="meta" organizationId={organizationId} draft={draft} />}
+
       {isEditable && !confirming && (
         <div className="mt-4 flex gap-2">
           <button
@@ -541,11 +548,13 @@ function DraftCard({ draft, organizationId }) {
           >
             Reject
           </button>
-          <Button type="button" onClick={() => setConfirming(true)} className="text-sm">
+          <Button type="button" onClick={() => setConfirming(true)} disabled={!canApprove} className="text-sm">
             Approve &amp; create on Meta
           </Button>
         </div>
       )}
+      {isEditable && !confirming && !canApprove && <BlockedNote blockers={review.blockers} />}
+      {isEditable && !confirming && <FormError message={approveError?.data?.message} />}
 
       {confirming && (
         <div className="mt-4 rounded-xl border-2 border-amber-300 bg-amber-50 p-4">
@@ -626,6 +635,10 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
     { skip: !activeOrganizationId || !adAccountId }
   );
   const [generate, { isLoading: generating, error: generateError }] = useGenerateCampaignDraftMutation();
+  // A saved plan that no longer matches stops the build; this keeps what was asked so "use it as background" can send exactly the same request again.
+  const [stale, setStale] = useState(null);
+  const lastRequest = useRef(null);
+  const router = useRouter();
 
   if (draftsLoading) {
     return (
@@ -656,9 +669,26 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
     (label) => SPECIAL_AD_CATEGORY_OPTIONS[label] === specialAdCategory
   );
 
-  const handleGenerate = async (e) => {
+  const submitMeta = async (request) => {
+    setStale(null);
+    lastRequest.current = request;
+    const result = await generate(request);
+    const old = outOfDate(result.error);
+    if (old) { setStale(old); return; }
+    if (result.data) {
+      setGoalDescription('');
+      setBudgetType('');
+      setBudgetAmount('');
+      setEndDate(defaultEndDate);
+      setSpecialAdCategory('NONE');
+      setIncludeRetargeting(false);
+      setIncludeLookalike(false);
+    }
+  };
+
+  const handleGenerate = (e) => {
     e.preventDefault();
-    const result = await generate({
+    return submitMeta({
       organizationId: activeOrganizationId,
       adAccountId: Number(adAccountId),
       pageId: Number(pageId),
@@ -674,15 +704,6 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
       includeLookalike,
       adsPerAdSet: Number(adsPerAdSet),
     });
-    if (result.data) {
-      setGoalDescription('');
-      setBudgetType('');
-      setBudgetAmount('');
-      setEndDate(defaultEndDate);
-      setSpecialAdCategory('NONE');
-      setIncludeRetargeting(false);
-      setIncludeLookalike(false);
-    }
   };
 
   return (
@@ -873,7 +894,13 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
             )}
           </div>
         )}
-        <FormError message={generateError?.data?.message} />
+        <FormError message={outOfDate(generateError) ? null : generateError?.data?.message} />
+        <PlanOutOfDate
+          details={stale}
+          busy={generating}
+          onReuse={() => submitMeta(withReuse(lastRequest.current))}
+          onNewPlan={() => { setStale(null); setCampaignPlanId(''); router.push('/ads/campaigns?view=plans'); }}
+        />
         <Button type="submit" isLoading={generating} disabled={!adAccountId || !pageId} className="w-fit">
           Generate draft
         </Button>
@@ -2153,6 +2180,7 @@ function GoogleDraftCard({ draft, organizationId }) {
   const [approve, { isLoading: approving, error: approveError }] = useApproveGoogleCampaignDraftMutation();
   const [rebuild, { isLoading: rebuilding, error: rebuildError }] = useRebuildRemovedGoogleCampaignPartsMutation();
   const [rebuildPreview, setRebuildPreview] = useState(null);
+  const review = useCampaignReview('google', organizationId, draft);
   const removedOnGoogle = draft.status === 'draft' && /removed on Google/i.test(draft.errorMessage || '');
   const showRebuild = async () => {
     const r = await rebuild({ organizationId, draftId: draft.id, confirm: false });
@@ -2201,6 +2229,7 @@ function GoogleDraftCard({ draft, organizationId }) {
         </div>
       )}
       <VersionChips draft={draft} />
+      <PlanUse draft={draft} />
       <DecisionRecordPanel organizationId={organizationId} draftId={draft.id} platform="google" />
 
       <BiddingPanel bidding={draft.bidding} currency={draft.currency} />
@@ -2308,6 +2337,7 @@ function GoogleDraftCard({ draft, organizationId }) {
         </div>
       )}
       <FormError message={approveError?.data?.message} />
+      {draft.status === 'draft' && <CampaignReviewPanel platform="google" organizationId={organizationId} draft={draft} />}
 
       {draft.status === 'draft' && (
         <div className="mt-4 flex gap-2 border-t border-gray-100 pt-4">
@@ -2322,13 +2352,14 @@ function GoogleDraftCard({ draft, organizationId }) {
           <button
             type="button"
             onClick={() => approve({ organizationId, draftId: draft.id })}
-            disabled={approving || draft.containsEuPoliticalAdvertising == null}
+            disabled={approving || draft.containsEuPoliticalAdvertising == null || !review.canApprove}
             className="rounded-lg bg-primary-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {approving ? 'Creating on Google…' : 'Approve & create (paused)'}
           </button>
         </div>
       )}
+      {draft.status === 'draft' && !review.canApprove && <BlockedNote blockers={review.blockers} />}
     </div>
   );
 }
@@ -2417,6 +2448,8 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   const { data: plansData } = useGetGoogleCampaignPlansQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: googleDnaData } = useGetGoogleAdDnaReportsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const [generate, { isLoading: generating, error: generateError }] = useGenerateGoogleCampaignDraftMutation();
+  const [stale, setStale] = useState(null);
+  const lastRequest = useRef(null);
 
   if (draftsLoading) {
     return (
@@ -2467,9 +2500,39 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   const LANGUAGE_OPTIONS = { English: 'en', Hindi: 'hi', Spanish: 'es', French: 'fr', German: 'de', Italian: 'it' };
   const languageLabel = Object.keys(LANGUAGE_OPTIONS).find((label) => LANGUAGE_OPTIONS[label] === language);
 
-  const handleGenerate = async (e) => {
+  const submitGoogle = async (request) => {
+    setStale(null);
+    lastRequest.current = request;
+    const result = await generate(request);
+    const old = outOfDate(result.error);
+    if (old) { setStale(old); return; }
+    if (result.data) {
+      setGoalDescription('');
+      setBudgetAmount('');
+      setEndDate(defaultEndDate);
+      setLanguage('en');
+      setEuDeclaration('');
+      setAllowUrlExpansion(false);
+      setBusinessGoal('');
+      setConversionGoalType('');
+      setLocation(EMPTY_LOCATION);
+      setSeedKeywordsText('');
+      setYoutubeText('');
+      setAudienceIds([]);
+      setPmaxAutomation({ textAssetAutomation: false, enhancedVideoGeneration: false, imageEnhancement: false });
+      setAiMax({ enabled: false, textCustomization: false, finalUrlExpansion: false });
+      setPick({ key: '', id: '' });
+      setConfirmKey('');
+      setBiddingStrategy('');
+      setLandscapeIds([]);
+      setSquareIds([]);
+      setThemesText('');
+    }
+  };
+
+  const handleGenerate = (e) => {
     e.preventDefault();
-    const result = await generate({
+    return submitGoogle({
       organizationId: activeOrganizationId,
       adAccountId: Number(adAccountId),
       campaignPlanId: campaignPlanId || undefined,
@@ -2496,28 +2559,6 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
       searchThemes:
         effectiveType === 'PERFORMANCE_MAX' && themesText.trim() ? themesText.split('\n').map((t) => t.trim()).filter(Boolean) : undefined,
     });
-    if (result.data) {
-      setGoalDescription('');
-      setBudgetAmount('');
-      setEndDate(defaultEndDate);
-      setLanguage('en');
-      setEuDeclaration('');
-      setAllowUrlExpansion(false);
-      setBusinessGoal('');
-      setConversionGoalType('');
-      setLocation(EMPTY_LOCATION);
-      setSeedKeywordsText('');
-      setYoutubeText('');
-      setAudienceIds([]);
-      setPmaxAutomation({ textAssetAutomation: false, enhancedVideoGeneration: false, imageEnhancement: false });
-      setAiMax({ enabled: false, textCustomization: false, finalUrlExpansion: false });
-      setPick({ key: '', id: '' });
-      setConfirmKey('');
-      setBiddingStrategy('');
-      setLandscapeIds([]);
-      setSquareIds([]);
-      setThemesText('');
-    }
   };
 
   return (
@@ -2789,7 +2830,13 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
             about the EU will not serve in the EU.
           </p>
         </div>
-        <FormError message={generateError?.data?.message} />
+        <FormError message={outOfDate(generateError) ? null : generateError?.data?.message} />
+        <PlanOutOfDate
+          details={stale}
+          busy={generating}
+          onReuse={() => submitGoogle(withReuse(lastRequest.current))}
+          onNewPlan={() => { setStale(null); setCampaignPlanId(''); router.push('/ads/campaigns?view=plans&platform=google'); }}
+        />
         <Button type="submit" isLoading={generating} disabled={!adAccountId || !euDeclaration || !businessGoal || !conversionReady || !locationReady(location) || (effectiveType === 'PERFORMANCE_MAX' && (landscapeIds.length === 0 || squareIds.length === 0))} className="w-fit">
           Generate draft
         </Button>

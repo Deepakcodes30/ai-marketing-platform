@@ -1,4 +1,5 @@
 const aiLog = require('../utils/aiLog.util');
+const { allocateBudget } = require('../utils/budgetAllocation.util');
 const { GoogleCampaignPlan, GoogleAdAccount } = require('../models');
 const brainVersions = require('./businessBrainVersion.service');
 const { assertMembership } = require('./organizationAccess.service');
@@ -33,7 +34,7 @@ Respond with ONLY a JSON object, no other text, matching exactly this shape:
 {
   "recommendedChannelType": "<SEARCH or PERFORMANCE_MAX>",
   "adGroupStructure": "string - how many ad groups and why, or why Performance Max needs none",
-  "budgetAllocation": "string - how the given budget should be split, with real numbers in the given currency",
+  "budgetAllocation": [{"label": "string - what this share of the daily budget is for, e.g. Brand keywords, or Non-brand keywords", "percentage": number}],
   "keywordGroups": [
     {"adGroupName": "string - a real, specific theme", "intent": "<TRANSACTIONAL|HIGH_INTENT|COMMERCIAL|COMPARISON|PROBLEM_AWARE|BRAND|COMPETITOR|INFORMATIONAL - exactly ONE intent per group; never put a 'buy ...' keyword and a 'how to choose ...' keyword in the same group>", "keywords": [{"text": "string", "matchType": "<BROAD|PHRASE|EXACT>"}]}
   ],
@@ -67,7 +68,7 @@ const generatePlan = async (organizationId, userId, data) => {
 
   const promptParts = [
     `Business context:\n${formatContextAsText(businessContext)}\n`,
-    `Budget: ${data.budgetAmount} ${data.budgetCurrency}`,
+    `Daily budget: ${data.budgetAmount} ${data.budgetCurrency} (fixed by the person; give shares as percentages only, never money amounts)`,
     `Stated goal: "${data.goalDescription}"`,
   ];
 
@@ -100,6 +101,17 @@ const generatePlan = async (organizationId, userId, data) => {
     goalDescription: data.goalDescription,
   }).groups.map((g) => ({ adGroupName: g.adGroupName, ...(g.intent ? { intent: g.intent } : {}), keywords: g.keywords.map(({ text, matchType }) => ({ text, matchType })) }));
 
+  // The AI gives shares; the money is calculated here, exactly (shares add to 100%, amounts add to the budget). A model's own arithmetic is never shown as the split.
+  // (A Google campaign budget is per day.)
+  let budgetAllocation = null;
+  if (Array.isArray(parsed.budgetAllocation) && parsed.budgetAllocation.length > 0) {
+    const rows = parsed.budgetAllocation.filter((r) => r && typeof r.label === 'string' && r.label.trim());
+    if (rows.length > 0) {
+      const split = allocateBudget({ total: data.budgetAmount, percents: rows.map((r) => r.percentage) });
+      budgetAllocation = rows.map((r, i) => `${r.label.trim()}: ${split.percents[i]}% (${split.amounts[i].toFixed(2)} ${data.budgetCurrency} per day)`).join('\n');
+    }
+  }
+
   // Which Business Brain and strategy this plan was written against (best-effort: a plan is never lost because its stamp could not be read).
   const stamp = await brainVersions.stampFor(organizationId, 'google').catch((err) => { console.error('[planner] could not stamp the Business Brain version:', err.message); return {}; });
 
@@ -114,7 +126,7 @@ const generatePlan = async (organizationId, userId, data) => {
     budgetCurrency: data.budgetCurrency,
     recommendedChannelType: parsed.recommendedChannelType,
     adGroupStructure: parsed.adGroupStructure || null,
-    budgetAllocation: parsed.budgetAllocation || null,
+    budgetAllocation,
     keywordRecommendations: keywordGroups,
     adCopyStrategy: parsed.adCopyStrategy || null,
     testingStrategy: parsed.testingStrategy || null,
