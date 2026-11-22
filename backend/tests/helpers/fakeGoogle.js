@@ -141,8 +141,21 @@ const create = () => {
   const account = makeAccount();
   const state = { queries: [], ads: {}, failFor: new Set(), campaignDaily: [], failDaily: false };
   const origPost = axios.post;
+  const sandbox = { testAccount: true };
   axios.post = async (url, body, opts = {}) => {
     if (String(url).includes('oauth2.googleapis.com/token')) return { data: { access_token: 'fake-google-token' } };
+    // The live sandbox check asks Google whether this is a test account, removes the campaign it made, and reads campaign + ads back by campaign.
+    if (String(url).endsWith('googleAds:search') && /FROM customer LIMIT 1/.test(body?.query || '')) return { data: { results: [{ customer: { id: '1234567890', descriptiveName: 'Fake test client', currencyCode: 'INR', testAccount: sandbox.testAccount } }] } };
+    if (/campaigns:mutate$/.test(String(url)) && (body?.operations || []).some((o) => o.remove)) { for (const o of body.operations) if (o.remove) { account.mutations.push({ path: 'campaigns:remove', ops: [o] }); account.remove(o.remove); } return { data: { results: body.operations.map((o) => ({ resourceName: o.remove })) } }; }
+    if (String(url).endsWith('googleAds:search') && /FROM ad_group_ad WHERE campaign\.resource_name/.test(body?.query || '')) {
+      const camp = (body.query.match(/campaign\.resource_name = '([^']*)'/) || [])[1];
+      const groups = account.objects.filter((o) => o.path === 'adGroups' && o.body.campaign === camp).map((o) => o.resourceName);
+      return { data: { results: account.objects.filter((o) => o.path === 'adGroupAds' && !o.removed && groups.includes(o.body.adGroup)).map((o) => ({ adGroupAd: { status: o.body.status || 'PAUSED' } })) } };
+    }
+    if (String(url).endsWith('googleAds:search') && /SELECT campaign\.id, campaign\.name, campaign\.status FROM campaign WHERE campaign\.resource_name/.test(body?.query || '')) {
+      const rnv = (body.query.match(/campaign\.resource_name = '([^']*)'/) || [])[1];
+      return { data: { results: account.objects.filter((o) => o.path === 'campaigns' && o.resourceName === rnv).map((o) => ({ campaign: { name: o.body.name, status: o.removed ? 'REMOVED' : o.body.status } })) } };
+    }
     const mm = String(url).match(/\/customers\/[^/]+\/(\w+):mutate$/);
     if (mm && mm[1] === 'googleAds') return { data: account.mutateAll(body) };
     if (mm && ['campaignBudgets', 'campaigns', 'campaignCriteria', 'assets', 'campaignAssets', 'adGroups', 'adGroupCriteria', 'adGroupAds'].includes(mm[1])) return { data: account.mutate(mm[1], body) };
@@ -175,7 +188,7 @@ const create = () => {
     }
     return origPost(url, body, opts);
   };
-  return { account, state, restore: () => { axios.post = origPost; }, daily: (rows) => { state.campaignDaily = rows; }, report: (googleAdId, d) => { state.ads[String(googleAdId)] = d; }, fail: (googleAdId) => state.failFor.add(String(googleAdId)) };
+  return { account, state, sandbox, restore: () => { axios.post = origPost; }, daily: (rows) => { state.campaignDaily = rows; }, report: (googleAdId, d) => { state.ads[String(googleAdId)] = d; }, fail: (googleAdId) => state.failFor.add(String(googleAdId)) };
 };
 
 module.exports = { create };

@@ -1,0 +1,198 @@
+// The live sandbox check (scripts/live-sandbox-check.js) is run by hand against a REAL Meta sandbox / Google test account. These tests prove, against the fakes, that it does
+// what it promises: refuses to run unless told it is a test account, only reads without --go, creates one paused campaign through the platform's own approval code, verifies it,
+// and ALWAYS cleans up - including when Meta or Google refuse a step or the answer is lost. They cannot prove Meta and Google accept the requests; only the real run does.
+const h = require('../helpers/db');
+const fakeMeta = require('../helpers/fakeMeta');
+const fakeGoogle = require('../helpers/fakeGoogle');
+const { test, describe, after, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const axios = require('axios');
+const { encrypt } = require('../../src/utils/tokenEncryption.util');
+const live = require('../../scripts/lib/liveSandbox');
+
+after(() => h.sequelize.close());
+let meta = null; let gg = null;
+afterEach(() => { if (meta) meta.restore(); if (gg) gg.restore(); meta = null; gg = null; });
+
+const OK_META = (acct) => ({ LIVE_SANDBOX_CONFIRM: live.CONFIRM, LIVE_SANDBOX_META_ACCOUNT_IDS: acct, NODE_ENV: 'test' });
+const OK_GOOGLE = { LIVE_SANDBOX_CONFIRM: live.CONFIRM, LIVE_SANDBOX_GOOGLE_CUSTOMER_IDS: '123-456-7890', NODE_ENV: 'test' };
+const step = (r, name) => r.steps.find((s) => s.step === name);
+
+describe('the safety gates', () => {
+  test('nothing runs without the confirmation, the allow-list and a non-production environment', () => {
+    assert.deepEqual(live.gates({ platform: 'meta', accountKey: 'act_1', env: OK_META('1') }), []);
+    assert.match(live.gates({ platform: 'meta', accountKey: 'act_1', env: { ...OK_META('1'), LIVE_SANDBOX_CONFIRM: 'yes' } }).join(' '), /LIVE_SANDBOX_CONFIRM/);
+    assert.match(live.gates({ platform: 'meta', accountKey: 'act_1', env: { NODE_ENV: 'test', LIVE_SANDBOX_CONFIRM: live.CONFIRM } }).join(' '), /LIVE_SANDBOX_META_ACCOUNT_IDS/);
+    assert.match(live.gates({ platform: 'meta', accountKey: 'act_2', env: OK_META('1') }).join(' '), /not in LIVE_SANDBOX_META_ACCOUNT_IDS/);
+    assert.match(live.gates({ platform: 'meta', accountKey: 'act_1', env: { ...OK_META('1'), NODE_ENV: 'production' } }).join(' '), /production/);
+    assert.deepEqual(live.gates({ platform: 'meta', accountKey: 'act_1', env: { ...OK_META('1'), NODE_ENV: 'production', LIVE_SANDBOX_ALLOW_PRODUCTION: 'yes' } }), []);
+    // ids are compared by digits, so act_ prefixes and dashes do not matter, but a different account never matches
+    assert.deepEqual(live.gates({ platform: 'google', accountKey: '1234567890', env: OK_GOOGLE }), []);
+    assert.match(live.gates({ platform: 'google', accountKey: '9999999999', env: OK_GOOGLE }).join(' '), /not in LIVE_SANDBOX_GOOGLE_CUSTOMER_IDS/);
+  });
+});
+
+describe('the spend guard', () => {
+  const meta = (extra) => ({ url: 'https://graph.facebook.com/v25.0/act_1/campaigns', method: 'post', ...extra });
+  test('refuses anything that could start delivery, and nothing else', () => {
+    assert.match(live.spendProblem(meta({ params: { status: 'ACTIVE' } })), /ACTIVE/);
+    assert.match(live.spendProblem(meta({ data: { status: 'active' } })), /ACTIVE/);
+    assert.match(live.spendProblem(meta({ data: JSON.stringify({ status: 'ACTIVE' }) })), /ACTIVE/);
+    assert.match(live.spendProblem(meta({ data: 'name=x&status=ACTIVE' })), /ACTIVE/);
+    assert.match(live.spendProblem(meta({ data: new URLSearchParams({ status: 'ACTIVE' }) })), /ACTIVE/);
+    assert.equal(live.spendProblem(meta({ params: { status: 'PAUSED' } })), null);
+    assert.equal(live.spendProblem({ url: 'https://graph.facebook.com/v25.0/123', method: 'get', params: { status: 'ACTIVE' } }), null, 'a read is never refused');
+    const g = (operations, path = 'campaigns') => ({ url: `https://googleads.googleapis.com/v21/customers/1/${path}:mutate`, method: 'post', data: { operations } });
+    assert.match(live.spendProblem(g([{ create: { name: 'x', status: 'ENABLED' } }])), /not created PAUSED/);
+    assert.match(live.spendProblem(g([{ create: { name: 'x' } }])), /not created PAUSED/);
+    assert.match(live.spendProblem(g([{ update: { status: 'ENABLED' } }])), /ENABLE/);
+    assert.equal(live.spendProblem(g([{ create: { name: 'x', status: 'PAUSED' } }])), null);
+    assert.equal(live.spendProblem(g([{ remove: 'customers/1/campaigns/2' }])), null, 'removing the test campaign is allowed');
+    assert.equal(live.spendProblem(g([{ create: { name: 'group', campaign: 'c' } }], 'adGroups')), null);
+    const pmax = (status) => ({ url: 'https://googleads.googleapis.com/v21/customers/1/googleAds:mutate', method: 'post', data: { mutateOperations: [{ campaignOperation: { create: { name: 'p', status, advertisingChannelType: 'PERFORMANCE_MAX' } } }] } });
+    assert.match(live.spendProblem(pmax('ENABLED')), /PAUSED/);
+    assert.equal(live.spendProblem(pmax('PAUSED')), null);
+  });
+
+  test('installed on the real HTTP client, it stops the request before it is sent', async () => {
+    live.installGuard(); live.installGuard(); // idempotent
+    let sent = 0;
+    const adapter = async (config) => { sent += 1; return { data: {}, status: 200, statusText: 'OK', headers: {}, config }; };
+    await assert.rejects(() => axios.post('https://graph.facebook.com/v25.0/act_1/campaigns', null, { params: { status: 'ACTIVE' }, adapter }), /SPEND GUARD/);
+    assert.equal(sent, 0);
+    await axios.post('https://graph.facebook.com/v25.0/act_1/campaigns', null, { params: { status: 'PAUSED' }, adapter });
+    assert.equal(sent, 1);
+  });
+});
+
+// ---- Meta -------------------------------------------------------------------------------------------------------------------------------------------------------------
+const metaWorld = async ({ website = 'https://shop.example.com' } = {}) => {
+  const ws = await h.makeWorkspace();
+  await h.sequelize.query('UPDATE organizations SET website = ? WHERE id = ?', { replacements: [website, ws.org] });
+  const basics = await h.makeMetaBasics(ws.org, ws.owner.id);
+  await h.models.Creative.destroy({ where: { id: basics.creative } });
+  meta = fakeMeta.create({ eligiblePages: [basics.pagePlatformId] });
+  const run = (over = {}) => live.runMeta({ orgId: ws.org, userId: ws.owner.id, adAccountId: basics.acct, pageId: basics.page, imageUrl: 'https://img.example.test/live.png', budget: 5, go: true, env: OK_META(basics.metaAccountId), ...over });
+  const rows = async () => ({ drafts: await h.models.CampaignDraft.count({ where: { organizationId: ws.org } }), creatives: await h.models.Creative.count({ where: { organizationId: ws.org } }), profiles: await h.models.CreativeAssetProfile.count({ where: { organizationId: ws.org } }) });
+  return { ws, basics, run, rows };
+};
+
+describe('Meta live check, run against the fake', () => {
+  test('--go: creates one paused campaign through the platform, reads it back, deletes it, leaves nothing behind', async () => {
+    const w = await metaWorld(); const r = await w.run();
+    assert.ok(r.ok(), live.format(r));
+    for (const name of ['Safety checks', 'Meta accepts the stored access token', 'Workspace has a website', 'Facebook Page is connected', 'Draft prepared', 'Create through the platform\'s approval code', 'Campaign read back and PAUSED', 'Ad set read back and PAUSED', 'Ad read back and PAUSED', 'Cleanup: campaign deleted on Meta', 'Cleanup: draft rows removed']) assert.ok(step(r, name)?.ok, `missing or failed: ${name}\n${live.format(r)}`);
+    assert.equal(meta.counts().campaigns, 1);
+    assert.equal(meta.live('campaigns'), 0, 'the campaign was deleted');
+    assert.equal(meta.live('adsets'), 0); assert.equal(meta.live('ads'), 0);
+    meta.assertAllPaused();
+    assert.deepEqual(await w.rows(), { drafts: 0, creatives: 0, profiles: 0 });
+    assert.equal(meta.state.posts.filter((p) => String(p.params?.status || '').toUpperCase() === 'ACTIVE').length, 0);
+  });
+
+  test('without --go it only reads: nothing is created and nothing is written to the database', async () => {
+    const w = await metaWorld(); const r = await w.run({ go: false });
+    assert.ok(r.ok(), live.format(r)); assert.ok(step(r, 'Dry run'));
+    assert.equal(meta.state.posts.length, 0); assert.equal(meta.counts().campaigns, 0);
+    assert.deepEqual(await w.rows(), { drafts: 0, creatives: 0, profiles: 0 });
+  });
+
+  test('an account that is not on the allow-list is refused before a single request is made', async () => {
+    const w = await metaWorld(); const r = await w.run({ env: OK_META('999') });
+    assert.ok(!r.ok()); assert.match(step(r, 'Safety checks').detail, /not in LIVE_SANDBOX_META_ACCOUNT_IDS/);
+    assert.equal(meta.state.gets.length, 0); assert.equal(meta.state.posts.length, 0);
+    const r2 = await w.run({ env: { ...OK_META(w.basics.metaAccountId), LIVE_SANDBOX_CONFIRM: '' } });
+    assert.ok(!r2.ok()); assert.equal(meta.state.gets.length, 0);
+  });
+
+  test('a workspace with no website is stopped with a plain message, before anything is created', async () => {
+    const w = await metaWorld({ website: null }); const r = await w.run();
+    assert.ok(!r.ok()); assert.match(step(r, 'Workspace has a website').detail, /no website/i);
+    assert.equal(meta.state.posts.length, 0);
+  });
+
+  test('Meta refusing the campaign is reported as a failure, and the draft rows are still removed', async () => {
+    const w = await metaWorld(); meta.failAt(1, 'rejected');
+    const r = await w.run();
+    assert.ok(!r.ok()); assert.match(step(r, 'Create through the platform\'s approval code').detail, /Meta rejected/);
+    assert.equal(meta.live('campaigns'), 0);
+    assert.deepEqual(await w.rows(), { drafts: 0, creatives: 0, profiles: 0 });
+    assert.ok(step(r, 'Cleanup: draft rows removed').ok);
+  });
+
+  test('a lost answer after Meta created the campaign: the campaign is found by name and still deleted', async () => {
+    const w = await metaWorld(); meta.failAt(1, 'lost-response');
+    const r = await w.run();
+    assert.ok(!r.ok());
+    assert.equal(meta.counts().campaigns, 1, 'Meta really did create it');
+    assert.equal(meta.live('campaigns'), 0, 'and the check removed it');
+    assert.ok(step(r, 'Cleanup: found a campaign created by a lost answer')?.ok, live.format(r));
+    assert.deepEqual(await w.rows(), { drafts: 0, creatives: 0, profiles: 0 });
+  });
+
+  test('a token Meta does not accept stops the run at the first read', async () => {
+    const w = await metaWorld();
+    const realGet = axios.get;
+    axios.get = async (url, o) => { if (/act_/.test(url) && !/\/(campaigns|adsets|ads)/.test(url)) { const e = new Error('bad token'); e.response = { data: { error: { message: 'Invalid OAuth access token.' } } }; throw e; } return realGet(url, o); };
+    try { const r = await w.run(); assert.ok(!r.ok()); assert.match(step(r, 'Meta accepts the stored access token').detail, /Invalid OAuth/); assert.equal(meta.state.posts.length, 0); } finally { axios.get = realGet; meta.restore(); meta = null; }
+  });
+});
+
+// ---- Google -----------------------------------------------------------------------------------------------------------------------------------------------------------
+const googleWorld = async () => {
+  const ws = await h.makeWorkspace();
+  await h.sequelize.query("UPDATE organizations SET country = 'India' WHERE id = ?", { replacements: [ws.org] });
+  const acct = await h.row('google_ad_accounts', { organization_id: ws.org, connected_by_user_id: ws.owner.id, status: 'connected', google_customer_id: '1234567890', refresh_token: encrypt('refresh'), currency_code: 'INR' });
+  gg = fakeGoogle.create();
+  const run = (over = {}) => live.runGoogle({ orgId: ws.org, userId: ws.owner.id, adAccountId: acct, finalUrl: 'https://shop.example.com/', budget: 5, go: true, env: OK_GOOGLE, ...over });
+  const drafts = () => h.models.GoogleCampaignDraft.count({ where: { organizationId: ws.org } });
+  return { ws, acct, run, drafts };
+};
+
+describe('Google live check, run against the fake', () => {
+  test('--go: creates one paused Search campaign through the platform, reads it back, removes it, leaves nothing behind', async () => {
+    const w = await googleWorld(); const r = await w.run();
+    assert.ok(r.ok(), live.format(r));
+    for (const name of ['Safety checks', 'Google accepts the stored refresh token', 'Google reports this as a TEST account', 'Draft prepared', 'Create through the platform\'s approval code', 'Campaign read back and PAUSED', 'Ad created', 'Cleanup: campaign removed on Google', 'Cleanup: draft rows removed']) assert.ok(step(r, name)?.ok, `missing or failed: ${name}\n${live.format(r)}`);
+    assert.equal(gg.account.count('campaigns'), 0, 'removed');
+    assert.equal(gg.account.objects.filter((o) => o.path === 'campaigns').length, 1, 'but it was created');
+    gg.account.assertAllPaused();
+    assert.equal(await w.drafts(), 0);
+  });
+
+  test('an account Google does not report as a test account is refused, and nothing is created', async () => {
+    const w = await googleWorld(); gg.sandbox.testAccount = false;
+    const r = await w.run();
+    assert.ok(!r.ok()); assert.equal(step(r, 'Google reports this as a TEST account').ok, false);
+    assert.equal(gg.account.mutations.length, 0); assert.equal(await w.drafts(), 0);
+  });
+
+  test('without --go it only reads', async () => {
+    const w = await googleWorld(); const r = await w.run({ go: false });
+    assert.ok(r.ok(), live.format(r)); assert.ok(step(r, 'Dry run'));
+    assert.equal(gg.account.mutations.length, 0); assert.equal(await w.drafts(), 0);
+  });
+
+  test('an account that is not on the allow-list is refused before any request is made', async () => {
+    const w = await googleWorld(); const r = await w.run({ env: { ...OK_GOOGLE, LIVE_SANDBOX_GOOGLE_CUSTOMER_IDS: '5555555555' } });
+    assert.ok(!r.ok()); assert.match(step(r, 'Safety checks').detail, /not in LIVE_SANDBOX_GOOGLE_CUSTOMER_IDS/);
+    assert.equal(gg.account.mutations.length, 0);
+  });
+
+  test('Google refusing a step is reported as a failure, and what was made is removed', async () => {
+    const w = await googleWorld(); gg.account.failAt('adGroups', 1, 'rejected');
+    const r = await w.run();
+    assert.ok(!r.ok()); assert.match(step(r, 'Create through the platform\'s approval code').detail, /Google rejected/);
+    assert.equal(gg.account.count('campaigns'), 0, 'the half-built campaign is removed');
+    assert.equal(await w.drafts(), 0);
+  });
+
+  test('a lost answer after Google created the campaign: it is found by name and still removed', async () => {
+    const w = await googleWorld(); gg.account.failAt('campaigns', 1, 'lost-response');
+    const r = await w.run();
+    assert.ok(!r.ok());
+    assert.equal(gg.account.objects.filter((o) => o.path === 'campaigns').length, 1);
+    assert.equal(gg.account.count('campaigns'), 0, 'and the check removed it');
+    assert.equal(await w.drafts(), 0);
+  });
+});
