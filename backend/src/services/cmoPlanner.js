@@ -34,10 +34,10 @@ const buildPlan = (snap) => {
 
   // ---------------------------------------------------------------- strategy: the foundation everything else stands on
   if (!snap.brain) {
-    items.push(item({ key: 'brain', area: 'strategy', priority: 'high', title: 'Complete the Business Brain', why: ['The Business Brain is empty, so every campaign, caption and recommendation is written without knowing the business.'], action: { label: 'Open Business Brain', href: '/business-brain' } }));
+    items.push(item({ key: 'brain', area: 'strategy', priority: 'high', title: 'Complete the Business Brain', why: ['The Business Brain is empty, so every campaign, caption and recommendation is written without knowing the business.'], action: { label: 'Open Business Brain', href: '/settings?view=brain' } }));
   }
   if (!snap.strategy) {
-    items.push(item({ key: 'strategy', area: 'strategy', priority: snap.brain ? 'high' : 'medium', title: 'Create a marketing strategy', why: ['There is no marketing strategy yet, so campaigns have no stated goal to be judged against.'], action: { label: 'Open Marketing Strategy', href: '/marketing-strategy' } }));
+    items.push(item({ key: 'strategy', area: 'strategy', priority: snap.brain ? 'high' : 'medium', title: 'Create a marketing strategy', why: ['There is no marketing strategy yet, so campaigns have no stated goal to be judged against.'], action: { label: 'Open Marketing Strategy', href: '/strategy' } }));
   }
   if (!(snap.goals || []).length) {
     items.push(item({ key: 'goals', area: 'strategy', priority: 'medium', title: 'Set a measurable goal', why: ['No marketing goal is set, so there is no target to say whether the marketing is working.'], action: { label: 'Open Marketing Goals', href: '/marketing-goals' } }));
@@ -52,7 +52,7 @@ const buildPlan = (snap) => {
 
   // ---------------------------------------------------------------- media
   if (connected === 0) {
-    items.push(item({ key: 'connect', area: 'media', priority: 'high', title: 'Connect an ad account', why: ['No Meta or Google ad account is connected, so nothing can be measured, tested or optimized.'], action: { label: 'Open Meta Ads', href: '/meta-ads' } }));
+    items.push(item({ key: 'connect', area: 'media', priority: 'high', title: 'Connect an ad account', why: ['No Meta or Google ad account is connected, so nothing can be measured, tested or optimized.'], action: { label: 'Open Meta Ads', href: '/ads/campaigns?view=manage&platform=meta' } }));
   }
   const awaiting = reviews.filter((r) => r.outcome === 'action_recommended');
   const pending = snap.pendingActions || [];
@@ -61,16 +61,16 @@ const buildPlan = (snap) => {
     items.push(item({
       key: 'decide', area: 'media', priority: 'high', title: `${plural(n, 'recommended change')} waiting for your decision`,
       why: [...pending.slice(0, 3).map((a) => a.description), ...awaiting.slice(0, 3).map((r) => `${r.name}: ${r.headline}`)].filter(Boolean).slice(0, 4),
-      action: { label: 'Review recommendations', href: '/optimization' },
+      action: { label: 'Review recommendations', href: '/ads/campaigns?view=optimization' },
     }));
   }
   const observing = reviews.filter((r) => r.outcome === 'observing');
   for (const r of observing) {
-    items.push(item({ key: `hold:${r.key}`, kind: 'hold', area: 'media', priority: 'low', title: `Leave "${r.name}" alone`, why: [r.reason || r.headline], blockedUntil: r.observingUntil || null, action: { label: 'See the review', href: '/optimization' } }));
+    items.push(item({ key: `hold:${r.key}`, kind: 'hold', area: 'media', priority: 'low', title: `Leave "${r.name}" alone`, why: [r.reason || r.headline], blockedUntil: r.observingUntil || null, action: { label: 'See the review', href: '/ads/campaigns?view=optimization' } }));
   }
   const thin = reviews.filter((r) => r.outcome === 'insufficient_data');
   if (thin.length) {
-    items.push(item({ key: 'thin', kind: 'hold', area: 'media', priority: 'low', title: `${plural(thin.length, 'campaign')} without enough data to judge`, why: thin.slice(0, 3).map((r) => `${r.name}: ${r.reason || r.headline}`), action: { label: 'See the reviews', href: '/optimization' } }));
+    items.push(item({ key: 'thin', kind: 'hold', area: 'media', priority: 'low', title: `${plural(thin.length, 'campaign')} without enough data to judge`, why: thin.slice(0, 3).map((r) => `${r.name}: ${r.reason || r.headline}`), action: { label: 'See the reviews', href: '/ads/campaigns?view=optimization' } }));
   }
 
   // ---------------------------------------------------------------- budget allocation across campaigns
@@ -92,11 +92,11 @@ const buildPlan = (snap) => {
         `It is a ${x.stepPercent}% step - the most the optimizer ever changes at once. ${x.assumptions[0]}`,
         'You make this change yourself in the two campaigns\' budget settings; the CMO never moves money. Both campaigns then start a fresh observation window.',
       ],
-      action: { label: `Open ${x.toPlatform === 'google' ? 'Google' : 'Meta'} Ads`, href: x.toPlatform === 'google' ? '/google-ads' : '/meta-ads' },
+      action: { label: `Open ${x.toPlatform === 'google' ? 'Google' : 'Meta'} Ads`, href: x.toPlatform === 'google' ? '/ads/campaigns?view=manage&platform=google' : '/ads/campaigns?view=manage&platform=meta' },
     }));
   } else if (alloc?.state === 'balanced') {
     const n = alloc.compared.filter((c) => c.canGive || c.canReceive).length;
-    items.push(item({ key: 'alloc_balanced', kind: 'hold', area: 'media', priority: 'low', title: 'Keep the budget split as it is', why: [`${plural(n, 'campaign')} compared on real, undisturbed results. ${alloc.summary}`], action: { label: 'See the campaigns', href: '/optimization' } }));
+    items.push(item({ key: 'alloc_balanced', kind: 'hold', area: 'media', priority: 'low', title: 'Keep the budget split as it is', why: [`${plural(n, 'campaign')} compared on real, undisturbed results. ${alloc.summary}`], action: { label: 'See the campaigns', href: '/ads/campaigns?view=optimization' } }));
   }
 
   // ---------------------------------------------------------------- will the goals be met?
@@ -113,22 +113,22 @@ const buildPlan = (snap) => {
 
   // ---------------------------------------------------------------- experiments and creative
   for (const e of running) {
-    items.push(item({ key: `exp_running:${e.id}`, kind: 'hold', area: 'experiments', priority: 'low', title: `Let the experiment "${e.name}" finish`, why: [e.summary, 'The optimizer is not changing this campaign while the test runs, so the result stays clean.'].filter(Boolean), blockedUntil: e.endsBy || null, action: { label: 'See the experiment', href: '/experiments' } }));
+    items.push(item({ key: `exp_running:${e.id}`, kind: 'hold', area: 'experiments', priority: 'low', title: `Let the experiment "${e.name}" finish`, why: [e.summary, 'The optimizer is not changing this campaign while the test runs, so the result stays clean.'].filter(Boolean), blockedUntil: e.endsBy || null, action: { label: 'See the experiment', href: '/analytics/experiments' } }));
   }
   for (const e of snap.experiments?.recentlyConcluded || []) {
     if (e.outcome === 'winner' || e.outcome === 'control_holds') {
-      items.push(item({ key: `exp_apply:${e.id}`, area: 'creative', priority: 'medium', title: `Use what "${e.name}" proved`, why: [e.summary, 'The result is in the Learning Loop and guides the next campaign automatically.'].filter(Boolean), action: { label: 'Build the next campaign', href: '/campaign-builder' } }));
+      items.push(item({ key: `exp_apply:${e.id}`, area: 'creative', priority: 'medium', title: `Use what "${e.name}" proved`, why: [e.summary, 'The result is in the Learning Loop and guides the next campaign automatically.'].filter(Boolean), action: { label: 'Build the next campaign', href: '/ads/campaigns?view=drafts' } }));
     } else if (e.outcome === 'inconclusive') {
-      items.push(item({ key: `exp_inconclusive:${e.id}`, area: 'experiments', priority: 'low', title: `"${e.name}" showed no real difference`, why: [e.summary, 'Nothing was learned from it. Either the idea does not matter much, or it needs a bigger, longer test.'].filter(Boolean), action: { label: 'See the experiment', href: '/experiments' } }));
+      items.push(item({ key: `exp_inconclusive:${e.id}`, area: 'experiments', priority: 'low', title: `"${e.name}" showed no real difference`, why: [e.summary, 'Nothing was learned from it. Either the idea does not matter much, or it needs a bigger, longer test.'].filter(Boolean), action: { label: 'See the experiment', href: '/analytics/experiments' } }));
     }
   }
   const idea = (snap.suggestions || [])[0];
   if (idea && !running.length && connected > 0) {
-    items.push(item({ key: `exp_next:${idea.dimension}:${idea.value}`, area: 'experiments', priority: 'medium', title: `Test: ${idea.dimension} "${idea.value}"`, why: [idea.claim, 'Seen only once, so it is a hypothesis. A controlled test would settle it before the budget follows it.'], action: { label: 'Start an experiment', href: '/experiments' } }));
+    items.push(item({ key: `exp_next:${idea.dimension}:${idea.value}`, area: 'experiments', priority: 'medium', title: `Test: ${idea.dimension} "${idea.value}"`, why: [idea.claim, 'Seen only once, so it is a hypothesis. A controlled test would settle it before the budget follows it.'], action: { label: 'Start an experiment', href: '/analytics/experiments' } }));
   }
   const l = snap.learnings || {};
   if (l.contradicted > 0) {
-    items.push(item({ key: 'contradicted', area: 'creative', priority: 'low', title: `${plural(l.contradicted, 'past lesson')} reversed`, why: [`${plural(l.contradicted, 'lesson')} no longer hold up in newer data and are excluded from campaign guidance.`], action: { label: 'Open the Learning Loop', href: '/learning' } }));
+    items.push(item({ key: 'contradicted', area: 'creative', priority: 'low', title: `${plural(l.contradicted, 'past lesson')} reversed`, why: [`${plural(l.contradicted, 'lesson')} no longer hold up in newer data and are excluded from campaign guidance.`], action: { label: 'Open the Learning Loop', href: '/insights?view=learning' } }));
   }
   // an empty learning ledger is a fact (see readiness), not a task: there is nothing to do about it except let campaigns and experiments run
 

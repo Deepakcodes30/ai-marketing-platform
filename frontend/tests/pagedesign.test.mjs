@@ -8,7 +8,7 @@ const read = (p) => readFileSync(join(SRC, p), 'utf8');
 const H1 = /<h1 className="font-display text-2xl font-bold text-ink-900"/;
 
 // Every primary workspace page, by the file that draws its header.
-const HEADERED = ['pages/dashboard.js', 'pages/content/index.js', 'pages/content/strategy.js', 'pages/content/create.js', 'components/content/ContentTab.js', 'components/ads/AdsPage.js', 'components/analytics/AnalyticsPage.js', 'pages/insights.js', 'pages/inbox/index.js', 'pages/brand/index.js', 'pages/settings.js', 'components/settings/SettingsPage.js'];
+const HEADERED = ['pages/dashboard.js', 'pages/content/index.js', 'pages/content/strategy.js', 'pages/content/create.js', 'components/content/ContentTab.js', 'components/ads/AdsPage.js', 'components/analytics/AnalyticsPage.js', 'pages/insights.js', 'pages/inbox/index.js', 'pages/settings.js', 'components/settings/SettingsPage.js'];
 
 describe('one page header', () => {
   test('every primary workspace draws its header with PageHeader, not its own h1', () => {
@@ -21,11 +21,11 @@ describe('one page header', () => {
   test('the frames pass the standard props through', () => {
     assert.match(read('components/ads/AdsPage.js'), /primary=\{hideCreate \? null/); assert.match(read('components/analytics/AnalyticsPage.js'), /secondary=\{secondary\}/);
   });
-  test('Inbox: one primary action, the rest in the menu; Analytics: All metrics moved into the menu', () => {
+  test('Inbox: one primary action, the rest in the menu; Analytics: All metrics is a view of Overview', () => {
     const i = read('pages/inbox/index.js'); assert.match(i, /primary=\{\{ label: 'Sync now'/); assert.match(i, /secondary=\{\[\{ label: 'Import to Customer Language Intelligence'/);
-    assert.match(read('pages/analytics/index.js'), /secondary=\{\[\{ label: 'All metrics/);
+    assert.match(read('pages/analytics/index.js'), /label="Overview views"/); assert.ok(!/secondary=/.test(read('pages/analytics/index.js')));
   });
-  test('the old pages keep working: Health Score, Marketing Dashboard are untouched by the header change', () => { for (const p of ['health-score/index.js', 'marketing-dashboard/index.js']) assert.ok(read(`pages/${p}`).length > 500, p); });
+  test('the old pages keep working: Health Score, Marketing Dashboard are untouched by the header change', () => { for (const p of ['HealthScorePanel', 'MarketingDashboardPanel']) assert.ok(read(`components/analytics/panels/${p}.js`).length > 500, p); });
 });
 
 describe('one set of loading, empty and error states', () => {

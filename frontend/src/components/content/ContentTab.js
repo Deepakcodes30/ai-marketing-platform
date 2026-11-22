@@ -34,7 +34,7 @@ export default function ContentTab({ tab }) {
             : list.length === 0 ? <EmptyState action={{ label: 'Create content', href: '/content/create' }}>{cfg.empty}</EmptyState>
               : <PostList posts={list} organizationId={organizationId} actions={tab !== 'published'} />}
       </div>
-      {tab === 'published' && <p className="mt-6 text-sm text-gray-500">Posts you published elsewhere are under <Link href="/past-posts" className="font-medium text-primary-600 hover:underline">Past posts</Link>.</p>}
+      {tab === 'published' && <p className="mt-6 text-sm text-gray-500">Posts you published elsewhere are under <Link href="/content/library?type=past-posts" className="font-medium text-primary-600 hover:underline">Past posts</Link>.</p>}
     </AppLayout>
   );
 }

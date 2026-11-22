@@ -114,7 +114,7 @@ with sync_playwright() as p:
     check(page.locator('[data-part="slides"] li').count() == 2 and 'Shop now' in text(page, '[data-part="cta"]') , 'CTA slide is shown as the CTA, not as a slide')
     check(page.locator('#part-caption').input_value() == 'Meet the backpack that lasts.', 'caption is an editable part'); check('shortened' in text(page, '#warnings'), 'generator warnings are shown')
     page.fill('#part-caption', 'My edited carousel caption'); page.click('button:has-text("Save caption")'); page.wait_for_selector('text=Caption saved'); sb = body(bodies, '/captions/bulk-create'); check(sb and sb['captions'][0]['text'] == 'My edited carousel caption', 'edited caption saved')
-    check(page.locator('a[href="/carousels"]').count() >= 1, 'links to Carousels'); page.screenshot(path='/tmp/claude-0/create_carousel.png', full_page=True); ctx.close()
+    check(page.locator('a[href="/content/library?type=carousels"]').count() >= 1, 'links to Carousels'); page.screenshot(path='/tmp/claude-0/create_carousel.png', full_page=True); ctx.close()
     ctx, calls, bodies = new(b, fail=('captions/generate',)); page = ctx.new_page(); start(page, 'carousel'); fill(page, 'Education', 'Why premium backpacks are worth it'); page.click('button:has-text("Create carousel")'); page.wait_for_selector('section[aria-label="Generated content"]', timeout=15000)
     check('Why premium bags last' in text(page, 'section[aria-label="Generated content"]') and 'caption could not be written' in text(page, 'section[aria-label="Generated content"]'), 'carousel still shown when only its caption failed'); ctx.close()
 
@@ -131,13 +131,13 @@ with sync_playwright() as p:
     cs = body(bodies, '/scripts'); check(cs and cs['hook'] == 'Stop scrolling now' and cs['scenes'] == [{'visual': 'Close-up of stitching', 'voiceover': 'Built to last for years', 'duration': '3-9s'}] and cs['cta'] == 'Shop now' and cs['scriptType'] == 'tiktok', f'the EDITED script is saved: {cs}')
     raw = body(bodies, '/videos/generate') or ''
     check(all(x in raw for x in ['name="scriptId"', '8', 'name="includeVoiceover"', 'true']) and 'name="topic"' not in raw, 'the video is made from the saved script id')
-    check('being made' in text(page, 'section[aria-label="Created"]') and page.locator('a[href="/videos"]').count() >= 1, 'says it is being made and links to Videos'); ctx.close()
+    check('being made' in text(page, 'section[aria-label="Created"]') and page.locator('a[href="/content/library?type=videos"]').count() >= 1, 'says it is being made and links to Videos'); ctx.close()
     ctx, calls, bodies = new(b, fail=('videos/generate',)); page = ctx.new_page(); start(page, 'video'); fill(page, 'Awareness', 'Our brand story in 30 seconds'); page.click('button:has-text("Create video")'); page.wait_for_selector('#part-hook'); page.click('button:has-text("Make the video")'); page.wait_for_selector('[role=alert]:has-text("script is saved")', timeout=15000)
     check('script is saved' in text(page, '[role=alert]:has-text("script is saved")') and page.locator('#part-hook').input_value() == 'Stop scrolling', 'if the video cannot start, the script is kept and the message says so'); ctx.close()
 
     print('ad creative hand-off')
     ctx, calls, bodies = new(b); page = ctx.new_page(); start(page, 'ad')
-    check(page.locator('a[href="/creatives"]:has-text("Open Creative Studio")').count() == 1 and page.locator('#promo').count() == 0, 'ad creative goes to Creative Studio')
+    check(page.locator('a[href="/content/library?type=images"]:has-text("Open Creative Studio")').count() == 1 and page.locator('#promo').count() == 0, 'ad creative goes to Creative Studio')
     check(not any('creatives/generate' in pth for pth, _ in bodies), 'no creative is generated from here'); ctx.close()
 
     print('errors and navigation')
@@ -146,13 +146,13 @@ with sync_playwright() as p:
     ctx, calls, bodies = new(b, fail=('personas', 'content-pillars')); page = ctx.new_page(); start(page, 'post')
     check('Add a persona' in text(page, '#audience-note') or 'Written for your customers' in text(page, '#audience-note'), 'form works when personas/pillars fail to load'); fill(page); check(page.locator('button:has-text("Create social post")').is_enabled(), 'still submittable'); ctx.close()
     ctx, calls, bodies = new(b); page = ctx.new_page(); start(page, 'post'); page.click('text=← Change what to create'); page.wait_for_selector('button[data-type]'); check(True, 'back returns to the first question')
-    check(page.locator('a[href="/content-batches"]').count() >= 1, 'a week of posts is still one link away'); ctx.close()
+    check(page.locator('a[href="/content/library?type=batches"]').count() >= 1, 'a week of posts is still one link away'); ctx.close()
 
     print('overview and old pages')
     ctx, calls, bodies = new(b); page = ctx.new_page(); page.goto(BASE + '/content'); page.wait_for_selector('a:has-text("Create content")')
     check(page.locator('a:has-text("Create content")').get_attribute('href') == '/content/create', 'Overview button opens the flow')
-    page.click('main nav[aria-label="Content pages"] button:has-text("More")'); more = page.locator('[role=menu] a').all_inner_texts()
-    check('Content Batches' in more and 'Hooks' in more and 'Captions' in more and 'Scripts' in more and 'Carousels' in more and 'Videos' in more, f'old generators still under More: {more}')
+    page.click('main nav[aria-label="Content pages"] a:has-text("Library")'); page.wait_for_selector('nav[aria-label="Library types"]'); chips = page.locator('nav[aria-label="Library types"] a').all_inner_texts()
+    check(all(x in chips for x in ['Batches', 'Hooks', 'Captions', 'Scripts', 'Carousels', 'Videos', 'Images', 'Posts', 'Past posts']), f'old generators are Library chips: {chips}')
     for route in ('/hooks', '/captions', '/scripts', '/carousels', '/videos', '/content-batches', '/creatives'):
         resp = page.goto(BASE + route); page.wait_for_timeout(1000); check(resp.status == 200 and 'This page could not be found' not in page.locator('body').inner_text(), f'{route} still resolves')
     ctx.close()

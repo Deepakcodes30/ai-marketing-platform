@@ -39,7 +39,7 @@ const adviceFor = (key, sd) => {
   }
   if (key === 'brand') {
     const b = d.brand || {}; const filled = num(b.filledFields); const total = num(b.totalFields);
-    if (filled !== null && total !== null && filled < total) out.push({ text: `${filled} of ${total} brand details are filled in. Completing the rest tells the AI who you are.`, href: '/brand', cta: 'Brand' });
+    if (filled !== null && total !== null && filled < total) out.push({ text: `${filled} of ${total} brand details are filled in. Completing the rest tells the AI who you are.`, href: '/settings?view=brand', cta: 'Brand' });
   }
   if (key === 'acquisition') {
     const q = d.customerAcquisition || {}; const leads = num(q.leadCount);

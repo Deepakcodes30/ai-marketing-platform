@@ -34,8 +34,8 @@ with sync_playwright() as p:
     check(text(page, 'h1') == 'Brand & Business', 'page title')
     check('5 of 8 set up' in text(page, '#progress'), f'progress: {text(page, "#progress")}')
     check([page.locator(f'#{g} h2').inner_text() for g in ('business', 'brand', 'audience', 'market', 'knowledge')] == ['Your business', 'Your brand', 'Your audience', 'Your market', 'What the AI knows'], 'five groups')
-    want = {'info': ('set', 'Acme Bags', '/brand'), 'website': ('set', 'acme.com', '/brand'), 'products': ('set', '3 products', '/products'), 'voice': ('empty', 'How your brand sounds', '/brand-voice'), 'assets': ('set', 'Logo, 2 colors, Fonts', '/brand'),
-            'personas': ('set', '2 personas', '/personas'), 'language': ('empty', 'Real phrases', '/customer-language'), 'competitors': ('empty', "Who you're up against", '/competitors'), 'brain': ('info', 'Saved as version 4 - your information has changed since', '/business-brain')}
+    want = {'info': ('set', 'Acme Bags', '/settings?view=brand'), 'website': ('set', 'acme.com', '/settings?view=brand'), 'products': ('set', '3 products', '/settings?view=products'), 'voice': ('empty', 'How your brand sounds', '/brand-voice'), 'assets': ('set', 'Logo, 2 colors, Fonts', '/settings?view=brand'),
+            'personas': ('set', '2 personas', '/settings?view=personas'), 'language': ('empty', 'Real phrases', '/settings?view=language'), 'competitors': ('empty', "Who you're up against", '/settings?view=competitors'), 'brain': ('info', 'Saved as version 4 - your information has changed since', '/settings?view=brain')}
     for k, (st, detail, href) in want.items():
         r = row(page, k); check(r.get_attribute('data-state') == st and detail in r.inner_text() and r.locator('a').get_attribute('href') == href, f'{k}: {st} / {detail} / {href}')
     check(row(page, 'voice').locator('a').inner_text().strip().endswith('Set') and row(page, 'competitors').locator('a').inner_text().strip().endswith('Add'), 'empty rows offer a first step')
@@ -44,16 +44,16 @@ with sync_playwright() as p:
     check([a.inner_text() for a in page.locator('main nav[aria-label="Settings pages"] a').all()] == ['Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Preferences'], 'Settings tabs')
     check(not any(m not in ('GET', 'OPTIONS') and ('/organizations/' in pth or 'brand-profile' in pth) for m, pth in calls), 'the page only reads')
     check(noscroll(page), 'no horizontal scroll'); page.screenshot(path='/tmp/claude-0/brand_desktop.png', full_page=True)
-    page.click('[data-row="personas"] a'); page.wait_for_url('**/personas'); page.wait_for_selector('main nav[aria-label="Settings pages"] a[aria-current="page"]:text-is("Personas")', timeout=10000); check(True, 'a row opens the existing editor, still inside Settings')
+    page.click('[data-row="personas"] a'); page.wait_for_selector('#brand-view[data-view="personas"]', timeout=10000); check(page.locator('main nav[aria-label="Settings pages"] a[aria-current="page"]').inner_text() == 'Brand & Business', 'a row opens its view, still inside Brand & Business')
     ctx.close()
 
     print('sidebar')
     ctx, calls = new(b, RICH); page = ctx.new_page(); page.goto(BASE + '/dashboard'); page.wait_for_selector('aside nav[aria-label="Main"]')
     page.click('aside nav[aria-label="Main"] a:has-text("Settings")'); page.wait_for_url('**/settings'); page.wait_for_selector('#progress'); check(True, 'the Settings row opens Brand & Business')
     check(len(page.locator('aside nav[aria-label="Main"] a').all()) == 6, 'sidebar still six rows')
-    page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); page.click('[role=menu] a[href="/brand"]'); page.wait_for_url('**/brand'); check(True, 'Brand profile (under More) still opens /brand')
+    page.click('nav[aria-label="Brand views"] a:has-text("Brand profile")'); page.wait_for_selector('#brand-view[data-view="brand"]'); check('view=brand' in page.url, 'Brand profile opens as a view inside Settings')
     page.goto(BASE + '/settings'); page.wait_for_selector('main nav[aria-label="Settings pages"]'); page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); more = page.locator('[role=menu] a').all_inner_texts()
-    check(all(x in more for x in ['Business Brain', 'Personas', 'Competitors', 'Customer Language']), f'Business Brain, Personas, Competitors, Customer Language are under More: {more}'); ctx.close()
+    check(not any(x in more for x in ['Business Brain', 'Personas', 'Competitors', 'Customer Language', 'Brand profile']) and 'Advanced tools' in more, f'the brand pages are views now, not under More: {more}'); ctx.close()
 
     print('empty business')
     EMPTY = {'brand-setup': {'items': [{'key': k, 'complete': False, 'count': 0} for k in ('brandProfile', 'brandVoice', 'products', 'personas', 'customerLanguage', 'competitors')]}, 'business-brain/versions': {'versions': [], 'latestVersion': None, 'hasUnsavedChanges': True}, 'home-summary': RICH['home-summary']}

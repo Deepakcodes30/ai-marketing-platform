@@ -50,7 +50,7 @@ describe('a scheduled post that is not approved says so and can be approved wher
 });
 
 describe('saving the brand profile returns the person to where they came from', () => {
-  const s = read('pages/brand/index.js');
+  const s = read('components/settings/panels/BrandProfilePanel.js');
   test('first-time setup goes on to Home; editing an existing profile goes back to Settings', () => {
     assert.match(s, /const wasSet = hasMeaningfulProfile\(profileData\?\.brandProfile\)/); assert.match(s, /router\.push\(wasSet \? '\/settings' : '\/dashboard'\)/);
   });

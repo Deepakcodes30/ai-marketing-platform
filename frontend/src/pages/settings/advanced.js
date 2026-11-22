@@ -17,7 +17,7 @@ export default function AdvancedToolsPage() {
                 return (
                   <li key={t.href} data-tool={t.href}>
                     <Link href={t.href} className="flex items-baseline justify-between gap-4 py-2.5 hover:text-primary-700">
-                      <span className="min-w-0"><span className="block text-sm font-medium text-ink-900">{item ? item.label : t.href}</span><span className="block text-xs text-gray-500">{t.does}</span></span>
+                      <span className="min-w-0"><span className="block text-sm font-medium text-ink-900">{t.label || (item ? item.label : t.href)}</span><span className="block text-xs text-gray-500">{t.does}</span></span>
                       <span aria-hidden className="shrink-0 text-xs text-primary-600">Open →</span>
                     </Link>
                   </li>

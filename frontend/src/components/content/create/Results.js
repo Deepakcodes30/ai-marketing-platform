@@ -54,13 +54,13 @@ function PostOption({ caption, hookText, defaultCta, accounts, organizationId, m
               <label className="text-xs font-medium text-gray-500">Schedule for (optional)
                 <input aria-label="Schedule for" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="mt-1 block rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm" /></label>
             </>
-          ) : <p className="text-xs text-gray-500">No connected {caption.platform} account. <Link href="/social-accounts" className="font-medium text-primary-600 hover:underline">Connect one</Link> to post this; you can still keep the caption.</p>}
+          ) : <p className="text-xs text-gray-500">No connected {caption.platform} account. <Link href="/settings/accounts?view=social" className="font-medium text-primary-600 hover:underline">Connect one</Link> to post this; you can still keep the caption.</p>}
           <button type="button" disabled={busy || !text.trim()} onClick={save} className={btn}>{busy ? 'Saving…' : matching.length > 0 ? (when ? 'Schedule' : 'Save as draft') : 'Save caption'}</button>
         </div>
       )}
       {(saveError || postError) && <p role="alert" className="mt-2 text-xs text-danger-500">{errText(saveError || postError)}</p>}
       {postError && !saveError && caption.platform === 'instagram' && (
-        <p className="mt-1 text-xs text-gray-500">Your caption is kept in <Link href="/captions" className="font-medium text-primary-600 hover:underline">Captions</Link>. Add an image or video in the <Link href="/scheduler" className="font-medium text-primary-600 hover:underline">Scheduler</Link> to post it.</p>
+        <p className="mt-1 text-xs text-gray-500">Your caption is kept in <Link href="/content/library?type=captions" className="font-medium text-primary-600 hover:underline">Captions</Link>. Add an image or video in the <Link href="/content/library?type=posts" className="font-medium text-primary-600 hover:underline">Scheduler</Link> to post it.</p>
       )}
     </li>
   );
@@ -134,7 +134,7 @@ export function CarouselGenerated({ parts, caption, captionError, organizationId
       <div className="mt-5 flex flex-wrap items-center gap-4">
         <Link href={link.href} className={btn}>{link.label}</Link>
         {!captionError && (saved ? <span className="text-sm text-emerald-700" role="status">Caption saved to your captions.</span> : <button type="button" disabled={saving || !text.trim()} onClick={() => saveCaption({ organizationId, captions: [{ platform: caption.platform, text, hashtags: caption.hashtags || [], topic: meta.topic, pillarName: meta.pillarName || undefined }] })} className={linkBtn}>{saving ? 'Saving…' : 'Save caption'}</button>)}
-        <Link href="/scheduler" className={linkBtn}>Post it from the Scheduler</Link>
+        <Link href="/content/library?type=posts" className={linkBtn}>Post it from the Library</Link>
         <button type="button" onClick={onEdit} className={linkBtn}>Change the brief</button><button type="button" onClick={onAgain} className={linkBtn}>Create something else</button>
       </div>
     </section>

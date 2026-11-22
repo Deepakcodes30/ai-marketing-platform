@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 const { NAV_SECTIONS, PRIMARY_SECTION_KEYS, FOOTER_SECTION_KEYS, subNavFor, locate } = await import('../src/constants/navigation.js');
 const h = await import('../src/utils/home.js');
+const { LEGACY_ROUTES } = await import('../src/constants/legacyRoutes.js');
 const SRC = join(import.meta.dirname, '..', 'src');
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 const tabs = (key) => NAV_SECTIONS.find((s) => s.key === key).items.filter((i) => !i.more).map((i) => i.label);
@@ -15,7 +16,7 @@ describe('the final target navigation', () => {
     assert.deepEqual(NAV_SECTIONS.map((s) => s.label), ['Home', 'Content', 'Ads', 'Inbox', 'Analytics', 'Settings']);
     assert.deepEqual(PRIMARY_SECTION_KEYS, ['home', 'content', 'ads', 'inbox', 'analytics']); assert.deepEqual(FOOTER_SECTION_KEYS, ['settings']);
   });
-  test('Content: Overview, Calendar, Create, Drafts, Scheduled, Published', () => { assert.deepEqual(tabs('content'), ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published']); });
+  test('Content: Overview, Calendar, Create, Drafts, Scheduled, Published, Library', () => { assert.deepEqual(tabs('content'), ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published', 'Library']); });
   test('Ads: Overview, Campaigns, Creative, Insights', () => { assert.deepEqual(tabs('ads'), ['Overview', 'Campaigns', 'Creative', 'Insights']); });
   test('Analytics: Overview, Content, Ads, Audience, AI Insights, Reports, Experiments', () => { assert.deepEqual(tabs('analytics'), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments']); });
   test('Settings: Brand & Business, Connected accounts, Workspace, Billing, Preferences', () => { assert.deepEqual(tabs('settings'), ['Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Preferences']); });
@@ -24,14 +25,14 @@ describe('the final target navigation', () => {
     assert.match(read('pages/inbox/index.js'), /TYPE_LABELS = \{ comment: 'Comment', message: 'Message', mention: 'Mention' \}/);
   });
   test('Home shows overview, AI recommendations, needs attention, marketing health and recent activity', () => {
-    const files = ['components/home/KpiStrip.js', 'components/home/Recommendations.js', 'components/home/NeedsAttention.js', 'components/home/Health.js', 'components/home/RecentActivity.js'];
-    const ids = ['', 'recommendations', 'needs-attention', 'health', 'recent-activity'];
+    const files = ['components/home/KpiStrip.js', 'components/home/CmoPlan.js', 'components/home/NeedsAttention.js', 'components/home/Health.js', 'components/home/RecentActivity.js'];
+    const ids = ['', 'plan', 'needs-attention', 'health', 'recent-activity'];
     files.forEach((f, i) => assert.match(read(f), ids[i] ? new RegExp(`id="${ids[i]}"`) : /aria-label="Marketing overview"/, f));
-    const d = read('pages/dashboard.js'); for (const c of ['KpiStrip', 'Recommendations', 'NeedsAttention', 'Health', 'RecentActivity']) assert.match(d, new RegExp(`<${c} organizationId`), c);
+    const d = read('pages/dashboard.js'); for (const c of ['KpiStrip', 'CmoPlan', 'NeedsAttention', 'Health', 'RecentActivity']) assert.match(d, new RegExp(`<${c} organizationId`), c);
   });
   test('every tab is a real page and nothing is duplicated', () => {
     const all = NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.href)); assert.equal(new Set(all).size, all.length);
-    for (const s of NAV_SECTIONS) if (s.items.length > 1) assert.ok(subNavFor(s.href).tabs.length <= (s.key === 'analytics' ? 7 : 6), s.key);
+    for (const s of NAV_SECTIONS) if (s.items.length > 1) assert.ok(subNavFor(s.href).tabs.length <= (['analytics', 'content'].includes(s.key) ? 7 : 6), s.key);
   });
 });
 
@@ -39,7 +40,7 @@ describe('Billing shows only what exists', () => {
   test('the plan comes from the account; usage, credits and invoices are said not to exist yet; Workspace no longer repeats the plan', () => {
     const b = read('pages/settings/billing.js'); assert.match(b, /useGetBillingQuery/); assert.ok(!/Usage, credits and invoices are not available yet/.test(b)); assert.match(b, /runCheckout/);
     assert.ok(!/id="plan"/.test(read('pages/settings/workspace.js')) && !/useGetPlanQuery/.test(read('pages/settings/workspace.js')));
-    assert.ok(locate('/profile').item.more);
+    assert.ok(LEGACY_ROUTES.some((r) => r.redirect && r.from === '/profile' && r.to === '/settings/preferences?view=profile'));
   });
 });
 

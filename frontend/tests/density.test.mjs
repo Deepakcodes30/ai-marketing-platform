@@ -28,8 +28,8 @@ describe('lists are lists', () => {
 
 describe('cards only for meaningful areas', () => {
   test('Strategy, Ads Overview, Ads Insights and Creative use no shadow cards', () => { for (const p of ['pages/content/strategy.js', 'pages/ads/index.js', 'pages/ads/insights.js', 'pages/ads/creative.js']) assert.ok(!/shadow-sm/.test(read(p)), p); });
-  test('Home: the key numbers are one hairline strip; only the first next action is filled', () => {
-    assert.ok(!CARD.test(read('components/home/KpiStrip.js'))); const n = read('components/home/NextActions.js'); assert.match(n, /i === 0 \? 'bg-primary-500/); assert.ok(!/border border-gray-100 bg-white/.test(n));
+  test('Home: the key numbers are one hairline strip, and the plan and setup are bordered rows, not shadow cards', () => {
+    assert.ok(!CARD.test(read('components/home/KpiStrip.js'))); for (const c of ['CmoPlan', 'SetupList']) assert.ok(!/shadow-sm|shadow-md/.test(read(`components/home/${c}.js`)), c);
   });
   test('the Health "Why?" panel is open type with a rule, not a card', () => { assert.ok(!CARD.test(read('components/analytics/HealthBlock.js'))); });
 });

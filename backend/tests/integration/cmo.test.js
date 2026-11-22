@@ -262,7 +262,7 @@ describe('budget across campaigns and goal forecasts, from real data', () => {
     const gcamp = await h.row('google_campaigns', { organization_id: o.ws.org, ad_account_id: gacct, google_campaign_id: `GC${h.unique()}`, status: 'ENABLED', name: 'Google strong', daily_budget: 1000 });
     for (let d = 20; d >= 1; d -= 1) await h.row('google_campaign_daily_insights', { campaign_id: gcamp, date: dayStr(d), spend: 1000, impressions: 40000, clicks: 900, conversions: 30, revenue: 0 });
     const it = allocItem((await get(o.ws)).json.data.plan);
-    assert.match(it.title, /from "Meta weak" to "Google strong"/); assert.equal(it.action.href, '/google-ads');
+    assert.match(it.title, /from "Meta weak" to "Google strong"/); assert.equal(it.action.href, '/ads/campaigns?view=manage&platform=google');
   });
   test('another workspace\'s campaigns are never part of the comparison', async () => {
     aiFails();
@@ -311,5 +311,31 @@ describe('a plain page view never spends on the AI provider', () => {
     ai.generateText = async () => { calls += 1; return 'x'; };
     const r = await get(ws); assert.equal(r.status, 200);
     assert.equal(calls, 0); assert.equal(r.json.data.plan.briefingSource, 'rules');
+  });
+});
+
+describe('the plan shown on Home does not lag behind what was just set up', () => {
+  const ready = (p, key) => p.readiness.find((x) => x.key === key).ready;
+  const age = (ws, minutes) => h.models.CmoPlan.update({ checkedAt: new Date(Date.now() - minutes * 60 * 1000) }, { where: { organizationId: ws.org } });
+
+  test('a plan checked a moment ago is returned as stored; an older one is checked again, and a new goal shows up - without any AI call', async () => {
+    const ws = await h.makeWorkspace(); let calls = 0;
+    ai.generateText = async () => { calls += 1; return 'x'; };
+    const first = (await get(ws)).json.data.plan; assert.equal(ready(first, 'goals'), false);
+    await h.row('marketing_goals', { organization_id: ws.org, metric: 'revenue', target_value: 1000, target_date: '2099-01-01' });
+    assert.equal(ready((await get(ws)).json.data.plan, 'goals'), false, 'inside the fresh window the stored plan is returned');
+    await age(ws, 5);
+    const again = (await get(ws)).json.data.plan;
+    assert.equal(ready(again, 'goals'), true, 'after the window it is re-checked and sees the goal');
+    assert.equal(again.briefingSource, 'rules'); assert.equal(calls, 0);
+    assert.equal((await plans(ws.org)).length, 2);
+  });
+
+  test('re-checking a plan that did not change saves no new plan, only a newer checked time', async () => {
+    const ws = await h.makeWorkspace();
+    const first = (await get(ws)).json.data.plan; await age(ws, 5);
+    const again = (await get(ws)).json.data.plan;
+    assert.equal(again.id, first.id); assert.equal((await plans(ws.org)).length, 1);
+    assert.ok(new Date(again.checkedAt) > new Date(Date.now() - 60 * 1000));
   });
 });

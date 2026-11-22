@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 const a = await import('../src/utils/analytics.js');
 const { NAV_SECTIONS } = await import('../src/constants/navigation.js');
+const legacy = await import('../src/constants/legacyRoutes.js');
 const SRC = join(import.meta.dirname, '..', 'src');
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 
@@ -23,7 +24,7 @@ describe('metrics', () => {
     const t = a.adsTiles(dash); assert.deepEqual(t.map((x) => x.key), ['spend', 'revenue', 'roas', 'cac', 'leads', 'conversionRate']); assert.equal(t[3].value, null); assert.equal(t[3].note, 'Customers are not tracked'); assert.equal(t[5].value, '3.25%');
   });
   test('attention lists only what is non-zero, with where to go', () => {
-    assert.deepEqual(a.attentionLinks(dash).map((x) => [x.key, x.href]), [['anomalies', '/ads/insights'], ['optimization', '/optimization']]);
+    assert.deepEqual(a.attentionLinks(dash).map((x) => [x.key, x.href]), [['anomalies', '/ads/insights'], ['optimization', '/ads/campaigns?view=optimization']]);
     assert.match(a.attentionLinks(dash)[0].label, /^2 unusual changes in your ads$/); assert.match(a.attentionLinks(dash)[1].label, /^1 suggested change is waiting/);
     assert.deepEqual(a.attentionLinks({ health: { activeAnomalyCount: 0, pendingOptimizationCount: 0 } }), []); assert.deepEqual(a.attentionLinks(null), []);
   });
@@ -59,7 +60,9 @@ describe('navigation and the old pages', () => {
     assert.equal(an.href, '/analytics'); assert.deepEqual(an.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments']);
   });
   test('every old Analytics page is still reachable (under More, or redirected to Analytics → Reports)', () => {
-    const more = an.items.filter((i) => i.more).map((i) => i.href); for (const h of ['/marketing-dashboard', '/health-score', '/learning', '/content-dna']) assert.ok(more.includes(h), h);
+    const to = { '/marketing-dashboard': '/analytics?view=metrics', '/health-score': '/analytics?view=health', '/learning': '/insights?view=learning', '/content-dna': '/insights?view=content-dna' };
+    for (const [h, dest] of Object.entries(to)) { const r = legacy.LEGACY_ROUTES.find((x) => x.redirect && x.from === h); assert.ok(r && r.to === dest, h); assert.ok(an.items.some((i) => i.href === dest.split('?')[0] && !i.more), `${h} opens a tab`); assert.ok(!an.items.some((i) => i.href === h)); }
+    assert.ok(!an.items.some((i) => i.more), 'nothing is left under More');
   });
   test('Home metric tiles open the matching Analytics tab', () => { const h = read('utils/home.js'); for (const p of ['/analytics/content', '/analytics/ads', '/analytics/audience']) assert.ok(h.includes(`href: '${p}'`), p); });
   test('the pages only read; no mutation is imported', () => { for (const f of ['overview', 'content', 'ads', 'audience', 'reports']) { const s = read(f === 'overview' ? 'pages/analytics/index.js' : `pages/analytics/${f}.js`); assert.ok(!/Mutation/.test(s), f); } assert.ok(!/Mutation/.test(read('components/analytics/AnalyticsPage.js'))); });

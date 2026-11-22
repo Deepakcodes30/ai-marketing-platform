@@ -35,7 +35,7 @@ export const attentionLinks = (d) => {
   const h = d && d.health; if (!h) return [];
   return [
     num(h.activeAnomalyCount) > 0 && { key: 'anomalies', label: plural(num(h.activeAnomalyCount), 'unusual change in your ads', 'unusual changes in your ads'), href: '/ads/insights' },
-    num(h.pendingOptimizationCount) > 0 && { key: 'optimization', label: `${plural(num(h.pendingOptimizationCount), 'suggested change is', 'suggested changes are')} waiting for review`, href: '/optimization' },
+    num(h.pendingOptimizationCount) > 0 && { key: 'optimization', label: `${plural(num(h.pendingOptimizationCount), 'suggested change is', 'suggested changes are')} waiting for review`, href: '/ads/campaigns?view=optimization' },
   ].filter(Boolean);
 };
 

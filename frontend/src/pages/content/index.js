@@ -35,7 +35,7 @@ export default function ContentOverviewPage() {
     <AppLayout>
       <PageHeader title="Content" description="Plan it, create it, approve it, and see what went out." primary={{ label: 'Create content', href: '/content/create', icon: Plus }} />
 
-      <section aria-label="Content overview" className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-gray-200 bg-gray-200 shadow-sm md:grid-cols-4">
+      <section aria-label="Content overview" className="grid grid-cols-2 gap-px overflow-hidden border-y border-gray-200 bg-gray-200 md:grid-cols-4">
         {overviewCounts(g).map((c) => (
           <Link key={c.key} href={c.href} className="bg-white px-5 py-4 transition hover:bg-gray-50">
             <p className="text-sm text-gray-500">{c.label}</p>
@@ -67,10 +67,10 @@ export default function ContentOverviewPage() {
               ))}
             </ul>
           </Section>
-          <Section id="batches" title="Recent batches" link={{ href: '/content-batches', label: 'Open batches' }} state={batches} lines={2} empty={recent.length === 0 ? 'No batches yet. Create content to make your first.' : undefined}>
+          <Section id="batches" title="Recent batches" link={{ href: '/content/library?type=batches', label: 'Open batches' }} state={batches} lines={2} empty={recent.length === 0 ? 'No batches yet. Create content to make your first.' : undefined}>
             <ul className="flex flex-col gap-1.5">
               {recent.map((b) => (
-                <li key={b.id}><Link href="/content-batches" className="block rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-ink-900 shadow-sm transition hover:border-primary-300">{batchLine(b)}</Link></li>
+                <li key={b.id}><Link href="/content/library?type=batches" className="block rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-ink-900 shadow-sm transition hover:border-primary-300">{batchLine(b)}</Link></li>
               ))}
             </ul>
           </Section>

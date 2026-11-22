@@ -8,9 +8,9 @@ const SRC = join(import.meta.dirname, '..', 'src');
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 
 describe('the choices', () => {
-  test('four things to create, in the planned order; Ad creative is a hand-off to Creative Studio', () => {
+  test('four things to create, in the planned order; Ad creative is a hand-off to Library Images', () => {
     assert.deepEqual(c.CONTENT_TYPES.map((t) => t.label), ['Social post', 'Carousel', 'Video', 'Ad creative']);
-    assert.equal(c.CONTENT_TYPES.find((t) => t.key === 'ad').handoff, '/creatives');
+    assert.equal(c.CONTENT_TYPES.find((t) => t.key === 'ad').handoff, '/content/library?type=images');
   });
   test('six goals, as planned', () => { assert.deepEqual(c.GOALS.map((g) => g.label), ['Awareness', 'Engagement', 'Conversion', 'Product launch', 'Education', 'Community']); });
 });
@@ -86,7 +86,7 @@ describe('results', () => {
     assert.deepEqual(c.captionToSave({ platform: 'instagram', text: 'Hi', hashtags: ['#a'], extra: 1 }, { topic: 'T', pillarName: '' }), { platform: 'instagram', text: 'Hi', hashtags: ['#a'], topic: 'T', pillarName: undefined });
     assert.deepEqual(c.captionToSave({ platform: 'facebook', text: 'x' }, { topic: 'T' }).hashtags, []);
   });
-  test('resultLink points at where each result lives', () => { assert.equal(c.resultLink('post').href, '/content/drafts'); assert.equal(c.resultLink('carousel').href, '/carousels'); assert.equal(c.resultLink('video').href, '/videos'); assert.equal(c.resultLink('ad'), null); });
+  test('resultLink points at where each result lives', () => { assert.equal(c.resultLink('post').href, '/content/drafts'); assert.equal(c.resultLink('carousel').href, '/content/library?type=carousels'); assert.equal(c.resultLink('video').href, '/content/library?type=videos'); assert.equal(c.resultLink('ad'), null); });
 });
 
 describe('component contracts and scope', () => {
@@ -99,10 +99,10 @@ describe('component contracts and scope', () => {
     const s = read('components/content/create/Results.js'); assert.match(s, /useCreateSocialPostFromCaptionMutation/); assert.doesNotMatch(s, /publishNow|PublishSocialPostNow/);
   });
   test('Ad creative only links to Creative Studio and Creative Studio / creatives/generate are not touched', () => {
-    assert.match(read('components/content/create/DetailsStep.js'), /href="\/creatives"/); assert.doesNotMatch(read('pages/content/create.js'), /useGenerateCreativeMutation/);
-    assert.match(read('pages/creatives/index.js'), /useGenerateCreativeMutation/);
+    assert.match(read('components/content/create/DetailsStep.js'), /href="\/content\/library\?type=images"/); assert.doesNotMatch(read('pages/content/create.js'), /useGenerateCreativeMutation/);
+    assert.match(read('components/content/library/ImagesPanel.js'), /useGenerateCreativeMutation/);
   });
-  test('the old generators are still pages of their own', () => { for (const p of ['hooks', 'captions', 'scripts', 'carousels', 'videos', 'content-batches']) assert.ok(read(`pages/${p}/index.js`).length > 500, p); });
+  test('the old generators are still whole, as Library panels', () => { for (const p of ['Hooks', 'Captions', 'Scripts', 'Carousels', 'Videos', 'Batches']) assert.ok(read(`components/content/library/${p}Panel.js`).length > 500, p); });
   test('the video path keeps the honest "not photorealistic" note', () => { assert.match(read('components/content/create/DetailsStep.js'), /not photorealistic/); });
   test('advanced settings are hidden until asked for', () => { assert.match(read('components/content/create/DetailsStep.js'), /<Advanced /); assert.match(read('components/common/Advanced.js'), /useState\(false\)/); });
 });

@@ -60,7 +60,7 @@ export default function EditProductPage() {
   const handleDelete = async () => {
     if (!window.confirm('Delete this product? This cannot be undone.')) return;
     await deleteProduct({ organizationId: activeOrganizationId, productId: id });
-    router.push('/products');
+    router.push('/settings?view=products');
   };
 
   return (

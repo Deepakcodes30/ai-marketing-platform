@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 const b = await import('../src/utils/brandHub.js');
 const nav = await import('../src/constants/navigation.js');
+const { LEGACY_ROUTES } = await import('../src/constants/legacyRoutes.js');
 const SRC = join(import.meta.dirname, '..', 'src');
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 
@@ -31,7 +32,7 @@ describe('buildHub with everything loaded', () => {
     assert.deepEqual(Object.keys(r), ['info', 'website', 'products', 'voice', 'assets', 'personas', 'language', 'competitors', 'brain']);
   });
   test('each row goes to the existing page that edits it', () => {
-    assert.deepEqual(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.href])), { info: '/brand', website: '/brand', products: '/products', voice: '/brand-voice', assets: '/brand', personas: '/personas', language: '/customer-language', competitors: '/competitors', brain: '/business-brain' });
+    assert.deepEqual(Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.href])), { info: '/settings?view=brand', website: '/settings?view=brand', products: '/settings?view=products', voice: '/brand-voice', assets: '/settings?view=brand', personas: '/settings?view=personas', language: '/settings?view=language', competitors: '/settings?view=competitors', brain: '/settings?view=brain' });
   });
   test('set rows say what is there; empty rows say what to add', () => {
     assert.deepEqual([r.info.state, r.info.detail], ['set', 'Acme Bags']); assert.deepEqual([r.website.state, r.website.detail], ['set', 'acme.com']); assert.deepEqual([r.products.state, r.products.detail], ['set', '3 products']); assert.deepEqual([r.personas.state, r.personas.detail], ['set', '1 persona']);
@@ -74,13 +75,15 @@ describe('progressLine', () => {
 
 describe('navigation', () => {
   const settings = nav.NAV_SECTIONS.find((s) => s.key === 'settings');
-  test('Settings opens on Brand & Business; it is the first tab and a real page of the section', () => { assert.equal(settings.href, '/settings'); assert.deepEqual(settings.items[0], { href: '/settings', label: 'Brand & Business' }); assert.equal(nav.sectionForPath('/settings').key, 'settings'); });
-  test('the rest of Settings is unchanged: Brand Business Brain, Personas, Competitors, Customer Language are still reachable pages', () => {
-    for (const h of ['/brand', '/products', '/social-accounts', '/profile', '/business-brain', '/personas', '/competitors', '/customer-language', '/workspace']) assert.ok(settings.items.some((i) => i.href === h), h);
+  test('Settings opens on Brand & Business; it is the first tab and a real page of the section', () => { assert.equal(settings.href, '/settings'); assert.equal(settings.items[0].href, '/settings'); assert.equal(settings.items[0].label, 'Brand & Business'); assert.equal(nav.sectionForPath('/settings').key, 'settings'); });
+  test('the rest of Settings still opens: Brand profile, Business Brain, Personas, Competitors, Customer Language and Social accounts are views of their tab', () => {
+    const moved = { '/brand': '/settings', '/products': '/settings', '/business-brain': '/settings', '/personas': '/settings', '/competitors': '/settings', '/customer-language': '/settings', '/social-accounts': '/settings/accounts', '/profile': '/settings/preferences' };
+    for (const [h, tab] of Object.entries(moved)) { const r = LEGACY_ROUTES.find((x) => x.redirect && x.from === h); assert.ok(r && r.to.startsWith(tab + '?view='), h); assert.ok(settings.items.some((i) => i.href === tab), tab); assert.ok(!settings.items.some((i) => i.href === h), `${h} is a view, not a place of its own`); }
+    assert.ok(settings.items.some((i) => i.href === '/workspace'));
     assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.label), ['Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Preferences']);
   });
   test('Business Brain, Personas, Customer Language and Competitors are not tabs or sidebar rows', () => {
-    for (const h of ['/business-brain', '/personas', '/customer-language', '/competitors']) assert.equal(settings.items.find((i) => i.href === h).more, true, h);
+    for (const h of ['/business-brain', '/personas', '/customer-language', '/competitors']) assert.ok(!settings.items.some((i) => i.href === h), h);
     assert.deepEqual(nav.PRIMARY_SECTION_KEYS, ['home', 'content', 'ads', 'inbox', 'analytics']);
   });
 });
@@ -93,7 +96,7 @@ describe('the page', () => {
   });
   test('a failing source shows a retry and does not blank the page', () => { assert.match(page, /refetch\(\)/); assert.match(page, /Some of this could not be loaded/); assert.doesNotMatch(page, /if \(.*isError.*\) return/); });
   test('the existing editor pages are untouched', () => {
-    assert.match(read('pages/brand/index.js'), /WebsiteImportPanel|useUpsertBrandProfile|useUpdateBrandProfile|useSaveBrandProfile|Mutation/); assert.match(read('pages/business-brain/index.js'), /useGetBusinessBrainVersionsQuery/);
-    for (const p of ['personas', 'competitors', 'customer-language', 'brand-voice', 'products']) assert.ok(read(`pages/${p}/index.js`).length > 500, p);
+    assert.match(read('components/settings/panels/BrandProfilePanel.js'), /WebsiteImportPanel|useUpsertBrandProfile|useUpdateBrandProfile|useSaveBrandProfile|Mutation/); assert.match(read('components/settings/panels/BusinessBrainPanel.js'), /useGetBusinessBrainVersionsQuery/);
+    for (const p of ['PersonasPanel', 'CompetitorsPanel', 'CustomerLanguagePanel', 'ProductsPanel']) assert.ok(read(`components/settings/panels/${p}.js`).length > 500, p); assert.ok(read('pages/brand-voice/index.js').length > 500);
   });
 });

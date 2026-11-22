@@ -45,7 +45,7 @@ export default function PersonaDetailPage() {
   const handleDelete = async () => {
     if (!window.confirm('Delete this persona? This cannot be undone.')) return;
     await deletePersona({ organizationId: activeOrganizationId, personaId: id });
-    router.push('/personas');
+    router.push('/settings?view=personas');
   };
 
   return (

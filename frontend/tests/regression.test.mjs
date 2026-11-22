@@ -22,7 +22,7 @@ describe('every component a page draws is imported or defined', () => {
     }
     assert.deepEqual(bad, []);
   });
-  test('the Creative Studio brief fields are imported', () => { assert.match(readFileSync(join(SRC, 'pages/creatives/index.js'), 'utf8'), /import TextField from/); });
+  test('the Creative Studio brief fields are imported', () => { assert.match(readFileSync(join(SRC, 'components/content/library/ImagesPanel.js'), 'utf8'), /import TextField from/); });
 });
 
 describe('the screens still talk to endpoints the server really has', () => {
@@ -48,7 +48,7 @@ describe('the screens still talk to endpoints the server really has', () => {
 describe('the Business Brain page only shows what the AI knows', () => {
   // The question cards and "ask" box were removed: nothing else read their answers, so every one cost credits for nothing.
   test('no question cards, ask box or answer calls remain on the page or in its API client', () => {
-    const page = readFileSync(join(SRC, 'pages/business-brain/index.js'), 'utf8');
+    const page = readFileSync(join(SRC, 'components/settings/panels/BusinessBrainPanel.js'), 'utf8');
     const api = readFileSync(join(SRC, 'store/api/businessBrainApi.js'), 'utf8');
     for (const bad of [/Ask something else/, /Generate answer/, /useAskBusinessBrain/, /useGenerateStandardAnswer/, /useGetBusinessBrainAnswers/]) {
       assert.doesNotMatch(page, bad);

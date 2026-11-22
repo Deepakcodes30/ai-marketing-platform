@@ -136,7 +136,7 @@ export default function CreateContentPage() {
         {step === 'result' && form.type === 'video' && script && <VideoGenerated parts={script} setParts={setScript} busy={ss.isLoading || v.isLoading} error={error} onMake={makeVideo} onAgain={restart} onEdit={() => setStep('details')} />}
         {step === 'result' && form.type === 'carousel' && carousel && <CarouselGenerated parts={carousel} caption={carouselCaption.caption} captionError={carouselCaption.failed} organizationId={organizationId} meta={meta} onAgain={restart} onEdit={() => setStep('details')} />}
         {step === 'made' && <MadeCard type="video" onAgain={restart} onEdit={() => setStep('result')} />}
-        {(step === 'type' || step === 'details') && <p className="mt-8 text-sm text-gray-500">Need a week of posts at once? <Link href="/content-batches" className="font-medium text-primary-600 hover:underline">Plan a week of content</Link>.</p>}
+        {(step === 'type' || step === 'details') && <p className="mt-8 text-sm text-gray-500">Need a week of posts at once? <Link href="/content/library?type=batches" className="font-medium text-primary-600 hover:underline">Plan a week of content</Link>.</p>}
       </div>
     </AppLayout>
   );

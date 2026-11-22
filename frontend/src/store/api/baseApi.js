@@ -63,7 +63,10 @@ const refreshOnce = (api, extraOptions) => {
 const baseQueryWithReauth = async (args, api, extraOptions) => {
   let result = shapeResult(await rawBaseQuery(args, api, extraOptions));
 
-  if (result.error && result.error.status === 401 && args?.url !== '/auth/refresh-token') {
+  // The sign-in endpoints themselves are exempt: a 401 from /auth/login means "wrong email or password", not "your session expired". Treating it as an expired session
+  // ran a pointless refresh, ended the session and cleared the cache - which also erased the login form's own error, so a wrong password showed no message at all.
+  const isAuthCall = typeof args?.url === 'string' && args.url.startsWith('/auth/');
+  if (result.error && result.error.status === 401 && !isAuthCall) {
     const refreshResult = await refreshOnce(api, extraOptions);
 
     if (refreshResult.data) {

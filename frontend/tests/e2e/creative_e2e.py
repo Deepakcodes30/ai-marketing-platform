@@ -41,7 +41,7 @@ with sync_playwright() as p:
     check(page.locator('#best-ads [data-best-ad]').count() == 2 and 'Close-up ad' in text(page, '#best-ads'), 'two best ads, the one with no results is left out')
     check(page.locator('#best-ads [data-best-ad]').first.inner_text().startswith('Close-up ad') and 'ROAS 3.10x' in text(page, '#best-ads'), 'best first, with its numbers')
     check(page.locator('#to-approve [data-action]').count() == 1 and 'Pause the Lifestyle ad' in text(page, '#to-approve'), 'only this platform\'s proposed action')
-    check(page.locator('#to-approve a:has-text("Review in Optimization")').get_attribute('href') == '/optimization', 'approval stays in Optimization')
+    check(page.locator('#to-approve a:has-text("Review in Optimization")').get_attribute('href') == '/ads/campaigns?view=optimization', 'approval stays in Optimization')
     check(page.locator('#to-approve button').count() == 0, 'no approve/reject buttons here')
     check(page.locator('#creative-tools [data-card]').count() == 3 and '2 ads are ready to analyze' in text(page, '#creative-tools'), 'detail links remain, with notes')
     check(not any('google-ad-dna' in c[1] or 'google-creative-intelligence' in c[1] for c in calls), 'Google reports were not requested for Meta')

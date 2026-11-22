@@ -6,7 +6,7 @@ export const CONTENT_TYPES = [
   { key: 'post', label: 'Social post', hint: 'A caption written for the platforms you pick, ready to save as a draft.', engine: 'captions' },
   { key: 'carousel', label: 'Carousel', hint: 'One story across several designed slides, in your brand colors.', engine: 'carousels' },
   { key: 'video', label: 'Video', hint: 'A short slideshow-style video built from a script.', engine: 'videos' },
-  { key: 'ad', label: 'Ad creative', hint: 'Ad images are made in Creative Studio.', engine: 'creatives', handoff: '/creatives' },
+  { key: 'ad', label: 'Ad creative', hint: 'Ad images are made in Creative Studio.', engine: 'creatives', handoff: '/content/library?type=images' },
 ];
 
 export const GOALS = [
@@ -95,4 +95,4 @@ export const videoFields = (form, scriptId) => ({ scriptId: String(scriptId), in
 export const captionToSave = (c, { topic, pillarName }) => ({ platform: c.platform, text: c.text, hashtags: c.hashtags || [], topic, pillarName: pillarName || undefined });
 
 // Where the person goes to see the finished thing.
-export const resultLink = (type) => ({ post: { href: '/content/drafts', label: 'Open Drafts' }, carousel: { href: '/carousels', label: 'Open the carousel' }, video: { href: '/videos', label: 'Open the video' } }[type] || null);
+export const resultLink = (type) => ({ post: { href: '/content/drafts', label: 'Open Drafts' }, carousel: { href: '/content/library?type=carousels', label: 'Open the carousel' }, video: { href: '/content/library?type=videos', label: 'Open the video' } }[type] || null);

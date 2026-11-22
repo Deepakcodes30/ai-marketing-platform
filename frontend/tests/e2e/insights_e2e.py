@@ -40,7 +40,7 @@ with sync_playwright() as p:
     check('educational carousels win' in text(page, '#learned'), 'Content DNA headline')
     body_text = page.inner_text('main')
     check('Learning Loop' in body_text and body_text.count('Learning Loop') == 1, 'the technical name appears once, as a link to the evidence')
-    check(page.locator('a[href="/learning"]').count() >= 1 and page.locator('a[href="/content-dna"]').count() >= 1, 'full evidence is one click away')
+    check(page.locator('a[href="/insights?view=learning"]').count() >= 1 and page.locator('a[href="/insights?view=content-dna"]').count() >= 1, 'full evidence is one click away')
     check(all(m == 'GET' for m, pth in calls if 'learning' in pth or 'content-dna' in pth), 'reads only until updated')
     check(noscroll(page), 'no horizontal scroll'); page.screenshot(path='/tmp/claude-0/ins_page.png', full_page=True)
     check(not errs, f'no page errors {errs[:2]}')
@@ -65,9 +65,9 @@ with sync_playwright() as p:
     if sw.count():
         sw.first.click(); page.click('[role=menuitem]:has-text("Business 2"), [role=option]:has-text("Business 2"), button:has-text("Business 2")'); page.wait_for_timeout(800)
         check(any(c[1].startswith('/organizations/2/learning/ledger') for c in calls), 'switching business reloads insights')
-    page.goto(BASE + '/insights'); page.wait_for_selector('main nav[aria-label="Analytics pages"]'); page.click('main nav[aria-label="Analytics pages"] button:has-text("More")'); labels = [x.inner_text() for x in page.locator('[role=menu] a').all()]; check('Learning Loop' in labels and 'Content DNA' in labels, f'Learning Loop stays under More {labels}'); page.keyboard.press('Escape')
-    for r in ['/learning', '/content-dna']:
-        pg = ctx.new_page(); resp = pg.goto(BASE + r); pg.wait_for_timeout(500); check(resp.status == 200 and 'could not be found' not in pg.inner_text('body'), f'{r} still resolves'); pg.close()
+    page.goto(BASE + '/insights'); page.wait_for_selector('main nav[aria-label="Analytics pages"]'); labels = [x.inner_text() for x in page.locator('nav[aria-label="Insight views"] a').all()]; check(labels == ['Insights', 'Learning loop', 'Content DNA'], f'Learning loop and Content DNA are views of this page {labels}'); check(page.locator('main nav[aria-label="Analytics pages"] button:has-text("More")').count() == 0, 'nothing is left under More')
+    for r, sel in [('/learning', '#insights-view[data-view="learning"]'), ('/content-dna', '#insights-view[data-view="content-dna"]')]:
+        pg = ctx.new_page(); pg.goto(BASE + r); pg.wait_for_url(lambda u, s=sel: 'view=' + s.split('"')[1] in u, timeout=20000); check(True, f'{r} opens its view'); pg.close()
     ctx.close()
     ctx, calls = new(b, RICH, vp=(375, 800)); page = ctx.new_page(); page.goto(BASE + '/insights'); page.wait_for_selector('[data-insight]'); check(noscroll(page), 'no horizontal scroll on a phone'); page.screenshot(path='/tmp/claude-0/ins_mobile.png'); ctx.close()
     b.close()

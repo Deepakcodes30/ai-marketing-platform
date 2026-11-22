@@ -1,17 +1,25 @@
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import { Skeleton, ErrorState } from '../../components/common/states';
+import { useRouter } from 'next/router';
 import AdsPage from '../../components/ads/AdsPage';
 import PlatformSwitch, { usePlatform } from '../../components/ads/PlatformSwitch';
+import ViewChips from '../../components/common/ViewChips';
+import Spinner from '../../components/common/Spinner';
+import MetaAdsPanel from '../../components/ads/panels/MetaAdsPanel';
+import GoogleAdsPanel from '../../components/ads/panels/GoogleAdsPanel';
+import CampaignPlannerPanel from '../../components/ads/panels/CampaignPlannerPanel';
+import CampaignBuilderPanel from '../../components/ads/panels/CampaignBuilderPanel';
+import OptimizationPanel from '../../components/ads/panels/OptimizationPanel';
+import { CAMPAIGN_VIEWS, adsView, viewHref } from '../../utils/adsViews';
 import { useGetMetaAdAccountsQuery, useGetMetaCampaignsQuery } from '../../store/api/metaAdsApi';
 import { useGetGoogleAdAccountsQuery, useGetGoogleCampaignsQuery } from '../../store/api/googleAdsApi';
 import { MANAGE_HREF, platformLabel, connection, connectionText, campaignRows, campaignSummary } from '../../utils/ads';
 
 const STATUS = { true: 'bg-emerald-50 text-emerald-700', false: 'bg-gray-100 text-gray-500' };
 
-// Campaigns for the chosen platform. Both platforms' data is requested on the page, but only the chosen one is shown; managing a campaign opens the platform page.
-export default function AdsCampaignsPage() {
-  const platform = usePlatform();
+// What is running for the chosen platform. Both platforms' data is requested, but only the chosen one is shown.
+function RunningCampaigns({ platform }) {
   const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const skip = { skip: !organizationId };
   const metaAccounts = useGetMetaAdAccountsQuery(organizationId, skip);
@@ -27,7 +35,7 @@ export default function AdsCampaignsPage() {
   const loading = accounts.isLoading || campaigns.isLoading;
 
   return (
-    <AdsPage title="Campaigns" intro="Everything that is running, and what you have drafted." platform={platform} switcher={<PlatformSwitch />}>
+    <>
       <div id="campaign-list" className="max-w-4xl">
         {loading ? <Skeleton lines={3} />
           : failed ? <ErrorState onRetry={() => { accounts.refetch(); campaigns.refetch(); }} />
@@ -54,6 +62,27 @@ export default function AdsCampaignsPage() {
               </>
             )}
       </div>
+    </>
+  );
+}
+
+// Campaigns, in one place: what is running, the full per-platform management (connect, sync, every campaign / ad set / ad), saved AI plans, campaign drafts to build and approve, and
+// how much the AI may change on its own. One view at a time (?view=), and ?platform= where the view depends on Meta or Google. Each view is the page it used to be.
+export default function AdsCampaignsPage() {
+  const router = useRouter();
+  const platform = usePlatform();
+  const view = adsView(CAMPAIGN_VIEWS, router.query.view, platform);
+  const body = !router.isReady ? <div className="flex justify-center py-12"><Spinner /></div> : {
+    running: <RunningCampaigns platform={platform} />,
+    manage: platform === 'google' ? <GoogleAdsPanel /> : <MetaAdsPanel />,
+    plans: <CampaignPlannerPanel />,
+    drafts: <CampaignBuilderPanel />,
+    optimization: <OptimizationPanel />,
+  }[view.key];
+  return (
+    <AdsPage title="Campaigns" intro="Everything that is running, and what you have drafted." platform={platform} switcher={view.platform ? <PlatformSwitch /> : null}>
+      <ViewChips label="Campaign views" items={CAMPAIGN_VIEWS} current={view.key} hrefFor={(v) => viewHref('campaigns', v.key, v.platform ? platform : null)} />
+      <div id="campaign-view" data-view={view.key}>{body}</div>
     </AdsPage>
   );
 }

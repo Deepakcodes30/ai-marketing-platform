@@ -79,7 +79,7 @@ def run(b):
 
     # 2. running out: a clear banner, the meter goes to zero, dismissing works ------------------------------------------
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); api = Api(ctx); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
-    page.goto(BASE + '/hooks'); page.wait_for_selector('h1'); page.wait_for_timeout(2500)
+    page.goto(BASE + '/content/library?type=hooks'); page.wait_for_selector('#library-panel'); page.wait_for_timeout(2500)
     check(page.locator('[data-testid=credits-notice]').count() == 0, 'no banner before anything is refused')
     api.refuse = True
     page.fill('#topic', 'summer sale on new bags'); page.locator('button[type=submit]').first.click(); page.wait_for_timeout(1800)
@@ -88,7 +88,7 @@ def run(b):
     nt = n.inner_text() if n.count() else ''
     check('Not enough credits' in nt and 'needs 1 credit' in nt and 'you have 0' in nt and 'renew on Nov 1' in nt, f'banner says what was needed, what there is and when it renews ({nt!r})')
     check(meter(page).count() == 1 and meter(page).locator('[data-testid=credits-balance]').inner_text().strip() == '0', 'the meter reloads and shows 0')
-    check('text-danger-600' in (meter(page).locator('[data-testid=credits-balance]').get_attribute('class') or ''), 'an empty balance is shown in the warning colour')
+    check('text-red-300' in (meter(page).locator('[data-testid=credits-balance]').get_attribute('class') or ''), 'an empty balance is shown in the warning colour')
     page.locator('[data-testid=credits-notice] button[aria-label=Dismiss]').click(); page.wait_for_timeout(300)
     check(page.locator('[data-testid=credits-notice]').count() == 0, 'banner can be dismissed')
     # banner does not follow into another workspace

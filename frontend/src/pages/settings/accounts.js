@@ -1,7 +1,12 @@
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import SettingsPage from '../../components/settings/SettingsPage';
 import Section from '../../components/home/Section';
+import ViewChips from '../../components/common/ViewChips';
+import Spinner from '../../components/common/Spinner';
+import SocialAccountsPanel from '../../components/settings/panels/SocialAccountsPanel';
+import { ACCOUNT_VIEWS, ACCOUNTS_BASE, settingsView, viewHref } from '../../utils/settingsViews';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
 import { useGetMetaAdAccountsQuery } from '../../store/api/metaAdsApi';
 import { useGetGoogleAdAccountsQuery } from '../../store/api/googleAdsApi';
@@ -26,7 +31,7 @@ function Rows({ rows }) {
 }
 
 // Every connection in one place: Meta ads, Google ads and the social accounts. Connecting, reconnecting and disconnecting still happen on the existing pages these rows open.
-export default function ConnectedAccountsPage() {
+function ConnectedAccountsOverview() {
   const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const skip = { skip: !organizationId };
   const social = useGetSocialAccountsQuery(organizationId, skip);
@@ -36,12 +41,24 @@ export default function ConnectedAccountsPage() {
   const ads = rows.filter((r) => r.group === 'ads'); const soc = rows.filter((r) => r.group === 'social'); const bad = needsReconnect(rows);
   const adsState = { isLoading: meta.isLoading || google.isLoading, isError: (meta.isError || google.isError) && !(meta.isLoading || google.isLoading), refetch: () => { meta.refetch(); google.refetch(); } };
   return (
-    <SettingsPage title="Connected accounts" intro="The Meta, Google and social accounts your marketing runs on.">
+    <>
       <div className="flex flex-col gap-8">
         {bad > 0 && <p id="reconnect-note" className="text-sm text-danger-600">{bad === 1 ? '1 connection needs reconnecting.' : `${bad} connections need reconnecting.`}</p>}
         <Section id="ads-accounts" title="Ad accounts" state={adsState} lines={2}><Rows rows={ads} /></Section>
         <Section id="social-accounts" title="Social accounts" state={social} lines={2}><Rows rows={soc} /></Section>
       </div>
+    </>
+  );
+}
+
+export default function ConnectedAccountsPage() {
+  const router = useRouter();
+  const view = settingsView(ACCOUNT_VIEWS, router.query.view);
+  const body = !router.isReady ? <div className="flex justify-center py-12"><Spinner /></div> : { overview: <ConnectedAccountsOverview />, social: <SocialAccountsPanel /> }[view.key];
+  return (
+    <SettingsPage title="Connected accounts" intro="The Meta, Google and social accounts your marketing runs on.">
+      <ViewChips label="Account views" items={ACCOUNT_VIEWS} current={view.key} hrefFor={(v) => viewHref(ACCOUNTS_BASE, v.key)} />
+      <div id="accounts-view" data-view={view.key}>{body}</div>
     </SettingsPage>
   );
 }

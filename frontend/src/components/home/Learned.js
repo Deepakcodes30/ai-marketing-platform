@@ -25,7 +25,7 @@ export default function Learned({ organizationId }) {
           </li>
         ))}
       </ul>
-      {headline && <Link href="/content-dna" className="mt-2 inline-block text-xs font-medium text-primary-600 hover:underline">Content details →</Link>}
+      {headline && <Link href="/insights?view=content-dna" className="mt-2 inline-block text-xs font-medium text-primary-600 hover:underline">Content details →</Link>}
     </Section>
   );
 }

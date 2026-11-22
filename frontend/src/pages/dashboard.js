@@ -7,11 +7,10 @@ import Spinner from '../components/common/Spinner';
 import { useAuthGuard } from '../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../hooks/useWorkspaceGuard';
 import { greeting } from '../utils/home';
-import SetupChecklist from '../components/home/SetupChecklist';
+import SetupList from '../components/home/SetupList';
 import NeedsAttention from '../components/home/NeedsAttention';
 import KpiStrip from '../components/home/KpiStrip';
-import Recommendations from '../components/home/Recommendations';
-import NextActions from '../components/home/NextActions';
+import CmoPlan from '../components/home/CmoPlan';
 import Learned from '../components/home/Learned';
 import Health from '../components/home/Health';
 import Report from '../components/home/Report';
@@ -19,9 +18,10 @@ import AuditFindings from '../components/home/AuditFindings';
 import RecentActivity from '../components/home/RecentActivity';
 import ThisWeek from '../components/home/ThisWeek';
 
-// Home: the old Dashboard and the AI CMO brought together to answer five questions - what is happening, what is going well, what needs me, what should I do next, what has
-// the AI learned. Every block reads data the app already has (no new endpoints) and loads, fails and empties on its own. The /cmo, /health-score, /weekly-reports and
-// /marketing-audit pages are unchanged and are one click away from the block that summarises them.
+// Home: the old Dashboard, the AI CMO and Brand Setup brought together to answer five questions - what is happening, what is going well, what needs me, what should I do
+// next, what has the AI learned. The full CMO plan (#plan) and the full setup list (#setup) live here; /cmo and /brand-setup now send people to them. Every block reads
+// data the app already has (no new endpoints) and loads, fails and empties on its own. Strategy and Goals are tabs; the audit, health score and weekly reports are one
+// click away from the block that summarises them.
 export default function HomePage() {
   const { isLoading: authLoading, status } = useAuthGuard();
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
@@ -37,20 +37,19 @@ export default function HomePage() {
   const organization = orgData?.organization;
   return (
     <AppLayout user={user} workspaceName={organization?.name}>
-      <PageHeader title={greeting(new Date().getHours(), user?.name)} description={`Here's what ${organization?.name ? `${organization.name} needs` : 'your marketing needs'} today.`} />
+      <PageHeader title={greeting(new Date().getHours(), user?.name)} description={`Here's what ${organization?.name ? `${organization.name} needs` : 'your marketing needs'} today.`} primary={{ label: "Create this week's content", href: '/content-calendar' }} />
 
       <div className="flex flex-col gap-8">
-        <SetupChecklist organizationId={organizationId} />
+        <SetupList organizationId={organizationId} />
         <NeedsAttention organizationId={organizationId} />
         <KpiStrip organizationId={organizationId} />
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
           <div className="flex flex-col gap-8 lg:col-span-2">
-            <Recommendations organizationId={organizationId} />
+            <CmoPlan organizationId={organizationId} />
             <Learned organizationId={organizationId} />
           </div>
           <div className="flex flex-col gap-8">
-            <NextActions organizationId={organizationId} />
             <Health organizationId={organizationId} />
             <Report organizationId={organizationId} />
           </div>

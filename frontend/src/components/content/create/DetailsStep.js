@@ -21,7 +21,7 @@ export default function DetailsStep({ form, set, personas, pillars, products, bu
         <button type="button" onClick={onBack} className="text-sm text-primary-600 hover:underline">← Change what to create</button>
         <h2 className="mt-3 font-display text-lg font-semibold text-ink-900">Ad creative</h2>
         <p className="mt-1 text-sm text-gray-500">Ad images start from a product photo and are made in Creative Studio, which has its own controls for them.</p>
-        <Link href="/creatives" className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">Open Creative Studio</Link>
+        <Link href="/content/library?type=images" className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">Open Creative Studio</Link>
       </section>
     );
   }

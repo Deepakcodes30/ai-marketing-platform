@@ -176,7 +176,7 @@ export default function CreateCampaignPage() {
               <div id="build-details" className="mt-5 flex flex-col gap-4 rounded-xl bg-gray-50 p-4">
                 <p className="text-sm font-medium text-ink-900">Before we build</p>
                 {accountId && !pages.isFetching && eligible.length === 0 ? (
-                  <p id="no-page" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">No connected Facebook Page can be used with this ad account. <Link href="/social-accounts" className="font-medium underline">Connect a Page</Link> that shares the account&apos;s Business Manager first.</p>
+                  <p id="no-page" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">No connected Facebook Page can be used with this ad account. <Link href="/settings/accounts?view=social" className="font-medium underline">Connect a Page</Link> that shares the account&apos;s Business Manager first.</p>
                 ) : (
                   <div><label htmlFor="pageId" className="block text-sm font-medium text-gray-700">Facebook Page</label>
                     <select id="pageId" value={pageId} disabled={pages.isFetching} onChange={(e) => setPageChoice(e.target.value)} className={`${FIELD} mt-1.5 max-w-sm`}>
@@ -227,7 +227,7 @@ export default function CreateCampaignPage() {
               <div className="mt-5 flex flex-wrap gap-2">
                 <button type="button" onClick={() => setConfirming(true)} className={PRIMARY}>Approve campaign</button>
                 <button type="button" onClick={rejectDraft} disabled={rejecting} className={SECONDARY}>Start over</button>
-                <Link href="/campaign-builder" className="px-2 py-2.5 text-sm font-medium text-primary-600 hover:underline">Edit details</Link>
+                <Link href="/ads/campaigns?view=drafts" className="px-2 py-2.5 text-sm font-medium text-primary-600 hover:underline">Edit details</Link>
               </div>
             )}
             {confirming && (

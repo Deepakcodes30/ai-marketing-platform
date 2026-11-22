@@ -17,12 +17,12 @@ const socialState = (a) => (a.status === 'connected' ? 'connected' : a.status ==
 export const accountsOverview = ({ social, meta, google }) => {
   const soc = Array.isArray(social) ? social.filter(Boolean) : null;
   const rows = [
-    { ...adRow('meta', 'Meta ads', meta, '/meta-ads'), manageIn: 'Ads' },
-    { ...adRow('google', 'Google ads', google, '/google-ads'), manageIn: 'Ads' },
+    { ...adRow('meta', 'Meta ads', meta, '/ads/campaigns?view=manage&platform=meta'), manageIn: 'Ads' },
+    { ...adRow('google', 'Google ads', google, '/ads/campaigns?view=manage&platform=google'), manageIn: 'Ads' },
   ];
-  if (soc === null) rows.push({ key: 'social', label: 'Social accounts', group: 'social', state: 'unknown', detail: '', href: '/social-accounts', action: 'Manage' });
-  else if (soc.length === 0) rows.push({ key: 'social', label: 'Social accounts', group: 'social', state: 'none', detail: 'No social account is connected', href: '/social-accounts', action: 'Connect' });
-  else for (const a of soc) rows.push({ key: `social:${a.id || a.platform}`, label: pname(a.platform), group: 'social', state: socialState(a), detail: `${a.accountName || 'Account'}${a.status === 'paused' ? ' - paused' : a.status !== 'connected' ? ' - needs reconnecting' : ''}`, href: '/social-accounts', action: socialState(a) === 'reconnect' ? 'Reconnect' : 'Manage' });
+  if (soc === null) rows.push({ key: 'social', label: 'Social accounts', group: 'social', state: 'unknown', detail: '', href: '/settings/accounts?view=social', action: 'Manage' });
+  else if (soc.length === 0) rows.push({ key: 'social', label: 'Social accounts', group: 'social', state: 'none', detail: 'No social account is connected', href: '/settings/accounts?view=social', action: 'Connect' });
+  else for (const a of soc) rows.push({ key: `social:${a.id || a.platform}`, label: pname(a.platform), group: 'social', state: socialState(a), detail: `${a.accountName || 'Account'}${a.status === 'paused' ? ' - paused' : a.status !== 'connected' ? ' - needs reconnecting' : ''}`, href: '/settings/accounts?view=social', action: socialState(a) === 'reconnect' ? 'Reconnect' : 'Manage' });
   return rows;
 };
 export const needsReconnect = (rows) => rows.filter((r) => r.state === 'reconnect' || r.state === 'partial').length;

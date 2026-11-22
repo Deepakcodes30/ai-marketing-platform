@@ -120,7 +120,7 @@ export default function AppLayout({ children, user }) {
   return (
     <div className="flex h-screen overflow-hidden bg-gray-50">
       {/* desktop: the persistent sidebar */}
-      <aside className="hidden h-full w-60 shrink-0 flex-col bg-ink-900 md:flex">
+      <aside className="hidden h-full w-[240px] shrink-0 flex-col bg-ink-900 md:flex">
         <div className="shrink-0 border-b border-ink-700 p-4">
           <div className="flex items-center justify-between gap-2"><Brand /><AttentionBell organizationId={activeOrganizationId} className="shrink-0" /></div>
           <WorkspaceSwitcher />

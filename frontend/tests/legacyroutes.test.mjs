@@ -24,7 +24,7 @@ describe('query strings and sections survive a redirect', () => {
   test('only redirected addresses have a redirect target', () => {
     assert.equal(u.redirectTarget('/experiments', { id: '7' }, ''), '/analytics/experiments?id=7'); assert.equal(u.redirectTarget('/ads/experiments', { id: '7' }, ''), '/analytics/experiments?id=7');
     assert.equal(u.redirectTarget('/weekly-reports', {}, '#r3'), '/analytics/reports#r3');
-    assert.equal(u.redirectTarget('/campaign-planner', {}, ''), null); assert.equal(u.redirectTarget('/nope', {}, ''), null);
+    assert.equal(u.redirectTarget('/campaign-planner', {}, ''), '/ads/campaigns?view=plans'); assert.equal(u.redirectTarget('/dashboard', {}, ''), null); assert.equal(u.redirectTarget('/nope', {}, ''), null);
   });
   test('/ads?create=campaign opens the guided flow with everything else kept', () => {
     assert.equal(u.createIntentTarget({ create: 'campaign' }), '/ads/create');
@@ -68,9 +68,9 @@ describe('every old address is still accounted for', () => {
   test('no screen links to a redirected address (links go straight to the new place)', () => {
     const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : p.endsWith('.js') ? [p] : []; });
     for (const f of walk(SRC)) {
-      if (f.includes('/constants/observedPages.js') || f.includes('/constants/legacyRoutes.js') || f.includes('/pages/experiments/') || f.includes('/pages/ads/experiments.js') || f.includes('/pages/weekly-reports/') || f.includes('/pages/marketing-strategy/') || f.includes('/pages/content-strategy/')) continue;
+      if (f.includes('/constants/observedPages.js') || f.includes('/constants/legacyRoutes.js') || f.includes('/constants/navigation.js') || readFileSync(f, 'utf8').includes('<LegacyRedirect from=')) continue;
       const t = readFileSync(f, 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
-      for (const r of LEGACY_ROUTES.filter((x) => x.redirect)) assert.ok(!new RegExp(`['"\`]${r.from}[?#'"\`/]`).test(t), `${f} links to ${r.from}`);
+      for (const r of LEGACY_ROUTES.filter((x) => x.redirect)) assert.ok(!new RegExp(`['"\`]${r.from}[?#'"\`]`).test(t), `${f} links to ${r.from}`);
     }
   });
   test('legacyRoute finds entries and nothing else', () => { assert.equal(legacyRoute('/experiments').to, '/analytics/experiments'); assert.equal(legacyRoute('/ads'), null); });
@@ -80,8 +80,9 @@ describe('the new workflow entry points', () => {
   test('Ads forwards ?create=campaign after the router is ready, and shows no flash of the overview', () => {
     const t = read('pages/ads/index.js'); assert.match(t, /router\.isReady \? createIntentTarget\(router\.query\)/); assert.match(t, /router\.replace\(createTarget\)/); assert.match(t, /data-create-forward/);
   });
-  test('the old planner page offers the guided flow and keeps its saved plans', () => {
-    const t = read('pages/campaign-planner/index.js'); assert.match(t, /href="\/ads\?create=campaign"/); assert.match(t, /useDeleteCampaignPlanMutation/);
+  test('the old planner address opens the saved plans inside Campaigns, and that view still offers the guided flow and deletes plans', () => {
+    assert.match(read('pages/campaign-planner/index.js'), /<LegacyRedirect from="\/campaign-planner"/);
+    const t = read('components/ads/panels/CampaignPlannerPanel.js'); assert.match(t, /href="\/ads\?create=campaign"/); assert.match(t, /useDeleteCampaignPlanMutation/);
   });
   test('the redirect component records usage, waits for the router, and always shows a link', () => {
     const t = read('components/common/LegacyRedirect.js'); assert.match(t, /router\.isReady/); assert.match(t, /recordLegacyHit\(from\)/); assert.match(t, /router\.replace\(/); assert.match(t, /Go now/);

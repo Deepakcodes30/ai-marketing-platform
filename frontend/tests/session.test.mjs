@@ -67,6 +67,13 @@ describe('a failed silent refresh ends the session', () => {
     assert.equal(storage.has('activeOrganizationId'), false);
     assert.ok(calls.includes('POST /auth/refresh-token'));
   });
+  test('a wrong password (401 from /auth/login) keeps its own error: no refresh, no session wipe', async () => {
+    const { authApi } = await import('../src/store/api/authApi.js');
+    installFetch(() => new Response(JSON.stringify({ success: false, error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' } }), { status: 401, headers: { 'content-type': 'application/json' } }));
+    const r = await store.dispatch(authApi.endpoints.login.initiate({ email: 'a@b.co', password: 'x' }));
+    assert.equal(r.error.data.message, 'Invalid email or password.');
+    assert.deepEqual(calls, ['POST /auth/login'], 'no refresh was attempted');
+  });
   test('a network failure during refresh also ends the session (fail closed)', async () => {
     installFetch((p) => { if (p === '/auth/refresh-token') throw new TypeError('network down'); return unauthorized(); });
     signIn();

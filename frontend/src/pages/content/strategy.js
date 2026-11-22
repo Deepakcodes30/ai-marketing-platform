@@ -72,7 +72,7 @@ export default function StrategyAndVoicePage() {
           ))}
         </Card>
       </div>
-      <p className="mt-6 text-sm text-gray-500">Your <Link href="/business-brain" className="font-medium text-primary-600 hover:underline">Business Brain</Link> and <Link href="/personas" className="font-medium text-primary-600 hover:underline">customer personas</Link> also feed the AI.</p>
+      <p className="mt-6 text-sm text-gray-500">Your <Link href="/settings?view=brain" className="font-medium text-primary-600 hover:underline">Business Brain</Link> and <Link href="/settings?view=personas" className="font-medium text-primary-600 hover:underline">customer personas</Link> also feed the AI.</p>
     </AppLayout>
   );
 }

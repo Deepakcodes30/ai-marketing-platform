@@ -20,7 +20,7 @@ function PlatformCard({ platform, label, conn, tiles, state }) {
     <section id={`platform-${platform}`} aria-label={`${label} overview`} className="border-t border-gray-200 pt-6">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-display text-lg font-semibold text-ink-900">{label}</h2>
-        <Link href={conn.state === 'none' || conn.state === 'reconnect' ? MANAGE_HREF[platform] : `/ads/campaigns?platform=${platform}`} className={conn.state === 'none' || conn.state === 'reconnect' ? 'rounded-lg border border-primary-200 bg-primary-50 px-3 py-1 text-sm font-medium text-primary-700 transition hover:bg-primary-100' : 'text-sm font-medium text-primary-600 hover:underline'}>
+        <Link href={conn.state === 'none' || conn.state === 'reconnect' ? MANAGE_HREF[platform] : `/ads/campaigns?platform=${platform}`} className={conn.state === 'none' || conn.state === 'reconnect' ? 'text-sm font-semibold text-primary-600 hover:underline' : 'text-sm font-medium text-primary-600 hover:underline'}>
           {conn.state === 'none' ? 'Connect' : conn.state === 'reconnect' ? 'Reconnect' : 'Campaigns'}
         </Link>
       </div>

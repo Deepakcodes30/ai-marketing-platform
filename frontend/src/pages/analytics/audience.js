@@ -16,7 +16,7 @@ export default function AnalyticsAudiencePage() {
   const dash = useGetMarketingDashboardQuery({ organizationId, days: 30 }, skip);
   const s = audienceSummary({ personas: personas.data && personas.data.personas, dna: dna.data && dna.data.reports, dashboard: dash.data && dash.data.dashboard });
   return (
-    <AnalyticsPage title="Audience" intro="Who you reach and how they respond." secondary={[{ label: 'Manage personas', href: '/personas' }]}>
+    <AnalyticsPage title="Audience" intro="Who you reach and how they respond." secondary={[{ label: 'Manage personas', href: '/settings?view=personas' }]}>
       <div className="flex flex-col gap-8">
         <Section id="responding" title="Who responds best" state={dna} lines={2} empty={!s.winningAudience && !dna.isLoading ? 'Not enough ad results yet to say which audience responds best.' : undefined}>
           <p id="winning-audience" className="text-sm text-ink-900">Your best-performing Meta ads reached: <span className="font-medium">{s.winningAudience}</span></p>
@@ -25,7 +25,7 @@ export default function AnalyticsAudiencePage() {
           <p id="growth-line" className="text-sm text-ink-900">{s.growth}</p>
           {s.growthSource && <p className="mt-1 text-xs text-gray-400">{s.growthSource}</p>}
         </Section>
-        <Section id="personas" title="Your audiences" link={{ href: '/personas', label: 'Manage' }} state={personas} lines={3} empty={s.personaCount === 0 && !personas.isLoading ? 'No audience personas yet. Add one so the AI knows who you are talking to.' : undefined}>
+        <Section id="personas" title="Your audiences" link={{ href: '/settings?view=personas', label: 'Manage' }} state={personas} lines={3} empty={s.personaCount === 0 && !personas.isLoading ? 'No audience personas yet. Add one so the AI knows who you are talking to.' : undefined}>
           <ul className="divide-y divide-gray-100">
             {s.personas.map((p) => <li key={p.id} data-persona={p.id}><Link href={`/personas/${p.id}`} className="block py-3 hover:text-primary-700"><p className="text-sm font-semibold text-ink-900">{p.name}</p>{p.summary && <p className="mt-1 text-xs text-gray-500">{p.summary}</p>}</Link></li>)}
           </ul>

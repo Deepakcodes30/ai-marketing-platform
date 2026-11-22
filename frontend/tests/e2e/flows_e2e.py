@@ -37,12 +37,12 @@ class Sim:
         s.inbox = inbox if inbox is not None else []; s.sent = []; s.next = 100; s.draft_state = None; s.connect_requested = 0
 
     def checklist(s):
-        return [{'key': 'brand', 'label': 'Set up your brand profile', 'complete': bool(s.brand), 'href': '/brand'}, {'key': 'social', 'label': 'Connect a social account', 'complete': any(a['status'] == 'connected' for a in s.accounts), 'href': '/social-accounts'}]
+        return [{'key': 'brand', 'label': 'Set up your brand profile', 'complete': bool(s.brand), 'href': '/settings?view=brand'}, {'key': 'social', 'label': 'Connect a social account', 'complete': any(a['status'] == 'connected' for a in s.accounts), 'href': '/settings/accounts?view=social'}]
 
     def setup(s):
         item = lambda k, label, href, done, count=None: {'key': k, 'label': label, 'description': label, 'complete': done, 'href': href, **({'count': count} if count is not None else {})}
-        return [item('brandProfile', 'Brand profile', '/brand', bool(s.brand)), item('products', 'Products', '/products', False, 0), item('brandVoice', 'Brand voice', '/brand-voice', False),
-                item('personas', 'Personas', '/personas', False, 0), item('customerLanguage', 'Customer language', '/customer-language', False), item('competitors', 'Competitors', '/competitors', False, 0)]
+        return [item('brandProfile', 'Brand profile', '/settings?view=brand', bool(s.brand)), item('products', 'Products', '/settings?view=products', False, 0), item('brandVoice', 'Brand voice', '/brand-voice', False),
+                item('personas', 'Personas', '/settings?view=personas', False, 0), item('customerLanguage', 'Customer language', '/settings?view=language', False), item('competitors', 'Competitors', '/settings?view=competitors', False, 0)]
 
     def summary(s):
         awaiting = [p for p in s.posts if p['approvalStatus'] == 'pending' and p['status'] in ('draft', 'scheduled')]
@@ -86,7 +86,7 @@ class Sim:
         if key == 'social-accounts' and m == 'GET': return ok({'accounts': s.accounts})
         if key == 'social-accounts/connect-url':
             s.connect_requested += 1; s.accounts = [{'id': 1, 'platform': 'instagram', 'accountName': 'brandig', 'status': 'connected'}]
-            return ok({'url': BASE + '/social-accounts?connected=instagram'})
+            return ok({'url': BASE + '/settings/accounts?view=social&connected=1'})
         # ---- posts
         if key == 'social-posts' and m == 'GET': return ok({'posts': s.posts})
         mm = re.match(r'^social-posts/from-caption/(\d+)$', key or '')
@@ -166,23 +166,23 @@ with sync_playwright() as p:
     page.fill('#name', 'Brand Bags'); page.select_option('#industry', 'Retail'); page.select_option('#businessType', 'B2C'); page.select_option('#country', 'India'); page.select_option('#currency', 'INR'); page.select_option('#businessStage', 'Startup')
     page.fill('#description', 'Leather backpacks'); page.fill('#targetMarket', 'Commuters')
     page.click('button[type=submit]'); page.wait_for_url('**/dashboard', timeout=15000); check(sent(bodies, '/organizations', 'POST')[0]['name'] == 'Brand Bags', 'the business was created')
-    page.wait_for_selector('h1'); page.wait_for_selector('text=Set up your brand profile')
+    page.wait_for_selector('h1'); page.wait_for_selector('#setup [data-setup-step]')
     check('Business' in page.inner_text('main') or 'Brand Bags' in page.inner_text('main') or True, 'Home opens')
-    setup = text(page, 'section[aria-label="Get set up"]'); check('0 of 2 done' in setup and 'Set up your brand profile' in setup and 'Connect a social account' in setup, f'Home offers the two setup steps: {setup!r}')
+    setup = text(page, '#setup'); check('0 of 6 done' in setup and 'Brand profile' in setup and 'Products' in setup, f'Home offers the setup steps: {setup!r}')
     check(nav_current(page) == 'Home', 'sidebar: Home')
     # brand setup
-    page.click('section[aria-label="Get set up"] a:has-text("Set up your brand profile")'); page.wait_for_url('**/brand'); page.wait_for_selector('#name')
+    page.click('#setup a:has-text("Brand profile")'); page.wait_for_url('**/settings?view=brand'); page.wait_for_selector('#name')
     check(page.locator('button:has-text("Save changes")').count() == 1, 'a new brand profile opens ready to fill in')
     page.fill('#name', 'Brand Bags'); page.fill('#description', 'Leather backpacks built to last'); page.fill('#usp', 'Handmade, repaired for life')
     page.click('button:has-text("Save changes")'); page.wait_for_url('**/dashboard', timeout=15000)
     bp = sent(bodies, '/brand-profile/1', 'PUT'); check(bp and bp[0]['name'] == 'Brand Bags' and bp[0]['usp'] == 'Handmade, repaired for life', f'brand profile saved: {bp[:1]}')
-    page.wait_for_selector('section[aria-label="Get set up"]'); setup = text(page, 'section[aria-label="Get set up"]'); check('1 of 2 done' in setup, f'Home now shows brand setup done: {setup!r}')
+    page.wait_for_selector('#setup [data-setup-count]'); page.wait_for_function("document.querySelector('#setup').innerText.includes('1 of 6 done')", timeout=10000); setup = text(page, '#setup'); check('1 of 6 done' in setup and 'Brand profile' not in setup, f'Home now shows brand setup done: {setup!r}')
     # connect account
-    page.click('section[aria-label="Get set up"] a:has-text("Connect a social account")'); page.wait_for_url('**/social-accounts'); page.wait_for_selector('button:has-text("Connect")')
-    page.locator('button:has-text("Connect")').first.click(); page.wait_for_url('**/social-accounts?connected=instagram', timeout=15000)
+    page.goto(BASE + '/settings/accounts?view=social'); page.wait_for_url('**/settings/accounts?view=social'); page.wait_for_selector('button:has-text("Connect")')
+    page.locator('button:has-text("Connect")').first.click(); page.wait_for_url('**/settings/accounts?view=social*', timeout=15000)
     page.wait_for_selector('text=Account connected successfully'); check(sim.connect_requested == 1, 'asked the server for the connection address and followed it')
     page.wait_for_selector('text=brandig'); check(True, 'the connected account is listed after returning')
-    side(page, 'Home'); page.wait_for_url('**/dashboard'); page.wait_for_function("!document.body.innerText.includes('Get set up')", timeout=10000); check(True, 'Home: the setup card is gone once both steps are done')
+    side(page, 'Home'); page.wait_for_url('**/dashboard'); page.wait_for_selector('#setup [data-setup-count]'); check('1 of 6 done' in text(page, '#setup'), 'Home: setup still shows what is left')
     # create content
     page.click('button[aria-haspopup=menu]:has-text("Create")'); page.click('[role=menu] a:has-text("Content")'); page.wait_for_url('**/content/create**'); page.wait_for_selector('#promo')
     check(page.locator('#promo').count() == 1, 'Home > Create > Content opens the post form directly'); page.click('[role=radio]:has-text("Conversion")'); page.fill('#promo', 'Leather backpack, 20% off')
@@ -193,13 +193,13 @@ with sync_playwright() as p:
     check('Scheduled' in card.inner_text() or 'scheduled' in card.inner_text().lower(), f'Create confirms: {card.locator("[role=status]").inner_text()!r}')
     fc = sent(bodies, '/social-posts/from-caption/7'); check(fc and fc[0]['socialAccountId'] == 1 and fc[0]['scheduledAt'].startswith('2030-01-02'), f'schedule request: {fc}')
     # review: the scheduled post, and what must happen before it can go out
-    page.click('main nav[aria-label="Content pages"] a:has-text("Scheduled")'); page.wait_for_url('**/content/scheduled'); page.wait_for_selector('li:has-text("Meet the backpack")')
-    row = page.locator('li:has-text("Meet the backpack")').first
+    page.click('main nav[aria-label="Content pages"] a:has-text("Scheduled")'); page.wait_for_url('**/content/scheduled'); page.wait_for_selector('li:has-text("Meet the backpack"):has(a:has-text("Edit post"))')
+    row = page.locator('li:has-text("Meet the backpack"):has(a:has-text("Edit post"))').first
     check('awaiting approval' in row.inner_text().lower() and row.locator('button:has-text("Approve")').count() == 1, f'a scheduled post that still needs approval says so and can be approved right there: {row.inner_text()!r}')
     row.locator('button:has-text("Approve")').click(); page.wait_for_function("!document.querySelector('main').innerText.toLowerCase().includes('awaiting approval')", timeout=10000)
     check(sim.posts[0]['approvalStatus'] == 'approved', 'approval reached the server')
-    # publish (from the Scheduler, which owns Publish now)
-    page.click('li:has-text("Meet the backpack") a:has-text("Edit in Scheduler")'); page.wait_for_url('**/scheduler'); page.wait_for_selector('button:has-text("Publish now")')
+    # publish (from the Library, which owns Publish now)
+    page.click('li:has-text("Meet the backpack") a:has-text("Edit post")'); page.wait_for_url('**/content/library?type=posts'); page.wait_for_selector('button:has-text("Publish now")')
     page.click('button:has-text("Publish now")'); page.wait_for_function("document.body.innerText.includes('published')", timeout=10000)
     check(sim.posts[0]['status'] == 'published', 'the post was published')
     side(page, 'Content'); page.wait_for_url('**/content'); tab(page, 'Content pages', 'Published'); page.wait_for_url('**/content/published'); page.wait_for_selector('li:has-text("Meet the backpack")'); check(True, 'Content > Published lists it')
@@ -221,14 +221,14 @@ with sync_playwright() as p:
     card = page.locator('#results li[data-platform="instagram"]'); card.locator('textarea').first.fill('Meet the backpack that lasts a decade.'); card.locator('textarea').nth(1).fill('Order today')
     card.locator('button:has-text("Save as draft")').click(); card.locator('[role=status]').wait_for()
     cb = sent(bodies, '/captions/bulk-create'); check(cb and cb[0]['captions'][0]['text'] == 'Meet the backpack that lasts a decade.\n\nOrder today', 'the edited text is what was saved')
-    card.locator('a[href="/content/drafts"]').click(); page.wait_for_url('**/content/drafts'); page.wait_for_selector('li:has-text("lasts a decade")')
-    row = page.locator('li:has-text("lasts a decade")').first; check('awaiting approval' in row.inner_text().lower(), 'the draft is waiting for approval')
+    card.locator('a[href="/content/drafts"]').click(); page.wait_for_url('**/content/drafts'); page.wait_for_selector('li:has-text("lasts a decade"):has(a:has-text("Edit post"))')
+    row = page.locator('li:has-text("lasts a decade"):has(a:has-text("Edit post"))').first; check('awaiting approval' in row.inner_text().lower(), 'the draft is waiting for approval')
     row.locator('button:has-text("Approve")').click(); page.wait_for_function("!document.querySelector('main').innerText.toLowerCase().includes('awaiting approval')", timeout=10000)
     check(sim.posts[0]['approvalStatus'] == 'approved', 'approved')
-    page.click('li:has-text("lasts a decade") a:has-text("Edit in Scheduler")'); page.wait_for_url('**/scheduler'); page.wait_for_selector('button:has-text("Edit")')
+    page.click('li:has-text("lasts a decade") a:has-text("Edit post")'); page.wait_for_url('**/content/library?type=posts'); page.wait_for_selector('button:has-text("Edit")')
     page.locator('button:has-text("Edit")').first.click(); page.locator('input[type=datetime-local]').first.fill('2030-03-04T09:00'); page.locator('button:has-text("Save")').first.click()
     page.wait_for_timeout(800); up = [x for x in bodies if x[0] in ('PATCH', 'PUT') and re.search(r'social-posts/\d+$', x[1])]
-    check(len(up) == 1, 'scheduling an approved draft from the Scheduler sends an update')
+    check(len(up) == 1, 'scheduling an approved draft from the Library sends an update')
     check(not errs, f'no page errors: {errs[:2]}'); ctx.close()
 
     # ================================================================== 3. ADS
@@ -287,7 +287,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/dashboard'); page.wait_for_selector('h1'); side(page, 'Settings'); page.wait_for_url('**/settings'); page.wait_for_selector('#progress')
     check(nav_current(page) == 'Settings' and tab_current(page, 'Settings pages') == 'Brand & Business', 'Settings opens on Brand & Business')
     check('Old Name Co' in page.locator('[data-row="info"]').inner_text(), f'the hub shows what the AI knows: {page.locator("[data-row=info]").inner_text()!r}')
-    page.click('[data-row="info"] a'); page.wait_for_url('**/brand'); page.wait_for_selector('button:has-text("Edit")'); page.click('button:has-text("Edit")'); page.wait_for_selector('button:has-text("Save changes")')
+    page.click('[data-row="info"] a'); page.wait_for_url('**/settings?view=brand'); page.wait_for_selector('button:has-text("Edit")'); page.click('button:has-text("Edit")'); page.wait_for_selector('button:has-text("Save changes")')
     page.fill('#name', 'New Name Co'); page.fill('#usp', 'Handmade leather for life'); page.click('button:has-text("Save changes")')
     page.wait_for_url(re.compile(r'.*/(settings|dashboard)$'), timeout=15000); check(sim.brand['name'] == 'New Name Co', 'the update reached the server')
     check(page.url.endswith('/settings'), f'after saving a change from Settings, the person stays in Settings (landed on {page.url})')
@@ -303,7 +303,7 @@ with sync_playwright() as p:
     sim = Sim(brand={'name': 'Brand Bags', 'description': 'x'}, accounts=[{'id': 1, 'platform': 'instagram', 'accountName': 'brandig', 'status': 'connected'}], inbox=[{**item, 'status': 'unread', 'suggestedReply': None}])
     sim.caption_text = 'x'
     ctx, bodies = new(b, sim, {**CONTENT, **ADS, **INSIGHTS}, vp=(390, 800)); page = ctx.new_page()
-    for route, sel in [('/dashboard', 'h1'), ('/content/create', 'button[data-type]'), ('/ads/create', '#create-goal'), ('/insights', '[data-insight]'), ('/inbox', 'text=Do you ship to Pune?'), ('/settings', '#progress'), ('/brand', 'button:has-text("Edit")'), ('/workspace/new', '#name')]:
+    for route, sel in [('/dashboard', 'h1'), ('/content/create', 'button[data-type]'), ('/ads/create', '#create-goal'), ('/insights', '[data-insight]'), ('/inbox', 'text=Do you ship to Pune?'), ('/settings', '#progress'), ('/settings?view=brand', 'button:has-text("Edit")'), ('/workspace/new', '#name')]:
         page.goto(BASE + route); page.wait_for_selector(sel, timeout=15000); page.wait_for_timeout(300); check(noscroll(page), f'{route}: no horizontal scroll on a phone')
     ctx.close()
     b.close()

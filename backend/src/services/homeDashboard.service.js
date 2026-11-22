@@ -148,11 +148,11 @@ const getSetupChecklist = async (organizationId, userId) => {
   const brandComplete = !!(brandProfile?.name && brandProfile?.description);
 
   return [
-    { key: 'brand', label: 'Set up your brand profile', complete: brandComplete, href: '/brand-setup' },
-    { key: 'personas', label: 'Define at least one customer persona', complete: personaCount > 0, href: '/brand-setup' },
-    { key: 'goals', label: 'Set a marketing goal', complete: goalCount > 0, href: '/brand-setup' },
-    { key: 'social', label: 'Connect a social account', complete: socialAccountCount > 0, href: '/social-accounts' },
-    { key: 'creative', label: 'Generate your first creative', complete: creativeCount > 0, href: '/creatives' },
+    { key: 'brand', label: 'Set up your brand profile', complete: brandComplete, href: '/settings?view=brand' },
+    { key: 'personas', label: 'Define at least one customer persona', complete: personaCount > 0, href: '/settings?view=personas' },
+    { key: 'goals', label: 'Set a marketing goal', complete: goalCount > 0, href: '/marketing-goals' },
+    { key: 'social', label: 'Connect a social account', complete: socialAccountCount > 0, href: '/settings/accounts?view=social' },
+    { key: 'creative', label: 'Generate your first creative', complete: creativeCount > 0, href: '/content/library?type=images' },
   ];
 };
 

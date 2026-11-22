@@ -21,7 +21,7 @@ export const groupPosts = (posts = []) => {
     .sort((a, b) => rank(a) - rank(b) || byTime('createdAt', 'desc')(a, b));
   const scheduled = list.filter((p) => p.status === 'scheduled').sort(byTime('scheduledAt', 'asc'));
   const published = list.filter((p) => p.status === 'published').sort((a, b) => byTime('publishedAt', 'desc')(a, b) || byTime('scheduledAt', 'desc')(a, b));
-  return { drafts, scheduled, published, awaiting: drafts.filter(isAwaitingApproval), failed: drafts.filter((p) => p.status === 'failed') };
+  return { drafts, scheduled, published, awaiting: drafts.filter(isAwaitingApproval), pending: list.filter((p) => (p.status === 'draft' || p.status === 'scheduled') && p.approvalStatus === 'pending'), failed: drafts.filter((p) => p.status === 'failed') };
 };
 
 // Calendar entries from today through the next 7 days (dates are YYYY-MM-DD, compared as text so time zones cannot shift them).
@@ -45,7 +45,8 @@ export const batchLine = (b) => {
 
 // The four counts on the Overview strip. Each says where it goes.
 export const overviewCounts = (groups) => [
-  { key: 'awaiting', label: 'Awaiting approval', value: groups.awaiting.length, href: '/content/drafts' },
+  // Same number as Home's "awaiting approval": every draft or scheduled post still pending, since a scheduled one that is not approved will not go out.
+  { key: 'awaiting', label: 'Awaiting approval', value: groups.pending.length, href: '/content/library?type=posts' },
   { key: 'scheduled', label: 'Scheduled', value: groups.scheduled.length, href: '/content/scheduled' },
   { key: 'published', label: 'Published', value: groups.published.length, href: '/content/published' },
   { key: 'failed', label: 'Failed to publish', value: groups.failed.length, href: '/content/drafts' },

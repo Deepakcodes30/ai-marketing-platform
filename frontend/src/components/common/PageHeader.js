@@ -31,7 +31,7 @@ export default function PageHeader({ title, description, primary, secondary = []
             : <button type="button" data-primary-action onClick={primary.onClick} disabled={primary.disabled || primary.loading} className={PRIMARY}>{Icon && <Icon size={15} />}{primary.loading ? (primary.loadingLabel || `${primary.label}…`) : primary.label}</button>)}
           {secondary.length > 0 && (
             <div ref={box} className="relative">
-              <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 shadow-sm transition hover:border-gray-300 hover:text-ink-900"><MoreHorizontal size={16} /></button>
+              <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="rounded-lg p-2 text-gray-500 transition hover:bg-gray-100 hover:text-ink-900"><MoreHorizontal size={16} /></button>
               {open && (
                 <div role="menu" data-page-menu className="absolute right-0 top-full z-20 mt-1 w-72 rounded-xl border border-gray-200 bg-white py-1 shadow-lg">
                   {secondary.map((s) => (s.href

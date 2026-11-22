@@ -103,7 +103,7 @@ describe('where Strategy lives and what happened to the old addresses', () => {
 
 describe('the main audience (primary persona)', () => {
   test('the list marks it, and the detail page can set and clear it', () => {
-    assert.match(read('pages/personas/index.js'), /persona\.isPrimary/); assert.match(read('pages/personas/index.js'), /Main audience/);
+    assert.match(read('components/settings/panels/PersonasPanel.js'), /persona\.isPrimary/); assert.match(read('components/settings/panels/PersonasPanel.js'), /Main audience/);
     const detail = read('pages/personas/[id].js');
     assert.match(detail, /isPrimary: !persona\.isPrimary/); assert.match(detail, /Make this my main audience/); assert.match(detail, /Stop using as main audience/);
   });

@@ -787,7 +787,7 @@ export default function ContentCalendarPage() {
 
   return (
     <AppLayout>
-      <PageHeader title="Content calendar" description="Plan, generate, and schedule your content here. Drag any entry on the calendar below to reschedule it." primary={{ label: 'Generate automatically', onClick: () => setShowAutoGenerate(true) }} secondary={[{ label: 'Generate manually', href: '/content-batches' }]} />
+      <PageHeader title="Content calendar" description="Plan, generate, and schedule your content here. Drag any entry on the calendar below to reschedule it." primary={{ label: 'Generate automatically', onClick: () => setShowAutoGenerate(true) }} secondary={[{ label: 'Generate manually', href: '/content/library?type=batches' }]} />
       <Notice message="Automatic picks a date range and schedules everything for you. Manual takes you to the same generator, one day at a time, so you can review and schedule each post yourself." />
       {showAutoGenerate && <AutoGenerateModal organizationId={activeOrganizationId} onClose={() => setShowAutoGenerate(false)} />}
 

@@ -76,6 +76,6 @@ describe('the screens', () => {
   });
   test('a failed carousel caption does not hide the carousel', () => { assert.match(read('pages/content/create.js'), /failed: !first/); });
   test('nothing here duplicates AI: no new backend calls beyond the existing endpoints, and the old pages are untouched', () => {
-    const p = read('pages/content/create.js'); assert.doesNotMatch(p, /fetch\(|axios/); for (const page of ['hooks', 'captions', 'scripts', 'carousels', 'videos']) assert.ok(read(`pages/${page}/index.js`).length > 500, page);
+    const p = read('pages/content/create.js'); assert.doesNotMatch(p, /fetch\(|axios/); for (const page of ['hooks', 'captions', 'scripts', 'carousels', 'videos']) assert.ok(read(`components/content/library/${page[0].toUpperCase()}${page.slice(1)}Panel.js`).length > 500, page);
   });
 });

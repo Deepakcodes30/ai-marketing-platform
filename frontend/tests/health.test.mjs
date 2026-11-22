@@ -73,7 +73,7 @@ describe('placement', () => {
   test('Home "Why?" now opens Health in Analytics', () => { assert.match(read('components/home/Health.js'), /href="\/analytics#health"/); });
   test('no new navigation destination: the section tabs are unchanged and the old page is still reachable', () => {
     const a = NAV_SECTIONS.find((s) => s.key === 'analytics'); assert.deepEqual(a.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments']);
-    assert.ok(a.items.some((i) => i.href === '/health-score')); assert.ok(!a.items.some((i) => i.href === '/analytics/health')); assert.ok(read('pages/health-score/index.js').length > 500);
+    assert.ok(!a.items.some((i) => i.href === '/health-score')); assert.ok(!a.items.some((i) => i.href === '/analytics/health')); assert.ok(read('components/analytics/panels/HealthScorePanel.js').length > 500); assert.match(read('pages/health-score/index.js'), /<LegacyRedirect from="\/health-score"/);
     assert.equal(NAV_SECTIONS.length, 6);
   });
 });

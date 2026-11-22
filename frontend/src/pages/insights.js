@@ -1,10 +1,15 @@
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import PageHeader from '../components/common/PageHeader';
 import AppLayout from '../components/layout/AppLayout';
 import Spinner from '../components/common/Spinner';
 import Section from '../components/home/Section';
+import ViewChips from '../components/common/ViewChips';
+import LearningPanel from '../components/analytics/panels/LearningPanel';
+import ContentDnaPanel from '../components/analytics/panels/ContentDnaPanel';
+import { INSIGHT_VIEWS, INSIGHTS_BASE, analyticsView, viewHref } from '../utils/analyticsViews';
 import { useAuthGuard } from '../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../hooks/useWorkspaceGuard';
 import { useGetLearningLedgerQuery, useGetLearningScorecardQuery, useRefreshLearningLedgerMutation, useAssessCampaignsMutation } from '../store/api/learningApi';
@@ -39,6 +44,8 @@ function InsightCard({ i }) {
 export default function AiInsightsPage() {
   const { isLoading: authLoading } = useAuthGuard();
   const { isLoading: workspaceLoading } = useWorkspaceGuard();
+  const router = useRouter();
+  const view = analyticsView(INSIGHT_VIEWS, router.query.view);
   const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const skip = { skip: !organizationId };
   const ledger = useGetLearningLedgerQuery(organizationId, skip);
@@ -68,7 +75,11 @@ export default function AiInsightsPage() {
       <PageHeader title="AI Insights" description="What the AI has learned from your real posts and campaigns, and what to do next." primary={{ label: 'Update insights', loadingLabel: 'Updating…', loading: updating || !organizationId, onClick: update }} />
       {problem && <p id="update-problem" role="alert" className="mb-4 text-sm text-danger-600">{problem}</p>}
 
-      <div className="mt-6 flex max-w-4xl flex-col gap-8">
+      <div className="mt-6 max-w-5xl">
+        <ViewChips label="Insight views" items={INSIGHT_VIEWS} current={view.key} hrefFor={(v) => viewHref(INSIGHTS_BASE, v.key)} />
+        <div id="insights-view" data-view={view.key}>
+          {!router.isReady ? <div className="flex justify-center py-12"><Spinner /></div> : view.key === 'learning' ? <LearningPanel /> : view.key === 'content-dna' ? <ContentDnaPanel /> : (
+      <div className="flex max-w-4xl flex-col gap-8">
         <Section id="working" title="Is it working?" state={loop} lines={2} empty={data.statements.length === 0 && !loop.isLoading ? 'Nothing to judge yet.' : undefined}>
           <div className="rounded-xl bg-gray-50 p-4">{data.statements.map((s) => <p key={s} className="mb-1 text-sm text-ink-900 last:mb-0">{s}</p>)}</div>
         </Section>
@@ -89,7 +100,10 @@ export default function AiInsightsPage() {
           </Section>
         )}
 
-        <p className="text-sm text-gray-500">Want the full evidence? <Link href="/learning" className="font-medium text-primary-600 hover:underline">Learning Loop</Link> · <Link href="/content-dna" className="font-medium text-primary-600 hover:underline">Content DNA</Link></p>
+        <p className="text-sm text-gray-500">Want the full evidence? <Link href="/insights?view=learning" className="font-medium text-primary-600 hover:underline">Learning Loop</Link> · <Link href="/insights?view=content-dna" className="font-medium text-primary-600 hover:underline">Content DNA</Link></p>
+      </div>
+          )}
+        </div>
       </div>
     </AppLayout>
   );

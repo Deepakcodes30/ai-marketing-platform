@@ -13,13 +13,13 @@ const getConnectUrl = catchAsync(async (req, res) => {
 const callback = catchAsync(async (req, res) => {
   const { code, state, error } = req.query;
   if (error) {
-    return res.redirect(`${env.clientUrl}/google-ads?error=${encodeURIComponent(error)}`);
+    return res.redirect(`${env.clientUrl}/ads/campaigns?view=manage&platform=google&error=${encodeURIComponent(error)}`);
   }
   try {
     await googleAdsService.handleCallback(code, state);
-    return res.redirect(`${env.clientUrl}/google-ads?connected=1`);
+    return res.redirect(`${env.clientUrl}/ads/campaigns?view=manage&platform=google&connected=1`);
   } catch (err) {
-    return res.redirect(`${env.clientUrl}/google-ads?error=${encodeURIComponent(err.message)}`);
+    return res.redirect(`${env.clientUrl}/ads/campaigns?view=manage&platform=google&error=${encodeURIComponent(err.message)}`);
   }
 });
 

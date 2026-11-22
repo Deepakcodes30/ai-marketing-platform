@@ -42,7 +42,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/ads/experiments?x=1'); page.wait_for_url('**/analytics/experiments?x=1', timeout=10000); check(True, 'the Ads address redirects too, keeping its query')
     page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"] button:has-text("More")'); page.click('main nav[aria-label="Ads pages"] button:has-text("More")')
     check('Experiments' not in page.locator('[role=menu]').inner_text() and 'Experiments' not in [x.inner_text() for x in page.locator('main nav[aria-label="Ads pages"] a').all()], 'Experiments is no longer anywhere in Ads'); page.keyboard.press('Escape')
-    page.goto(BASE + '/analytics'); page.wait_for_selector('main nav[aria-label="Analytics pages"] button:has-text("More")'); page.click('main nav[aria-label="Analytics pages"] button:has-text("More")'); check('Experiments' not in page.locator('[role=menu]').inner_text(), 'not duplicated in Analytics More'); page.keyboard.press('Escape')
+    page.goto(BASE + '/analytics'); page.wait_for_selector('main nav[aria-label="Analytics pages"]'); check(page.locator('main nav[aria-label="Analytics pages"] button:has-text("More")').count() == 0 and page.locator('main nav[aria-label="Analytics pages"] a:has-text("Experiments")').count() == 1, 'Experiments is one tab in Analytics and is not duplicated anywhere')
     page.goto(BASE + '/insights'); page.wait_for_timeout(1500); ctx.close()
 
     print('empty, failure, org switch, phone')

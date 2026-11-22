@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 const i = await import('../src/utils/insights.js');
 const { NAV_SECTIONS } = await import('../src/constants/navigation.js');
+const { INSIGHT_VIEWS } = await import('../src/utils/analyticsViews.js');
 const SRC = join(import.meta.dirname, '..', 'src');
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 
@@ -68,15 +69,15 @@ describe('the overview', () => {
 
 describe('the page, navigation and the systems underneath', () => {
   const page = read('pages/insights.js');
-  test('AI Insights is a tab under Analytics, Learning Loop is still reachable under More', () => {
-    const a = NAV_SECTIONS.find((s) => s.key === 'analytics').items; assert.ok(!a.find((x) => x.href === '/insights').more); assert.ok(a.find((x) => x.href === '/learning').more); assert.ok(a.find((x) => x.href === '/content-dna').more);
+  test('AI Insights is a tab under Analytics; Learning loop and Content DNA are views of it', () => {
+    const a = NAV_SECTIONS.find((s) => s.key === 'analytics').items; assert.ok(!a.find((x) => x.href === '/insights').more); assert.ok(!a.some((x) => x.more)); for (const h of ['/learning', '/content-dna']) assert.ok(!a.some((x) => x.href === h)); assert.equal(INSIGHT_VIEWS.map((x) => x.key).join(), 'insights,learning,content-dna');
   });
   test('it reads the existing endpoints and uses the existing refresh steps; approvals and edits do not exist here', () => {
     for (const h of ['useGetLearningLedgerQuery', 'useGetLearningScorecardQuery', 'useGetContentDnaQuery', 'useRefreshLearningLedgerMutation', 'useAssessCampaignsMutation', 'useRefreshContentDnaMutation']) assert.ok(page.includes(h), h);
   });
-  test('the user-facing page does not use the technical name', () => { const visible = page.replace(/\/\/.*$/gm, '').replace(/import .*$/gm, ''); assert.ok(!/>[^<{]*Learning Loop[^<]*</.test(visible.replace(/<Link[^>]*\/learning[^>]*>Learning Loop<\/Link>/, ''))); });
+  test('the user-facing page does not use the technical name', () => { const visible = page.replace(/\/\/.*$/gm, '').replace(/import .*$/gm, ''); assert.ok(!/>[^<{]*Learning Loop[^<]*</.test(visible.replace(/<Link[^>]*view=learning[^>]*>Learning Loop<\/Link>/, ''))); });
   test('Home links to it, and the old pages are unchanged', () => {
     assert.match(read('components/home/Learned.js'), /href: '\/insights'/);
-    for (const f of ['pages/learning.js', 'pages/content-dna/index.js']) assert.ok(!/utils\/insights/.test(read(f)), f);
+    for (const f of ['components/analytics/panels/LearningPanel.js', 'components/analytics/panels/ContentDnaPanel.js']) assert.ok(!/utils\/insights/.test(read(f)), f);
   });
 });

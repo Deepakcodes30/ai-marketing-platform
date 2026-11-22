@@ -62,37 +62,40 @@ describe('no route is lost, none is duplicated, no link is dead', () => {
     }
   });
   test('pages reachable before only by a typed URL or Brand Setup now have a place too', () => {
-    for (const href of ['/brand', '/brand-voice', '/content-pillars', '/strategy', '/personas', '/customer-language', '/competitors', '/marketing-goals', '/workspace']) assert.ok(locate(href), href);
+    for (const href of ['/settings', '/brand-voice', '/content-pillars', '/strategy', '/personas/9', '/personas/new', '/competitors/4', '/products/new', '/products/3/edit', '/marketing-goals', '/workspace']) assert.ok(locate(href), href);
+    for (const href of ['/brand', '/personas', '/customer-language', '/competitors']) assert.ok(LEGACY_ROUTES.some((r) => r.redirect && r.from === href), `${href} is a view now`);
   });
   test('labels are unchanged from the old sidebar where a page had one', () => {
     const label = (h) => NAV_SECTIONS.flatMap((s) => s.items).find((i) => i.href === h).label;
-    assert.equal(label('/content-calendar'), 'Calendar'); assert.equal(label('/optimization'), 'Automated Optimization'); assert.equal(label('/learning'), 'Learning Loop'); assert.equal(label('/social-accounts'), 'Manage social accounts');
+    assert.equal(label('/content-calendar'), 'Calendar'); assert.equal(label('/settings/accounts'), 'Connected accounts');
   });
 });
 
 describe('highlighting: nested pages belong to their section', () => {
   const key = (p) => { const l = locate(p); return l ? `${l.section.key}:${l.item.href}` : null; };
   test('detail and create pages', () => {
-    assert.equal(key('/personas/[id]'), 'settings:/personas'); assert.equal(key('/personas/new'), 'settings:/personas');
-    assert.equal(key('/products/[id]/edit'), 'settings:/products'); assert.equal(key('/competitors/[id]'), 'settings:/competitors');
+    assert.equal(key('/personas/[id]'), 'settings:/settings'); assert.equal(key('/personas/new'), 'settings:/settings');
+    assert.equal(key('/products/[id]/edit'), 'settings:/settings'); assert.equal(key('/competitors/[id]'), 'settings:/settings');
     assert.equal(key('/content-pillars/new'), 'content:/content-pillars'); assert.equal(key('/marketing-goals/[id]'), 'home:/marketing-goals');
     assert.equal(key('/workspace/new'), 'settings:/workspace');
   });
   test('real paths, trailing slashes, queries and hashes resolve the same way', () => {
-    assert.equal(key('/personas/42'), 'settings:/personas'); assert.equal(key('/campaign-builder/'), 'ads:/campaign-builder'); assert.equal(key('/campaign-builder?platform=google'), 'ads:/campaign-builder');
+    assert.equal(key('/personas/42'), 'settings:/settings'); assert.equal(key('/ads/create/'), 'ads:/ads/create'); assert.equal(key('/ads/create?platform=google'), 'ads:/ads/create');
     assert.equal(key('/inbox#top'), 'inbox:/inbox');
   });
   test('a longer name is never mistaken for a shorter one that prefixes it', () => {
-    assert.equal(key('/brand'), 'settings:/brand'); assert.equal(key('/brand-voice'), 'content:/brand-voice'); assert.equal(key('/brand-setup'), 'home:/brand-setup');
-    assert.equal(key('/google-ads'), 'ads:/google-ads'); assert.equal(key('/google-intelligence'), 'ads:/google-intelligence'); assert.equal(key('/google-creative-intelligence'), 'ads:/google-creative-intelligence');
-    assert.equal(key('/content-dna'), 'analytics:/content-dna'); assert.equal(key('/content-calendar'), 'content:/content-calendar'); assert.equal(key('/content-batches'), 'content:/content-batches');
+    assert.equal(sectionForPath('/brand'), null); /* now a view of Brand & Business */ assert.equal(key('/brand-voice'), 'content:/brand-voice'); assert.equal(sectionForPath('/brand-setup'), null); /* moved to Home */
+    assert.equal(sectionForPath('/google-ads'), null); /* moved into Campaigns */ assert.equal(sectionForPath('/google-intelligence'), null); assert.equal(key('/ads/insights'), 'ads:/ads/insights'); assert.equal(key('/ads/creative'), 'ads:/ads/creative');
+    assert.equal(sectionForPath('/content-dna'), null); /* moved into AI Insights */ assert.equal(key('/content-calendar'), 'content:/content-calendar'); assert.equal(sectionForPath('/content-batches'), null); /* moved to the Library */
   });
   test('unknown or empty paths belong to nothing', () => {
     for (const p of ['/nope', '/', '', undefined, null, '/login', '/dashboardx']) assert.equal(sectionForPath(p), null, String(p));
   });
   test('the section of each old page is the one the audit planned', () => {
-    const expect = { home: ['/dashboard', '/cmo', '/brand-setup', '/strategy', '/marketing-audit'], content: ['/content/strategy', '/content-pillars', '/brand-voice', '/content', '/content/drafts', '/content/scheduled', '/content/published', '/content/create', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/ads', '/ads/campaigns', '/ads/creative', '/ads/insights', '/ads/create', '/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/analytics', '/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics/reports', '/analytics/experiments', '/marketing-dashboard', '/insights', '/health-score', '/learning', '/content-dna'], settings: ['/settings', '/settings/accounts', '/settings/workspace', '/settings/billing', '/settings/preferences', '/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
-    for (const [k, list] of Object.entries(expect)) for (const h of list) assert.equal(sectionForPath(h).key, k, h);
+    const expect = { home: ['/dashboard', '/strategy', '/marketing-goals', '/marketing-audit'], content: ['/content/strategy', '/content-pillars', '/brand-voice', '/content', '/content/drafts', '/content/scheduled', '/content/published', '/content/create', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/ads', '/ads/campaigns', '/ads/creative', '/ads/insights', '/ads/create', '/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/analytics', '/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics/reports', '/analytics/experiments', '/marketing-dashboard', '/insights', '/health-score', '/learning', '/content-dna'], settings: ['/settings', '/settings/accounts', '/settings/workspace', '/settings/billing', '/settings/preferences', '/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
+    // an old address that now redirects belongs wherever it was sent
+    const where = (h) => { const r = LEGACY_ROUTES.find((x) => x.redirect && x.from === h); return r ? r.to.split(/[?#]/)[0] : h; };
+    for (const [k, list] of Object.entries(expect)) for (const h of list) assert.equal(sectionForPath(where(h)).key, k, h);
   });
 });
 
@@ -102,16 +105,16 @@ describe('the second-level bar', () => {
     for (const s of NAV_SECTIONS.filter((x) => x.items.length > 1)) {
       const n = subNavFor(s.href);
       assert.deepEqual([...n.tabs, ...n.more].map((i) => i.href).sort(), s.items.map((i) => i.href).sort(), s.key);
-      assert.ok(n.tabs.length >= 3 && n.tabs.length <= (s.key === 'analytics' ? 7 : 6), `${s.key} shows ${n.tabs.length} tabs`);
+      assert.ok(n.tabs.length >= 3 && n.tabs.length <= (['analytics', 'content'].includes(s.key) ? 7 : 6), `${s.key} shows ${n.tabs.length} tabs`);
       assert.equal(n.current.href, s.href);
     }
   });
   test('a page that lives under More is shown as a tab while the person is on it, and not listed twice', () => {
-    const n = subNavFor('/hooks');
-    assert.equal(n.current.href, '/hooks'); assert.ok(n.tabs.some((t) => t.href === '/hooks')); assert.ok(!n.more.some((t) => t.href === '/hooks'));
-    const plain = subNavFor('/content-calendar'); assert.ok(!plain.tabs.some((t) => t.href === '/hooks')); assert.ok(plain.more.some((t) => t.href === '/hooks'));
+    const n = subNavFor('/brand-voice');
+    assert.equal(n.current.href, '/brand-voice'); assert.ok(n.tabs.some((t) => t.href === '/brand-voice')); assert.ok(!n.more.some((t) => t.href === '/brand-voice'));
+    const plain = subNavFor('/content-calendar'); assert.ok(!plain.tabs.some((t) => t.href === '/brand-voice')); assert.ok(plain.more.some((t) => t.href === '/brand-voice'));
   });
-  test('a nested page marks its parent page as current', () => { assert.equal(subNavFor('/personas/[id]').current.href, '/personas'); assert.equal(subNavFor('/marketing-goals/[id]').section.key, 'home'); });
+  test('a nested page marks its parent page as current', () => { assert.equal(subNavFor('/personas/[id]').current.href, '/settings'); assert.equal(subNavFor('/marketing-goals/[id]').section.key, 'home'); });
 });
 
 describe('the shell component', () => {

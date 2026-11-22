@@ -26,7 +26,7 @@ with sync_playwright() as p:
     check(page.locator('[data-attention-panel] a[href="/dashboard#needs-attention"]').count() == 1, 'link to Home')
     page.keyboard.press('Escape'); check(page.locator('[data-attention-panel]').count() == 0, 'Escape closes it')
     bell(page).click(); page.wait_for_selector('[data-attention-panel]'); page.mouse.click(1000, 700); check(page.locator('[data-attention-panel]').count() == 0, 'clicking elsewhere closes it')
-    bell(page).click(); page.click('[data-attention-item="pendingApprovalCount"]'); page.wait_for_url('**/scheduler'); check(True, 'a row opens the page where it is dealt with'); page.wait_for_timeout(600); check(page.locator('[data-attention-panel]').count() == 0, 'and the panel closes')
+    bell(page).click(); page.click('[data-attention-item="pendingApprovalCount"]'); page.wait_for_url('**/content/library?type=posts'); check(True, 'a row opens the page where it is dealt with'); page.wait_for_timeout(600); check(page.locator('[data-attention-panel]').count() == 0, 'and the panel closes')
     check(all(m == 'GET' for m, pth in calls if pth.startswith('/organizations') and not pth.endswith('/usage-events')), 'only reads (page-usage telemetry aside)'); check(not errs, f'no page errors {errs[:2]}'); ctx.close()
 
     print('all clear, failure, business switch')

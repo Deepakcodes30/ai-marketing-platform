@@ -5,7 +5,7 @@ import { attentionItems } from './home';
 export const AD_PLATFORMS = [{ key: 'meta', label: 'Meta' }, { key: 'google', label: 'Google' }];
 export const platformFrom = (value) => { const v = Array.isArray(value) ? value[0] : value; return v === 'google' ? 'google' : 'meta'; };
 export const platformLabel = (key) => (AD_PLATFORMS.find((p) => p.key === key) || AD_PLATFORMS[0]).label;
-export const MANAGE_HREF = { meta: '/meta-ads', google: '/google-ads' };
+export const MANAGE_HREF = { meta: '/ads/campaigns?view=manage&platform=meta', google: '/ads/campaigns?view=manage&platform=google' };
 // The one way to start a campaign: the guided Create campaign flow (it uses the planner and the builder behind the scenes).
 export const createHref = (platform) => `/ads/create?platform=${platformFrom(platform)}`;
 
@@ -94,8 +94,8 @@ const ADS_KEYS = ['draftCampaignCount', 'googleDraftCampaignCount', 'pendingOpti
 export const adsAttention = (attn, connections = {}) => {
   const only = {}; for (const k of ADS_KEYS) if (attn && attn[k]) only[k] = attn[k];
   const problems = [];
-  if (connections.meta && connections.meta.state === 'reconnect') problems.push({ key: 'meta-reconnect', kind: 'flag', label: 'Meta lost access to your ad account', href: '/meta-ads', cta: 'Reconnect' });
-  if (connections.google && connections.google.state === 'reconnect') problems.push({ key: 'google-reconnect', kind: 'flag', label: 'Google Ads lost access to your ad account', href: '/google-ads', cta: 'Reconnect' });
+  if (connections.meta && connections.meta.state === 'reconnect') problems.push({ key: 'meta-reconnect', kind: 'flag', label: 'Meta lost access to your ad account', href: '/ads/campaigns?view=manage&platform=meta', cta: 'Reconnect' });
+  if (connections.google && connections.google.state === 'reconnect') problems.push({ key: 'google-reconnect', kind: 'flag', label: 'Google Ads lost access to your ad account', href: '/ads/campaigns?view=manage&platform=google', cta: 'Reconnect' });
   return [...problems, ...attentionItems(only, {})];
 };
 
@@ -105,14 +105,14 @@ export const creativeCards = (platform, attn = {}) => {
   const a = attn || {};
   if (platform === 'google') {
     return [
-      { key: 'google-copy', title: 'Ad copy intelligence', href: '/google-creative-intelligence', body: 'What your Google ad headlines and descriptions are doing, and what to write next.',
+      { key: 'google-copy', title: 'Ad copy intelligence', href: '/ads/creative?view=analysis&platform=google', body: 'What your Google ad headlines and descriptions are doing, and what to write next.',
         note: a.unanalyzedGoogleAdCount ? `${a.unanalyzedGoogleAdCount} ${a.unanalyzedGoogleAdCount === 1 ? 'ad is' : 'ads are'} ready to analyze` : (a.readyForGoogleAdDnaReport ? 'Enough data for a DNA report' : null) },
     ];
   }
   return [
-    { key: 'meta-intel', title: 'Creative intelligence', href: '/creative-intelligence', body: 'Which of your Meta ads work, and why.', note: a.unanalyzedAdCount ? `${a.unanalyzedAdCount} ${a.unanalyzedAdCount === 1 ? 'ad is' : 'ads are'} ready to analyze` : null },
-    { key: 'meta-dna', title: 'Creative DNA', href: '/creative-dna', body: 'The patterns behind your best-performing ads.', note: a.readyForDnaReport ? 'Enough data for a report' : null },
-    { key: 'meta-copy', title: 'Ad copy', href: '/ad-copy', body: 'Write ad copy for a campaign.', note: null },
+    { key: 'meta-intel', title: 'Creative intelligence', href: '/ads/creative?view=analysis&platform=meta', body: 'Which of your Meta ads work, and why.', note: a.unanalyzedAdCount ? `${a.unanalyzedAdCount} ${a.unanalyzedAdCount === 1 ? 'ad is' : 'ads are'} ready to analyze` : null },
+    { key: 'meta-dna', title: 'Creative DNA', href: '/ads/creative?view=dna&platform=meta', body: 'The patterns behind your best-performing ads.', note: a.readyForDnaReport ? 'Enough data for a report' : null },
+    { key: 'meta-copy', title: 'Ad copy', href: '/ads/creative?view=copy&platform=meta', body: 'Write ad copy for a campaign.', note: null },
   ];
 };
 

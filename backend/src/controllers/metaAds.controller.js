@@ -12,13 +12,13 @@ const getConnectUrl = catchAsync(async (req, res) => {
 const callback = catchAsync(async (req, res) => {
   const { code, state, error } = req.query;
   if (error) {
-    return res.redirect(`${env.clientUrl}/meta-ads?error=${encodeURIComponent(error)}`);
+    return res.redirect(`${env.clientUrl}/ads/campaigns?view=manage&platform=meta&error=${encodeURIComponent(error)}`);
   }
   try {
     await metaAdsService.handleCallback(code, state);
-    return res.redirect(`${env.clientUrl}/meta-ads?connected=1`);
+    return res.redirect(`${env.clientUrl}/ads/campaigns?view=manage&platform=meta&connected=1`);
   } catch (err) {
-    return res.redirect(`${env.clientUrl}/meta-ads?error=${encodeURIComponent(err.message)}`);
+    return res.redirect(`${env.clientUrl}/ads/campaigns?view=manage&platform=meta&error=${encodeURIComponent(err.message)}`);
   }
 });
 

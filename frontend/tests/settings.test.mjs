@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 const s = await import('../src/utils/settingsHub.js');
 const { NAV_SECTIONS, subNavFor } = await import('../src/constants/navigation.js');
+const { legacyRoute } = await import('../src/constants/legacyRoutes.js');
+const legacyTo = (from) => legacyRoute(from)?.to;
 const SRC = join(import.meta.dirname, '..', 'src');
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 const settings = NAV_SECTIONS.find((x) => x.key === 'settings');
@@ -26,7 +28,7 @@ describe('connected accounts', () => {
   });
   test('rows open the pages that already connect things', () => {
     const rows = s.accountsOverview({ meta: [], google: [], social: [{ id: 1, platform: 'x', status: 'connected' }] });
-    assert.deepEqual(rows.map((r) => r.href), ['/meta-ads', '/google-ads', '/social-accounts']);
+    assert.deepEqual(rows.map((r) => r.href), [legacyTo('/meta-ads'), legacyTo('/google-ads'), legacyTo('/social-accounts')]);
   });
 });
 
@@ -53,7 +55,8 @@ describe('preferences', () => {
 describe('Settings navigation and pages', () => {
   test('tabs are configuration; marketing pages stay under More; Business Brain is not a tab', () => {
     assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.href), ['/settings', '/settings/accounts', '/settings/workspace', '/settings/billing', '/settings/preferences']);
-    for (const h of ['/profile', '/brand', '/products', '/social-accounts', '/business-brain', '/personas', '/competitors', '/customer-language', '/workspace']) assert.equal(settings.items.find((i) => i.href === h).more, true, h);
+    for (const h of ['/profile', '/brand', '/products', '/social-accounts', '/business-brain', '/personas', '/competitors', '/customer-language']) assert.ok(!settings.items.some((i) => i.href === h), `${h} is a view now`);
+    assert.deepEqual(settings.items.filter((i) => i.more).map((i) => i.href), ['/workspace', '/settings/usage', '/settings/advanced']);
     assert.ok(subNavFor('/settings/accounts'));
   });
   test('no label promises something the product does not have', () => {
@@ -66,6 +69,6 @@ describe('Settings navigation and pages', () => {
     assert.match(read('store/api/planApi.js'), /\/plans\/\$\{planId\}/);
   });
   test('old addresses still exist as pages', () => {
-    for (const f of ['pages/social-accounts/index.js', 'pages/brand/index.js', 'pages/products/index.js', 'pages/business-brain/index.js', 'pages/personas/index.js', 'pages/competitors/index.js', 'pages/customer-language/index.js', 'pages/workspace/index.js']) assert.ok(read(f).length > 0, f);
+    for (const f of ['components/settings/panels/SocialAccountsPanel.js', 'components/settings/panels/BrandProfilePanel.js', 'components/settings/panels/ProductsPanel.js', 'components/settings/panels/BusinessBrainPanel.js', 'components/settings/panels/PersonasPanel.js', 'components/settings/panels/CompetitorsPanel.js', 'components/settings/panels/CustomerLanguagePanel.js', 'pages/workspace/index.js']) assert.ok(read(f).length > 0, f);
   });
 });

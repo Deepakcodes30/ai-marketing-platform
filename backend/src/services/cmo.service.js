@@ -175,12 +175,20 @@ const generatePlan = (organizationId, opts) => {
   return inFlight.get(key);
 };
 
+const PLAN_FRESH_MS = 2 * 60 * 1000;
 const shape = (row, omitted = 0) => ({ ...plain(row), omitted });
 
 const getPlan = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
   const latest = await CmoPlan.findOne({ where: { organizationId }, order: [['id', 'DESC']] });
-  if (latest) return { plan: shape(latest) };
+  // The plan sits on Home beside live figures, so it must not lag behind what the person just set up (a goal, a pillar, a connected account). A stored plan checked in
+  // the last couple of minutes is returned as it is; an older one is checked again with the platform's own wording (never a paid AI call behind a plain GET). If nothing
+  // changed, only its "checked" time moves.
+  if (latest && Date.now() - new Date(latest.checkedAt || latest.createdAt).getTime() < PLAN_FRESH_MS) return { plan: shape(latest) };
+  if (latest) {
+    const again = await generatePlan(organizationId, { ai: false });
+    return { plan: shape(again ? again.plan : latest) };
+  }
   // first visit: build the plan from the rules only. Asking the AI here would be a paid provider call behind a plain GET that any member can make, with no credit check.
   return { plan: shape((await generatePlan(organizationId, { ai: false })).plan) };
 };

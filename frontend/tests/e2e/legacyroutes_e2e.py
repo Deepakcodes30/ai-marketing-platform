@@ -21,14 +21,21 @@ with sync_playwright() as p:
     page.goto(BASE + '/ads?create=campaign&platform=google'); page.wait_for_url('**/ads/create**', timeout=10000); check('platform=google' in page.url and 'create=campaign' not in page.url, f'/ads?create=campaign → {page.url}')
     page.goto(BASE + '/ads'); page.wait_for_selector('#platform-meta'); check('/ads/create' not in page.url, 'plain /ads is unchanged')
     page.goto(BASE + '/ads?create=other'); page.wait_for_selector('#platform-meta'); check(page.url.endswith('create=other'), 'other values are ignored')
+    print('/cmo and /brand-setup open Home at their sections')
+    page.goto(BASE + '/cmo'); page.wait_for_url('**/dashboard#plan', timeout=10000); page.wait_for_selector('#plan'); check(page.locator('#plan').count() == 1 and page.locator('h1').count() == 1, f'/cmo -> {page.url}')
+    page.goto(BASE + '/brand-setup'); page.wait_for_url('**/dashboard#setup', timeout=10000); page.wait_for_selector('#setup'); check(page.locator('#setup').count() == 1, f'/brand-setup -> {page.url}')
+    for old, kind in (('/carousels', 'carousels'), ('/videos', 'videos'), ('/hooks', 'hooks'), ('/scheduler', 'posts')):
+        page.goto(BASE + old); page.wait_for_url(f'**/content/library?type={kind}', timeout=10000); page.wait_for_selector('#library-panel'); check(page.locator('#library-panel').get_attribute('data-library-kind') == kind, f'{old} -> Library {kind}')
     print('kept pages still open, with the new way offered')
-    for r in ['/campaign-planner', '/campaign-builder', '/health-score', '/carousels', '/videos', '/meta-ads', '/google-ads', '/optimization', '/cmo', '/learning']:
-        resp = page.goto(BASE + r); page.wait_for_selector('h1, h2', timeout=10000); check(resp.status == 200 and page.url.endswith(r) and 'could not be found' not in page.inner_text('body'), f'{r} opens, not redirected')
+    for r, dest in [('/campaign-planner', 'view=plans'), ('/campaign-builder', 'view=drafts'), ('/meta-ads', 'view=manage&platform=meta'), ('/google-ads', 'view=manage&platform=google'), ('/optimization', 'view=optimization'), ('/ad-copy', 'view=copy'), ('/creative-dna', 'view=dna'), ('/creative-intelligence', 'view=analysis'), ('/google-intelligence', 'view=search'), ('/marketing-dashboard', 'view=metrics'), ('/health-score', 'view=health'), ('/learning', 'view=learning'), ('/content-dna', 'view=content-dna')]:
+        page.goto(BASE + r); page.wait_for_url(lambda u, d=dest: all(x in u for x in d.split('&')), timeout=10000)
+        if r not in ('/marketing-dashboard', '/health-score', '/learning', '/content-dna'): page.wait_for_selector('[data-view]', timeout=10000)  # the Analytics views need richer mock data than this script has; their own e2e renders them
+        check(True, f'{r} -> {page.url.split("3100")[1]}')
     page.goto(BASE + '/campaign-planner'); page.wait_for_selector('[data-new-flow]'); check(page.locator('[data-new-flow] a[href="/ads?create=campaign"]').count() == 1, 'planner points at the guided flow')
     page.click('[data-new-flow] a'); page.wait_for_url('**/ads/create**'); check(True, 'and that link works end to end')
     print('navigation no longer lists moved pages')
     page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"] button:has-text("More")'); page.click('main nav[aria-label="Ads pages"] button:has-text("More")'); check('old address' not in page.locator('[role=menu]').inner_text(), 'Ads More has no old address')
-    page.keyboard.press('Escape'); page.goto(BASE + '/analytics'); page.wait_for_selector('main nav[aria-label="Analytics pages"] button:has-text("More")'); page.click('main nav[aria-label="Analytics pages"] button:has-text("More")'); check('AI Weekly Report' not in page.locator('[role=menu]').inner_text(), 'Analytics More has no separate weekly report')
+    page.keyboard.press('Escape'); page.goto(BASE + '/analytics'); page.wait_for_selector('main nav[aria-label="Analytics pages"]'); check(page.locator('main nav[aria-label="Analytics pages"] button:has-text("More")').count() == 0 and 'AI Weekly Report' not in page.locator('main nav[aria-label="Analytics pages"]').inner_text(), 'Analytics has no More menu and no separate weekly report')
     check(not errs, f'no page errors {errs[:2]}'); ctx.close()
 
     print('phone')

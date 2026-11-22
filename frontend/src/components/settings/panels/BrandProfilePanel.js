@@ -1,0 +1,248 @@
+// Moved here from its own page (/brand): the Brand profile view of Settings > Brand & Business. The page body is unchanged apart from the page frame (its header buttons are kept in PanelHeader), so nothing it did is lost.
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/router';
+import { useSelector } from 'react-redux';
+import {
+  useGetBrandProfileQuery,
+  useGetBrandProfileOptionsQuery,
+  useUpdateBrandProfileMutation,
+  useUploadBrandLogoMutation,
+} from '../../../store/api/brandProfileApi';
+import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
+import PanelHeader from '../../common/PanelHeader';
+import TextField from '../../common/TextField';
+import TextArea from '../../common/TextArea';
+import SelectField from '../../common/SelectField';
+import TagInput from '../../common/TagInput';
+import ColorSwatchInput from '../../common/ColorSwatchInput';
+import LogoUploader from '../../common/LogoUploader';
+import Button from '../../common/Button';
+import Notice from '../../common/Notice';
+import FormError from '../../common/FormError';
+import Spinner from '../../common/Spinner';
+import WebsiteImportPanel from '../../brand/WebsiteImportPanel';
+
+const emptyForm = {
+  name: '',
+  website: '',
+  description: '',
+  mission: '',
+  vision: '',
+  values: [],
+  targetCustomer: '',
+  positioning: '',
+  usp: '',
+  products: '',
+  pricing: '',
+  competitors: '',
+  brandColors: [],
+  headingFont: '',
+  bodyFont: '',
+  visualStyle: '',
+};
+
+// A profile only counts as "saved" once it has at least the basics — an
+// empty row created just from a logo upload shouldn't switch to view mode.
+const hasMeaningfulProfile = (profile) => !!profile && !!(profile.name || profile.description);
+
+export default function BrandProfilePanel() {
+  const router = useRouter();
+  const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
+
+  const { data: options, isLoading: optionsLoading } = useGetBrandProfileOptionsQuery();
+  const { data: profileData, isLoading: profileLoading } = useGetBrandProfileQuery(activeOrganizationId, {
+    skip: !activeOrganizationId,
+  });
+  const { data: orgData } = useGetOrganizationQuery(activeOrganizationId, { skip: !activeOrganizationId });
+
+  const [form, setForm] = useState(emptyForm);
+  const [isEditing, setIsEditing] = useState(false);
+
+  const [updateBrandProfile, { isLoading: saving, isSuccess: saved, error: saveError }] =
+    useUpdateBrandProfileMutation();
+  const [uploadLogo, { isLoading: uploadingLogo, error: logoError }] = useUploadBrandLogoMutation();
+
+  const populateForm = (profile) => {
+    setForm({
+      name: profile.name || '',
+      website: profile.website || '',
+      description: profile.description || '',
+      mission: profile.mission || '',
+      vision: profile.vision || '',
+      values: profile.values || [],
+      targetCustomer: profile.targetCustomer || '',
+      positioning: profile.positioning || '',
+      usp: profile.usp || '',
+      products: profile.products || '',
+      pricing: profile.pricing || '',
+      competitors: profile.competitors || '',
+      brandColors: profile.brandColors || [],
+      headingFont: profile.headingFont || '',
+      bodyFont: profile.bodyFont || '',
+      visualStyle: profile.visualStyle || '',
+    });
+  };
+
+  useEffect(() => {
+    const profile = profileData?.brandProfile;
+    if (profile) populateForm(profile);
+    if (profileData !== undefined) {
+      // Runs whenever fresh data arrives from the server (initial load, or
+      // right after a save/upload triggers a refetch) — a profile with the
+      // basics filled in shows as read-only; anything less stays editable.
+      setIsEditing(!hasMeaningfulProfile(profile));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profileData]);
+
+  if (optionsLoading || profileLoading || !options) return <div className="flex justify-center py-12"><Spinner /></div>;
+
+  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
+  const setField = (field, val) => setForm({ ...form, [field]: val });
+
+  const handleEdit = () => setIsEditing(true);
+
+  const handleCancel = () => {
+    const profile = profileData?.brandProfile;
+    if (profile) populateForm(profile);
+    setIsEditing(false);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    // First-time setup carries on to Home; changing an existing profile (usually from Settings > Brand & Business) goes back to where it was opened from.
+    const wasSet = hasMeaningfulProfile(profileData?.brandProfile);
+    try {
+      await updateBrandProfile({ organizationId: activeOrganizationId, ...form }).unwrap();
+      setIsEditing(false);
+      setTimeout(() => router.push(wasSet ? '/settings' : '/dashboard'), 1200);
+    } catch {
+      // stays in edit mode; saveError below shows what went wrong
+    }
+  };
+
+  const handleLogoUpload = async (file) => {
+    const formData = new FormData();
+    formData.append('logo', file);
+    await uploadLogo({ organizationId: activeOrganizationId, formData });
+  };
+
+  const canCancel = isEditing && hasMeaningfulProfile(profileData?.brandProfile);
+  const fieldsDisabled = !isEditing;
+
+  return (
+    <>
+      <PanelHeader title="Brand profile" description="This is what every AI feature will use to understand your brand. Fill in what you can now — you can always come back and add more later."
+        primary={!isEditing ? { label: 'Edit', onClick: handleEdit } : null} />
+
+      <div>
+        <WebsiteImportPanel organizationId={activeOrganizationId} defaultUrl={form.website} />
+      </div>
+
+      <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-6">
+        {saved && <Notice message="Brand profile saved." />}
+        <FormError message={saveError?.data?.message} />
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
+          <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Identity</h2>
+          <div className="flex flex-col gap-4">
+            <LogoUploader
+              currentLogoUrl={profileData?.brandProfile?.logoUrl}
+              onUpload={handleLogoUpload}
+              isUploading={uploadingLogo}
+              disabled={fieldsDisabled}
+            />
+            <FormError message={logoError?.data?.message} />
+            <TextField id="name" label="Brand name" value={form.name} onChange={handleChange} disabled={fieldsDisabled} />
+            <TextField
+              id="website"
+              label="Website"
+              placeholder="example.com"
+              value={form.website}
+              onChange={handleChange}
+              disabled={fieldsDisabled}
+            />
+          </div>
+        </section>
+
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
+          <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Foundations</h2>
+          <div className="flex flex-col gap-4">
+            <TextArea id="description" label="Brand description" rows={3} value={form.description} onChange={handleChange} disabled={fieldsDisabled} />
+            <TextArea id="mission" label="Mission" rows={2} value={form.mission} onChange={handleChange} disabled={fieldsDisabled} />
+            <TextArea id="vision" label="Vision" rows={2} value={form.vision} onChange={handleChange} disabled={fieldsDisabled} />
+            <TagInput
+              label="Values"
+              value={form.values}
+              onChange={(v) => setField('values', v)}
+              placeholder="Type a value and press Enter"
+              disabled={fieldsDisabled}
+            />
+            <TextArea id="targetCustomer" label="Target customer" rows={2} value={form.targetCustomer} onChange={handleChange} disabled={fieldsDisabled} />
+            <TextArea id="positioning" label="Positioning" rows={2} value={form.positioning} onChange={handleChange} disabled={fieldsDisabled} />
+            <TextArea id="usp" label="Unique selling proposition" rows={2} value={form.usp} onChange={handleChange} disabled={fieldsDisabled} />
+          </div>
+        </section>
+
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
+          <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Voice &amp; style</h2>
+          <p className="mb-4 text-sm text-gray-500">
+            Tone of voice, words to use/avoid, and brand rules now live on the{' '}
+            <Link href="/brand-voice" className="font-medium text-primary-600 hover:underline">
+              Brand Voice
+            </Link>{' '}
+            page — one place for how the brand sounds, instead of split across two.
+          </p>
+          <div className="flex flex-col gap-4">
+            <SelectField
+              id="visualStyle"
+              label="Visual style"
+              options={options.visualStyles}
+              value={form.visualStyle}
+              onChange={handleChange}
+              disabled={fieldsDisabled}
+            />
+            <ColorSwatchInput
+              label="Brand colours"
+              value={form.brandColors}
+              onChange={(v) => setField('brandColors', v)}
+              disabled={fieldsDisabled}
+            />
+            <div className="grid grid-cols-2 gap-4">
+              <TextField id="headingFont" label="Heading font" placeholder="e.g. Sora" value={form.headingFont} onChange={handleChange} disabled={fieldsDisabled} />
+              <TextField id="bodyFont" label="Body font" placeholder="e.g. Inter" value={form.bodyFont} onChange={handleChange} disabled={fieldsDisabled} />
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
+          <h2 className="mb-1 font-display text-lg font-semibold text-ink-900">Market context</h2>
+          <p className="mb-4 text-xs text-gray-400">
+            Quick notes for now — full product and competitor tracking arrive in later steps.
+          </p>
+          <div className="flex flex-col gap-4">
+            <TextArea id="products" label="Products / services" rows={2} value={form.products} onChange={handleChange} disabled={fieldsDisabled} />
+            <TextArea id="pricing" label="Pricing overview" rows={2} value={form.pricing} onChange={handleChange} disabled={fieldsDisabled} />
+            <TextArea id="competitors" label="Known competitors" rows={2} value={form.competitors} onChange={handleChange} disabled={fieldsDisabled} />
+          </div>
+        </section>
+        </div>
+
+        {isEditing && (
+          <div className="flex items-center gap-4">
+            <Button type="submit" isLoading={saving} className="w-fit">
+              Save changes
+            </Button>
+            {canCancel && (
+              <button type="button" onClick={handleCancel} className="text-sm font-medium text-gray-500 hover:text-gray-700">
+                Cancel
+              </button>
+            )}
+          </div>
+        )}
+      </form>
+    </>
+  );
+}

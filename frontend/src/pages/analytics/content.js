@@ -16,7 +16,7 @@ export default function AnalyticsContentPage() {
   const empty = !dna.isLoading && !s.headline && !s.statement && s.measuredCount === 0 ? 'No published post has been measured yet. Posts you publish are read about two hours after they go out, and past posts can be imported on the Content DNA page.' : undefined;
 
   return (
-    <AnalyticsPage title="Content performance" intro="How the posts you published performed." secondary={[{ label: 'Full Content DNA', href: '/content-dna' }]}>
+    <AnalyticsPage title="Content performance" intro="How the posts you published performed." secondary={[{ label: 'Full Content DNA', href: '/insights?view=content-dna' }]}>
       <div className="flex flex-col gap-8">
         <Section id="summary" title="Summary" state={dna} lines={3} empty={empty}>
           {s.headline && <p id="headline" className="text-sm text-ink-900">{s.headline}</p>}

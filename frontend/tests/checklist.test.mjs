@@ -5,6 +5,8 @@ import { join, relative } from 'node:path';
 
 const { NAV_SECTIONS, PRIMARY_SECTION_KEYS, FOOTER_SECTION_KEYS } = await import('../src/constants/navigation.js');
 const { LEGACY_ROUTES } = await import('../src/constants/legacyRoutes.js');
+const { LIBRARY_KINDS } = await import('../src/utils/library.js');
+const SV = await import('../src/utils/settingsViews.js');
 const SRC = join(import.meta.dirname, '..', 'src');
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
@@ -28,7 +30,7 @@ describe('Navigation', () => {
     for (const i of all) { const k = i.label.toLowerCase(); if (GENERIC.has(k)) continue; assert.ok(!seen.has(k), `"${i.label}" is used in ${seen.get(k)} and ${i.section}`); seen.set(k, i.section); }
   });
   test('no orphaned pages: every page is in a section, is a sign-in/public page, or is a registered old address', () => {
-    const owned = (r) => all.some((i) => r === i.href || r.startsWith(i.href + '/')); const legacy = new Set(LEGACY_ROUTES.map((r) => r.from));
+    const owned = (r) => all.some((i) => [i.href, ...(i.also || [])].some((h) => r === h || r.startsWith(h + '/'))); const legacy = new Set(LEGACY_ROUTES.map((r) => r.from));
     assert.deepEqual(routes.filter((r) => !owned(r) && !AUTH_AND_PUBLIC.includes(r) && !legacy.has(r)), []);
   });
   test('no dead links: every address written into the code, the navigation and the old-address list is a real page', () => {
@@ -45,8 +47,8 @@ describe('Navigation', () => {
     for (const i of all.filter((x) => !x.more)) assert.ok(!JARGON.test(i.label), `tab "${i.label}" uses an internal term`);
   });
   test('terminology: the labels that used to read like duplicates now say what they are for', () => {
-    assert.equal(labelOf('/creatives'), 'Creative Studio'); assert.equal(labelOf('/social-accounts'), 'Manage social accounts'); assert.equal(labelOf('/workspace'), 'Switch business');
-    assert.equal(labelOf('/profile'), 'Your profile'); assert.equal(labelOf('/brand'), 'Edit brand profile'); assert.equal(labelOf('/settings/accounts'), 'Connected accounts');
+    assert.equal(labelOf('/workspace'), 'Switch business'); assert.equal(labelOf('/settings/accounts'), 'Connected accounts'); assert.equal(labelOf('/settings'), 'Brand & Business');
+    const label = (views, k) => views.find((v) => v.key === k).label; assert.equal(label(SV.ACCOUNT_VIEWS, 'social'), 'Social accounts'); assert.equal(label(SV.PREFERENCE_VIEWS, 'profile'), 'Your profile'); assert.equal(label(SV.BRAND_VIEWS, 'brand'), 'Brand profile');
   });
 });
 
@@ -55,9 +57,10 @@ describe('Content', () => {
     const s = [read('pages/content/create.js'), ...readdirSync(join(SRC, 'components/content/create')).map((f) => read('components/content/create/' + f))].join('\n');
     for (const r of ['/hooks', '/captions', '/scripts', '/content-pillars', '/content-strategy']) assert.ok(!new RegExp(`router\\.push\\(['"\`]${r}`).test(s), r);
   });
-  test('advanced controls remain: the form keeps its Advanced settings and every old generator is still reachable under More', () => {
+  test('advanced controls remain: the form keeps its Advanced settings and every old generator is still reachable in the Library', () => {
     assert.match(read('components/content/create/DetailsStep.js'), /<Advanced\b/); assert.match(read('components/common/Advanced.js'), /Advanced settings/);
-    for (const h of ['/hooks', '/captions', '/scripts', '/carousels', '/videos', '/content-batches', '/content-pillars', '/brand-voice', '/scheduler', '/creatives']) assert.equal(all.find((i) => i.href === h)?.more, true, h);
+    for (const h of ['/content-pillars', '/brand-voice']) assert.equal(all.find((i) => i.href === h)?.more, true, h);
+    for (const k of ['hooks', 'captions', 'scripts', 'carousels', 'videos', 'images', 'batches', 'posts', 'past-posts']) assert.ok(LIBRARY_KINDS.some((x) => x.key === k), `the Library has ${k}`);
   });
   test('existing generation is intact: the generators still call the same endpoints', () => {
     for (const [f, e] of [['hookApi.js', 'hooks/generate'], ['captionApi.js', 'captions/generate'], ['scriptApi.js', 'scripts/generate'], ['carouselApi.js', 'carousels/generate'], ['videoApi.js', 'videos/generate'], ['creativeApi.js', 'creatives/generate']]) assert.match(read('store/api/' + f), new RegExp(e), f);
@@ -69,7 +72,7 @@ describe('Ads', () => {
     const s = read('pages/ads/create.js'); const text = s.replace(/^import .*$/gm, '').replace(/use\w*Mutation|campaignPlanner|campaignBuilder/g, '');
     assert.ok(!/\bPlanner\b|\bBuilder\b/.test(text.replace(/\/campaign-builder\?[^'"`]*/g, '')), 'no planner/builder wording on the page');
   });
-  test('the old Planner and Builder pages still exist (nothing deleted) but are not tabs', () => { for (const h of ['/campaign-planner', '/campaign-builder']) { assert.equal(all.find((i) => i.href === h)?.more, true); assert.ok(exists(h)); } });
+  test('the old Planner and Builder addresses still exist (nothing deleted), open Plans and Create campaign, and are not tabs', () => { for (const h of ['/campaign-planner', '/campaign-builder']) { assert.ok(!all.some((i) => i.href === h)); assert.ok(exists(h)); assert.ok(LEGACY_ROUTES.some((r) => r.redirect && r.from === h)); } });
   test('Meta and Google are two named platforms with a switch, not two systems', () => { const s = read('components/ads/PlatformSwitch.js'); assert.match(s, /Meta/); assert.match(s, /Google/); });
   test('approval and safety controls are intact: nothing is built before approval, approval is confirmed, and everything is created paused', () => {
     const s = read('pages/ads/create.js'); assert.match(s, /Approve campaign/); assert.match(s, /Yes, create it/); assert.match(s, /paused/i); assert.match(s, /rejectDraft/);
@@ -79,10 +82,10 @@ describe('Ads', () => {
 describe('Analytics', () => {
   test('what is working is one click from Home and Analytics: Overview, Content, Ads, Audience and AI Insights are tabs', () => { assert.deepEqual(tabs('analytics').map((i) => i.label), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments']); });
   test('AI recommendations are visible: AI Insights shows what was learned and a recommended action, and Home shows recommendations', () => {
-    const s = read('pages/insights.js'); assert.match(s, /Recommended action/); assert.match(s, /AI learned/); assert.match(read('pages/dashboard.js'), /Recommendations|recommendations/);
+    const s = read('pages/insights.js'); assert.match(s, /Recommended action/); assert.match(s, /AI learned/); assert.match(read('pages/dashboard.js'), /<CmoPlan /);
   });
-  test('the health score is contextual: it sits inside Analytics and on Home, with a "Why?" link; the standalone page is only under More', () => {
-    assert.match(read('components/analytics/HealthBlock.js'), /health/i); assert.match(read('pages/dashboard.js'), /Health/); assert.equal(all.find((i) => i.href === '/health-score').more, true);
+  test('the health score is contextual: it sits inside Analytics and on Home, with a "Why?" link; the history is a view of Overview, not a place of its own', () => {
+    assert.match(read('components/analytics/HealthBlock.js'), /health/i); assert.match(read('pages/dashboard.js'), /Health/); assert.ok(LEGACY_ROUTES.some((r) => r.redirect && r.from === '/health-score' && r.to === '/analytics?view=health'));
   });
   test('reports need no navigation item of their own: Reports is a tab inside Analytics and the sidebar has no Reports', () => {
     assert.ok(tabs('analytics').some((i) => i.label === 'Reports')); assert.ok(!NAV_SECTIONS.some((s) => s.label === 'Reports')); assert.equal(all.find((i) => i.href === '/weekly-reports'), undefined);
@@ -91,7 +94,7 @@ describe('Analytics', () => {
 
 describe('Intelligence works behind the scenes', () => {
   const SYSTEMS = { 'Business Brain': '/business-brain', 'Creative DNA': '/creative-dna', 'Content DNA': '/content-dna', 'Learning Loop': '/learning', 'Automated Optimization': '/optimization' };
-  for (const [name, href] of Object.entries(SYSTEMS)) test(`${name} is evidence under More, never a tab or a sidebar place`, () => { const i = all.find((x) => x.href === href); assert.ok(i, href); assert.equal(i.more, true); assert.ok(!NAV_SECTIONS.some((s) => s.label === name)); });
+  for (const [name, href] of Object.entries(SYSTEMS)) test(`${name} is evidence under More, never a tab or a sidebar place`, () => { const moved = LEGACY_ROUTES.find((r) => r.redirect && r.from === href); const i = all.find((x) => x.href === (moved ? moved.to.split(/[?#]/)[0] : href)); assert.ok(i, href); if (!moved) assert.equal(i.more, true); else assert.ok(!all.some((x) => x.href === href), `${href} is a view inside ${i.label}, not a place of its own`); assert.ok(!NAV_SECTIONS.some((s) => s.label === name)); });
   test('their conclusions are shown where the work happens (Home, AI Insights, Create campaign) rather than as systems to operate', () => {
     assert.match(read('components/home/Learned.js') + read('pages/dashboard.js'), /useGetContentDnaQuery|useGetLearningLedgerQuery/); assert.match(read('pages/insights.js'), /useGetLearningLedgerQuery/); assert.match(read('pages/insights.js'), /useGetContentDnaQuery/);
   });

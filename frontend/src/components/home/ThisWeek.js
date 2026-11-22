@@ -31,7 +31,7 @@ export default function ThisWeek({ organizationId }) {
         </Section>
       )}
       {(state.isLoading || posts.length > 0) && (
-        <Section id="coming-up" title="Coming up" link={{ href: '/scheduler', label: 'Scheduler' }} state={state} lines={3}>
+        <Section id="coming-up" title="Coming up" link={{ href: '/content/library?type=posts', label: 'Library' }} state={state} lines={3}>
           <ul className="divide-y divide-gray-100">
             {posts.map((p) => (
               <li key={p.id} className="py-2.5 first:pt-0 text-sm">

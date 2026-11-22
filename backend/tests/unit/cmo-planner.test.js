@@ -116,7 +116,7 @@ describe('the CMO plan: budget across campaigns, and goal forecasts', () => {
     assert.match(it.title, /Move 150 INR\/day of budget from "weak" to "good"/);
     assert.match(it.why.join(' '), /3x the conversions per unit spent/); assert.match(it.why.join(' '), /Forecast over 7 days.*range/);
     assert.match(it.why.join(' '), /never moves money/);
-    assert.equal(it.action.href, '/google-ads');
+    assert.equal(it.action.href, '/ads/campaigns?view=manage&platform=google');
   });
   test('an uncertain forecast is only a low-priority trial', () => {
     const modest = allocate([C('a', 600, { stable: { days: 30, spend: 30000, conversions: 600, revenue: 0 } }), C('b', 900, { stable: { days: 30, spend: 30000, conversions: 900, revenue: 0 } })]);

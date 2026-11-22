@@ -45,10 +45,10 @@ with sync_playwright() as p:
     tiles = {x.get_attribute('data-tile'): x.inner_text().lower() for x in page.locator('#overview-tiles [data-tile]').all()}
     check(list(tiles) == ['revenue', 'spend', 'roas', 'leads'] and '30,000' in tiles['revenue'] and '2.40x' in tiles['roas'], f'four tiles {tiles}')
     check(page.locator('#attention li').count() == 2 and '2 unusual changes' in text(page, '#attention'), 'attention counts')
-    check(page.locator('#attention a').first.get_attribute('href') == '/ads/insights' and page.locator('#attention a').nth(1).get_attribute('href') == '/optimization', 'attention links')
+    check(page.locator('#attention a').first.get_attribute('href') == '/ads/insights' and page.locator('#attention a').nth(1).get_attribute('href') == '/ads/campaigns?view=optimization', 'attention links')
     page.wait_for_selector('[data-found]'); check('Close-up product shots' in text(page, '#ai-found') and page.locator('#ai-found a:has-text("All insights")').get_attribute('href') == '/insights', 'what the AI found, with link')
     check([x.get_attribute('data-deeper') for x in page.locator('[data-deeper]').all()] == ['content', 'ads', 'audience', 'reports'], 'go-deeper links')
-    page.click('button[aria-label="More actions"]'); check(page.locator('[data-page-menu] a:has-text("All metrics")').get_attribute('href') == '/marketing-dashboard', 'all metrics link, in the header menu'); page.keyboard.press('Escape')
+    check([x.inner_text() for x in page.locator('nav[aria-label="Overview views"] a').all()] == ['Summary', 'All metrics', 'Health history'] and page.locator('nav[aria-label="Overview views"] a:has-text("All metrics")').get_attribute('href') == '/analytics?view=metrics', 'all metrics and health history are views of this page')
     check(page.locator('[data-tile]').count() == 4, 'not overloaded: only four tiles')
     check(all(m == 'GET' for m, pth in calls if pth.startswith('/organizations')), 'only reads'); check(noscroll(page), 'no horizontal scroll'); page.screenshot(path='/tmp/claude-0/an_overview.png', full_page=True)
     check(not errs, f'no page errors {errs[:2]}')
@@ -58,7 +58,7 @@ with sync_playwright() as p:
     check('educational carousels win' in text(page, '#headline') and '7 beat their baseline' in text(page, '#statement'), 'content headline and statement')
     check(text(page, '#verdicts').lower().replace('\n', ' ').count('12') >= 1 and page.locator('#verdicts dd').count() == 4, 'verdict tiles')
     posts = [x.inner_text() for x in page.locator('[data-post]').all()]; check(len(posts) == 2 and 'Beta post.' in posts[0] and '10.0%' in posts[0] and 'Alpha post.' in posts[1] and '4.2%' in posts[1] and '9 saves' in posts[1], f'best posts first, post without a rate left out {posts}')
-    page.click('button[aria-label="More actions"]'); check(page.locator('[data-page-menu] a:has-text("Full Content DNA")').get_attribute('href') == '/content-dna', 'full evidence link, in the header menu'); page.keyboard.press('Escape')
+    page.click('button[aria-label="More actions"]'); check(page.locator('[data-page-menu] a:has-text("Full Content DNA")').get_attribute('href') == '/insights?view=content-dna', 'full evidence link, in the header menu'); page.keyboard.press('Escape')
     page.click('main nav a:has-text("Ads")'); page.wait_for_url('**/analytics/ads'); page.wait_for_selector('#meta [data-tile]'); page.wait_for_selector('#google [data-tile]')
     mt = text(page, '#meta').lower(); gt = text(page, '#google').lower(); check('24,000' in mt and '3.00x' in mt and '8,000' in mt, 'Meta numbers'); check('6,000' in gt and '1.33x' in gt and '4,500' in gt, 'Google numbers')
     check('not yet' in mt, 'unknown CAC says not yet, not zero'); check(page.locator('#meta a:has-text("Manage")').get_attribute('href') == '/ads/campaigns?platform=meta', 'manage links go to Ads')
@@ -88,10 +88,9 @@ with sync_playwright() as p:
     if sw.count():
         sw.first.click(); page.click('[role=menuitem]:has-text("Business 2"), [role=option]:has-text("Business 2"), button:has-text("Business 2")'); page.wait_for_timeout(800)
         check(any(c[1].startswith('/organizations/2/marketing-dashboard') for c in calls), 'switching business reloads Analytics')
-    page.goto(BASE + '/analytics'); page.wait_for_selector('main nav[aria-label="Analytics pages"] button:has-text("More")'); page.click('main nav[aria-label="Analytics pages"] button:has-text("More")')
-    labels = [x.inner_text() for x in page.locator('[role=menu] a').all()]; check(labels == ['Marketing Dashboard', 'Marketing Health Score', 'Learning Loop', 'Content DNA'], f'old pages are under More {labels}'); page.keyboard.press('Escape')
-    for r in ['/marketing-dashboard', '/weekly-reports', '/health-score', '/learning', '/content-dna']:
-        pg = ctx.new_page(); resp = pg.goto(BASE + r); pg.wait_for_timeout(500); check(resp.status == 200 and 'could not be found' not in pg.inner_text('body'), f'{r} still resolves'); pg.close()
+    page.goto(BASE + '/analytics'); page.wait_for_selector('main nav[aria-label="Analytics pages"]'); check(page.locator('main nav[aria-label="Analytics pages"] button:has-text("More")').count() == 0, 'the old pages are views now, so nothing is under More')
+    for r, view in [('/marketing-dashboard', 'metrics'), ('/weekly-reports', None), ('/health-score', 'health'), ('/learning', 'learning'), ('/content-dna', 'content-dna')]:
+        pg = ctx.new_page(); resp = pg.goto(BASE + r); pg.wait_for_timeout(700); check(resp.status == 200 and 'could not be found' not in pg.inner_text('body') and (view is None or f'view={view}' in pg.url), f'{r} still resolves{" to its view" if view else ""}'); pg.close()
     page.goto(BASE + '/dashboard'); page.wait_for_selector('#kpis, [data-kpi]') if False else page.wait_for_timeout(800)
     ctx.close()
     ctx, calls = new(b, RICH, vp=(375, 800)); page = ctx.new_page()

@@ -61,7 +61,7 @@ describe('step 3: build', () => {
   test('only real Meta categories are offered, "none" first', () => { assert.equal(c.SPECIAL_CATEGORIES[0][0], 'NONE'); assert.equal(c.SPECIAL_CATEGORIES.length, 7); });
   test('Google hands the plan to the existing form and the form reads it back safely', () => {
     const href = c.googleBuildHref({ plan: googlePlan, goal: 'Leads', budgetAmount: '25', adAccountId: '2' });
-    assert.match(href, /^\/campaign-builder\?platform=google&plan=9&account=2&budget=25&goal=Leads$/);
+    assert.match(href, /^\/ads\/campaigns\?view=drafts&platform=google&plan=9&account=2&budget=25&goal=Leads$/);
     const q = Object.fromEntries(new URL(href, 'http://x').searchParams);
     assert.deepEqual(c.prefillFromQuery(q), { planId: '9', adAccountId: '2', budgetAmount: '25', goal: 'Leads' });
     assert.deepEqual(c.prefillFromQuery({ plan: 'abc', account: '-1', budget: '-5', goal: ['a'] }), { planId: '', adAccountId: '', budgetAmount: '', goal: 'a' }); assert.deepEqual(c.prefillFromQuery(), { planId: '', adAccountId: '', budgetAmount: '', goal: '' });
@@ -86,7 +86,7 @@ describe('the page', () => {
   test('approving the campaign asks for a confirmation first, and says it is created paused', () => { assert.match(page, /setConfirming\(true\)/); assert.match(page, /paused/); assert.match(page, /Yes, create it/); });
   test('the page is guarded and stays in the shell', () => { assert.match(read('components/ads/AdsPage.js'), /useAuthGuard/); assert.match(page, /AdsPage/); });
   test('the builder only gained a one-time prefill; planner page and API clients are unchanged', () => {
-    const b = read('pages/campaign-builder/index.js'); assert.match(b, /prefillFromQuery/); assert.ok(!/useGetCampaignPlansQuery[^;]*createCampaign/.test(b));
-    assert.ok(!/createCampaign/.test(read('pages/campaign-planner/index.js')));
+    const b = read('components/ads/panels/CampaignBuilderPanel.js'); assert.match(b, /prefillFromQuery/); assert.ok(!/useGetCampaignPlansQuery[^;]*createCampaign/.test(b));
+    assert.ok(!/createCampaign/.test(read('components/ads/panels/CampaignPlannerPanel.js')));
   });
 });

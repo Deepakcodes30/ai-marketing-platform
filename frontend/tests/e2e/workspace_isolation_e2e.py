@@ -23,7 +23,7 @@ def org_data(n):
     rev = {1: 31111, 2: 2222}[n]
     return {
         'home-summary': {'summary': {'needsAttention': {'pendingApprovalCount': n}, 'goals': [], 'upcomingPosts': [], 'ads': None}},
-        'setup-checklist': {'checklist': [{'key': 'a', 'label': f'{name} setup step', 'complete': False, 'href': '/brand-setup'}]},
+        'brand-setup': {'items': [{'key': 'a', 'label': f'{name} setup step', 'description': 'd', 'complete': False, 'href': '/brand'}]},
         'cmo/plan': {'plan': {'checkedAt': '2026-10-07T08:00:00Z', 'readiness': [], 'briefing': f'{name} briefing sentence.', 'items': []}},
         'marketing-dashboard': {'dashboard': {'daysCovered': 30, 'roas': {'value': 2.4}, 'spend': {'value': 12500}, 'revenue': {'value': rev}, 'conversionRate': {'value': 3.2}, 'organicGrowth': {'value': 10}, 'leads': {'value': 7}}},
         'content-dna': {'headline': f'{name} content headline.', 'analysis': {'postsMeasured': 0}, 'recommendations': []},

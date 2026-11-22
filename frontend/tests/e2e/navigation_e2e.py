@@ -13,8 +13,8 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:3100'
 SIDEBAR = ['Home', 'Content', 'Ads', 'Inbox', 'Analytics', 'Settings']
 # every route that uses the app shell, with the sidebar row that must be highlighted
 ROUTES = {
-  '/dashboard': 'Home', '/cmo': 'Home', '/brand-setup': 'Home', '/marketing-goals': 'Home', '/marketing-goals/5': 'Home', '/strategy': 'Home', '/marketing-audit': 'Home',
-  '/content': 'Content', '/content/drafts': 'Content', '/content/scheduled': 'Content', '/content/published': 'Content', '/content/create': 'Content', '/content/strategy': 'Content', '/content-calendar': 'Content', '/content-batches': 'Content', '/scheduler': 'Content', '/past-posts': 'Content', '/creatives': 'Content', '/hooks': 'Content', '/captions': 'Content', '/scripts': 'Content', '/carousels': 'Content', '/videos': 'Content',
+  '/dashboard': 'Home', '/marketing-goals': 'Home', '/marketing-goals/5': 'Home', '/strategy': 'Home', '/marketing-audit': 'Home',
+  '/content': 'Content', '/content/drafts': 'Content', '/content/scheduled': 'Content', '/content/published': 'Content', '/content/create': 'Content', '/content/strategy': 'Content', '/content-calendar': 'Content', '/content/library': 'Content',
   '/ads': 'Ads', '/ads/campaigns': 'Ads', '/ads/creative': 'Ads', '/ads/insights': 'Ads', '/ads/create': 'Ads', '/meta-ads': 'Ads', '/google-ads': 'Ads', '/campaign-planner': 'Ads', '/campaign-builder': 'Ads', '/campaign-builder?platform=google': 'Ads', '/optimization': 'Ads', '/ad-copy': 'Ads', '/creative-intelligence': 'Ads', '/creative-dna': 'Ads', '/google-creative-intelligence': 'Ads', '/google-intelligence': 'Ads',
   '/inbox': 'Inbox',
   '/analytics': 'Analytics', '/analytics/content': 'Analytics', '/analytics/ads': 'Analytics', '/analytics/audience': 'Analytics', '/analytics/reports': 'Analytics', '/marketing-dashboard': 'Analytics', '/weekly-reports': 'Analytics', '/health-score': 'Analytics', '/experiments': 'Analytics', '/ads/experiments': 'Analytics', '/analytics/experiments': 'Analytics', '/settings/billing': 'Settings', '/settings/advanced': 'Settings', '/settings/usage': 'Settings', '/learning': 'Analytics', '/insights': 'Analytics', '/content-dna': 'Analytics',
@@ -105,26 +105,26 @@ with sync_playwright() as p:
     print('desktop: section bar, More, click-through, back/forward, refresh')
     page.goto(BASE + '/content-calendar'); page.wait_for_selector('main nav[aria-label="Content pages"]')
     tabs = [a.inner_text() for a in page.locator('main nav[aria-label="Content pages"] a').all()]
-    check(tabs == ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published'], f'Content tabs: {tabs}')
-    page.click('main nav[aria-label="Content pages"] button:has-text("More")'); check(page.locator('[role=menu] a').count() == 12, 'More lists Strategy & voice, Pillars, Voice, Content Batches, Scheduler, Past posts and the six creative tools')
+    check(tabs == ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published', 'Library'], f'Content tabs: {tabs}')
+    page.click('main nav[aria-label="Content pages"] button:has-text("More")'); check(page.locator('[role=menu] a').count() == 3, 'More lists Strategy & voice, Pillars and Brand Voice')
     page.keyboard.press('Escape'); check(page.locator('[role=menu]').count() == 0, 'Escape closes More')
     page.click('main nav button:has-text("More")'); page.mouse.click(600, 500); check(page.locator('[role=menu]').count() == 0, 'clicking elsewhere closes More')
-    page.click('main nav button:has-text("More")'); page.click('[role=menu] a:has-text("Hooks")'); page.wait_for_url('**/hooks')
-    page.wait_for_selector('main nav[aria-label="Content pages"] a[aria-current="page"]:has-text("Hooks")', timeout=5000)
-    check(page.locator('main nav[aria-label="Content pages"] a[aria-current="page"]').inner_text() == 'Hooks', 'a page opened from More is shown as the current tab')
+    page.click('main nav button:has-text("More")'); page.click('[role=menu] a:has-text("Brand Voice")'); page.wait_for_url('**/brand-voice')
+    page.wait_for_selector('main nav[aria-label="Content pages"] a[aria-current="page"]:has-text("Brand Voice")', timeout=5000)
+    check(page.locator('main nav[aria-label="Content pages"] a[aria-current="page"]').inner_text() == 'Brand Voice', 'a page opened from More is shown as the current tab')
     check(page.locator('[role=menu]').count() == 0, 'More closes after navigating')
     page.go_back(); page.wait_for_url('**/content-calendar'); check(active_row(page, 'aside') == 'Content', 'back works and keeps the highlight')
-    page.go_forward(); page.wait_for_url('**/hooks'); check(active_row(page, 'aside') == 'Content', 'forward works')
-    page.reload(); page.wait_for_selector('aside nav[aria-label="Main"]'); check(page.url.endswith('/hooks') and active_row(page, 'aside') == 'Content', 'refresh keeps the page and the highlight')
+    page.go_forward(); page.wait_for_url('**/brand-voice'); check(active_row(page, 'aside') == 'Content', 'forward works')
+    page.reload(); page.wait_for_selector('aside nav[aria-label="Main"]'); check(page.url.endswith('/brand-voice') and active_row(page, 'aside') == 'Content', 'refresh keeps the page and the highlight')
     page.click('aside nav[aria-label="Main"] a:has-text("Ads")'); page.wait_for_url('**/ads'); page.wait_for_selector('aside nav a[aria-current="page"]:has-text("Ads")'); check(active_row(page, 'aside') == 'Ads', 'Ads row opens the Ads overview and highlights')
-    page.click('main nav[aria-label="Ads pages"] button:has-text("More")'); page.click('[role=menu] a:has-text("Google Campaigns")'); page.wait_for_url('**/google-ads')
+    page.click('main nav[aria-label="Ads pages"] button:has-text("More")'); page.click('[role=menu] a:has-text("Create campaign")'); page.wait_for_url('**/ads/create')
     page.click('aside nav[aria-label="Main"] a:has-text("Analytics")'); page.wait_for_url('**/analytics')
     check('Experiments' not in sidebar_labels(page), 'Experiments are not a top-level item')
-    page.click('main nav[aria-label="Analytics pages"] button:has-text("More")'); check('Experiments' not in page.locator('[role=menu]').inner_text(), 'Experiments are no longer under Analytics'); page.keyboard.press('Escape')
+    check(page.locator('main nav[aria-label="Analytics pages"] button:has-text("More")').count() == 0, 'Analytics has no More menu: Experiments is a tab, everything else is a view')
     page.click('aside nav[aria-label="Main"] a:has-text("Settings")'); page.wait_for_url('**/settings')
-    page.goto(BASE + '/personas/9'); page.wait_for_selector('aside nav'); check(active_row(page, 'aside') == 'Settings' and page.locator('main nav[aria-label="Settings pages"] a[aria-current="page"]').inner_text() == 'Personas', 'a nested page highlights its section and its parent page')
+    page.goto(BASE + '/personas/9'); page.wait_for_selector('aside nav'); check(active_row(page, 'aside') == 'Settings' and page.locator('main nav[aria-label="Settings pages"] a[aria-current="page"]').inner_text() == 'Brand & Business', 'a nested page highlights its section and its parent page')
     print('desktop: organization switching')
-    page.goto(BASE + '/hooks'); page.wait_for_selector('aside nav'); page.click('aside button:has-text("Business 1")'); page.click('aside button:has-text("Business 2")'); page.wait_for_url('**/dashboard')
+    page.goto(BASE + '/brand-voice'); page.wait_for_selector('aside nav'); page.click('aside button:has-text("Business 1")'); page.click('aside button:has-text("Business 2")'); page.wait_for_url('**/dashboard')
     page.wait_for_timeout(400)
     check(any(c[1] == '/organizations/2/home-summary' for c in calls), 'after switching, the badge is read for the new organization')
     check(page.locator('aside >> text=Business 2').count() >= 1, 'the sidebar shows the new workspace')
@@ -172,7 +172,7 @@ with sync_playwright() as p:
     check(page.locator('[role=dialog]').count() == 0, 'browser back closes an open drawer')
     check(page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'still no horizontal scroll')
     print('mobile: section bar and every route')
-    page.goto(BASE + '/ads'.replace('/ads', '/meta-ads')); page.wait_for_selector('main nav[aria-label="Ads pages"]')
+    page.goto(BASE + '/ads/campaigns'); page.wait_for_selector('main nav[aria-label="Ads pages"]')
     check(page.locator('main nav[aria-label="Ads pages"] >> div.overflow-x-auto').count() == 1, 'the section bar scrolls sideways instead of breaking the layout')
     check(page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'the Ads section bar does not widen the page')
     for route, section in list(ROUTES.items())[::3]:

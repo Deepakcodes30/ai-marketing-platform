@@ -1,15 +1,21 @@
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import AnalyticsPage, { Tiles } from '../../components/analytics/AnalyticsPage';
 import Section from '../../components/home/Section';
 import HealthBlock from '../../components/analytics/HealthBlock';
+import ViewChips from '../../components/common/ViewChips';
+import Spinner from '../../components/common/Spinner';
+import MarketingDashboardPanel from '../../components/analytics/panels/MarketingDashboardPanel';
+import HealthScorePanel from '../../components/analytics/panels/HealthScorePanel';
+import { OVERVIEW_VIEWS, OVERVIEW_BASE, analyticsView, viewHref } from '../../utils/analyticsViews';
 import { useGetMarketingDashboardQuery } from '../../store/api/marketingDashboardApi';
 import { useGetLearningLedgerQuery } from '../../store/api/learningApi';
 import { useGetContentDnaQuery } from '../../store/api/contentDnaApi';
 import { overviewTiles, hasAnyNumber, attentionLinks, aiFound, SECTION_LINKS } from '../../utils/analytics';
 
 // The high-level picture only: four numbers, anything that needs a person, and what the AI found. Everything deeper is one click away, on its own tab.
-export default function AnalyticsOverviewPage() {
+function OverviewSummary() {
   const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const skip = { skip: !organizationId };
   const dash = useGetMarketingDashboardQuery({ organizationId, days: 30 }, skip);
@@ -22,9 +28,9 @@ export default function AnalyticsOverviewPage() {
   const foundState = { isLoading: ledger.isLoading && dna.isLoading, isError: ledger.isError && dna.isError, refetch: () => { ledger.refetch(); dna.refetch(); } };
 
   return (
-    <AnalyticsPage title="Analytics" intro="How your marketing is doing, and what the AI has learned." secondary={[{ label: 'All metrics (Marketing Dashboard)', href: '/marketing-dashboard' }]}>
+    <>
       <div className="flex flex-col gap-8">
-        <Section id="performance" title="Last 30 days" state={dash} lines={3} empty={d && !hasAnyNumber(tiles) ? 'No results yet. Numbers appear once your accounts are connected and your campaigns or posts have run.' : undefined} emptyAction={{ label: 'Connect your accounts', href: '/social-accounts' }}>
+        <Section id="performance" title="Last 30 days" state={dash} lines={3} empty={d && !hasAnyNumber(tiles) ? 'No results yet. Numbers appear once your accounts are connected and your campaigns or posts have run.' : undefined} emptyAction={{ label: 'Connect your accounts', href: '/settings/accounts?view=social' }}>
           <Tiles tiles={tiles} id="overview-tiles" />
           {attention.length > 0 && (
             <ul id="attention" className="mt-4 divide-y divide-amber-100 overflow-hidden rounded-xl border border-amber-200 bg-amber-50/40">
@@ -54,6 +60,19 @@ export default function AnalyticsOverviewPage() {
           </ul>
         </section>
       </div>
+    </>
+  );
+}
+
+// Analytics opens on the summary; the full metrics and the health history are two more views of the same place, picked with ?view=.
+export default function AnalyticsOverviewPage() {
+  const router = useRouter();
+  const view = analyticsView(OVERVIEW_VIEWS, router.query.view);
+  const body = !router.isReady ? <div className="flex justify-center py-12"><Spinner /></div> : { summary: <OverviewSummary />, metrics: <MarketingDashboardPanel />, health: <HealthScorePanel /> }[view.key];
+  return (
+    <AnalyticsPage title="Analytics" intro="How your marketing is doing, and what the AI has learned.">
+      <ViewChips label="Overview views" items={OVERVIEW_VIEWS} current={view.key} hrefFor={(v) => viewHref(OVERVIEW_BASE, v.key)} />
+      <div id="overview-view" data-view={view.key}>{body}</div>
     </AnalyticsPage>
   );
 }

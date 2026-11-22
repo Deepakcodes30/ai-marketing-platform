@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 const a = await import('../src/utils/ads.js');
 const { NAV_SECTIONS } = await import('../src/constants/navigation.js');
+const legacy = await import('../src/constants/legacyRoutes.js');
 const SRC = join(import.meta.dirname, '..', 'src');
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 
@@ -60,16 +61,16 @@ describe('needs attention', () => {
   });
   test('a lost connection comes first', () => {
     const items = a.adsAttention({ activeAnomalyCount: 1 }, { meta: { state: 'reconnect' }, google: { state: 'connected' } });
-    assert.deepEqual(items.map((i) => i.href), ['/meta-ads', '/meta-ads']); assert.equal(items[0].cta, 'Reconnect');
+    assert.deepEqual(items.map((i) => i.href), ['/ads/campaigns?view=manage&platform=meta', '/ads/campaigns?view=manage&platform=meta']); assert.equal(items[0].cta, 'Reconnect');
     assert.deepEqual(a.adsAttention(undefined, undefined), []);
   });
 });
 
 describe('creative and insights', () => {
   test('cards per platform, with notes only when there is something', () => {
-    assert.deepEqual(a.creativeCards('meta', {}).map((c) => c.href), ['/creative-intelligence', '/creative-dna', '/ad-copy']);
+    assert.deepEqual(a.creativeCards('meta', {}).map((c) => c.href), ['/ads/creative?view=analysis&platform=meta', '/ads/creative?view=dna&platform=meta', '/ads/creative?view=copy&platform=meta']);
     assert.equal(a.creativeCards('meta', { unanalyzedAdCount: 2 })[0].note, '2 ads are ready to analyze'); assert.equal(a.creativeCards('meta', {})[0].note, null);
-    assert.deepEqual(a.creativeCards('google', { unanalyzedGoogleAdCount: 1 }).map((c) => [c.href, c.note]), [['/google-creative-intelligence', '1 ad is ready to analyze']]);
+    assert.deepEqual(a.creativeCards('google', { unanalyzedGoogleAdCount: 1 }).map((c) => [c.href, c.note]), [['/ads/creative?view=analysis&platform=google', '1 ad is ready to analyze']]);
   });
   test('anomalies are split by platform and the worst come first', () => {
     const list = [{ id: 1, platform: 'meta', severity: 'low' }, { id: 2, platform: 'google', severity: 'high' }, { id: 3, severity: 'high' }, { id: 4, platform: 'meta', severity: 'medium' }];
@@ -83,9 +84,12 @@ describe('navigation and untouched pages', () => {
   test('Ads opens on Overview with Campaigns, Creative and Insights beside it', () => {
     assert.equal(ads.href, '/ads'); assert.deepEqual(ads.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Campaigns', 'Creative', 'Insights']);
   });
-  test('every old Ads page is still listed (under More)', () => {
-    const more = ads.items.filter((i) => i.more).map((i) => i.href);
-    for (const h of ['/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-intelligence', '/creative-dna', '/google-creative-intelligence', '/google-intelligence']) assert.ok(more.includes(h), h);
+  test('every old Ads page still opens, now inside Campaigns, Creative, Insights or Create campaign', () => {
+    const { LEGACY_ROUTES } = legacy; const listed = ads.items.map((i) => i.href);
+    for (const h of ['/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-intelligence', '/creative-dna', '/google-creative-intelligence', '/google-intelligence']) {
+      const r = LEGACY_ROUTES.find((x) => x.redirect && x.from === h); assert.ok(r, h); assert.ok(listed.includes(r.to.split(/[?#]/)[0]), `${h} opens ${r.to}, which is in Ads`); assert.ok(!listed.includes(h), `${h} is not a place of its own`);
+    }
+    assert.deepEqual(ads.items.filter((i) => i.more).map((i) => i.href), ['/ads/create']);
   });
   test('Experiments live under Analytics, not Ads (final target navigation)', () => { assert.ok(!ads.items.some((i) => /experiments/.test(i.href))); assert.ok(NAV_SECTIONS.find((s) => s.key === 'analytics').items.some((i) => i.href === '/analytics/experiments' && !i.more)); });
   test('the hubs only read: no mutations are imported', () => {

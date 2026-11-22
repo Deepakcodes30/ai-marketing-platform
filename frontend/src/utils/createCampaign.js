@@ -106,7 +106,7 @@ export const googleBuildHref = ({ plan, goal, budgetAmount, adAccountId }) => {
   if (adAccountId) q.set('account', String(adAccountId));
   if (budgetAmount) q.set('budget', String(budgetAmount));
   if (goal) q.set('goal', goal.trim().slice(0, 1000));
-  return `/campaign-builder?${q.toString()}`;
+  return `/ads/campaigns?view=drafts&${q.toString()}`;
 };
 // What the builder form reads back. Anything missing or wrong is ignored.
 export const prefillFromQuery = (query = {}) => {

@@ -19,19 +19,19 @@ export const greeting = (hour, name) => {
 // Most urgent first. `count` items show a number; `flag` items show a call to action. Destinations are the existing pages.
 const COUNT_ITEMS = [
   ['escalatedComplaintCount', 'Escalated complaint(s)', '/inbox'],
-  ['pendingApprovalCount', 'Post(s) awaiting approval', '/scheduler'],
-  ['contentItemsReadyCount', 'Generated post(s) ready to review', '/content-batches'],
-  ['draftCampaignCount', 'Campaign draft(s) to review', '/campaign-builder'],
-  ['googleDraftCampaignCount', 'Google campaign draft(s) to review', '/campaign-builder?platform=google'],
-  ['pendingOptimizationCount', 'Optimization action(s) awaiting review', '/optimization'],
-  ['activeAnomalyCount', 'Campaign anomal(y/ies) detected', '/meta-ads'],
+  ['pendingApprovalCount', 'Post(s) awaiting approval', '/content/library?type=posts'],
+  ['contentItemsReadyCount', 'Generated post(s) ready to review', '/content/library?type=batches'],
+  ['draftCampaignCount', 'Campaign draft(s) to review', '/ads/campaigns?view=drafts'],
+  ['googleDraftCampaignCount', 'Google campaign draft(s) to review', '/ads/campaigns?view=drafts&platform=google'],
+  ['pendingOptimizationCount', 'Optimization action(s) awaiting review', '/ads/campaigns?view=optimization'],
+  ['activeAnomalyCount', 'Campaign anomal(y/ies) detected', '/ads/campaigns?view=manage&platform=meta'],
   ['unreadInboxCount', 'Unread inbox item(s)', '/inbox'],
-  ['unanalyzedAdCount', 'Ad(s) ready to analyze', '/creative-intelligence'],
-  ['unanalyzedGoogleAdCount', 'Google ad(s) ready to analyze', '/google-creative-intelligence'],
+  ['unanalyzedAdCount', 'Ad(s) ready to analyze', '/ads/creative?view=analysis&platform=meta'],
+  ['unanalyzedGoogleAdCount', 'Google ad(s) ready to analyze', '/ads/creative?view=analysis&platform=google'],
 ];
 const FLAG_ITEMS = [
-  ['readyForDnaReport', 'Enough data for a Creative DNA report', '/creative-dna', 'Generate it'],
-  ['readyForGoogleAdDnaReport', 'Enough data for a Google Ad Copy DNA report', '/google-creative-intelligence', 'Generate it'],
+  ['readyForDnaReport', 'Enough data for a Creative DNA report', '/ads/creative?view=dna&platform=meta', 'Generate it'],
+  ['readyForGoogleAdDnaReport', 'Enough data for a Google Ad Copy DNA report', '/ads/creative?view=analysis&platform=google', 'Generate it'],
 ];
 
 // A connection that stopped working is more urgent than any queue, so it comes first. `connections`: { social: [{platform,accountName,status}], meta: [...], google: [...] }.
@@ -39,10 +39,10 @@ const FLAG_ITEMS = [
 export const connectionProblems = (connections = {}) => {
   const out = [];
   for (const a of connections.social || []) {
-    if (a && a.status && a.status !== 'connected' && a.status !== 'paused') out.push({ key: `social:${a.id || a.platform}`, kind: 'flag', label: `${platformName(a.platform)} connection needs reconnecting${a.accountName ? ` (${a.accountName})` : ''}`, href: '/social-accounts', cta: 'Reconnect' });
+    if (a && a.status && a.status !== 'connected' && a.status !== 'paused') out.push({ key: `social:${a.id || a.platform}`, kind: 'flag', label: `${platformName(a.platform)} connection needs reconnecting${a.accountName ? ` (${a.accountName})` : ''}`, href: '/settings/accounts?view=social', cta: 'Reconnect' });
   }
-  for (const a of connections.meta || []) if (a && a.status === 'revoked') out.push({ key: `meta:${a.id}`, kind: 'flag', label: 'A Meta ad account lost access', href: '/meta-ads', cta: 'Reconnect' });
-  for (const a of connections.google || []) if (a && a.status === 'revoked') out.push({ key: `google:${a.id}`, kind: 'flag', label: 'A Google Ads account lost access', href: '/google-ads', cta: 'Reconnect' });
+  for (const a of connections.meta || []) if (a && a.status === 'revoked') out.push({ key: `meta:${a.id}`, kind: 'flag', label: 'A Meta ad account lost access', href: '/ads/campaigns?view=manage&platform=meta', cta: 'Reconnect' });
+  for (const a of connections.google || []) if (a && a.status === 'revoked') out.push({ key: `google:${a.id}`, kind: 'flag', label: 'A Google Ads account lost access', href: '/ads/campaigns?view=manage&platform=google', cta: 'Reconnect' });
   return out;
 };
 
@@ -106,42 +106,35 @@ export const kpiTiles = (dashboard, dna) => {
 
 const bestPhrase = (rec) => String(rec.text || '').replace(/^Lean into\s+/i, '') || String(rec.value || '');
 
-// ------------------------------------------------------------------ recommendations, next actions
+// ------------------------------------------------------------------ the AI CMO plan and the setup list
 
 const PRIORITY = { high: 0, medium: 1, low: 2 };
-const sentence = (t) => { const s = String(t || '').trim(); return s ? s : ''; };
+const sentence = (t) => String(t || '').trim();
 
-// What the AI would tell you: its CMO plan items (what needs a decision) and the Content DNA findings (what works). Maximum four, the most important first.
-export const recommendations = (plan, dna, { max = 4 } = {}) => {
-  const out = [];
-  const doing = ((plan && plan.items) || []).filter((i) => i && i.kind === 'do').sort((a, b) => (PRIORITY[a.priority] ?? 3) - (PRIORITY[b.priority] ?? 3));
-  const lean = ((dna && dna.recommendations) || []).filter((r) => r && r.type === 'lean_into').slice(0, 2);
-  for (const i of doing.filter((x) => x.priority === 'high')) out.push({ key: `cmo:${i.key}`, source: 'plan', title: i.title, why: sentence((i.why || [])[0]), action: i.action || null });
-  for (const r of lean) {
-    const pct = r.versusRest && r.versusRest > 1 ? Math.round((r.versusRest - 1) * 100) : null;
-    out.push({ key: `dna:${r.dimension}:${r.value}`, source: 'content', title: `Lean into ${bestPhrase(r)}`, why: pct !== null ? `${r.n} of your posts earned ${pct}% more engagement than your others.` : `Seen in ${r.n} of your posts.`, action: { label: 'Create content', href: '/content-calendar' } });
-  }
-  for (const i of doing.filter((x) => x.priority !== 'high')) out.push({ key: `cmo:${i.key}`, source: 'plan', title: i.title, why: sentence((i.why || [])[0]), action: i.action || null });
-  return out.slice(0, max);
+// The AI CMO's plan, ready to show: what needs a decision (most important first), what is deliberately left alone, and where the briefing came from.
+export const planView = (plan) => {
+  if (!plan) return null;
+  const items = (plan.items || []).filter(Boolean);
+  return {
+    briefing: plan.briefing || '',
+    source: plan.briefingSource === 'ai' ? 'Briefing written by AI from the plan below' : 'Briefing written by the platform',
+    checkedAt: plan.checkedAt || null,
+    brainVersion: plan.businessBrainVersion || null,
+    readiness: plan.readiness || [],
+    doing: items.filter((i) => i.kind === 'do').sort((a, b) => (PRIORITY[a.priority] ?? 3) - (PRIORITY[b.priority] ?? 3)),
+    holding: items.filter((i) => i.kind === 'hold'),
+  };
 };
 
-// Buttons rather than advice: the queue that is waiting on you, then the next setup step, then what the plan suggests, and always a way to start this week's content.
-export const nextActions = ({ attn = {}, checklist = [], plan = null, max = 4 } = {}) => {
-  const out = [];
-  const push = (a) => { if (a.href && !out.some((x) => x.href === a.href)) out.push(a); };
-  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  if (attn.pendingApprovalCount) push({ key: 'approve', label: `Review ${plural(attn.pendingApprovalCount, 'post', 'posts')} awaiting approval`, href: '/scheduler' });
-  if (attn.contentItemsReadyCount) push({ key: 'ready', label: `Review ${plural(attn.contentItemsReadyCount, 'generated post', 'generated posts')}`, href: '/content-batches' });
-  if (attn.pendingOptimizationCount) push({ key: 'optimize', label: 'Review campaign optimization', href: '/optimization' });
-  if (attn.draftCampaignCount || attn.googleDraftCampaignCount) push({ key: 'drafts', label: 'Review campaign drafts', href: attn.draftCampaignCount ? '/campaign-builder' : '/campaign-builder?platform=google' });
-  const step = (checklist || []).find((c) => c && !c.complete);
-  if (step) push({ key: `setup:${step.key}`, label: step.label, href: step.href });
-  for (const i of ((plan && plan.items) || []).filter((x) => x && x.kind === 'do' && x.action).sort((a, b) => (PRIORITY[a.priority] ?? 3) - (PRIORITY[b.priority] ?? 3))) push({ key: `cmo:${i.key}`, label: i.action.label, href: i.action.href });
-  const create = { key: 'create', label: "Create this week's content", href: '/content-calendar' };
-  // the first three come from what is waiting; creating content always has a place, as the last of the four if the list is full
-  const head = out.slice(0, Math.max(0, max - 1));
-  if (!head.some((x) => x.href === create.href)) head.push(create);
-  return head;
+// The full setup list, in order and numbered. Collapsed it shows only the next few steps still to do, so the list stays short for someone who is nearly done;
+// expanded it shows every step. Nothing is dropped: `hidden` says how many are not shown.
+export const setupView = (items, { showAll = false, preview = 3 } = {}) => {
+  const numbered = (items || []).filter(Boolean).map((item, index) => ({ ...item, number: index + 1 }));
+  const total = numbered.length;
+  const done = numbered.filter((i) => i.complete).length;
+  const pending = numbered.filter((i) => !i.complete);
+  const visible = showAll ? numbered : pending.slice(0, preview);
+  return { total, done, percent: total ? Math.round((done / total) * 100) : 0, complete: total > 0 && done === total, next: pending[0] || null, visible, hidden: total - visible.length };
 };
 
 // ------------------------------------------------------------------ what the AI has learned

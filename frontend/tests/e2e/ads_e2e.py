@@ -53,13 +53,13 @@ with sync_playwright() as p:
     check(page.locator('a:has-text("Create campaign")').get_attribute('href') == '/ads/create?platform=google', 'Create follows the platform')
     check('SEARCH' in text(page, '[data-campaign="7"]') and '$25.00' in text(page, '[data-campaign="7"]'), 'Google row shows channel and budget')
     page.reload(); page.wait_for_selector('[data-campaign="7"]'); check(page.locator('[role=tab][aria-selected=true]').inner_text() == 'Google', 'refresh keeps Google')
-    page.click('[data-campaign="7"] a:has-text("Manage")'); page.wait_for_url('**/google-ads'); check(True, 'Manage opens the Google page')
+    page.click('[data-campaign="7"] a:has-text("Manage")'); page.wait_for_url(lambda u: 'view=manage' in u and 'platform=google' in u); page.wait_for_selector('#campaign-view[data-view="manage"]'); check(True, 'Manage opens the Google management view')
     page.goto(BASE + '/ads/campaigns?platform=google'); page.wait_for_selector('[data-campaign]'); page.go_back() if False else None
 
     print('creative and insights')
     page.goto(BASE + '/ads/creative'); page.wait_for_selector('[data-card]')
     check(page.locator('[data-card]').count() == 3 and '3 ads are ready to analyze' in text(page, '#creative-tools'), 'Meta creative cards with note')
-    check(page.locator('#creative-tools a[href="/creative-dna"]').count() == 1, 'cards link to the existing pages')
+    check(page.locator('#creative-tools a[href="/ads/creative?view=dna&platform=meta"]').count() == 1, 'cards link to the Creative views')
     page.click('[role=tab]:has-text("Google")'); page.wait_for_selector('[data-card="google-copy"]'); check(page.locator('[data-card]').count() == 1, 'Google has its own cards')
     page.goto(BASE + '/ads/insights'); page.wait_for_selector('#anomalies li')
     check(page.locator('#anomalies li').count() == 1 and 'CPA spike' in text(page, '#anomalies'), 'Meta anomalies only')
@@ -68,13 +68,13 @@ with sync_playwright() as p:
     check('CTR drop' in text(page, '#anomalies') and 'CPA spike' not in text(page, '#anomalies'), 'Google anomalies only')
     page.screenshot(path='/tmp/claude-0/ads_insights.png')
 
-    print('old pages still reachable under More')
+    print('old pages still reachable: More holds only Create campaign; every old address lands on its view')
     page.goto(BASE + '/ads'); page.wait_for_selector('main nav[aria-label="Ads pages"]')
     page.click('main nav[aria-label="Ads pages"] button:has-text("More")')
     labels = [x.inner_text() for x in page.locator('[role=menu] a').all()]
-    check(labels == ['Create campaign', 'Meta Campaigns', 'Google Campaigns', 'AI Campaign Planner', 'AI Campaign Builder', 'Automated Optimization', 'Ad Copy', 'Creative Intelligence', 'Creative DNA', 'Google Ad Copy Intelligence', 'Google Search Intelligence'], f'More lists Create campaign and the 10 old pages {labels}')
-    for r in ['/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder?platform=google', '/optimization']:
-        pg = ctx.new_page(); resp = pg.goto(BASE + r); pg.wait_for_timeout(600); check(resp.status == 200 and 'could not be found' not in pg.inner_text('body'), f'{r} resolves'); pg.close()
+    check(labels == ['Create campaign'], f'More lists only Create campaign {labels}')
+    for r, view in [('/meta-ads', 'manage'), ('/google-ads', 'manage'), ('/campaign-planner', 'plans'), ('/campaign-builder?platform=google', 'drafts'), ('/optimization', 'optimization')]:
+        pg = ctx.new_page(); pg.goto(BASE + r); pg.wait_for_selector(f'#campaign-view[data-view="{view}"]', timeout=20000); check('/ads/campaigns' in pg.url and f'view={view}' in pg.url, f'{r} opens Campaigns, view {view}'); pg.close()
     ctx.close()
 
     print('empty and not connected')
@@ -83,7 +83,7 @@ with sync_playwright() as p:
     check('Connect' in text(page, '#platform-meta') and 'not connected' in text(page, '#platform-google'), 'both say not connected with Connect')
     check('Nothing needs your attention' in text(page, '#ads-attention'), 'honest empty attention')
     page.goto(BASE + '/ads/campaigns'); page.wait_for_selector('#campaign-list a:has-text("Connect Meta")')
-    check(page.locator('#campaign-list a:has-text("Connect Meta")').get_attribute('href') == '/meta-ads', 'Connect goes to the Meta page')
+    check(page.locator('#campaign-list a:has-text("Connect Meta")').get_attribute('href') == '/ads/campaigns?view=manage&platform=meta', 'Connect goes to the Meta management view')
     ctx.close()
     ctx, calls = new(b, {**EMPTY, 'meta-ads/ad-accounts': META_ACC}); page = ctx.new_page(); page.goto(BASE + '/ads/campaigns'); page.wait_for_selector('#campaign-list:has-text("No Meta campaigns yet")'); check(True, 'connected with no campaigns says so'); ctx.close()
 

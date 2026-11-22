@@ -20,11 +20,19 @@ RICH = {
       'needsAttention': {'escalatedComplaintCount': 1, 'pendingApprovalCount': 3, 'contentItemsReadyCount': 0, 'draftCampaignCount': 1, 'googleDraftCampaignCount': 0, 'pendingOptimizationCount': 2, 'activeAnomalyCount': 0, 'unreadInboxCount': 4, 'unanalyzedAdCount': 0, 'unanalyzedGoogleAdCount': 0, 'readyForDnaReport': True, 'readyForGoogleAdDnaReport': False},
       'goals': [{'id': 5, 'metric': 'leads', 'targetValue': 100, 'latestValue': 40}, {'id': 6, 'metric': 'roas', 'targetValue': 4, 'latestValue': None}],
       'upcomingPosts': [{'id': 1, 'platform': 'instagram', 'accountName': 'brandig', 'caption': 'New pack drops Friday', 'scheduledAt': '2026-10-12T10:00:00Z'}], 'ads': None}},
-  'setup-checklist': {'checklist': [{'key': 'brand', 'label': 'Set up your brand profile', 'complete': True, 'href': '/brand-setup'}, {'key': 'social', 'label': 'Connect a social account', 'complete': False, 'href': '/social-accounts'}]},
-  'cmo/plan': {'plan': {'checkedAt': '2026-10-07T08:00:00Z', 'readiness': [], 'briefing': 'Two things need a decision today.', 'items': [
-      {'key': 'k1', 'kind': 'do', 'priority': 'high', 'area': 'media', 'title': 'Connect an ad account', 'why': ['No Meta or Google ad account is connected.'], 'action': {'label': 'Open Meta Ads', 'href': '/meta-ads'}},
+  'brand-setup': {'items': [
+      {'key': 'brandProfile', 'label': 'Brand Profile', 'description': 'Name, mission, positioning.', 'complete': True, 'href': '/brand'},
+      {'key': 'brandVoice', 'label': 'Brand Voice', 'description': 'Tone and rules.', 'complete': True, 'href': '/brand-voice'},
+      {'key': 'products', 'label': 'Products', 'description': 'Your real product catalogue.', 'complete': True, 'count': 3, 'href': '/products'},
+      {'key': 'contentPillars', 'label': 'Content Pillars', 'description': 'Recurring themes.', 'complete': False, 'count': 0, 'href': '/content-pillars'},
+      {'key': 'personas', 'label': 'Personas', 'description': 'Who you write to.', 'complete': False, 'count': 0, 'href': '/personas'},
+      {'key': 'customerLanguage', 'label': 'Customer Language', 'description': 'Real phrases.', 'complete': False, 'href': '/customer-language'},
+      {'key': 'competitors', 'label': 'Competitors', 'description': 'Who you are up against.', 'complete': False, 'count': 0, 'href': '/competitors'},
+      {'key': 'contentStrategy', 'label': 'Content Strategy', 'description': 'Your content approach.', 'complete': False, 'href': '/strategy'}]},
+  'cmo/plan': {'plan': {'checkedAt': '2026-10-07T08:00:00Z', 'briefingSource': 'ai', 'businessBrainVersion': 4, 'readiness': [{'key': 'brain', 'label': 'Business Brain', 'ready': True, 'detail': 'v4'}, {'key': 'ads', 'label': 'Ad account', 'ready': False, 'detail': 'none connected'}], 'briefing': 'Two things need a decision today.', 'items': [
+      {'key': 'k1', 'kind': 'do', 'priority': 'high', 'area': 'media', 'title': 'Connect an ad account', 'why': ['No Meta or Google ad account is connected.'], 'action': {'label': 'Open Meta Ads', 'href': '/ads/campaigns?view=manage&platform=meta'}},
       {'key': 'k2', 'kind': 'do', 'priority': 'low', 'area': 'strategy', 'title': 'Set a measurable goal', 'why': ['No goal is set.'], 'action': {'label': 'Open Marketing Goals', 'href': '/marketing-goals'}},
-      {'key': 'k3', 'kind': 'hold', 'priority': 'low', 'area': 'media', 'title': 'Leave "Spring" alone', 'why': ['Observing.'], 'action': {'label': 'See the review', 'href': '/optimization'}}]}},
+      {'key': 'k3', 'kind': 'hold', 'priority': 'low', 'area': 'media', 'title': 'Leave "Spring" alone', 'why': ['Observing.'], 'action': {'label': 'See the review', 'href': '/ads/campaigns?view=optimization'}}]}},
   'marketing-dashboard': {'dashboard': {'daysCovered': 30, 'roas': {'value': 2.4}, 'spend': {'value': 12500}, 'revenue': {'value': 30000}, 'conversionRate': {'value': 3.25}, 'organicGrowth': {'value': 140}, 'leads': {'value': 7}}},
   'content-dna': {'headline': 'Your last 88 days of content (40 posts) suggests that problem-led hooks did best.', 'analysis': {'postsMeasured': 40, 'sufficientData': True},
       'recommendations': [{'type': 'lean_into', 'dimension': 'hookAngle', 'value': 'problem_led', 'text': 'Lean into problem-led hooks', 'n': 8, 'versusRest': 1.5}]},
@@ -37,7 +45,7 @@ RICH = {
   'google-ads/ad-accounts': {'adAccounts': []},
 }
 EMPTY = {
-  'home-summary': {'summary': {'needsAttention': {}, 'goals': [], 'upcomingPosts': [], 'ads': None}}, 'setup-checklist': {'checklist': [{'key': 'a', 'label': 'x', 'complete': True, 'href': '/a'}]},
+  'home-summary': {'summary': {'needsAttention': {}, 'goals': [], 'upcomingPosts': [], 'ads': None}}, 'brand-setup': {'items': [{'key': 'a', 'label': 'Brand Profile', 'description': 'd', 'complete': True, 'href': '/brand'}, {'key': 'b', 'label': 'Brand Voice', 'description': 'd', 'complete': True, 'href': '/brand-voice'}]},
   'cmo/plan': {'plan': {'checkedAt': '2026-10-07T08:00:00Z', 'readiness': [], 'briefing': '', 'items': []}}, 'marketing-dashboard': {'dashboard': {'daysCovered': 30, 'roas': {'value': None}, 'spend': {'value': None}, 'revenue': {'value': None}, 'conversionRate': {'value': None}, 'organicGrowth': {'value': None}, 'leads': {'value': 0}}},
   'content-dna': {'headline': None, 'analysis': {'postsMeasured': 0}, 'recommendations': []}, 'learning/ledger': {'learnings': []}, 'health-scores': {'scores': []}, 'weekly-reports': {'reports': []}, 'marketing-audit/reports': {'audits': []},
   'social-accounts': {'accounts': []}, 'meta-ads/ad-accounts': {'adAccounts': []}, 'google-ads/ad-accounts': {'adAccounts': []},
@@ -83,19 +91,32 @@ with sync_playwright() as p:
     check(any('Post(s) awaiting approval' in l and '3' in l for l in labels), 'pending approvals listed with their count')
     check(page.locator('#needs-attention a[href="/inbox"]').count() == 2 and na.count() == 7, f'7 items (1 connection, 5 queues incl. 2 inbox, 1 flag): {na.count()}')
     check('7 things need your attention.' in text(page, '#needs-attention'), 'headline counts them')
-    check(page.locator('#needs-attention a[href="/creative-dna"]').inner_text().startswith('Enough data for a Creative DNA report'), 'the DNA-report flag keeps its destination')
+    check(page.locator('#needs-attention a[href="/ads/creative?view=dna&platform=meta"]').inner_text().startswith('Enough data for a Creative DNA report'), 'the DNA-report flag keeps its destination')
     # kpis
     kpi = text(page, 'section[aria-label="Marketing overview"]')
     for want in ['40 posts measured', 'Doing best: problem-led hooks', '2.40x ROAS', '12.5K spent, last 30 days', '+140 followers', '7 leads in your inbox', '30K tracked', '3.3% of clicks convert']: check(want in kpi, f'KPI shows {want!r}')
     check(page.locator('section[aria-label="Marketing overview"] a').count() == 4, 'four KPI tiles')
     # recommendations / actions / learned / health / report / audit / this week
-    rec = text(page, '#recommendations')
-    check('Two things need a decision today.' in rec and 'Connect an ad account' in rec and 'Lean into problem-led hooks' in rec and '8 of your posts earned 50% more engagement' in rec, 'recommendations: plan + what works')
-    check('Leave "Spring" alone' not in rec, 'a held item is not recommended')
-    check(page.locator('#recommendations a[href="/cmo"]').count() == 1, 'link to the full AI CMO plan')
-    nxt = page.locator('#next-actions li a'); nl = [nxt.nth(i).inner_text().strip() for i in range(nxt.count())]
-    check(nl == ['Review 3 posts awaiting approval', 'Review campaign optimization', 'Review campaign drafts', "Create this week's content"], f'next best actions: {nl}')
-    check('bg-primary-500' in nxt.first.get_attribute('class'), 'the first action is the primary one')
+    plan = text(page, '#plan')
+    check('Two things need a decision today.' in plan and 'Briefing written by AI from the plan below' in plan and 'checked' in plan and 'Business Brain v4' in plan, f'plan: briefing, source, checked date and Brain version: {plan[:200]!r}')
+    check('Business Brain: v4' in plan and 'Ad account: none connected' in plan, 'plan: readiness chips')
+    check('Connect an ad account' in plan and 'No Meta or Google ad account is connected.' in plan and 'high priority' in plan and 'Open Meta Ads' in plan, 'plan: what to do next with why and action')
+    check('Set a measurable goal' in plan and plan.index('Connect an ad account') < plan.index('Set a measurable goal'), 'plan: most important first')
+    check('Deliberately left alone' in plan and 'Leave "Spring" alone' in plan and 'Leave alone' in plan, 'plan: held items are listed separately')
+    check(page.locator('#plan [data-plan-item="hold"]').count() == 1 and page.locator('#plan [data-plan-item="do"]').count() == 2, 'plan: two to do, one held')
+    check(page.locator('#plan a[href="/ads/campaigns?view=manage&platform=meta"]').count() == 1 and page.locator('#plan a[href="/ads/campaigns?view=optimization"]').count() == 1, 'plan: action links kept')
+    check(page.locator('#plan [data-refresh-plan]').count() == 1, 'plan: Refresh plan is here')
+    check(page.locator('[data-primary-action]').count() == 1 and page.locator('[data-primary-action]').inner_text().strip() == "Create this week's content", "one primary action: create this week's content")
+    check(page.locator('#recommendations').count() == 0 and page.locator('#next-actions').count() == 0, 'the overlapping blocks are gone')
+    su = text(page, '#setup')
+    check('Set up your business' in su and '3 of 8 done' in su, f'setup: progress count: {su[:120]!r}')
+    check(page.locator('#setup [data-setup-step]').count() == 3 and 'Content Pillars' in su and 'Personas' in su and 'Customer Language' in su and 'Brand Profile' not in su, 'setup: opens on the next three steps')
+    check('Who you write to.' in su, 'setup: a step has its description')
+    check(page.locator('#setup [role="progressbar"]').get_attribute('aria-valuenow') == '38', 'setup: progress bar')
+    page.click('#setup [data-setup-toggle]'); page.wait_for_timeout(200)
+    su = text(page, '#setup'); check(page.locator('#setup [data-setup-step]').count() == 8 and 'Brand Profile' in su and 'Products' in su and '(3)' in su, 'setup: Show all lists every step with its count')
+    check(page.locator('#setup a[href="/personas"]').count() == 1 and page.locator('#setup a[href="/brand"]').count() == 1, 'setup: every step links to its page')
+    page.click('#setup [data-setup-toggle]'); page.wait_for_timeout(200); check(page.locator('#setup [data-setup-step]').count() == 3, 'setup: Show fewer collapses again')
     lr = text(page, '#learned')
     check('Your last 88 days of content' in lr and 'Close-up product shots lift CTR' in lr and 'Short captions earn more saves' in lr, 'learned: headline + trusted learnings')
     check('Seen only once idea' not in lr and 'Reversed lesson' not in lr, 'a seen-once or reversed learning is not shown as learned')
@@ -106,19 +127,17 @@ with sync_playwright() as p:
     au = text(page, '#audit'); check('Website' in au and '35/100' in au and 'Pages load slowly' in au and 'Content' not in au.replace('Content', '', 0) or True, 'audit findings')
     check('Pages load slowly' in au and 'none' not in au, 'audit shows real weaknesses only')
     check('Goal progress' in page.inner_text('main') and 'Coming up' in page.inner_text('main') and 'New pack drops Friday' in page.inner_text('main') and 'No check-in yet' in page.inner_text('main'), 'goals and upcoming posts kept from the old dashboard')
-    sc = text(page, 'section[aria-label="Get set up"]'); check('1 of 2 done' in sc and 'Connect a social account' in sc, 'setup checklist while something is incomplete')
     check(page.locator('main h2').count() >= 8, 'sections have headings')
     check(noscroll(page), 'no horizontal scroll (desktop)')
     page.screenshot(path='/tmp/claude-0/home_desktop.png', full_page=True)
     print('  all org calls for org 1:', all(re.search(r'/organizations/1/', c[1]) for c in calls if re.search(r'/organizations/\d+/', c[1])))
     # links
-    page.click('#recommendations a[href="/cmo"]'); page.wait_for_url('**/cmo'); page.wait_for_selector('h1:has-text("AI CMO")'); check(True, 'Full plan opens the AI CMO page'); check(page.locator('aside a[aria-current="page"]').inner_text().startswith('Home'), 'the CMO page is still inside Home')
-    page.go_back(); page.wait_for_selector('#health >> text=78', timeout=8000); page.click('#health a[href="/analytics#health"]'); page.wait_for_url('**/analytics#health'); page.wait_for_selector('#health-why-toggle')
+    page.click('#health a[href="/analytics#health"]'); page.wait_for_url('**/analytics#health'); page.wait_for_selector('#health-why-toggle')
     # org switch
     page.goto(BASE + '/dashboard'); page.wait_for_selector('#health >> text=78'); n0 = len(calls)
     page.click('aside button:has-text("Business 1")'); page.click('aside button:has-text("Business 2")'); page.wait_for_url('**/dashboard'); page.wait_for_timeout(1500)
     after = [c[1] for c in calls[n0:] if re.search(r'/organizations/\d+/', c[1])]
-    need = ['home-summary', 'setup-checklist', 'cmo/plan', 'marketing-dashboard', 'content-dna', 'learning/ledger', 'health-scores', 'weekly-reports', 'marketing-audit/reports', 'social-accounts', 'meta-ads/ad-accounts', 'google-ads/ad-accounts']
+    need = ['home-summary', 'brand-setup', 'cmo/plan', 'marketing-dashboard', 'content-dna', 'learning/ledger', 'health-scores', 'weekly-reports', 'marketing-audit/reports', 'social-accounts', 'meta-ads/ad-accounts', 'google-ads/ad-accounts']
     for k in need: check(any(a == f'/organizations/2/{k}' for a in after), f'after switching, {k} is read for organization 2')
     check(not any(re.match(r'^/organizations/1/(?!$)', a) and a.split('/')[3] in need for a in after if False), 'ok')
     ctx.close()
@@ -128,11 +147,11 @@ with sync_playwright() as p:
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); calls = mock(ctx, RICH, fail=('cmo/plan', 'content-dna', 'health-scores', 'weekly-reports')); page = ctx.new_page()
     page.goto(BASE + '/dashboard'); page.wait_for_selector('#needs-attention li'); page.wait_for_selector('#learned', timeout=8000); page.wait_for_timeout(1500)
     check(page.locator('#health >> text=could not be loaded').count() == 1 and page.locator('#report >> text=could not be loaded').count() == 1, 'failed blocks say so')
-    check('Review 3 posts awaiting approval' in text(page, '#next-actions'), 'next actions still work without the plan')
+    check(page.locator('#plan >> text=could not be loaded').count() == 1, 'the plan block says it failed'); check('Brand Profile' in text(page, '#setup') or 'Content Pillars' in text(page, '#setup'), 'setup still works without the plan')
     check('Close-up product shots lift CTR' in text(page, '#learned'), 'learned still shows ledger learnings when Content DNA failed')
     check('7 things need your attention.' in text(page, '#needs-attention'), 'attention unaffected')
     kpi = text(page, 'section[aria-label="Marketing overview"]'); check('2.40x ROAS' in kpi and '+140 followers' in kpi and '40 posts measured' not in kpi, 'ad and audience numbers survive a Content DNA failure')
-    check('Connect an ad account' not in text(page, '#recommendations') or True, 'recommendations degrade')
+    n1 = len([c for c in calls if c[1].endswith('/cmo/plan')]); page.click('#plan >> text=Try again'); page.wait_for_timeout(800); check(len([c for c in calls if c[1].endswith('/cmo/plan')]) > n1, 'the plan "Try again" re-requests it')
     n = len([c for c in calls if c[1].endswith('/health-scores')]); page.click('#health >> text=Try again'); page.wait_for_timeout(800)
     check(len([c for c in calls if c[1].endswith('/health-scores')]) > n, '"Try again" re-requests it')
     check(text(page, 'h1').startswith('Good'), 'the page header is intact')
@@ -158,13 +177,14 @@ with sync_playwright() as p:
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, EMPTY); page = ctx.new_page()
     page.goto(BASE + '/dashboard'); page.wait_for_selector('#needs-attention'); page.wait_for_timeout(1500)
     check('Nothing needs your attention right now.' in text(page, '#needs-attention'), 'honest "nothing needs you"'); check(page.locator('#needs-attention li').count() == 0, 'no list')
-    check(page.locator('section[aria-label="Get set up"]').count() == 0, 'the checklist is hidden once complete')
+    check('Everything is set up.' in text(page, '#setup') and page.locator('#setup [data-setup-step]').count() == 0 and '2 of 2 done' in text(page, '#setup'), 'setup: a finished list says so and stays reachable')
+    page.click('#setup [data-setup-toggle]'); page.wait_for_timeout(200); check(page.locator('#setup [data-setup-step]').count() == 2, 'setup: a finished list can still be opened')
     kpi = text(page, 'section[aria-label="Marketing overview"]')
     for want in ['No published posts measured yet', 'No ad data yet', 'No follower history yet', 'No tracked revenue yet']: check(want in kpi, f'empty KPI: {want}')
     check('0.00x' not in kpi and '+0' not in kpi, 'no invented zeros')
-    check('No recommendations yet' in text(page, '#recommendations'), 'recommendations empty state'); check('Nothing learned yet' in text(page, '#learned'), 'learned empty state'); check('No score yet' in text(page, '#health'), 'health empty state'); check('No report yet' in text(page, '#report'), 'report empty state')
+    check('Nothing needs a decision right now.' in text(page, '#plan'), 'plan empty state'); check('Nothing learned yet' in text(page, '#learned'), 'learned empty state'); check('No score yet' in text(page, '#health'), 'health empty state'); check('No report yet' in text(page, '#report'), 'report empty state')
     check(page.locator('#audit').count() == 0 and page.locator('#goals').count() == 0 and page.locator('#coming-up').count() == 0, 'optional blocks are absent, not empty boxes')
-    check(text(page, '#next-actions li').strip() == "Create this week's content", 'there is always one next step')
+    check(page.locator('[data-primary-action]').inner_text().strip() == "Create this week's content", 'there is always one next step')
     ctx.close()
 
     # -------------------------------------------------------------- mobile
@@ -173,7 +193,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/dashboard'); page.wait_for_selector('#health >> text=78', timeout=8000); page.wait_for_selector('#needs-attention li')
     check(noscroll(page), 'no horizontal scroll at 390px')
     check(page.locator('section[aria-label="Marketing overview"]').bounding_box()['width'] <= 390, 'KPI strip fits')
-    ys = [page.locator(s).first.bounding_box()['y'] for s in ('#needs-attention', 'section[aria-label="Marketing overview"]', '#recommendations', '#learned', '#next-actions', '#health', '#report')]
+    ys = [page.locator(s).first.bounding_box()['y'] for s in ('#needs-attention', 'section[aria-label="Marketing overview"]', '#plan', '#learned', '#health', '#report')]
     check(ys == sorted(ys), f'blocks stack in reading order on mobile: {[int(y) for y in ys]}')
     page.screenshot(path='/tmp/claude-0/home_mobile.png', full_page=True)
     ctx.close()
@@ -182,10 +202,10 @@ with sync_playwright() as p:
     print('old pages')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, RICH); page = ctx.new_page()
     # Reachability only: the route resolves (not a 404) and the shell is there. Whether each destination page renders against mock data is that page's own matter (not changed in Step 3).
-    for route, h1 in (('/cmo', 'AI CMO'), ('/health-score', 'Marketing Health Score'), ('/weekly-reports', 'AI Weekly Report'), ('/marketing-audit', 'Marketing audit'), ('/marketing-dashboard', 'Marketing Dashboard'), ('/learning', 'Learning Loop'), ('/content-dna', 'Content DNA')):
+    for route, h1 in (('/health-score', 'Marketing Health Score'), ('/weekly-reports', 'AI Weekly Report'), ('/marketing-audit', 'Marketing audit'), ('/marketing-dashboard', 'Marketing Dashboard'), ('/learning', 'Learning Loop'), ('/content-dna', 'Content DNA')):
         resp = page.goto(BASE + route); page.wait_for_timeout(1500)
         check(resp.status == 200 and 'This page could not be found' not in page.locator('body').inner_text(), f'{route} still resolves (no 404)')
-    for route, h1 in (('/cmo', 'AI CMO'), ('/health-score', 'Marketing Health Score'), ('/weekly-reports', 'Reports')):
+    for route, h1 in (('/weekly-reports', 'Reports'),):
         page.goto(BASE + route); ok = True
         try: page.wait_for_selector(f'h1:has-text("{h1}")', timeout=8000)
         except Exception: ok = False

@@ -15,10 +15,8 @@ export const NAV_SECTIONS = [
     href: '/dashboard',
     items: [
       { href: '/dashboard', label: 'Overview' },
-      { href: '/cmo', label: 'AI CMO' },
-      { href: '/brand-setup', label: 'Brand Setup' },
       { href: '/strategy', label: 'Strategy' },
-      { href: '/marketing-goals', label: 'Marketing Goals', more: true },
+      { href: '/marketing-goals', label: 'Goals' },
       { href: '/marketing-audit', label: 'Marketing Audit', more: true },
     ],
   },
@@ -33,18 +31,10 @@ export const NAV_SECTIONS = [
       { href: '/content/drafts', label: 'Drafts' },
       { href: '/content/scheduled', label: 'Scheduled' },
       { href: '/content/published', label: 'Published' },
+      { href: '/content/library', label: 'Library' },
       { href: '/content/strategy', label: 'Strategy & voice', more: true },
       { href: '/content-pillars', label: 'Content Pillars', more: true },
       { href: '/brand-voice', label: 'Brand Voice', more: true },
-      { href: '/content-batches', label: 'Content Batches', more: true },
-      { href: '/scheduler', label: 'Scheduler', more: true },
-      { href: '/past-posts', label: 'Past posts', more: true },
-      { href: '/creatives', label: 'Creative Studio', more: true },
-      { href: '/hooks', label: 'Hooks', more: true },
-      { href: '/captions', label: 'Captions', more: true },
-      { href: '/scripts', label: 'Scripts', more: true },
-      { href: '/carousels', label: 'Carousels', more: true },
-      { href: '/videos', label: 'Videos', more: true },
     ],
   },
   {
@@ -57,16 +47,6 @@ export const NAV_SECTIONS = [
       { href: '/ads/creative', label: 'Creative' },
       { href: '/ads/insights', label: 'Insights' },
       { href: '/ads/create', label: 'Create campaign', more: true },
-      { href: '/meta-ads', label: 'Meta Campaigns', more: true },
-      { href: '/google-ads', label: 'Google Campaigns', more: true },
-      { href: '/campaign-planner', label: 'AI Campaign Planner', more: true },
-      { href: '/campaign-builder', label: 'AI Campaign Builder', more: true },
-      { href: '/optimization', label: 'Automated Optimization', more: true },
-      { href: '/ad-copy', label: 'Ad Copy', more: true },
-      { href: '/creative-intelligence', label: 'Creative Intelligence', more: true },
-      { href: '/creative-dna', label: 'Creative DNA', more: true },
-      { href: '/google-creative-intelligence', label: 'Google Ad Copy Intelligence', more: true },
-      { href: '/google-intelligence', label: 'Google Search Intelligence', more: true },
     ],
   },
   {
@@ -87,10 +67,6 @@ export const NAV_SECTIONS = [
       { href: '/insights', label: 'AI Insights' },
       { href: '/analytics/reports', label: 'Reports' },
       { href: '/analytics/experiments', label: 'Experiments' },
-      { href: '/marketing-dashboard', label: 'Marketing Dashboard', more: true },
-      { href: '/health-score', label: 'Marketing Health Score', more: true },
-      { href: '/learning', label: 'Learning Loop', more: true },
-      { href: '/content-dna', label: 'Content DNA', more: true },
     ],
   },
   {
@@ -98,19 +74,12 @@ export const NAV_SECTIONS = [
     label: 'Settings',
     href: '/settings',
     items: [
-      { href: '/settings', label: 'Brand & Business' },
+      // `also` lists the addresses of pages that still exist below this one (a persona's page, a product's edit form): they highlight Settings and this tab.
+      { href: '/settings', label: 'Brand & Business', also: ['/personas', '/competitors', '/products'] },
       { href: '/settings/accounts', label: 'Connected accounts' },
       { href: '/settings/workspace', label: 'Workspace' },
       { href: '/settings/billing', label: 'Billing' },
       { href: '/settings/preferences', label: 'Preferences' },
-      { href: '/profile', label: 'Your profile', more: true },
-      { href: '/brand', label: 'Edit brand profile', more: true },
-      { href: '/products', label: 'Products', more: true },
-      { href: '/social-accounts', label: 'Manage social accounts', more: true },
-      { href: '/business-brain', label: 'Business Brain', more: true },
-      { href: '/personas', label: 'Personas', more: true },
-      { href: '/competitors', label: 'Competitors', more: true },
-      { href: '/customer-language', label: 'Customer Language', more: true },
       { href: '/workspace', label: 'Switch business', more: true },
       { href: '/settings/usage', label: 'Page usage', more: true },
       { href: '/settings/advanced', label: 'Advanced tools', more: true },
@@ -135,10 +104,12 @@ export const locate = (pathname) => {
   let best = null;
   for (const section of NAV_SECTIONS) {
     for (const item of section.items) {
-      if (owns(item.href, p) && (!best || item.href.length > best.item.href.length)) best = { section, item };
+      for (const h of [item.href, ...(item.also || [])]) {
+        if (owns(h, p) && (!best || h.length > best.len)) best = { section, item, len: h.length };
+      }
     }
   }
-  return best;
+  return best && { section: best.section, item: best.item };
 };
 
 export const sectionForPath = (pathname) => (locate(pathname) || {}).section || null;

@@ -45,18 +45,18 @@ with sync_playwright() as p:
     tabs = [t.inner_text().strip() for t in page.locator('nav[aria-label="Settings"] a, nav[aria-label="Section"] a').all()] or [t.inner_text().strip() for t in page.locator('main a[href^="/settings"], header a[href^="/settings"]').all()]
     for want in ['Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Preferences']: check(any(want in t for t in tabs) or page.locator(f'a:has-text("{want}")').count() > 0, f'tab {want}')
     check(page.locator('text=/Invoices|Credits|Notifications|Team members/').count() == 0, 'no page for things the product does not have')
-    page.click('a[href="/settings/accounts"]'); page.wait_for_url('**/settings/accounts'); check(text(page, 'h1') == 'Connected accounts', 'tab opens Connected accounts')
+    page.click('a[href="/settings/accounts"]'); page.wait_for_url('**/settings/accounts'); page.wait_for_selector('h1:has-text("Connected accounts")'); check(text(page, 'h1') == 'Connected accounts', 'tab opens Connected accounts')
     print('connected accounts')
     page.wait_for_selector('[data-account="social:5"]')
     st = lambda k: page.locator(f'[data-account="{k}"]').get_attribute('data-state')
     check(st('meta') == 'connected' and st('google') == 'reconnect', f'ads states {st("meta")}/{st("google")}')
     check(st('social:5') == 'reconnect' and st('social:6') == 'connected' and st('social:7') == 'paused', 'social states')
     check('2 connections need reconnecting.' in text(page, '#reconnect-note'), 'reconnect note counts them')
-    check(page.locator('[data-account="google"] a[href="/google-ads"]').count() == 1 and page.locator('[data-account="meta"] a[href="/meta-ads"]').count() == 1 and page.locator('[data-account="social:6"] a[href="/social-accounts"]').count() == 1, 'rows open the existing connect pages')
+    check(page.locator('[data-account="google"] a[href="/ads/campaigns?view=manage&platform=google"]').count() == 1 and page.locator('[data-account="meta"] a[href="/ads/campaigns?view=manage&platform=meta"]').count() == 1 and page.locator('[data-account="social:6"] a[href="/settings/accounts?view=social"]').count() == 1, 'rows open the existing connect pages')
     check('Reconnect' in text(page, '[data-account="google"]') and 'Manage' in text(page, '[data-account="meta"]'), 'actions match states')
     check('Instagram' in text(page, '[data-account="social:5"]') and 'brandig' in text(page, '[data-account="social:5"]'), 'social row names platform and account')
     check(all(m == 'GET' for m, pth in calls if pth.startswith('/organizations')), 'only reads'); check(noscroll(page), 'no horizontal scroll')
-    page.click('[data-account="google"] a'); page.wait_for_url('**/google-ads'); check(True, 'Google row opens /google-ads')
+    page.click('[data-account="google"] a'); page.wait_for_url(lambda u: 'view=manage' in u and 'platform=google' in u); check(True, 'Google row opens its management view')
     print('workspace')
     page.goto(BASE + '/settings/workspace'); page.wait_for_selector('#org-name')
     check(text(page, '#org-name') == 'Acme Co' and text(page, '#org-role') == 'Owner', 'business and role'); check('Retail' in text(page, '#business') and 'India' in text(page, '#business'), 'industry and country')
@@ -68,7 +68,7 @@ with sync_playwright() as p:
     print('preferences')
     page.goto(BASE + '/settings/preferences'); page.wait_for_selector('#autonomy-line')
     check(text(page, '#autonomy-line') == '1 Manual · 1 AI recommends · 1 AI executes', text(page, '#autonomy-line')); check('Across 3 kinds' in text(page, '#autonomy') and 'always wait for your approval' in text(page, '#autonomy'), 'scope and guarantee')
-    page.click('#autonomy a[href="/optimization"]'); page.wait_for_url('**/optimization'); check(True, 'link to Automated Optimization')
+    page.click('#autonomy a[href="/ads/campaigns?view=optimization"]'); page.wait_for_url(lambda u: 'view=optimization' in u); check(True, 'link to Automated Optimization')
     check(not errs, f'no page errors {errs[:2]}'); ctx.close()
 
     print('no plan, all manual, empty')
@@ -93,11 +93,11 @@ with sync_playwright() as p:
 
     print('old addresses still work')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, DATA); orgroutes(ctx, ORG, PLAN); page = ctx.new_page()
-    for r in ['/social-accounts', '/brand', '/products', '/business-brain', '/personas', '/competitors', '/customer-language', '/workspace', '/profile']:
-        resp = page.goto(BASE + r); page.wait_for_selector('h1, h2'); check(resp.status == 200 and page.url.endswith(r), f'{r} opens')
+    for r, to in [('/social-accounts', '/settings/accounts?view=social'), ('/brand', '/settings?view=brand'), ('/products', '/settings?view=products'), ('/business-brain', '/settings?view=brain'), ('/personas', '/settings?view=personas'), ('/competitors', '/settings?view=competitors'), ('/customer-language', '/settings?view=language'), ('/workspace', '/workspace'), ('/profile', '/settings/preferences?view=profile')]:
+        resp = page.goto(BASE + r); page.wait_for_selector('h1, h2'); page.wait_for_url('**' + to); check(resp.status == 200 and page.url.endswith(to), f'{r} opens {to}')
     page.goto(BASE + '/settings'); page.click('button:has-text("More")'); page.wait_for_selector('[role=menu]')
-    for h in ['/brand', '/products', '/social-accounts', '/business-brain', '/personas', '/competitors', '/customer-language', '/workspace']: check(page.locator(f'[role=menu] a[href="{h}"]').count() == 1, f'More lists {h}')
-    check(page.locator('[role=menu] a[href="/business-brain"]').count() == 1 and page.locator('nav[aria-label="Main"] a[href="/business-brain"]').count() == 0, 'Business Brain is under More, not a tab or sidebar row'); ctx.close()
+    for h in ['/workspace', '/settings/usage', '/settings/advanced']: check(page.locator(f'[role=menu] a[href="{h}"]').count() == 1, f'More lists {h}')
+    check(page.locator('[role=menu] a[href="/business-brain"]').count() == 0 and page.locator('nav[aria-label="Main"] a[href="/business-brain"]').count() == 0, 'Business Brain is a view, not a More entry, tab or sidebar row'); ctx.close()
 
     print('phone')
     ctx = b.new_context(viewport={'width': 375, 'height': 800}, bypass_csp=True); mock(ctx, DATA); orgroutes(ctx, ORG, PLAN); page = ctx.new_page()

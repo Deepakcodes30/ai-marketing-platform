@@ -24,16 +24,16 @@ const callback = catchAsync(async (req, res) => {
 
   if (error) {
     return res.redirect(
-      `${env.clientUrl}/social-accounts?error=${encodeURIComponent(errorDescription || error)}`
+      `${env.clientUrl}/settings/accounts?view=social&error=${encodeURIComponent(errorDescription || error)}`
     );
   }
 
   try {
     const { organizationId } = await socialAccountService.handleCallback(code, state);
-    return res.redirect(`${env.clientUrl}/social-accounts?connected=1&org=${organizationId}`);
+    return res.redirect(`${env.clientUrl}/settings/accounts?view=social&connected=1&org=${organizationId}`);
   } catch (err) {
     logHttpError('[socialAccount] callback failed:', err);
-    return res.redirect(`${env.clientUrl}/social-accounts?error=${encodeURIComponent(err.message)}`);
+    return res.redirect(`${env.clientUrl}/settings/accounts?view=social&error=${encodeURIComponent(err.message)}`);
   }
 });
 

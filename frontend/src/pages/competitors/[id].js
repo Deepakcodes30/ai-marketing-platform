@@ -135,7 +135,7 @@ export default function CompetitorDetailPage() {
   const handleDelete = async () => {
     if (!window.confirm('Remove this competitor and all its reports? This cannot be undone.')) return;
     await deleteCompetitor({ organizationId: activeOrganizationId, competitorId: id });
-    router.push('/competitors');
+    router.push('/settings?view=competitors');
   };
 
   return (

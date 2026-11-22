@@ -28,7 +28,7 @@ with sync_playwright() as p:
     print('overview with data')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); calls = mock(ctx, RICH); page = ctx.new_page()
     page.goto(BASE + '/content'); page.wait_for_selector('h1:has-text("Content")'); page.wait_for_selector('#needs-review li'); page.wait_for_timeout(500)
-    check(tabs(page) == ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published'], f'tabs: {tabs(page)}')
+    check(tabs(page) == ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published', 'Library'], f'tabs: {tabs(page)}')
     check(cur(page) == 'Overview', 'Overview is the current tab')
     strip = text(page, 'section[aria-label="Content overview"]')
     check(all(w in strip for w in ['AWAITING APPROVAL', 'SCHEDULED', 'PUBLISHED', 'FAILED TO PUBLISH']) or all(w.lower() in strip.lower() for w in ['Awaiting approval', 'Scheduled', 'Published', 'Failed to publish']), 'four counts shown')
@@ -62,9 +62,9 @@ with sync_playwright() as p:
     r = rows('/content/drafts'); check(len(r) == 3 and 'Caption number 1' in r[0] and 'awaiting approval' in r[0] and 'Caption number 3' in r[1] and 'Token expired' in r[1], 'drafts: pending first, then failed, then the rest')
     check(page.locator('#content-list button:has-text("Approve")').count() == 1, 'drafts: one approve button (pending only)')
     r = rows('/content/scheduled'); check(len(r) == 2 and 'Caption number 5' in r[0] and 'Caption number 4' in r[1], 'scheduled: soonest first')
-    check(page.locator('#content-list a[href="/scheduler"]').count() == 2, 'scheduled: edit lives in the Scheduler')
+    check(page.locator('#content-list a[href="/content/library?type=posts"]').count() == 2, 'scheduled: edit lives in the Library')
     r = rows('/content/published'); check(len(r) == 2 and 'Caption number 7' in r[0], 'published: newest first')
-    check(page.locator('#content-list button').count() == 0 and page.locator('a[href="/past-posts"]').count() >= 1, 'published: read-only, points to Past posts')
+    check(page.locator('#content-list button').count() == 0 and page.locator('a[href="/content/library?type=past-posts"]').count() >= 1, 'published: read-only, points to Past posts')
     ctx.close()
 
     # ------------------------------------------------ empty
@@ -118,10 +118,14 @@ with sync_playwright() as p:
     # ------------------------------------------------ old pages
     print('old content pages')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, RICH); page = ctx.new_page()
-    for route in ('/content-calendar', '/content-batches', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/creatives', '/carousels', '/videos'):
-        resp = page.goto(BASE + route); page.wait_for_timeout(1200)
-        check(resp.status == 200 and 'This page could not be found' not in page.locator('body').inner_text(), f'{route} still resolves')
-        if page.locator('main nav[aria-label="Content pages"]').count(): check(page.locator('aside nav a[aria-current="page"]').inner_text().strip().endswith('Content'), f'{route} highlights Content')
+    for route, kind in (('/scheduler', 'posts'), ('/past-posts', 'past-posts'), ('/hooks', 'hooks'), ('/captions', 'captions'), ('/scripts', 'scripts'), ('/creatives', 'images'), ('/carousels', 'carousels'), ('/videos', 'videos'), ('/content-batches', 'batches')):
+        page.goto(BASE + route); page.wait_for_url(f'**/content/library?type={kind}', timeout=12000); page.wait_for_selector('#library-panel'); page.wait_for_timeout(600)
+        check(page.locator('h1').first.inner_text() == 'Library' and page.locator('#library-panel').get_attribute('data-library-kind') == kind, f'{route} opens the Library on {kind}')
+        check(page.locator('nav[aria-label="Library types"] a[aria-current="page"]').count() == 1 and page.locator('aside nav a[aria-current="page"]').inner_text().strip().endswith('Content'), f'{route}: one chip is current, and Content is highlighted')
+    page.goto(BASE + '/content/library'); page.wait_for_selector('#library-panel'); check(page.locator('#library-panel').get_attribute('data-library-kind') == 'posts', 'no type opens Posts')
+    page.goto(BASE + '/content/library?type=nope'); page.wait_for_selector('#library-panel'); check(page.locator('#library-panel').get_attribute('data-library-kind') == 'posts', 'an unknown type opens Posts')
+    page.click('nav[aria-label="Library types"] a:has-text("Hooks")'); page.wait_for_url('**/content/library?type=hooks'); page.wait_for_selector('#library-panel[data-library-kind="hooks"]'); check(True, 'chips switch the panel')
+    check(page.locator('[data-primary-action]').count() == 1, 'the Library has one primary action'); check(noscroll(page), 'no horizontal scroll')
     page.goto(BASE + '/content-calendar'); page.wait_for_selector('h1:has-text("Content calendar")'); check(True, 'Calendar tab still opens the Content calendar page')
     ctx.close(); b.close()
 print(f'\n{checks} checks, {len(fails)} failed'); sys.exit(1 if fails else 0)

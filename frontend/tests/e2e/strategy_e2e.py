@@ -25,7 +25,7 @@ with sync_playwright() as p:
     check('7 pillars' in text(page, '#pillars') and 'Education' in text(page, '#pillars') and '+1 more' in text(page, '#pillars') and 'Seasonal' not in text(page, '#pillars'), 'pillars: count, six names, +1 more')
     v = text(page, '#voice'); check('Warm and confident' in v and 'crafted, lasting' in v and 'cheap' in v and 'Rules: 2' in v, 'voice: tone, words, rule count')
     for sec, href, label in (('strategy', '/strategy#content', 'Open strategy'), ('pillars', '/content-pillars', 'Manage pillars'), ('voice', '/brand-voice', 'Edit voice')): check(page.locator(f'#{sec} a[href="{href}"]').inner_text() == label, f'{sec} links to its existing editor')
-    check(page.locator('a[href="/business-brain"]').count() == 1 and page.locator('a[href="/personas"]').count() == 1, 'points to Business Brain and personas')
+    check(page.locator('a[href="/settings?view=brain"]').count() == 1 and page.locator('a[href="/settings?view=personas"]').count() == 1, 'points to Business Brain and personas')
     check(page.locator('aside nav a[aria-current="page"]').inner_text().strip().endswith('Content'), 'sidebar highlights Content')
     check(page.locator('main nav[aria-label="Content pages"] a[aria-current="page"]').inner_text() == 'Strategy & voice', 'its tab is shown as current')
     check(not any(m not in ('GET', 'OPTIONS') and '/organizations/' in pth for m, pth in calls), 'the page only reads'); check(noscroll(page), 'no horizontal scroll'); page.screenshot(path='/tmp/claude-0/strategy_desktop.png', full_page=True)
@@ -45,7 +45,7 @@ with sync_playwright() as p:
 
     print('navigation: behind Content')
     ctx, calls = new(b, SET); page = ctx.new_page(); page.goto(BASE + '/content'); page.wait_for_selector('main nav[aria-label="Content pages"]')
-    check(tabs(page) == ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published'], 'the six content tabs are unchanged')
+    check(tabs(page) == ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published', 'Library'], 'the seven content tabs are unchanged')
     page.click('main nav[aria-label="Content pages"] button:has-text("More")'); more = page.locator('[role=menu] a').all_inner_texts()
     check(all(x in more for x in ['Strategy & voice', 'Content Pillars', 'Brand Voice']), f'they are under More: {more}')
     page.click('[role=menu] a:has-text("Strategy & voice")'); page.wait_for_url('**/content/strategy'); page.wait_for_selector('#readiness')
@@ -53,8 +53,8 @@ with sync_playwright() as p:
     check(page.locator('aside nav a[aria-current="page"]').inner_text().strip().endswith('Content'), 'the pillars page now highlights Content')
     check(page.locator('main nav[aria-label="Content pages"] a[aria-current="page"]').inner_text() == 'Content Pillars', 'and shows Content Pillars as the current page')
     page.goto(BASE + '/settings-check') if False else None
-    page.goto(BASE + '/personas'); page.wait_for_selector('main nav[aria-label="Settings pages"]', timeout=15000); page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); sm = page.locator('[role=menu] a').all_inner_texts()
-    check(not any(x in sm for x in ['Brand Voice', 'Content Strategy', 'Content Pillars']), f'Settings no longer lists them: {sm}'); check('Business Brain' in sm and 'Personas' in [a.inner_text() for a in page.locator('main nav[aria-label="Settings pages"] a').all()], 'Settings still has Business Brain and Personas')
+    page.goto(BASE + '/settings?view=personas'); page.wait_for_selector('main nav[aria-label="Settings pages"]', timeout=15000); page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); sm = page.locator('[role=menu] a').all_inner_texts()
+    check(not any(x in sm for x in ['Brand Voice', 'Content Strategy', 'Content Pillars']), f'Settings no longer lists them: {sm}'); check(page.locator('nav[aria-label="Brand views"] a:text-is("Business Brain")').count() == 1 and page.locator('nav[aria-label="Brand views"] a:text-is("Personas")').count() == 1, 'Settings still has Business Brain and Personas, as views')
     page.keyboard.press('Escape')
     sb = [a.inner_text().strip() for a in page.locator('aside nav[aria-label="Main"] a').all()]; check(len(sb) == 6, f'the sidebar is still six rows: {sb}')
     page.goto(BASE + '/content/create'); page.wait_for_selector('a[href="/content/strategy"]'); check(True, 'Create links to Strategy & voice'); ctx.close()

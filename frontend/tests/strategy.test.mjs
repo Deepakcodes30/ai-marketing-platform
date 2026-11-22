@@ -68,7 +68,7 @@ describe('navigation: they are behind Content, not primary', () => {
     for (const p of ['/content/strategy', '/content-pillars', '/content-pillars/new', '/content-pillars/[id]', '/brand-voice']) assert.equal(nav.sectionForPath(p).key, 'content', p);
     assert.equal(nav.subNavFor('/content-pillars/[id]').current.href, '/content-pillars');
   });
-  test('Settings still has the rest', () => { for (const h of ['/brand', '/products', '/social-accounts', '/profile', '/business-brain', '/personas', '/competitors', '/customer-language', '/workspace']) assert.ok(settings.items.some((x) => x.href === h), h); });
+  test('Settings still has the rest', () => { for (const h of ['/settings', '/settings/accounts', '/settings/preferences', '/workspace']) assert.ok(settings.items.some((x) => x.href === h), h); });
 });
 
 describe('the page', () => {

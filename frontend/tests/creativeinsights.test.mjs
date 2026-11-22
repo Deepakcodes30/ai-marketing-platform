@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 const c = await import('../src/utils/creativeInsights.js');
 const { NAV_SECTIONS } = await import('../src/constants/navigation.js');
+const legacy = await import('../src/constants/legacyRoutes.js');
 const SRC = join(import.meta.dirname, '..', 'src');
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 
@@ -92,10 +93,10 @@ describe('the page and the systems underneath', () => {
   });
   test('it only reads optimization: nothing is approved or rejected from here', () => { assert.ok(!/useApproveOptimization|useRejectOptimization/.test(page)); });
   test('only the chosen platforms reports are requested', () => { assert.match(page, /skip: !organizationId \|\| google/); assert.match(page, /skip: !organizationId \|\| !google/); });
-  test('the existing pages are still listed and unchanged', () => {
-    const ads = NAV_SECTIONS.find((s) => s.key === 'ads').items.map((i) => i.href);
-    for (const h of ['/creative-dna', '/creative-intelligence', '/google-creative-intelligence', '/optimization']) assert.ok(ads.includes(h), h);
-    for (const f of ['pages/creative-dna/index.js', 'pages/creative-intelligence/index.js', 'pages/google-creative-intelligence/index.js', 'pages/optimization/index.js']) assert.ok(!/creativeInsights/.test(read(f)), f);
+  test('the existing pages still open (inside Creative and Campaigns) and their panels know nothing of the hub', () => {
+    const { LEGACY_ROUTES } = legacy;
+    for (const h of ['/creative-dna', '/creative-intelligence', '/google-creative-intelligence', '/optimization']) assert.ok(LEGACY_ROUTES.some((r) => r.redirect && r.from === h), h);
+    for (const f of ['CreativeDnaPanel', 'CreativeIntelligencePanel', 'GoogleCreativeIntelligencePanel', 'OptimizationPanel']) assert.ok(!/creativeInsights/.test(read(`components/ads/panels/${f}.js`)), f);
   });
   test('the create page accepts a suggested goal once', () => { const s = read('pages/ads/create.js'); assert.match(s, /router\.query\.goal/); assert.match(s, /prev \|\| g/); });
 });

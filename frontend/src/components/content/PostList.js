@@ -34,7 +34,7 @@ function Row({ post, organizationId, actions }) {
               <button type="button" disabled={busy} onClick={() => reject({ organizationId, postId: post.id })} className="rounded-lg border border-gray-200 px-3 py-1.5 font-medium text-gray-600 hover:border-gray-300 disabled:opacity-50">{rejecting ? 'Rejecting…' : 'Reject'}</button>
             </>
           )}
-          <Link href="/scheduler" className="font-medium text-primary-600 hover:underline">{post.status === 'published' ? 'View in Scheduler' : 'Edit in Scheduler'}</Link>
+          <Link href="/content/library?type=posts" className="font-medium text-primary-600 hover:underline">{post.status === 'published' ? 'View post' : 'Edit post'}</Link>
         </div>
       )}
     </li>

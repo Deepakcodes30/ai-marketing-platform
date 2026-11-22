@@ -44,10 +44,10 @@ describe('groupPosts', () => {
 });
 
 describe('overviewCounts', () => {
-  test('four counts, each linking to the tab that lists them', () => {
+  test('four counts, each linking to the place that lists them; awaiting approval includes a scheduled post that is not approved yet (the same number Home shows)', () => {
     const g = c.groupPosts([P(1, 'draft'), P(2, 'failed'), P(3, 'scheduled'), P(4, 'published'), P(5, 'published')]);
     const o = c.overviewCounts(g);
-    assert.deepEqual(o.map((x) => [x.label, x.value, x.href]), [['Awaiting approval', 1, '/content/drafts'], ['Scheduled', 1, '/content/scheduled'], ['Published', 2, '/content/published'], ['Failed to publish', 1, '/content/drafts']]);
+    assert.deepEqual(o.map((x) => [x.label, x.value, x.href]), [['Awaiting approval', 2, '/content/library?type=posts'], ['Scheduled', 1, '/content/scheduled'], ['Published', 2, '/content/published'], ['Failed to publish', 1, '/content/drafts']]);
   });
 });
 
@@ -79,21 +79,21 @@ describe('batches and snippets', () => {
 
 describe('the Content section', () => {
   const content = nav.NAV_SECTIONS.find((s) => s.key === 'content');
-  test('tabs are Overview, Calendar, Create, Drafts, Scheduled, Published - in that order, with the old pages under More', () => {
-    assert.deepEqual(content.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published']);
-    assert.deepEqual(content.items.filter((i) => i.more).map((i) => i.href), ['/content/strategy', '/content-pillars', '/brand-voice', '/content-batches', '/scheduler', '/past-posts', '/creatives', '/hooks', '/captions', '/scripts', '/carousels', '/videos']);
+  test('tabs are Overview, Calendar, Create, Drafts, Scheduled, Published, Library - in that order, with strategy and voice under More', () => {
+    assert.deepEqual(content.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published', 'Library']);
+    assert.deepEqual(content.items.filter((i) => i.more).map((i) => i.href), ['/content/strategy', '/content-pillars', '/brand-voice']);
   });
-  test('the sidebar row opens the new Overview; the old pages keep their own addresses', () => {
+  test('the sidebar row opens the new Overview; the old addresses now open the Library', () => {
     assert.equal(content.href, '/content');
-    for (const h of ['/content/create', '/content-calendar', '/content-batches', '/scheduler', '/past-posts']) assert.equal(nav.sectionForPath(h).key, 'content', h);
+    for (const h of ['/content/create', '/content-calendar', '/content/library']) assert.equal(nav.sectionForPath(h).key, 'content', h);
   });
   test('the new pages highlight their own tab, and /content-calendar is not mistaken for /content', () => {
     const cur = (p) => nav.subNavFor(p).current.href;
     assert.equal(cur('/content'), '/content'); assert.equal(cur('/content/drafts'), '/content/drafts'); assert.equal(cur('/content/published'), '/content/published'); assert.equal(cur('/content-calendar'), '/content-calendar');
   });
-  test('no existing content page was removed or edited by this step (they are still plain pages with their own heading)', () => {
-    assert.match(read('pages/content-calendar/index.js'), /Content calendar/); assert.match(read('pages/content-calendar/index.js'), /Generate automatically/); assert.match(read('pages/content-batches/index.js'), /useGenerateContentBatchMutation/);
-    assert.match(read('pages/scheduler/index.js'), /usePublishSocialPostNowMutation/); assert.match(read('pages/past-posts/index.js'), /Past posts/);
+  test('the calendar is unchanged, and every moved page is a Library panel that still does its whole job', () => {
+    assert.match(read('pages/content-calendar/index.js'), /Content calendar/); assert.match(read('pages/content-calendar/index.js'), /Generate automatically/); assert.match(read('components/content/library/BatchesPanel.js'), /useGenerateContentBatchMutation/);
+    assert.match(read('components/content/library/PostsPanel.js'), /usePublishSocialPostNowMutation/); assert.match(read('components/content/library/PastPostsPanel.js'), /useImportExternalPostsMutation/);
   });
 });
 
@@ -103,9 +103,9 @@ describe('component contracts', () => {
     for (const h of ['useGetSocialPostsQuery', 'useGetCalendarEntriesQuery', 'useGetContentBatchesQuery']) assert.match(s, new RegExp(h));
     assert.match(s, /skip: !organizationId/); assert.match(s, /href: '\/content\/create'/); assert.match(s, /useAuthGuard/); assert.match(s, /useWorkspaceGuard/);
   });
-  test('Drafts, Scheduled and Published are thin pages over one component, and approve/reject use the Scheduler\'s endpoints', () => {
+  test('Drafts, Scheduled and Published are thin pages over one component, and approve/reject use the same endpoints as the Library Posts panel', () => {
     for (const t of ['drafts', 'scheduled', 'published']) assert.match(read(`pages/content/${t}.js`), new RegExp(`tab="${t}"`));
-    const l = read('components/content/PostList.js'); assert.match(l, /useApproveSocialPostMutation/); assert.match(l, /useRejectSocialPostMutation/); assert.match(l, /href="\/scheduler"/);
+    const l = read('components/content/PostList.js'); assert.match(l, /useApproveSocialPostMutation/); assert.match(l, /useRejectSocialPostMutation/); assert.match(l, /href="\/content\/library\?type=posts"/);
     assert.match(read('components/content/ContentTab.js'), /skip: !organizationId/);
   });
   test('only pending drafts get Approve/Reject; published and upcoming rows are read-only', () => {

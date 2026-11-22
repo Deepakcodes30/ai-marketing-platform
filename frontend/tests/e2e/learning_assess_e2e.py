@@ -57,9 +57,7 @@ def handler(route):
 
 def body(page): return page.locator('body').inner_text()
 def click(page, text):
-    if text.startswith('Assess'):
-        page.get_by_role('button', name='More actions').click(); page.get_by_role('menuitem', name=text).click()
-    else: page.get_by_role('button', name=text).first.click()
+    page.get_by_role('button', name=text).first.click()
 
 def run(b):
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); ctx.route('**/api/v1/**', handler); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))

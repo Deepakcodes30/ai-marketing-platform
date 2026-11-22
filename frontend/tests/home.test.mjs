@@ -1,9 +1,15 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 const h = await import('../src/utils/home.js');
+const { NAV_SECTIONS } = await import('../src/constants/navigation.js');
+const { legacyRoute } = await import('../src/constants/legacyRoutes.js');
+const { redirectTarget } = await import('../src/utils/legacyRoutes.js');
+// where an old address now lands: the same destination, reached through its redirect
+const via = (href) => { const [path, qs] = href.split('?'); return redirectTarget(path, Object.fromEntries(new URLSearchParams(qs || '')), '') || href; };
+const legacyTo = (from) => legacyRoute(from)?.to;
 const SRC = join(import.meta.dirname, '..', 'src');
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 
@@ -20,10 +26,10 @@ describe('needs attention', () => {
   test('every item the old Dashboard listed is still listed, with the same destination', () => {
     const items = h.attentionItems(all);
     assert.deepEqual(items.map((i) => [i.key, i.href]), [
-      ['escalatedComplaintCount', '/inbox'], ['pendingApprovalCount', '/scheduler'], ['contentItemsReadyCount', '/content-batches'], ['draftCampaignCount', '/campaign-builder'], ['googleDraftCampaignCount', '/campaign-builder?platform=google'],
+      ['escalatedComplaintCount', '/inbox'], ['pendingApprovalCount', '/content/library?type=posts'], ['contentItemsReadyCount', '/content/library?type=batches'], ['draftCampaignCount', '/campaign-builder'], ['googleDraftCampaignCount', '/campaign-builder?platform=google'],
       ['pendingOptimizationCount', '/optimization'], ['activeAnomalyCount', '/meta-ads'], ['unreadInboxCount', '/inbox'], ['unanalyzedAdCount', '/creative-intelligence'], ['unanalyzedGoogleAdCount', '/google-creative-intelligence'],
       ['readyForDnaReport', '/creative-dna'], ['readyForGoogleAdDnaReport', '/google-creative-intelligence'],
-    ]);
+    ].map(([k, href]) => [k, via(href)]));
     assert.equal(items.length, 12); assert.equal(items.find((i) => i.key === 'pendingApprovalCount').count, 3); assert.equal(items.find((i) => i.key === 'readyForDnaReport').cta, 'Generate it');
   });
   test('only what is non-zero is listed; nothing means an honest "nothing"', () => {
@@ -35,7 +41,7 @@ describe('needs attention', () => {
       social: [{ id: 1, platform: 'instagram', accountName: 'brand', status: 'revoked' }, { id: 2, platform: 'facebook', status: 'connected' }, { id: 3, platform: 'tiktok', status: 'paused' }],
       meta: [{ id: 7, status: 'revoked' }, { id: 8, status: 'connected' }], google: [{ id: 9, status: 'revoked' }, { id: 10, status: 'connected' }],
     });
-    assert.deepEqual(items.map((i) => i.href), ['/social-accounts', '/meta-ads', '/google-ads', '/scheduler']);
+    assert.deepEqual(items.map((i) => i.href), ['/social-accounts', '/meta-ads', '/google-ads', '/content/library?type=posts'].map(via));
     assert.equal(items[0].label, 'Instagram connection needs reconnecting (brand)'); assert.equal(items[0].cta, 'Reconnect'); assert.equal(items[1].label, 'A Meta ad account lost access');
   });
   test('missing or odd connection lists are tolerated', () => { assert.deepEqual(h.connectionProblems(), []); assert.deepEqual(h.connectionProblems({ social: [null, {}, { platform: 'x' }] }), []); assert.equal(h.connectionProblems({ social: [{ platform: 'weirdnet', status: 'error' }] })[0].label, 'Weirdnet connection needs reconnecting'); });
@@ -70,50 +76,6 @@ describe('the four numbers', () => {
     assert.equal(tile(h.kpiTiles({}, { analysis: { postsMeasured: 20, sufficientData: true }, recommendations: [] }), 'content').detail, 'Your posts perform much alike');
   });
   test('large numbers are shortened, small ones are not', () => { assert.equal(tile(h.kpiTiles({ revenue: { value: 1234567 } }, null), 'revenue').value, '1.2M tracked'); assert.equal(tile(h.kpiTiles({ revenue: { value: 9999 } }, null), 'revenue').value, '9,999 tracked'); assert.equal(tile(h.kpiTiles({ revenue: { value: 10000 } }, null), 'revenue').value, '10K tracked'); });
-});
-
-describe('recommendations', () => {
-  const plan = { items: [
-    { key: 'a', kind: 'do', priority: 'low', title: 'Low one', why: ['because low'], action: { label: 'Open', href: '/x' } },
-    { key: 'b', kind: 'do', priority: 'high', title: 'High one', why: ['because high', 'second'], action: { label: 'Go', href: '/y' } },
-    { key: 'c', kind: 'hold', priority: 'high', title: 'Leave alone', why: ['x'] },
-    { key: 'd', kind: 'do', priority: 'medium', title: 'Medium one', why: [] },
-  ] };
-  const dna = { recommendations: [{ type: 'lean_into', dimension: 'hookAngle', value: 'problem_led', text: 'Lean into problem-led hooks', n: 6, versusRest: 1.4 }, { type: 'avoid', dimension: 'offerType', value: 'discount', text: 'Go easier on discount offers', n: 4, versusRest: 0.6 }, { type: 'lean_into', dimension: 'format', value: 'carousel', text: 'Lean into carousel posts', n: 3, versusRest: 1.25 }, { type: 'lean_into', dimension: 'x', value: 'y', text: 'Lean into third', n: 3, versusRest: 1.3 }] };
-  test('high-priority plan items first, then what works in the posts, then the rest; held items are never recommended', () => {
-    const r = h.recommendations(plan, dna);
-    assert.deepEqual(r.map((x) => x.title), ['High one', 'Lean into problem-led hooks', 'Lean into carousel posts', 'Medium one']);
-    assert.ok(!r.some((x) => x.title === 'Leave alone'));
-  });
-  test('content findings say what happened in plain numbers and lead to creating content; "avoid" findings are not pushed as recommendations', () => {
-    const r = h.recommendations({ items: [] }, dna); assert.equal(r.length, 2);
-    assert.equal(r[0].why, '6 of your posts earned 40% more engagement than your others.'); assert.deepEqual(r[0].action, { label: 'Create content', href: '/content-calendar' }); assert.ok(!r.some((x) => /discount/.test(x.title)));
-  });
-  test('a plan item keeps its own first reason and action; none is invented', () => {
-    const r = h.recommendations(plan, null); assert.equal(r[0].why, 'because high'); assert.deepEqual(r[0].action, { label: 'Go', href: '/y' }); assert.equal(r.find((x) => x.title === 'Medium one').why, ''); assert.equal(r.find((x) => x.title === 'Medium one').action, null);
-  });
-  test('capped, and empty when there is nothing', () => { assert.equal(h.recommendations(plan, dna, { max: 2 }).length, 2); assert.deepEqual(h.recommendations(null, null), []); assert.deepEqual(h.recommendations({}, {}), []); });
-  test('a ratio of 1 or below gives no percentage claim', () => { assert.equal(h.recommendations(null, { recommendations: [{ type: 'lean_into', text: 'Lean into x', value: 'x', n: 3, versusRest: 1 }] })[0].why, 'Seen in 3 of your posts.'); });
-});
-
-describe('next best actions', () => {
-  const plan = { items: [{ key: 'p1', kind: 'do', priority: 'medium', title: 't', action: { label: 'Open Marketing Goals', href: '/marketing-goals' } }, { key: 'p2', kind: 'do', priority: 'high', title: 't', action: { label: 'Connect an ad account', href: '/meta-ads' } }, { key: 'h', kind: 'hold', title: 't', action: { label: 'See', href: '/optimization' } }] };
-  test('what is waiting on you first, then the next setup step, then the plan', () => {
-    const a = h.nextActions({ attn: { pendingApprovalCount: 3, pendingOptimizationCount: 1 }, checklist: [{ key: 'social', label: 'Connect a social account', complete: false, href: '/social-accounts' }], plan });
-    assert.deepEqual(a.map((x) => x.label), ['Review 3 posts awaiting approval', 'Review campaign optimization', 'Connect a social account', "Create this week's content"]);
-  });
-  test('creating content always has a place; with nothing else it is the only action', () => {
-    assert.deepEqual(h.nextActions({}).map((x) => x.href), ['/content-calendar']); assert.deepEqual(h.nextActions().map((x) => x.label), ["Create this week's content"]);
-    const full = h.nextActions({ attn: { pendingApprovalCount: 1, contentItemsReadyCount: 1, pendingOptimizationCount: 1, draftCampaignCount: 1 }, plan });
-    assert.equal(full.length, 4); assert.equal(full[3].href, '/content-calendar');
-  });
-  test('wording is singular or plural; a held plan item is never an action; the same page is not offered twice', () => {
-    assert.equal(h.nextActions({ attn: { pendingApprovalCount: 1 } })[0].label, 'Review 1 post awaiting approval'); assert.equal(h.nextActions({ attn: { contentItemsReadyCount: 1 } })[0].label, 'Review 1 generated post');
-    const a = h.nextActions({ plan, checklist: [] }); assert.ok(!a.some((x) => x.href === '/optimization')); assert.deepEqual(a.map((x) => x.href), ['/meta-ads', '/marketing-goals', '/content-calendar']);
-    const d = h.nextActions({ attn: { pendingApprovalCount: 1 }, plan: { items: [{ key: 'z', kind: 'do', priority: 'high', action: { label: 'x', href: '/scheduler' } }] } }); assert.equal(d.filter((x) => x.href === '/scheduler').length, 1);
-  });
-  test('Google drafts send you to the Google builder; Meta drafts to the plain one', () => { assert.equal(h.nextActions({ attn: { googleDraftCampaignCount: 1 } })[0].href, '/campaign-builder?platform=google'); assert.equal(h.nextActions({ attn: { draftCampaignCount: 1, googleDraftCampaignCount: 1 } })[0].href, '/campaign-builder'); });
-  test('only the first unfinished setup step is offered', () => { const a = h.nextActions({ checklist: [{ key: 'a', label: 'Done', complete: true, href: '/a' }, { key: 'b', label: 'Do B', complete: false, href: '/b' }, { key: 'c', label: 'Do C', complete: false, href: '/c' }] }); assert.deepEqual(a.map((x) => x.label), ['Do B', "Create this week's content"]); });
 });
 
 describe('what the AI has learned', () => {
@@ -165,7 +127,7 @@ describe('the Home page itself', () => {
   const page = read('pages/dashboard.js');
   const comps = Object.fromEntries(readdirSync(join(SRC, 'components', 'home')).map((f) => [f, read(`components/home/${f}`)]));
   test('answers the five questions with one block each, in a calm order', () => {
-    for (const c of ['NeedsAttention', 'KpiStrip', 'Recommendations', 'NextActions', 'Learned', 'Health', 'Report']) assert.match(page, new RegExp(`<${c} organizationId`), c);
+    for (const c of ['SetupList', 'NeedsAttention', 'KpiStrip', 'CmoPlan', 'Learned', 'Health', 'Report']) assert.match(page, new RegExp(`<${c} organizationId`), c);
     assert.match(page, /greeting\(new Date\(\)\.getHours\(\), user\?\.name\)/); assert.match(page, /Here's what/); assert.match(page, /<PageHeader /);
   });
   test('every block takes the organization, and queries are skipped until there is one (workspace isolation)', () => {
@@ -173,10 +135,10 @@ describe('the Home page itself', () => {
     assert.match(read('hooks/useNeedsAttention.js'), /skip: !organizationId/);
   });
   test('the detailed pages are still linked from the block that summarises them', () => {
-    assert.match(comps['Recommendations.js'], /href: '\/cmo'/); assert.match(comps['Health.js'], /\/analytics#health/); assert.match(comps['Report.js'], /\/analytics\/reports/); assert.match(comps['AuditFindings.js'], /\/marketing-audit/); assert.match(comps['Learned.js'], /\/insights/); assert.match(comps['Learned.js'], /\/content-dna/);
+    assert.match(comps['Health.js'], /\/analytics#health/); assert.match(comps['Report.js'], /\/analytics\/reports/); assert.match(comps['AuditFindings.js'], /\/marketing-audit/); assert.match(comps['Learned.js'], /\/insights/); assert.match(comps['Learned.js'], /view=content-dna/);
   });
   test('each block has its own loading, error and empty handling through Section', () => {
-    for (const f of ['NeedsAttention', 'Recommendations', 'NextActions', 'Learned', 'Health', 'Report', 'AuditFindings']) assert.match(comps[`${f}.js`], /<Section /, f);
+    for (const f of ['SetupList', 'NeedsAttention', 'CmoPlan', 'Learned', 'Health', 'Report', 'AuditFindings']) assert.match(comps[`${f}.js`], /<Section /, f);
     assert.match(comps['Section.js'], /ErrorState/); assert.match(comps['Section.js'], /refetch/); assert.match(comps['Section.js'], /Skeleton/); assert.match(read('components/common/states.js'), /Try again/); assert.match(read('components/common/states.js'), /animate-pulse/);
   });
   test('no new endpoint, no data store: Home only uses API clients that already existed', () => {
@@ -185,6 +147,67 @@ describe('the Home page itself', () => {
     assert.ok(used.size >= 10);
   });
   test('the old pages Home draws on are untouched and still exist', () => {
-    for (const p of ['cmo/index.js', 'health-score/index.js', 'marketing-audit/index.js', 'marketing-dashboard/index.js', 'learning.js', 'content-dna/index.js']) assert.ok(read(`pages/${p}`).length > 500, p);
+    for (const p of ['pages/marketing-audit/index.js', 'components/analytics/panels/HealthScorePanel.js', 'components/analytics/panels/MarketingDashboardPanel.js', 'components/analytics/panels/LearningPanel.js', 'components/analytics/panels/ContentDnaPanel.js']) assert.ok(read(p).length > 500, p);
+  });
+});
+
+describe('the AI CMO plan, as Home shows it', () => {
+  const plan = { briefing: 'Two things need you.', briefingSource: 'ai', checkedAt: '2026-11-20T10:00:00Z', businessBrainVersion: 7,
+    readiness: [{ key: 'brain', label: 'Business Brain', ready: true, detail: 'v7' }, { key: 'ads', label: 'Ads', ready: false, detail: 'none connected' }],
+    items: [
+      { key: 'a', kind: 'do', priority: 'low', area: 'strategy', title: 'Low one', why: ['l'] },
+      { key: 'h', kind: 'hold', priority: 'high', area: 'media', title: 'Leave it', why: ['wait'], blockedUntil: '2026-12-01' },
+      { key: 'b', kind: 'do', priority: 'high', area: 'creative', title: 'High one', why: ['x', 'y'], action: { label: 'Go', href: '/y' } },
+      { key: 'c', kind: 'do', priority: 'medium', area: 'experiments', title: 'Medium one', why: [] },
+    ] };
+  test('what needs a decision is most important first; what is left alone is separate and never mixed in', () => {
+    const v = h.planView(plan); assert.deepEqual(v.doing.map((i) => i.key), ['b', 'c', 'a']); assert.deepEqual(v.holding.map((i) => i.key), ['h']);
+  });
+  test('the briefing, where it came from, when it was checked and the Brain version are all kept', () => {
+    const v = h.planView(plan); assert.equal(v.briefing, 'Two things need you.'); assert.equal(v.source, 'Briefing written by AI from the plan below'); assert.equal(v.checkedAt, '2026-11-20T10:00:00Z'); assert.equal(v.brainVersion, 7); assert.equal(v.readiness.length, 2);
+    assert.equal(h.planView({ ...plan, briefingSource: 'rules' }).source, 'Briefing written by the platform');
+  });
+  test('no plan is null, and an empty or odd plan does not throw', () => {
+    assert.equal(h.planView(null), null); assert.equal(h.planView(undefined), null);
+    const v = h.planView({}); assert.deepEqual([v.doing, v.holding, v.readiness], [[], [], []]); assert.equal(v.brainVersion, null); assert.equal(h.planView({ items: [null, { key: 'z', kind: 'do', priority: 'weird' }] }).doing.length, 1);
+  });
+});
+
+describe('the setup list, as Home shows it', () => {
+  const items = Array.from({ length: 10 }, (_, i) => ({ key: `s${i}`, label: `Step ${i}`, description: 'd', complete: i < 4, href: `/p${i}`, count: i }));
+  test('collapsed it opens on the next three steps still to do, numbered by their place in the whole list', () => {
+    const v = h.setupView(items); assert.deepEqual(v.visible.map((i) => i.number), [5, 6, 7]); assert.equal(v.next.key, 's4'); assert.equal(v.hidden, 7); assert.equal(v.done, 4); assert.equal(v.total, 10); assert.equal(v.percent, 40); assert.equal(v.complete, false);
+  });
+  test('expanded it lists every step, in order, with its link, description and count', () => {
+    const v = h.setupView(items, { showAll: true }); assert.equal(v.visible.length, 10); assert.equal(v.hidden, 0); assert.deepEqual(v.visible.map((i) => i.href), items.map((i) => i.href)); assert.equal(v.visible[3].count, 3); assert.equal(v.visible[0].description, 'd');
+  });
+  test('a finished list shows nothing collapsed (but can still be opened), and an empty or missing one is harmless', () => {
+    const all = items.map((i) => ({ ...i, complete: true })); const v = h.setupView(all); assert.equal(v.complete, true); assert.equal(v.visible.length, 0); assert.equal(v.hidden, 10); assert.equal(v.next, null); assert.equal(v.percent, 100); assert.equal(h.setupView(all, { showAll: true }).visible.length, 10);
+    assert.deepEqual([h.setupView([]).total, h.setupView(undefined).percent, h.setupView(null).complete], [0, 0, false]);
+  });
+});
+
+describe('/cmo and /brand-setup now live on Home with nothing lost', () => {
+  const plan = read('components/home/CmoPlan.js'); const setup = read('components/home/SetupList.js'); const page = read('pages/dashboard.js');
+  test('Home has both, under the anchors the old addresses redirect to', () => {
+    assert.match(plan, /id="plan"/); assert.match(setup, /id="setup"/); assert.match(page, /<CmoPlan /); assert.match(page, /<SetupList /);
+  });
+  test('everything the AI CMO page did is on Home: briefing and its source, checked date, Brain version, readiness, what needs a decision, what is left alone, and Refresh plan', () => {
+    assert.match(plan, /useGetCmoPlanQuery/); assert.match(plan, /useRefreshCmoPlanMutation/); assert.match(plan, /Refresh plan/); assert.match(plan, /Checking/); assert.match(plan, /view\.briefing/); assert.match(plan, /view\.source/); assert.match(plan, /checked/); assert.match(plan, /Business Brain v/);
+    assert.match(plan, /view\.readiness/); assert.match(plan, /view\.doing/); assert.match(plan, /view\.holding/); assert.match(plan, /Deliberately left alone/); assert.match(plan, /Leave alone/); assert.match(plan, /Nothing needs a decision right now/); assert.match(plan, /never changes anything itself/); assert.match(plan, /FormError/);
+    for (const area of ['Strategy', 'Creative', 'Media', 'Experiments']) assert.match(plan, new RegExp(`'${area}'`)); assert.match(plan, /item\.action\.href/); assert.match(plan, /blockedUntil/);
+  });
+  test('everything the Brand Setup page did is on Home: the progress bar and count, every step with its number, tick, count, description and link, and a way to see them all', () => {
+    assert.match(setup, /useGetBrandSetupStatusQuery/); assert.match(setup, /progressbar/); assert.match(setup, /of \{v\.total\} done/); assert.match(setup, /item\.number/); assert.match(setup, /<Check /); assert.match(setup, /item\.count/); assert.match(setup, /item\.description/); assert.match(setup, /href=\{item\.href\}/);
+    assert.match(setup, /Show all/); assert.match(setup, /#setup/); assert.match(setup, /grounds everything the AI generates/);
+  });
+  test('both old addresses are thin redirects to those anchors, and the old blocks that overlapped them are gone from Home', () => {
+    assert.match(read('pages/cmo/index.js'), /<LegacyRedirect from="\/cmo" \/>/); assert.match(read('pages/brand-setup/index.js'), /<LegacyRedirect from="\/brand-setup" \/>/);
+    assert.equal(legacyTo('/cmo'), '/dashboard#plan'); assert.equal(legacyTo('/brand-setup'), '/dashboard#setup');
+    for (const gone of ['Recommendations', 'NextActions', 'SetupChecklist']) { assert.ok(!page.includes(`<${gone} `), gone); assert.ok(!existsSync(join(SRC, 'components', 'home', `${gone}.js`)), gone); }
+  });
+  test('Home has one primary action, and its tabs are Overview, Strategy and Goals, with the audit under More', () => {
+    assert.match(page, /primary=\{\{ label: "Create this week's content", href: '\/content-calendar' \}\}/);
+    const home = NAV_SECTIONS.find((s) => s.key === 'home'); assert.deepEqual(home.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Strategy', 'Goals']); assert.deepEqual(home.items.filter((i) => i.more).map((i) => i.href), ['/marketing-audit']);
   });
 });

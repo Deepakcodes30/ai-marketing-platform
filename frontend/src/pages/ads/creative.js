@@ -1,8 +1,16 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
+import { useRouter } from 'next/router';
 import AdsPage from '../../components/ads/AdsPage';
 import PlatformSwitch, { usePlatform } from '../../components/ads/PlatformSwitch';
+import ViewChips from '../../components/common/ViewChips';
+import Spinner from '../../components/common/Spinner';
+import AdCopyPanel from '../../components/ads/panels/AdCopyPanel';
+import CreativeIntelligencePanel from '../../components/ads/panels/CreativeIntelligencePanel';
+import CreativeDnaPanel from '../../components/ads/panels/CreativeDnaPanel';
+import GoogleCreativeIntelligencePanel from '../../components/ads/panels/GoogleCreativeIntelligencePanel';
+import { CREATIVE_VIEWS, viewsFor, adsView, viewHref } from '../../utils/adsViews';
 import Section from '../../components/home/Section';
 import { useGetHomeSummaryQuery } from '../../store/api/homeDashboardApi';
 import { useGetCreativeDnaReportsQuery, useGenerateCreativeDnaReportMutation } from '../../store/api/creativeDnaApi';
@@ -16,8 +24,7 @@ const msg = (r) => (r && r.error && ((r.error.data && r.error.data.message) || '
 
 // What the AI has learned about your ads' creative, as sentences: what is working, which ads lead, what to make next, what to approve. The Creative DNA,
 // Creative Intelligence and Optimization systems keep running underneath; this page only shows their conclusions.
-export default function AdsCreativePage() {
-  const platform = usePlatform();
+function CreativeSummary({ platform }) {
   const google = platform === 'google';
   const label = platformLabel(platform);
   const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
@@ -53,7 +60,7 @@ export default function AdsCreativePage() {
   const cards = creativeCards(platform, home.data?.summary?.needsAttention);
 
   return (
-    <AdsPage title="Creative" intro="What is working in your ads, and what to make next." platform={platform} switcher={<PlatformSwitch />}>
+    <>
       <div className="max-w-4xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p id="report-line" className="text-sm text-gray-500">{!dna.isLoading && reportLine(report)}</p>
@@ -83,7 +90,7 @@ export default function AdsCreativePage() {
             <p className="mt-1 text-sm text-gray-500">Start a {label} campaign built on what already works for you.</p>
             <div className="mt-3 flex flex-wrap items-center gap-4">
               <Link href={createMoreHref(platform, items)} className="rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">Create more like this</Link>
-              <Link href="/creatives" className="text-sm font-medium text-primary-600 hover:underline">Make new ad images in Creative Studio</Link>
+              <Link href="/content/library?type=images" className="text-sm font-medium text-primary-600 hover:underline">Make new ad images in Creative Studio</Link>
             </div>
           </div>
         )}
@@ -102,7 +109,7 @@ export default function AdsCreativePage() {
         </div>
 
         <div className="mt-8">
-          <Section id="to-approve" title="Waiting for your approval" state={actions} lines={2} link={{ href: '/optimization', label: 'Review in Optimization' }} empty={waiting.length === 0 && !actions.isLoading ? 'No suggested changes are waiting.' : undefined}>
+          <Section id="to-approve" title="Waiting for your approval" state={actions} lines={2} link={{ href: '/ads/campaigns?view=optimization', label: 'Review in Optimization' }} empty={waiting.length === 0 && !actions.isLoading ? 'No suggested changes are waiting.' : undefined}>
             <ul className="flex flex-col gap-2">
               {waiting.slice(0, 3).map((a) => <li key={a.id} data-action className="rounded-xl border border-amber-200 bg-amber-50/40 px-4 py-3 text-sm text-ink-900">{a.description}</li>)}
             </ul>
@@ -125,6 +132,26 @@ export default function AdsCreativePage() {
           </Section>
         </div>
       </div>
+    </>
+  );
+}
+
+// Ad creative, in one place: what is working and what to make next, ad copy, every launched ad analysed against its real results, and Creative DNA. Meta and Google are two
+// lenses on the same thing, so the platform is a choice here rather than a separate page; a view that exists for one platform only is not offered for the other.
+export default function AdsCreativePage() {
+  const router = useRouter();
+  const platform = usePlatform();
+  const view = adsView(CREATIVE_VIEWS, router.query.view, platform);
+  const body = !router.isReady ? <div className="flex justify-center py-12"><Spinner /></div> : {
+    summary: <CreativeSummary platform={platform} />,
+    copy: <AdCopyPanel />,
+    analysis: platform === 'google' ? <GoogleCreativeIntelligencePanel /> : <CreativeIntelligencePanel />,
+    dna: <CreativeDnaPanel />,
+  }[view.key];
+  return (
+    <AdsPage title="Creative" intro="What is working in your ads, and what to make next." platform={platform} switcher={<PlatformSwitch />}>
+      <ViewChips label="Creative views" items={viewsFor(CREATIVE_VIEWS, platform)} current={view.key} hrefFor={(v) => viewHref('creative', v.key, platform)} />
+      <div id="creative-view" data-view={view.key}>{body}</div>
     </AdsPage>
   );
 }

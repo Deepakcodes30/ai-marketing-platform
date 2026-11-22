@@ -39,24 +39,24 @@ export const buildHub = ({ setup, profile, brain }) => {
   };
 
   const rows = {
-    info: !setupKnown && !profileKnown ? row('info', 'Business information', '/brand', 'unknown', '', '')
+    info: !setupKnown && !profileKnown ? row('info', 'Business information', '/settings?view=brand', 'unknown', '', '')
       : (item(setup, 'brandProfile') ? item(setup, 'brandProfile').complete : !!profile)
-        ? row('info', 'Business information', '/brand', 'set', clean(profile && profile.name) || 'Name, mission and positioning', 'Edit')
-        : row('info', 'Business information', '/brand', 'empty', 'Your name, mission and positioning', 'Add'),
-    website: !profileKnown ? row('website', 'Website', '/brand', 'unknown', '', '')
-      : clean(profile && profile.website) ? row('website', 'Website', '/brand', 'set', host(profile.website), 'Edit')
-        : row('website', 'Website', '/brand', 'empty', 'Import your website to fill in your profile', 'Import'),
-    products: fromSetup('products', 'Products', '/products', (it) => plural(it.count || 0, 'product', 'products'), 'Your real products ground every generated image and video', 'Add'),
+        ? row('info', 'Business information', '/settings?view=brand', 'set', clean(profile && profile.name) || 'Name, mission and positioning', 'Edit')
+        : row('info', 'Business information', '/settings?view=brand', 'empty', 'Your name, mission and positioning', 'Add'),
+    website: !profileKnown ? row('website', 'Website', '/settings?view=brand', 'unknown', '', '')
+      : clean(profile && profile.website) ? row('website', 'Website', '/settings?view=brand', 'set', host(profile.website), 'Edit')
+        : row('website', 'Website', '/settings?view=brand', 'empty', 'Import your website to fill in your profile', 'Import'),
+    products: fromSetup('products', 'Products', '/settings?view=products', (it) => plural(it.count || 0, 'product', 'products'), 'Your real products ground every generated image and video', 'Add'),
     voice: fromSetup('brandVoice', 'Brand voice', '/brand-voice', () => 'Tone, words and writing rules', 'How your brand sounds', 'Set'),
-    assets: !profileKnown ? row('assets', 'Brand assets', '/brand', 'unknown', '', '')
-      : (() => { const a = assetsDetail(profile); return a.length ? row('assets', 'Brand assets', '/brand', 'set', a.join(', '), 'Edit') : row('assets', 'Brand assets', '/brand', 'empty', 'Logo, colors and fonts', 'Add'); })(),
-    personas: fromSetup('personas', 'Personas', '/personas', (it) => plural(it.count || 0, 'persona', 'personas'), 'Who you are writing to', 'Add'),
-    language: fromSetup('customerLanguage', 'Customer language', '/customer-language', () => 'Phrases from real customers', 'Real phrases and objections from customer feedback', 'Add'),
-    competitors: fromSetup('competitors', 'Competitors', '/competitors', (it) => plural(it.count || 0, 'competitor', 'competitors'), "Who you're up against", 'Add'),
+    assets: !profileKnown ? row('assets', 'Brand assets', '/settings?view=brand', 'unknown', '', '')
+      : (() => { const a = assetsDetail(profile); return a.length ? row('assets', 'Brand assets', '/settings?view=brand', 'set', a.join(', '), 'Edit') : row('assets', 'Brand assets', '/settings?view=brand', 'empty', 'Logo, colors and fonts', 'Add'); })(),
+    personas: fromSetup('personas', 'Personas', '/settings?view=personas', (it) => plural(it.count || 0, 'persona', 'personas'), 'Who you are writing to', 'Add'),
+    language: fromSetup('customerLanguage', 'Customer language', '/settings?view=language', () => 'Phrases from real customers', 'Real phrases and objections from customer feedback', 'Add'),
+    competitors: fromSetup('competitors', 'Competitors', '/settings?view=competitors', (it) => plural(it.count || 0, 'competitor', 'competitors'), "Who you're up against", 'Add'),
     brain: brain && brain.latestVersion
-      ? row('brain', 'Business knowledge', '/business-brain', 'info', `Saved as version ${brain.latestVersion}${brain.hasUnsavedChanges ? ' - your information has changed since' : ''}`, 'Open')
-      : brain ? row('brain', 'Business knowledge', '/business-brain', 'info', 'Built automatically from everything above', 'Open')
-        : row('brain', 'Business knowledge', '/business-brain', 'unknown', '', ''),
+      ? row('brain', 'Business knowledge', '/settings?view=brain', 'info', `Saved as version ${brain.latestVersion}${brain.hasUnsavedChanges ? ' - your information has changed since' : ''}`, 'Open')
+      : brain ? row('brain', 'Business knowledge', '/settings?view=brain', 'info', 'Built automatically from everything above', 'Open')
+        : row('brain', 'Business knowledge', '/settings?view=brain', 'unknown', '', ''),
   };
 
   const groups = [
