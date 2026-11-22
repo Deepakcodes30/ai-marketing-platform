@@ -246,6 +246,47 @@ const runGoogle = async ({ orgId, userId, adAccountId, finalUrl, budget, go = fa
   return report;
 };
 
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Meta does not always list a sandbox ad account when someone connects (it is returned by /me/adaccounts only for some logins). This adds it by hand: it reads the account straight from
+// Meta using the login this workspace already connected, and, only with --go, saves ONE ad-account row. It never creates anything on Meta, and it is refused unless the account is on the
+// allow-list, so a real ad account cannot be registered (or later used) by mistake.
+const registerMetaSandbox = async ({ orgId, userId, sandboxAccountId, fromAdAccountId = null, go = false, env = process.env, models = require('../../src/models') }) => {
+  const report = makeReport();
+  const { MetaAdAccount } = models;
+  const { decrypt } = require('../../src/utils/tokenEncryption.util');
+  const config = require('../../src/config/env');
+  const base = `https://graph.facebook.com/${config.meta.marketingApiVersion}`;
+  const actId = `act_${digits(sandboxAccountId)}`;
+
+  const problems = gates({ platform: 'meta', accountKey: actId, env });
+  if (problems.length) { report.add('Safety checks', false, problems.join(' ')); return report; }
+  report.add('Safety checks', true, `Confirmed test account ${actId}; allow-listed.`);
+
+  // the login to borrow: a given connected ad account of this workspace, else the most recently refreshed one
+  const where = { organizationId: orgId, status: 'connected', ...(fromAdAccountId ? { id: fromAdAccountId } : {}) };
+  const lender = await MetaAdAccount.unscoped().findOne({ where, order: [['updatedAt', 'DESC']] });
+  if (!lender) { report.add('Find a connected Meta login in this workspace', false, 'Connect Meta Ads in the platform first (Ads > Campaigns > Manage), then run this again.'); return report; }
+  report.add('Find a connected Meta login in this workspace', true, `using the login saved with ad account #${lender.id} (${lender.metaAdAccountId})`);
+  if (lender.metaAdAccountId === actId) { report.add('Already registered', true, `Ad account #${lender.id} is already this sandbox account.`); return report; }
+
+  let info;
+  try {
+    const res = await axios.get(`${base}/${actId}`, { params: { access_token: decrypt(lender.accessToken), fields: 'id,name,currency,timezone_name,account_status' } });
+    info = res.data;
+    if (!info?.id) throw new Error('Meta returned no account details.');
+    report.add('Meta lets this login read the sandbox account', true, `name=${info.name}, account_status=${info.account_status}, currency=${info.currency}`);
+  } catch (err) { report.add('Meta lets this login read the sandbox account', false, `${msg(err)} - the login must have a role on the sandbox account (Meta developer dashboard > Marketing API > Tools).`); return report; }
+
+  if (!go) { report.add('Dry run', true, `Would save the sandbox account ${actId} ("${info.name}") in workspace #${orgId}, reusing that login. Run again with --go to do it.`); return report; }
+  try {
+    const existing = await MetaAdAccount.unscoped().findOne({ where: { organizationId: orgId, metaAdAccountId: info.id } });
+    const values = { name: info.name, currency: info.currency, timezoneName: info.timezone_name, accountStatus: String(info.account_status), accessToken: lender.accessToken, status: 'connected' };
+    const row = existing ? await existing.update(values) : await MetaAdAccount.create({ organizationId: orgId, metaAdAccountId: info.id, connectedByUserId: userId, ...values });
+    report.add('Sandbox ad account saved in the platform', true, `ad account id #${row.id} (${info.id})  <- use this number as --ad-account`);
+  } catch (err) { report.add('Sandbox ad account saved in the platform', false, msg(err)); }
+  return report;
+};
+
 const format = (report) => report.steps.map((s) => `${s.ok ? '  PASS' : '  FAIL'}  ${s.step}${s.detail ? ` - ${s.detail}` : ''}`).join('\n');
 
-module.exports = { CONFIRM, gates, spendProblem, installGuard, runMeta, runGoogle, format };
+module.exports = { CONFIRM, gates, spendProblem, installGuard, runMeta, runGoogle, registerMetaSandbox, format };

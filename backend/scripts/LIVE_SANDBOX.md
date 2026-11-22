@@ -21,6 +21,19 @@ It cannot be run by the test suite and was not run by the developer who wrote it
    `SELECT id, platform_account_id FROM social_accounts WHERE platform='facebook';`), plus the workspace id and the owner's user id.
 4. Pick a **public https image** (any picture) for the ad.
 
+**If your sandbox account is not in the platform's ad-account list after connecting** (Meta does not always list sandbox accounts), register it by hand. This only *reads* the account from
+Meta using the login you already connected and saves one ad-account row; it creates nothing on Meta and is refused unless the account is on the allow-list:
+
+```bash
+export LIVE_SANDBOX_CONFIRM=I_AM_USING_A_TEST_ACCOUNT
+export LIVE_SANDBOX_META_ACCOUNT_IDS=act_<sandbox number>
+node scripts/live-sandbox-check.js --platform meta --register --org <workspace id> --user <owner id> --sandbox-account act_<sandbox number>          # dry run
+node scripts/live-sandbox-check.js --platform meta --register --org <workspace id> --user <owner id> --sandbox-account act_<sandbox number> --go     # saves it
+```
+
+It prints the new ad account id, which you then pass as `--ad-account`. Note the platform's background sync will also try to read this account; Meta's sandbox has no Insights API, so
+expect harmless sync errors for it in the log. You can disconnect it in the platform when you are done.
+
 Sandbox limits to expect: Meta supports only a subset of APIs there (no Insights, not visible in Ads Manager). If a step fails with "not supported in sandbox", that is a sandbox limit, not a
 platform fault: send the output and we will tell the two apart.
 
