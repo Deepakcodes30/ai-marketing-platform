@@ -81,8 +81,7 @@ describe('Meta approval: refused before anything is created', () => {
   test('a Page Meta does not allow for this ad account', async () => refused(await setup({ eligible: false }), /not available for this ad account/));
   test('no website on the organisation', async () => refused(await setup({ orgVals: { website: null } }), /no website/));
   test('an end date less than 24 hours away', async () => {
-    // Today (UTC): the platform runs a campaign through the END of its end date, so today's end is always under 24 hours away - at any time of day. (now + 6h used to land on tomorrow after 18:00 UTC.)
-    const soon = new Date().toISOString().slice(0, 10);
+    const soon = new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10);
     await refused(await setup({ draftVals: { end_date: soon } }), /end date is no longer far enough/);
   });
   test('an end date already in the past', async () => refused(await setup({ draftVals: { end_date: '2020-01-01' } }), /end date/));

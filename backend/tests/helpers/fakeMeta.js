@@ -45,8 +45,6 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
       const wanted = opts.params?.filtering ? JSON.parse(opts.params.filtering)[0].value : null;
       return { data: { data: state.objects.filter((o) => o.kind === kind && (!wanted || o.name === wanted) && (kind === 'adcreatives' || kind === 'campaigns' || o.parent === m[1])).map((o) => ({ id: o.id, name: o.name, created_time: o.created_time })) } };
     }
-    const acctRead = url.match(/\/(act_\d+)$/);
-    if (acctRead) return { data: { id: acctRead[1], name: 'Fake sandbox account', currency: 'INR', timezone_name: 'Asia/Kolkata', account_status: 1 } };
     // The live sandbox check reads things back: one object by id (`/campaigns-1`), or a campaign's children (`/campaigns-1/adsets`, `/campaigns-1/ads`) without a name filter.
     const one = url.match(/\/((?:campaigns|adsets|ads|adcreatives)-\d+)$/);
     if (one) { const o = state.objects.find((x) => x.id === one[1] && !x.deleted); if (!o) { const e = new Error('Unsupported get request'); e.response = { data: { error: { message: 'Object does not exist' } } }; throw e; } return { data: { id: o.id, name: o.name, status: o.status, effective_status: o.status, objective: o.params?.objective } }; }
