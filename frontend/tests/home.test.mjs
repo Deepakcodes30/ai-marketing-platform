@@ -206,8 +206,8 @@ describe('/cmo and /brand-setup now live on Home with nothing lost', () => {
     assert.equal(legacyTo('/cmo'), '/dashboard#plan'); assert.equal(legacyTo('/brand-setup'), '/dashboard#setup');
     for (const gone of ['Recommendations', 'NextActions', 'SetupChecklist']) { assert.ok(!page.includes(`<${gone} `), gone); assert.ok(!existsSync(join(SRC, 'components', 'home', `${gone}.js`)), gone); }
   });
-  test('Home has one primary action, and its tabs are Overview, Strategy and Goals, with the audit under More', () => {
+  test('Home has one primary action, and its tabs are Overview, Strategy, Goals and Marketing Audit, with no dropdown', () => {
     assert.match(page, /primary=\{\{ label: "Create this week's content", href: '\/content-calendar' \}\}/);
-    const home = NAV_SECTIONS.find((s) => s.key === 'home'); assert.deepEqual(home.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Strategy', 'Goals']); assert.deepEqual(home.items.filter((i) => i.more).map((i) => i.href), ['/marketing-audit']);
+    const home = NAV_SECTIONS.find((s) => s.key === 'home'); assert.deepEqual(home.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Strategy', 'Goals', 'Marketing Audit']); assert.deepEqual(home.items.filter((i) => i.more), [], 'a dropdown that would hold one link is not worth having: Marketing Audit is a tab');
   });
 });

@@ -16,11 +16,11 @@ import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
 
 const METRICS = {
   revenue: { label: 'Revenue', unit: 'currency', note: 'Can auto check-in from your Meta Ads Dashboard once you have campaign data.' },
-  customers: { label: 'Customers', unit: 'count', note: 'Automatic tracking needs customer data integration (Phase 12).' },
+  customers: { label: 'Customers', unit: 'count', note: 'Not tracked automatically yet - update this one yourself when you check in.' },
   leads: { label: 'Leads', unit: 'count', note: 'Automatic tracking needs a connected CRM or lead source.' },
   roas: { label: 'ROAS', unit: 'x', note: 'Can auto check-in from your Meta Ads Dashboard once you have campaign data.' },
   cac: { label: 'CAC', unit: 'currency', note: 'Automatic tracking needs ad spend + customer data.' },
-  website_traffic: { label: 'Website traffic', unit: 'visits', note: 'Automatic tracking needs website analytics (Phase 14).' },
+  website_traffic: { label: 'Website traffic', unit: 'visits', note: 'Not tracked automatically yet - update this one yourself when you check in.' },
   social_growth: { label: 'Social growth', unit: 'followers', note: 'Can auto check-in from your connected social accounts\' real follower counts.' },
   engagement: { label: 'Engagement', unit: '%', note: 'Can auto check-in from your Social Inbox\'s real comment/message volume.' },
 };

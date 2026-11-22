@@ -25,7 +25,18 @@ export function EmptyState({ children, action }) {
 }
 
 // Failed: say so plainly and offer the way out - "Try again", and optionally somewhere else to go.
-export function ErrorState({ onRetry, message = 'This could not be loaded.', action }) {
+// A refusal (403) is not a failure to retry: the plan does not include the feature, or the person's role does not allow it. Retrying cannot change that, so say what the server
+// said and, when it is the plan, point at the page where it can be changed.
+export function ErrorState({ onRetry, message = 'This could not be loaded.', action, error }) {
+  if (error && error.status === 403) {
+    const notInPlan = error.data?.code === 'FEATURE_NOT_INCLUDED';
+    return (
+      <div data-state="denied">
+        <p className="text-sm text-gray-500">{error.data?.message || "You don't have access to this."}{' '}{notInPlan && <Link href="/settings/billing" className="font-medium text-primary-600 hover:underline">See plans</Link>}</p>
+        <Action action={action} />
+      </div>
+    );
+  }
   return (
     <div data-state="error">
       <p className="text-sm text-gray-500">{message}{' '}{onRetry && <button type="button" onClick={onRetry} className="font-medium text-primary-600 hover:underline">Try again</button>}</p>

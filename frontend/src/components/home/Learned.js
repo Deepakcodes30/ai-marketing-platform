@@ -12,7 +12,7 @@ export default function Learned({ organizationId }) {
   const ledger = useGetLearningLedgerQuery(organizationId, skip);
   const dna = useGetContentDnaQuery(organizationId, skip);
   const { headline, items } = learned(ledger.currentData, dna.currentData);
-  const state = { isLoading: ledger.isLoading && dna.isLoading, isError: ledger.isError && dna.isError, refetch: () => { ledger.refetch(); dna.refetch(); } };
+  const state = { isLoading: ledger.isLoading && dna.isLoading, isError: ledger.isError && dna.isError, error: ledger.error || dna.error, refetch: () => { ledger.refetch(); dna.refetch(); } };
   return (
     <Section id="learned" title="What the AI has learned" link={{ href: '/insights', label: 'See all insights' }} state={state} lines={3}
       empty={!headline && items.length === 0 ? 'Nothing learned yet. Learnings appear once your posts and campaigns have enough real results behind them.' : null}>

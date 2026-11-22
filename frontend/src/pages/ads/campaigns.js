@@ -38,7 +38,7 @@ function RunningCampaigns({ platform }) {
     <>
       <div id="campaign-list" className="max-w-4xl">
         {loading ? <Skeleton lines={3} />
-          : failed ? <ErrorState onRetry={() => { accounts.refetch(); campaigns.refetch(); }} />
+          : failed ? <ErrorState error={accounts.error || campaigns.error} onRetry={() => { accounts.refetch(); campaigns.refetch(); }} />
             : conn.state === 'none' ? (
               <div className="rounded-2xl bg-white p-6 shadow-sm"><p className="font-display text-base font-semibold text-ink-900">{label} is not connected</p><p className="mt-1 text-sm text-gray-500">Connect an ad account to see and manage your {label} campaigns here.</p><Link href={MANAGE_HREF[platform]} className="mt-4 inline-block rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600">Connect {label}</Link></div>
             ) : (

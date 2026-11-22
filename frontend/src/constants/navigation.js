@@ -17,7 +17,7 @@ export const NAV_SECTIONS = [
       { href: '/dashboard', label: 'Overview' },
       { href: '/strategy', label: 'Strategy' },
       { href: '/marketing-goals', label: 'Goals' },
-      { href: '/marketing-audit', label: 'Marketing Audit', more: true },
+      { href: '/marketing-audit', label: 'Marketing Audit' },
     ],
   },
   {

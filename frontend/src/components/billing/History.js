@@ -59,7 +59,7 @@ export function CreditActivity({ organizationId }) {
   const latest = q.currentData && Array.isArray(q.currentData.transactions) ? q.currentData.transactions : [];
   const rows = [...pages.flat(), ...latest];
   if (q.isLoading && !rows.length) return <Skeleton lines={3} />;
-  if (q.isError && !rows.length) return <ErrorState onRetry={() => q.refetch()} />;
+  if (q.isError && !rows.length) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   if (!rows.length) return <EmptyState>No credit activity yet.</EmptyState>;
   const last = latest;
   const more = last.length >= 20;

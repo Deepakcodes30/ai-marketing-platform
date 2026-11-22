@@ -30,6 +30,10 @@ describe('one page header', () => {
 
 describe('one set of loading, empty and error states', () => {
   const st = read('components/common/states.js');
+  test('a refusal (403) says what the server said instead of offering a retry that can never work; the plan case points at billing', () => {
+    assert.match(st, /error\.status === 403/); assert.match(st, /FEATURE_NOT_INCLUDED/); assert.match(st, /href="\/settings\/billing"/); assert.match(st, /data-state="denied"/);
+    const section = read('components/home/Section.js'); assert.match(section, /<ErrorState error=\{state\.error\}/);
+  });
   test('states exist with the same wording everywhere', () => { assert.match(st, /export function Skeleton/); assert.match(st, /export function EmptyState/); assert.match(st, /export function ErrorState/); assert.match(st, /This could not be loaded\./); assert.match(st, /Try again/); });
   test('Section, Content lists, Experiments, Campaigns and Strategy use them instead of their own markup', () => {
     assert.match(read('components/home/Section.js'), /ErrorState/); assert.match(read('components/home/Section.js'), /EmptyState/);

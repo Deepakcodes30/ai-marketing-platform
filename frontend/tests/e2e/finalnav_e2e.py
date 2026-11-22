@@ -9,13 +9,13 @@ POSTS = {'posts': [
     {'id': 1, 'status': 'published', 'publishedAt': '2026-10-05T10:00:00Z', 'platform': 'instagram', 'socialAccount': {'accountName': 'brandig'}, 'caption': 'Our spring range is here'},
     {'id': 2, 'status': 'published', 'publishedAt': '2026-10-07T10:00:00Z', 'platform': 'linkedin', 'caption': 'We are hiring'},
     {'id': 3, 'status': 'draft', 'caption': 'Not out yet'}, {'id': 4, 'status': 'scheduled', 'scheduledAt': '2026-10-12T10:00:00Z', 'caption': 'Later'}]}
-TABS = {'Home': ['Overview', 'Strategy', 'Goals'], 'Content': ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published', 'Library'], 'Ads': ['Overview', 'Campaigns', 'Creative', 'Insights'],
+TABS = {'Home': ['Overview', 'Strategy', 'Goals', 'Marketing Audit'], 'Content': ['Overview', 'Calendar', 'Create', 'Drafts', 'Scheduled', 'Published', 'Library'], 'Ads': ['Overview', 'Campaigns', 'Creative', 'Insights'],
         'Analytics': ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments'], 'Settings': ['Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Preferences']}
 START = {'Home': '/dashboard', 'Content': '/content', 'Ads': '/ads', 'Analytics': '/analytics', 'Settings': '/settings'}
 
 with sync_playwright() as p:
     b = p.chromium.launch()
-    ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); calls = mock(ctx, {**RICH, 'social-posts': POSTS}); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
+    ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); calls = mock(ctx, {**RICH, 'social-posts': POSTS, 'marketing-audit/reports': {'audits': [{**RICH['marketing-audit/reports']['audits'][0], 'dimensions': {**{k: {'available': False, 'reason': 'x'} for k in ['brand', 'website', 'competitor', 'content', 'social', 'advertising', 'conversion']}, **RICH['marketing-audit/reports']['audits'][0]['dimensions']}}]}}); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
     print('the sidebar and each second-level bar')
     page.goto(BASE + '/dashboard'); page.wait_for_selector('aside nav[aria-label="Main"]')
     side = [x.split('\n')[0] for x in page.locator('aside nav[aria-label="Main"] a').all_inner_texts()]; check(side == ['Home', 'Content', 'Ads', 'Inbox', 'Analytics', 'Settings'], f'sidebar {side}')

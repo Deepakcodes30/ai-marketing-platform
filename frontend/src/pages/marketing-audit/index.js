@@ -34,7 +34,7 @@ function DimensionCard({ dimensionKey, data }) {
       <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50 p-5">
         <p className="font-display text-sm font-semibold text-gray-500">{DIMENSION_LABELS[dimensionKey]}</p>
         <p className="mt-2 text-xs text-gray-400">Not available yet</p>
-        <p className="mt-1 text-xs text-gray-400">{data.reason}</p>
+        <p className="mt-1 text-xs text-gray-400">{/not built yet/i.test(data.reason || '') ? "This part isn't scored in the audit yet." : data.reason}</p>
       </div>
     );
   }

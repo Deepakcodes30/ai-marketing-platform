@@ -30,7 +30,7 @@ export default function ContentTab({ tab }) {
       <PageHeader title={cfg.title} description={cfg.intro} />
       <div id="content-list">
         {posts.isLoading ? <Skeleton lines={3} />
-          : posts.isError ? <ErrorState onRetry={() => posts.refetch()} />
+          : posts.isError ? <ErrorState error={posts.error} onRetry={() => posts.refetch()} />
             : list.length === 0 ? <EmptyState action={{ label: 'Create content', href: '/content/create' }}>{cfg.empty}</EmptyState>
               : <PostList posts={list} organizationId={organizationId} actions={tab !== 'published'} />}
       </div>

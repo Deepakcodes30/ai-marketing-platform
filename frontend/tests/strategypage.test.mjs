@@ -69,7 +69,7 @@ describe('the client calls the routes the backend has', () => {
 describe('the Strategy page', () => {
   const page = read('pages/strategy/index.js');
   test('is guarded, scoped to the active business, and has a local error state with retry', () => {
-    assert.match(page, /useAuthGuard/); assert.match(page, /useWorkspaceGuard/); assert.match(page, /skip: !organizationId/); assert.match(page, /<ErrorState onRetry/);
+    assert.match(page, /useAuthGuard/); assert.match(page, /useWorkspaceGuard/); assert.match(page, /skip: !organizationId/); assert.match(page, /<ErrorState error=\{[^}]*\} onRetry/);
   });
   test('offers both sections, the goal form, the history and removing the newest version', () => {
     for (const q of ['useGenerateMarketingStrategyMutation', 'useGenerateContentStrategyMutation', 'useRemoveStrategyVersionMutation', 'useGetStrategyQuery']) assert.match(page, new RegExp(q));

@@ -77,7 +77,7 @@ describe('the page', () => {
     for (const q of ['useGetStrategyQuery', 'useGetContentPillarsQuery', 'useGetBrandVoiceQuery']) assert.match(page, new RegExp(q));
     assert.doesNotMatch(page, /Mutation|useState|localStorage/); assert.match(page, /skip: !organizationId/); assert.match(page, /useAuthGuard/); assert.match(page, /useWorkspaceGuard/);
   });
-  test('each failing card is local and offers "Try again"', () => { assert.match(page, /state\.refetch\(\)/); assert.match(page, /<ErrorState onRetry/); });
+  test('each failing card is local and offers "Try again"', () => { assert.match(page, /state\.refetch\(\)/); assert.match(page, /<ErrorState error=\{[^}]*\} onRetry/); });
   test('the old strategy pages redirect to Strategy, which can do everything they did; the other two editors are untouched', () => {
     for (const r of ['marketing-strategy', 'content-strategy']) assert.match(read(`pages/${r}/index.js`), new RegExp(`<LegacyRedirect from="/${r}" />`));
     assert.match(read('pages/strategy/index.js'), /useGenerateContentStrategyMutation/); assert.match(read('pages/strategy/index.js'), /useGenerateMarketingStrategyMutation/);

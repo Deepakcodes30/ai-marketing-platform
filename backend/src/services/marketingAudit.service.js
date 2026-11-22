@@ -13,12 +13,8 @@ const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 // Categories with no real underlying data yet — honestly labeled rather
 // than scored, since nothing in this codebase can measure them until the
 // named phase is built.
-const UNAVAILABLE_DIMENSIONS = {
-  content: 'Content creation features are not built yet (Phase 4 — Content Pillars, Strategy & Calendar).',
-  social: 'Social media account connections are not built yet (Phase 7).',
-  advertising: 'Ad account connections are not built yet (Phase 8 — Meta Ads).',
-  conversion: 'Website analytics and conversion tracking are not built yet (Phase 14).',
-};
+const NOT_SCORED = "This part isn't scored in the audit yet.";
+const UNAVAILABLE_DIMENSIONS = { content: NOT_SCORED, social: NOT_SCORED, advertising: NOT_SCORED, conversion: NOT_SCORED };
 
 const AUDIT_SYSTEM_PROMPT = `You are a marketing auditor examining a business. You'll be given business context, and — if available — text scraped from the business's own website and existing competitor analysis reports. Only assess dimensions you actually have data for. Never invent findings for something not provided.
 

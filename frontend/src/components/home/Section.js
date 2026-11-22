@@ -15,7 +15,7 @@ export default function Section({ title, link, action, state, empty, emptyAction
         {link && <Link href={link.href} className="shrink-0 text-sm font-medium text-primary-600 hover:underline">{link.label}</Link>}
         {action}
       </div>
-      {loading ? <Skeleton lines={lines} /> : failed ? <ErrorState onRetry={state.refetch ? () => state.refetch() : undefined} /> : empty ? <EmptyState action={emptyAction}>{empty}</EmptyState> : children}
+      {loading ? <Skeleton lines={lines} /> : failed ? <ErrorState error={state.error} onRetry={state.refetch ? () => state.refetch() : undefined} /> : empty ? <EmptyState action={emptyAction}>{empty}</EmptyState> : children}
     </section>
   );
 }

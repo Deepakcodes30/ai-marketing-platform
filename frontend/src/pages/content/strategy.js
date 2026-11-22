@@ -25,7 +25,7 @@ function Card({ spec, state, children, empty }) {
       <p className="mt-1 text-sm text-gray-500">{spec.usedFor}</p>
       <div className="mt-3 text-sm text-ink-900">
         {loading ? <Skeleton lines={1} />
-          : failed ? <ErrorState onRetry={() => state.refetch()} />
+          : failed ? <ErrorState error={state.error} onRetry={() => state.refetch()} />
             : children}
       </div>
     </section>

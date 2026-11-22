@@ -211,7 +211,7 @@ export default function ExperimentsView() {
       {adding && <NewExperiment key={seed?.learningId || 'blank'} organizationId={organizationId} seed={seed} onDone={() => { setAdding(false); setSeed(null); }} />}
 
       {list.isLoading ? <div className="mt-6"><Skeleton lines={3} /></div> : list.isError ? (
-        <div className="mt-6"><ErrorState onRetry={() => list.refetch()} /></div>
+        <div className="mt-6"><ErrorState error={list.error} onRetry={() => list.refetch()} /></div>
       ) : (
         <>
           <div id="experiment-open" className="mt-6 flex flex-col gap-3">
