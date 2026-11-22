@@ -10,6 +10,7 @@ import Button from '../../common/Button';
 import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
+import AdUseControl from '../AdUseControl';
 
 const SCRIPT_TYPES = [
   { value: 'reels', label: 'Reels' },
@@ -54,6 +55,8 @@ function VideoCard({ video, organizationId }) {
         // eslint-disable-next-line jsx-a11y/media-has-caption
         <video src={video.videoUrl} controls className="w-full rounded-lg bg-black" />
       )}
+
+      {video.status === 'completed' && <AdUseControl assetType="video" assetId={video.id} />}
 
       {video.status === 'completed' && video.qualityStatus && (
         <div className="mt-2" data-video-quality={video.qualityStatus}>

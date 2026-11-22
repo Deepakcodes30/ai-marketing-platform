@@ -56,6 +56,7 @@ import Button from '../../common/Button';
 import Notice from '../../common/Notice';
 import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
+import { selectionNote, adChip } from '../../../utils/adAssets';
 import DecisionRecordPanel, { VersionChips } from '../../common/DecisionRecordPanel';
 
 const STATUS_STYLES = {
@@ -338,6 +339,7 @@ function AdSetEditor({ adSet, draft, organizationId, editable }) {
                       ))}
                   </p>
                 )}
+                <CreativeWhy selection={ad.creativeSelection} />
                 {ad.metaAdId && <p className="mt-1 text-xs text-emerald-600">Real Meta ad ID: {ad.metaAdId}</p>}
               </div>
             </div>
@@ -349,8 +351,21 @@ function AdSetEditor({ adSet, draft, organizationId, editable }) {
   );
 }
 
+// Why this creative is in the ad: who chose it (the AI, the person or the automatic default) and the reasons recorded at the time.
+function CreativeWhy({ selection }) {
+  const note = selectionNote(selection);
+  if (!note) return null;
+  return (
+    <div data-creative-why className="mt-1 rounded-lg bg-gray-50 p-2">
+      <p className="text-[11px] font-medium text-gray-600">{note.who}</p>
+      {note.lines.map((line, i) => <p key={i} className="text-[11px] text-gray-500">{line}</p>)}
+    </div>
+  );
+}
+
 function CreativePicker({ ad, organizationId }) {
   const [open, setOpen] = useState(false);
+  const [warning, setWarning] = useState(null);
   const { data } = useGetAvailableCreativesQuery(organizationId, { skip: !open });
   const [updateCreative, { isLoading, error }] = useUpdateDraftAdCreativeMutation();
 
@@ -371,18 +386,29 @@ function CreativePicker({ ad, organizationId }) {
           <button
             key={`${opt.sourceType}-${opt.id}`}
             type="button"
-            onClick={() => updateCreative({ organizationId, adId: ad.id, creativeSourceType: opt.sourceType, creativeSourceId: opt.id })}
+            onClick={async () => {
+              setWarning(null);
+              const result = await updateCreative({ organizationId, adId: ad.id, creativeSourceType: opt.sourceType, creativeSourceId: opt.id });
+              if (result.data && result.data.ad && result.data.ad.selectionWarning) setWarning(result.data.ad.selectionWarning);
+            }}
             disabled={isLoading}
-            className={`overflow-hidden rounded-lg border-2 ${
+            data-picker-option={`${opt.sourceType}-${opt.id}`}
+            data-standing={opt.standing ? opt.standing.code : undefined}
+            title={opt.standing && !opt.standing.eligible ? opt.standing.reason : opt.label}
+            className={`relative overflow-hidden rounded-lg border-2 ${
               ad.creativeSourceType === opt.sourceType && ad.creativeSourceId === opt.id ? 'border-primary-500' : 'border-transparent'
             }`}
           >
             <img src={opt.imageUrl} alt={opt.label} className="h-14 w-14 object-cover" />
+            {opt.standing && !opt.standing.eligible && (
+              <span className="absolute inset-x-0 bottom-0 bg-amber-500/90 px-0.5 text-center text-[9px] font-medium leading-tight text-white">{adChip(opt.standing).tone === 'hold' ? 'Not approved' : 'Held back'}</span>
+            )}
           </button>
         ))}
         {options.length === 0 && <p className="text-xs text-gray-400">No other creatives available yet.</p>}
       </div>
       <FormError message={error?.data?.message} />
+      {warning && <p data-selection-warning className="mt-1 text-xs text-amber-700">{warning}</p>}
       <button type="button" onClick={() => setOpen(false)} className="mt-1 text-xs text-gray-400 hover:text-gray-600">
         Close
       </button>
@@ -2071,7 +2097,7 @@ function PmaxAssetGroupExtras({ draft, group, organizationId }) {
     <div className="mt-2 flex flex-col gap-2">
       {editable && group.imagesAutoSelected && (
         <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
-          Nobody chose these images - the newest creatives were used by default. Check them, or choose your own with Edit assets.
+          Nobody chose these images, so the best-fitting ones that passed their quality checks (or that you approved) were used. Check them, or choose your own with Edit assets.
         </p>
       )}
       {themes.length > 0 && <p className="text-xs text-gray-500">Search themes (hints to Google, not targeting): {themes.join(', ')}</p>}

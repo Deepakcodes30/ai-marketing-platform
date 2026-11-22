@@ -9,6 +9,7 @@ import SelectField from '../../common/SelectField';
 import Button from '../../common/Button';
 import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
+import AdUseControl from '../AdUseControl';
 
 function CarouselCard({ carousel, organizationId }) {
   const [slideIndex, setSlideIndex] = useState(0);
@@ -93,6 +94,7 @@ function CarouselCard({ carousel, organizationId }) {
               ›
             </button>
           </div>
+          <AdUseControl assetType="carousel" assetId={carousel.id} />
           {carousel.plan?.warnings?.length > 0 && (
             <p className="mt-2 text-xs text-gray-400">{carousel.plan.warnings[carousel.plan.warnings.length - 1]}</p>
           )}

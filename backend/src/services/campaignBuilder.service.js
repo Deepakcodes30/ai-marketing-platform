@@ -35,6 +35,9 @@ const learningLoop = require('./learning.service');
 const { generateCreative } = require('./creativeGeneration.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const adAssets = require('./adAssetSelection.service');
+// how many assets of each type the AI is shown (best fit first)
+const ASSETS_OFFERED_PER_TYPE = 12;
 const { allocateBudget, rebalance } = require('../utils/budgetAllocation.util');
 const env = require('../config/env');
 const AppError = require('../errors/AppError');
@@ -1159,10 +1162,10 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     });
   }
 
-  const [creatives, carousels, videos, businessContext, dnaContext] = await Promise.all([
-    Creative.findAll({ where: { organizationId, status: 'completed' }, limit: 15, order: [['createdAt', 'DESC']] }),
-    Carousel.findAll({ where: { organizationId, status: 'completed' }, limit: 15, order: [['createdAt', 'DESC']] }),
-    Video.findAll({ where: { organizationId, status: 'completed' }, limit: 15, order: [['createdAt', 'DESC']] }),
+  // Which assets may be used at all, and how well each fits this campaign, is decided by plain rules before the AI sees anything (adAssetSelection): failed or rejected
+  // assets, and ones nobody has approved that did not pass their checks, never reach it. It is shown the best-fitting ones, described by what they say and show.
+  const [assetSelection, businessContext, dnaContext] = await Promise.all([
+    adAssets.assess(organizationId, { productName: data.productName, goalText: data.goalDescription }),
     buildContext(organizationId),
     // the ledger's guidance already includes what the Creative DNA report found; the report on its own is only the fallback
     learning?.text ? Promise.resolve(learning.text) : getLatestDnaContext(organizationId).catch(() => null),
@@ -1200,24 +1203,20 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     console.error('[campaignBuilder] interest/audience lookup failed, continuing without detailed targeting:', err.message);
   }
 
-  const assetList = [
-    ...creatives.map((c) => `- creative #${c.id} (image, ${c.aspectRatio}${c.aspectRatio === '9:16' ? ', vertical' : ''}): ${c.prompt?.slice(0, 80) || c.creativeType}`),
-    ...carousels.map((c) => `- carousel #${c.id} (carousel, square cards): ${c.topic || c.coverHeadline}`),
-    ...videos.map((v) => `- video #${v.id} (video, ${v.generationMethod === 'ai_reel' ? '9:16 vertical' : '1:1 square'}): ${v.topic || 'untitled video'}`),
-  ];
+  // Per type, so a business with many images still has its videos and carousels considered; best fit first within each.
+  const pool = ['creative', 'carousel', 'video'].flatMap((type) => assetSelection.eligible.filter((e) => e.assetType === type).slice(0, ASSETS_OFFERED_PER_TYPE));
+  pool.sort((a, b) => b.score - a.score);
+  const poolByKey = new Map(pool.map((e) => [`${e.assetType}:${e.assetId}`, e]));
+  const assetList = pool.map(adAssets.describeForAi);
   if (assetList.length === 0) {
-    throw new AppError(
-      'No completed creative assets found. Generate one in Creative Studio first, or pass generateFreshCreatives with a real product to have this generate new ones as part of building the campaign.',
-      400,
-      'VALIDATION_ERROR'
-    );
+    throw new AppError(adAssets.nothingEligibleMessage(assetSelection.excluded), 400, 'NO_ELIGIBLE_ASSETS');
   }
 
   const promptParts = [
     `Business context:\n${formatContextAsText(businessContext)}\n`,
     `Budget (set by the person - do not change it): ${data.budgetAmount} ${adAccount.currency} ${data.budgetType === 'LIFETIME' ? `TOTAL over the whole run until ${data.endDate}` : 'PER DAY, shared across all ad sets'}`,
     `Goal: "${data.goalDescription}"`,
-    `\nExisting, real, already-generated creative assets you MUST choose from:\n${assetList.join('\n')}`,
+    `\nExisting, real, already-generated creative assets you MUST choose from. They are listed best fit first and have all passed the platform's quality and approval rules. Choose by what each one says and shows and which product it is about - match it to the goal and the audience - not by its position in the list:\n${assetList.join('\n')}`,
   ];
   promptParts.push(
     maxAdsPerAdSet > 1
@@ -1292,10 +1291,11 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
 
   // Validate every referenced creative asset ID is real and actually
   // belongs to this org, before persisting anything.
+  // Only assets that were OFFERED (eligible, and in the list the AI read) are valid: a failed or rejected asset cannot be picked even if the AI names it.
   const validAssetIds = {
-    creative: new Set(creatives.map((c) => c.id)),
-    carousel: new Set(carousels.map((c) => c.id)),
-    video: new Set(videos.map((v) => v.id)),
+    creative: new Set(pool.filter((e) => e.assetType === 'creative').map((e) => e.assetId)),
+    carousel: new Set(pool.filter((e) => e.assetType === 'carousel').map((e) => e.assetId)),
+    video: new Set(pool.filter((e) => e.assetType === 'video').map((e) => e.assetId)),
   };
   const validInterestIds = new Set(realInterests.map((i) => i.id));
   const budgetStrategy = ['ABO', 'CBO'].includes(parsed.budgetStrategy) ? parsed.budgetStrategy : 'ABO';
@@ -1516,6 +1516,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
         ctaType: variant.ctaType,
         creativeSourceType: variant.creativeSourceType,
         creativeSourceId: variant.creativeSourceId,
+        creativeSelection: adAssets.selectionRecord(poolByKey.get(`${variant.creativeSourceType}:${variant.creativeSourceId}`), 'ai', { aiReason: parsed.decisionReasoning && parsed.decisionReasoning.creativeWhy }),
         // Controlled vocabularies only - anything else is stored as null
         // rather than as free text that would never group in Creative DNA.
         hookType: cleanTag(variant.hookType, AD_HOOK_TYPES),
@@ -1553,7 +1554,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
       interests: { count: realInterests.length, lookupFailed: interestLookupFailed },
       retargeting: retargetingAudience && createdAdSets.some(({ row }) => (row.targeting?.custom_audiences || []).length) ? retargetingAudience : null,
       plan,
-      assetCounts: { creatives: creatives.length, carousels: carousels.length, videos: videos.length },
+      assetCounts: { creatives: pool.filter((e) => e.assetType === 'creative').length, carousels: pool.filter((e) => e.assetType === 'carousel').length, videos: pool.filter((e) => e.assetType === 'video').length },
       hasPixel: Boolean(adAccount.primaryPixelId),
       optimization,
       minimums: minimumBudgets ? { perDay: minimumForBillingEvent(minimumBudgets, metaConfig.billingEvent) } : null,
@@ -1743,8 +1744,13 @@ const updateDraftAdCreative = async (organizationId, userId, adId, { creativeSou
     throw new AppError(`That creative doesn't fit this ad set's ${ad.adSet.placement} placement: ${swapProblems.join(' ')} Change the ad set's placement first, or pick a vertical creative.`, 400, 'VALIDATION_ERROR');
   }
 
-  await ad.update({ creativeSourceType, creativeSourceId });
-  return ad;
+  // A person picking an asset by hand is a decision, so one that only needs review or was never checked is allowed (and said so). A failed or rejected one is not.
+  const standing = await adAssets.assessOne(organizationId, creativeSourceType, asset.id, { placement: ad.adSet.placement });
+  if (standing && standing.blocked) throw new AppError(`That creative can't be used: ${standing.blocked}`, 400, 'ASSET_NOT_ELIGIBLE');
+  await ad.update({ creativeSourceType, creativeSourceId, creativeSelection: adAssets.selectionRecord(standing && standing.entry, 'person') });
+  const plainAd = ad.toJSON();
+  plainAd.selectionWarning = standing && standing.warning ? standing.warning : null;
+  return plainAd;
 };
 
 const rejectDraft = async (organizationId, userId, draftId) => {
@@ -2034,6 +2040,16 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     const problems = checkPlacementCompatibility(adSet.placement, await resolveAdAssets(organizationId, adSet.ads));
     if (problems.length) {
       throw new AppError(`Ad set "${adSet.name}" is set to ${adSet.placement} placement, but: ${problems.join(' ')} Nothing was created on Meta. Change the placement or the creative and approve again.`, 400, 'VALIDATION_ERROR');
+    }
+  }
+  // The standing of each asset is checked again now: it may have been rejected, or have failed a fresh quality check, since the draft was made. (A person's own choice of
+  // an asset that only needs review is respected; a failed or rejected one is never sent to Meta.)
+  for (const adSet of draft.adSets) {
+    for (const ad of adSet.ads) {
+      const standing = await adAssets.assessOne(organizationId, ad.creativeSourceType, ad.creativeSourceId, {});
+      if (standing && standing.blocked) {
+        throw new AppError(`Ad "${ad.name}" uses a creative that can't be used: ${standing.blocked} Nothing was created on Meta. Pick a different creative for this ad and approve again.`, 400, 'ASSET_NOT_ELIGIBLE');
+      }
     }
   }
   // Videos: uploaded into this ad account's library, processed, and given a
@@ -2403,10 +2419,17 @@ const listAvailableCreatives = async (organizationId, userId) => {
     Carousel.findAll({ where: { organizationId, status: 'completed' }, order: [['createdAt', 'DESC']] }),
     Video.findAll({ where: { organizationId, status: 'completed' }, order: [['createdAt', 'DESC']] }),
   ]);
+  // each asset's standing for ads, so the picker can say "needs your review" or leave out what can never be used
+  const standing = new Map((await adAssets.listStatuses(organizationId, userId)).map((st) => [`${st.assetType}:${st.assetId}`, st]));
+  const withStanding = (type, item) => {
+    const st = standing.get(`${type}:${item.id}`);
+    return { ...item, standing: st ? { eligible: st.eligible, code: st.code, reason: st.reason, approvalStatus: st.approvalStatus, qualityStatus: st.qualityStatus } : null };
+  };
+  const usable = (item) => !item.standing || (item.standing.code !== 'failed' && item.standing.code !== 'rejected');
   return {
-    creatives: creatives.map((c) => ({ id: c.id, sourceType: 'creative', imageUrl: c.imageUrl, aspect: c.aspectRatio, label: c.prompt?.slice(0, 60) })),
-    carousels: carousels.map((c) => ({ id: c.id, sourceType: 'carousel', imageUrl: c.coverImageUrl, label: c.topic || c.coverHeadline })),
-    videos: videos.map((v) => ({ id: v.id, sourceType: 'video', videoUrl: v.videoUrl, aspect: v.generationMethod === 'ai_reel' ? '9:16' : '1:1', label: v.topic || 'Untitled video' })),
+    creatives: creatives.map((c) => withStanding('creative', { id: c.id, sourceType: 'creative', imageUrl: c.imageUrl, aspect: c.aspectRatio, label: c.prompt?.slice(0, 60) })).filter(usable),
+    carousels: carousels.map((c) => withStanding('carousel', { id: c.id, sourceType: 'carousel', imageUrl: c.coverImageUrl, label: c.topic || c.coverHeadline })).filter(usable),
+    videos: videos.map((v) => withStanding('video', { id: v.id, sourceType: 'video', videoUrl: v.videoUrl, aspect: v.generationMethod === 'ai_reel' ? '9:16' : '1:1', label: v.topic || 'Untitled video' })).filter(usable),
   };
 };
 

@@ -11,6 +11,8 @@ module.exports = (sequelize, DataTypes) => {
       ctaType: { type: DataTypes.STRING, allowNull: true, field: 'cta_type' },
       creativeSourceType: { type: DataTypes.ENUM('creative', 'carousel', 'video'), allowNull: true, field: 'creative_source_type' },
       creativeSourceId: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_source_id' },
+      // who chose this asset (ai | person | automatic) and why - see adAssetSelection.selectionRecord
+      creativeSelection: { type: DataTypes.JSON, allowNull: true, field: 'creative_selection' },
       metaCreativeId: { type: DataTypes.STRING, allowNull: true, field: 'meta_creative_id' },
       metaAdId: { type: DataTypes.STRING, allowNull: true, field: 'meta_ad_id' },
       metaCreativeStartedAt: { type: DataTypes.DATE, allowNull: true, field: 'meta_creative_started_at' },

@@ -24,6 +24,7 @@ module.exports = (sequelize, DataTypes) => {
       signalsStatus: { type: DataTypes.JSON, allowNull: true, field: 'signals_status' },
       // True when nobody chose the images and the newest creatives were used by default.
       imagesAutoSelected: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false, field: 'images_auto_selected' },
+      creativeSelection: { type: DataTypes.JSON, allowNull: true, field: 'creative_selection' },
       googleAssetGroupId: { type: DataTypes.STRING, allowNull: true, field: 'google_asset_group_id' },
     },
     { tableName: 'google_campaign_draft_asset_groups', underscored: true, timestamps: true }

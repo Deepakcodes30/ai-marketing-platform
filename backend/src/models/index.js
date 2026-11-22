@@ -390,7 +390,7 @@ db.MarketingStrategy.belongsTo(db.Organization, { foreignKey: 'organizationId', 
 // Every generated asset keeps a CreativeAssetProfile (see services/creativeAssetProfile.service). The service is required lazily because it requires this file,
 // and it never throws: refreshing a profile cannot fail the asset it describes.
 const PROFILE_TYPES = { Creative: 'creative', Carousel: 'carousel', Video: 'video' };
-const PROFILE_TRIGGERS = ['status', 'quality', 'qualityStatus', 'reviewed', 'plan', 'slides', 'scenes', 'imageUrl', 'opportunityId', 'productId', 'sourceProductId', 'creativeBriefId', 'scriptId', 'overlay'];
+const PROFILE_TRIGGERS = ['status', 'quality', 'qualityStatus', 'reviewed', 'plan', 'slides', 'scenes', 'imageUrl', 'opportunityId', 'productId', 'sourceProductId', 'creativeBriefId', 'scriptId', 'overlay', 'coverImageUrl', 'videoUrl'];
 for (const [modelName, assetType] of Object.entries(PROFILE_TYPES)) {
   db[modelName].addHook('afterSave', 'creativeAssetProfile', async (instance) => {
     const changed = typeof instance.changed === 'function' ? instance.changed() : false;

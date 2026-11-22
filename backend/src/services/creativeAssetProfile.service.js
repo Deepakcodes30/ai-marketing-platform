@@ -106,7 +106,8 @@ const buildFor = async (type, asset) => {
       productId: asset.productId || null, pillarName: clip(script && script.pillarName, 100), opportunityId: opportunity ? opportunity.id : null,
       objective: clip(opportunity && opportunity.businessObjective, 300), funnelStage: funnelOf(opportunity, asset.productId ? { id: asset.productId } : null),
       hook: clip(script && script.hook, 500), angle: clip(opportunity && opportunity.angle, 500),
-      aspectRatio: '1:1', placements: placementsFor('1:1').filter((p) => p !== 'carousel_card').concat(['video_feed']),
+      aspectRatio: asset.generationMethod === 'ai_reel' ? '9:16' : '1:1',
+      placements: (asset.generationMethod === 'ai_reel' ? placementsFor('9:16') : placementsFor('1:1').filter((p) => p !== 'carousel_card')).concat(['video_feed']),
       visualSummary: clip(Array.isArray(asset.scenes) ? asset.scenes.map((s) => s.visual).filter(Boolean).slice(0, 6).join(' / ') : null, 600),
       brief: { scriptId: asset.scriptId || null, scenes: Array.isArray(asset.scenes) ? asset.scenes.length : null, hasVoiceover: !!asset.hasVoiceover, method: asset.generationMethod },
       brandCompliance: null, productAccuracy: null,
@@ -118,6 +119,9 @@ const buildFor = async (type, asset) => {
   return base;
 };
 
+// The thing a person looked at, as an address: a new one means new content.
+const versionOf = (type, asset) => String((type === 'creative' ? asset.imageUrl : type === 'carousel' ? asset.coverImageUrl : asset.videoUrl) || '').slice(0, 500) || null;
+
 const assetModel = { creative: Creative, carousel: Carousel, video: Video };
 
 // Creates or refreshes the profile for one asset. Never throws into the caller: a failure to profile must not fail the asset it describes.
@@ -127,9 +131,24 @@ const refresh = async (type, asset) => {
     // an asset still being made has nothing to profile yet
     if (asset.status === 'pending') return null;
     const fields = await buildFor(type, asset);
+    fields.assetVersion = versionOf(type, asset);
     const existing = await CreativeAssetProfile.findOne({ where: { organizationId: fields.organizationId, assetType: type, assetId: asset.id } });
     // performance is written elsewhere (ad reporting) and is never overwritten by a refresh
-    if (existing) { await existing.update(fields); return existing; }
+    if (existing) {
+      // A person's decision belongs to the picture they looked at: kept while it is the same picture, dropped when the asset was regenerated or revised.
+      // (Assets profiled before versions existed have none recorded; their decision is kept and the version is learned now.)
+      const sameAsset = !existing.assetVersion || existing.assetVersion === fields.assetVersion;
+      if (sameAsset) {
+        fields.approvalStatus = existing.approvalStatus === 'unreviewed' ? fields.approvalStatus : existing.approvalStatus;
+        fields.decidedByUserId = existing.decidedByUserId;
+        fields.decidedAt = existing.decidedAt;
+      } else {
+        fields.decidedByUserId = null;
+        fields.decidedAt = null;
+      }
+      await existing.update(fields);
+      return existing;
+    }
     try { return await CreativeAssetProfile.create(fields); } catch (err) { if (err.name === 'SequelizeUniqueConstraintError') return null; throw err; }
   } catch (err) {
     console.error(JSON.stringify({ event: 'asset_profile_failed', type, errorType: err && err.name }));

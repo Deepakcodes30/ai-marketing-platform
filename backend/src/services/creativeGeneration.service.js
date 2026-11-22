@@ -511,6 +511,8 @@ const markReviewed = async (organizationId, userId, creativeId) => {
   const creative = await Creative.findOne({ where: { id: creativeId, organizationId } });
   if (!creative) throw new AppError('Creative not found.', 404, 'NOT_FOUND');
   await creative.update({ reviewed: true });
+  // "Keep" is a person approving the picture for use, so it also lifts an earlier "keep out of ads" (unless the picture failed its quality check, which stays failed)
+  try { await require('./adAssetSelection.service').setApproval(organizationId, userId, 'creative', creative.id, 'approved'); } catch (err) { /* a failed picture stays failed; nothing to lift */ }
   return creative;
 };
 

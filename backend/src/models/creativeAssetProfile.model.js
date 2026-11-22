@@ -26,6 +26,9 @@ module.exports = (sequelize, DataTypes) => {
       qualityNotes: { type: DataTypes.JSON, allowNull: true, field: 'quality_notes' },
       approvalStatus: { type: DataTypes.ENUM('unreviewed', 'approved', 'rejected'), allowNull: false, defaultValue: 'unreviewed', field: 'approval_status' },
       performance: { type: DataTypes.JSON, allowNull: true },
+      assetVersion: { type: DataTypes.STRING(500), allowNull: true, field: 'asset_version' },
+      decidedByUserId: { type: DataTypes.INTEGER, allowNull: true, field: 'decided_by_user_id' },
+      decidedAt: { type: DataTypes.DATE, allowNull: true, field: 'decided_at' },
       assetCreatedAt: { type: DataTypes.DATE, allowNull: true, field: 'asset_created_at' },
     },
     { tableName: 'creative_asset_profiles', underscored: true, timestamps: true }

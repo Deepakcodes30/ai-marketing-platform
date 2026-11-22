@@ -18,6 +18,7 @@ import Button from '../../common/Button';
 import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
+import AdUseControl from '../AdUseControl';
 
 const CREATIVE_TYPES = [
   { value: 'image', label: 'Image' },
@@ -99,6 +100,8 @@ function ReviewCard({ creative, organizationId }) {
           Quality check: {(creative.quality.issues || []).map((i) => i.replace(/^(review|judge)_/, '').replace(/_/g, ' ')).join(', ') || 'needs a look'}. You may want to regenerate this one.
         </p>
       )}
+
+      {creative.status === 'completed' && <AdUseControl assetType="creative" assetId={creative.id} />}
 
       <p className="mt-2 text-xs text-gray-400">{creative.prompt}</p>
 
@@ -182,6 +185,7 @@ function LibraryCard({ creative, organizationId, accessToken }) {
         // eslint-disable-next-line @next/next/no-img-element
         <img src={creative.imageUrl} alt={creative.prompt} className="w-full rounded-lg object-cover" />
       )}
+      <AdUseControl assetType="creative" assetId={creative.id} />
       <p className="mt-2 text-xs text-gray-400">{creative.prompt}</p>
       <div className="mt-2 flex gap-2">
         <button
