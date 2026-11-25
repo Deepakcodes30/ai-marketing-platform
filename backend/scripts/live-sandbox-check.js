@@ -44,7 +44,7 @@ const usage = (why) => {
   }
   if (!orgId || !userId || !adAccountId) usage('--org, --user (the workspace owner) and --ad-account (the platform\'s id for the ad account, not Meta\'s act_ id) are required numbers.');
   const budget = a.budget === undefined ? 5 : Number(a.budget);
-  if (!(budget > 0 && budget <= 50)) usage('--budget must be between 0 and 50 (in the account currency). It is a test account and nothing is delivered, but keep it small anyway.');
+  if (!(budget > 0 && budget <= 5000)) usage('--budget must be between 0 and 5000 (a daily amount in the account currency; Meta has a minimum that depends on the currency, e.g. far more than 5 in INR). It is a test account and nothing is delivered.');
 
   let report;
   if (a.platform === 'meta') {

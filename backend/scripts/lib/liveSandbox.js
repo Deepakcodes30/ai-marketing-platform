@@ -9,7 +9,7 @@
 //     asserts it is paused, and always removes it again (and the draft rows it made), even when a step fails.
 const axios = require('axios');
 
-const VERSION = 'v5 (register + supplied token + sandbox Page stand-in)';
+const VERSION = 'v6 (Meta error details + budget up to 5000)';
 const CONFIRM = 'I_AM_USING_A_TEST_ACCOUNT';
 const digits = (v) => String(v == null ? '' : v).replace(/\D/g, '');
 const list = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -71,6 +71,20 @@ const installPageStandIn = ({ metaAdAccountId, pagePlatformId }) => {
   return () => axios.interceptors.request.eject(id);
 };
 
+// What Meta itself said about a refused request, in one line (its own title and user message are the useful part; the platform's wrapper only says "Invalid parameter").
+const metaErrorDetail = (url, body) => {
+  const e = body?.error;
+  if (!e) return '';
+  let path = String(url || '');
+  try { path = new URL(path).pathname; } catch { /* keep as is */ }
+  const bits = [`code ${e.code ?? '?'}${e.error_subcode ? `/${e.error_subcode}` : ''}`];
+  if (e.error_user_title) bits.push(`"${e.error_user_title}"`);
+  if (e.error_user_msg) bits.push(e.error_user_msg);
+  else if (e.message) bits.push(e.message);
+  if (e.fbtrace_id) bits.push(`trace ${e.fbtrace_id}`);
+  return `Meta said (${path}): ${bits.join(' - ')}`;
+};
+
 const makeReport = () => {
   const steps = [];
   const add = (step, ok, detail = '') => { steps.push({ step, ok, detail: String(detail) }); return ok; };
@@ -118,6 +132,8 @@ const runMeta = async ({ orgId, userId, adAccountId, pageId, imageUrl, budget, g
   installGuard();
   const made = { draft: null, creative: null, metaCampaignId: null, name: null };
   let removePageStandIn = null;
+  let lastMetaError = '';
+  const errorWatch = axios.interceptors.response.use((r) => r, (e) => { if (/graph\.facebook\.com/.test(e?.config?.url || '')) lastMetaError = metaErrorDetail(e.config.url, e.response?.data) || lastMetaError; return Promise.reject(e); });
   try {
     installGuardNote(report);
     if (assumePageEligible) {
@@ -150,8 +166,9 @@ const runMeta = async ({ orgId, userId, adAccountId, pageId, imageUrl, budget, g
     const ads = (await read(`${approved.metaCampaignId}/ads`, 'name,status')).data || [];
     report.add('Ad read back and PAUSED', ads.length >= 1 && ads.every((a) => a.status === 'PAUSED'), ads.map((a) => `${a.name}:${a.status}`).join(', ') || 'none found');
   } catch (err) {
-    report.add(err.step || 'A step failed', false, msg(err));
+    report.add(err.step || 'A step failed', false, `${msg(err)}${lastMetaError ? ` | ${lastMetaError}` : ''}`);
   } finally {
+    axios.interceptors.response.eject(errorWatch);
     if (removePageStandIn) removePageStandIn();
     // always leave nothing behind: the campaign on Meta (its ad sets and ads go with it), then our own rows
     // A lost answer can leave a campaign on Meta that we never got the id of: look for it by its (unique, time-stamped) name.
@@ -316,4 +333,4 @@ const registerMetaSandbox = async ({ orgId, userId, sandboxAccountId, fromAdAcco
 
 const format = (report) => report.steps.map((s) => `${s.ok ? '  PASS' : '  FAIL'}  ${s.step}${s.detail ? ` - ${s.detail}` : ''}`).join('\n');
 
-module.exports = { VERSION, CONFIRM, gates, spendProblem, installGuard, installPageStandIn, runMeta, runGoogle, registerMetaSandbox, format };
+module.exports = { VERSION, CONFIRM, gates, spendProblem, installGuard, installPageStandIn, metaErrorDetail, runMeta, runGoogle, registerMetaSandbox, format };
