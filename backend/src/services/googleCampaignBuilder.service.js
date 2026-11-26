@@ -1,4 +1,5 @@
 const aiLog = require('../utils/aiLog.util');
+const { todayInTimeZone, startDateTime, endDateTime } = require('../utils/googleDates.util');
 const axios = require('axios');
 const {
   GoogleCampaignDraft,
@@ -497,7 +498,7 @@ Respond with ONLY a JSON object:
 const googleKeywordIo = async (adAccountId) => {
   try {
     const account = await GoogleAdAccount.unscoped().findByPk(adAccountId);
-    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)), account.loginCustomerId);
     const call = (path) => (body) => axios.post(`${GOOGLE_ADS_BASE}/customers/${account.googleCustomerId}:${path}`, body, { headers }).then((r) => r.data);
     return { metricsPost: call('generateKeywordHistoricalMetrics'), ideasPost: call('generateKeywordIdeas') };
   } catch (err) {
@@ -510,7 +511,7 @@ const googleKeywordIo = async (adAccountId) => {
 const loadSearchTerms = async (adAccountId) => {
   try {
     const account = await GoogleAdAccount.unscoped().findByPk(adAccountId);
-    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)), account.loginCustomerId);
     return await fetchSearchTerms(gaqlPost(headers, account.googleCustomerId));
   } catch (err) {
     console.error('[googleCampaignBuilder] search terms unavailable, judging negatives without account evidence:', extractGoogleAdsErrorMessage(err));
@@ -582,7 +583,7 @@ const decideLocation = async ({ adAccount, input }) => {
   if (needsGoogle) {
     try {
       const account = await GoogleAdAccount.unscoped().findByPk(adAccount.id);
-      post = geoSuggestPost(googleHeaders(await getAccessToken(decrypt(account.refreshToken))));
+      post = geoSuggestPost(googleHeaders(await getAccessToken(decrypt(account.refreshToken)), account.loginCustomerId));
     } catch (err) {
       console.error('[googleCampaignBuilder] could not reach Google to check the chosen places:', extractGoogleAdsErrorMessage(err));
       throw new AppError("Couldn't check those places with Google just now. Try again in a moment.", 502, 'GOOGLE_API_ERROR');
@@ -630,7 +631,7 @@ const searchLocationsForAccount = async (organizationId, userId, { adAccountId, 
   const organization = await Organization.findByPk(organizationId);
   const defaultCountryCode = (organization?.country && countryNameToIsoCode(organization.country)) || null;
   try {
-    const post = geoSuggestPost(googleHeaders(await getAccessToken(decrypt(account.refreshToken))));
+    const post = geoSuggestPost(googleHeaders(await getAccessToken(decrypt(account.refreshToken)), account.loginCustomerId));
     const results = await searchLocations({ post, query: q, kind: ['COUNTRY', 'STATE', 'CITY'].includes(kind) ? kind : 'ANY', countryCode: countryCode || undefined });
     return { defaultCountryCode, results };
   } catch (err) {
@@ -668,7 +669,7 @@ const decideBidding = async ({ adAccount, goal, campaignType, dailyBudget, curre
     let customerId = null;
     try {
       const account = await GoogleAdAccount.unscoped().findByPk(adAccount.id);
-      headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+      headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)), account.loginCustomerId);
       customerId = account.googleCustomerId;
     } catch (err) {
       console.error('[googleCampaignBuilder] could not read the account to choose a bidding strategy:', extractGoogleAdsErrorMessage(err));
@@ -824,7 +825,7 @@ const pickAssetGroupCreatives = async (organizationId, { landscapeCreativeIds, s
 const fetchBudgetAdvisory = async ({ adAccount, dailyBudget, currency }) => {
   try {
     const account = await GoogleAdAccount.unscoped().findByPk(adAccount.id);
-    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)), account.loginCustomerId);
     const response = await axios.post(
       `${GOOGLE_ADS_BASE}/customers/${account.googleCustomerId}/googleAds:search`,
       { query: 'SELECT metrics.cost_micros, metrics.conversions FROM customer WHERE segments.date DURING LAST_30_DAYS' },
@@ -1069,7 +1070,7 @@ const getConversionSetupView = async (organizationId, userId, { adAccountId, goa
   if (!account) throw new AppError('Google Ads account not found.', 404, 'NOT_FOUND');
   let setup;
   try {
-    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)), account.loginCustomerId);
     setup = await fetchConversionSetup(gaqlPost(headers, account.googleCustomerId));
   } catch (err) {
     console.error("[googleCampaignBuilder] could not read the account's conversion actions:", extractGoogleAdsErrorMessage(err));
@@ -1090,7 +1091,7 @@ const retryConversionGoal = async (organizationId, userId, draftId) => {
   if (!draft.conversionSetup?.actions?.length) throw new AppError('This draft has no conversion setup to apply.', 400, 'VALIDATION_ERROR');
   if (draft.conversionSetup.status !== 'configured') {
     const customerId = draft.adAccount.googleCustomerId;
-    const headers = googleHeaders(await getAccessToken(decrypt(draft.adAccount.refreshToken)));
+    const headers = googleHeaders(await getAccessToken(decrypt(draft.adAccount.refreshToken)), draft.adAccount.loginCustomerId);
     const plan = await prepareConversionGoal({ draft, headers, customerId });
     await applyConversionGoal({ draft, headers, customerId, campaignResourceName: draft.googleCampaignId, plan });
   }
@@ -1109,7 +1110,7 @@ const createConversionActionForAccount = async (organizationId, userId, { adAcco
   let headers;
   let setup;
   try {
-    headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+    headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)), account.loginCustomerId);
     setup = await fetchConversionSetup(gaqlPost(headers, customerId));
   } catch (err) {
     console.error("[googleCampaignBuilder] could not read the account's conversion actions:", extractGoogleAdsErrorMessage(err));
@@ -1144,7 +1145,7 @@ const getConversionActionTag = async (organizationId, userId, { adAccountId, act
   let setup;
   let snippets;
   try {
-    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)), account.loginCustomerId);
     setup = await fetchConversionSetup(gaqlPost(headers, account.googleCustomerId));
     const action = setup.actions.find((a) => a.id === String(actionId));
     if (!action) throw new AppError('That conversion action was not found (or is not enabled) in this Google Ads account.', 404, 'NOT_FOUND');
@@ -1162,7 +1163,7 @@ const getConversionActionTag = async (organizationId, userId, { adAccountId, act
 // A Google Ads account's headers + a GAQL caller + a mutate caller, for one connected ad account.
 const accountCalls = async (adAccountId) => {
   const account = await GoogleAdAccount.unscoped().findByPk(adAccountId);
-  const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)));
+  const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)), account.loginCustomerId);
   return { headers, customerId: account.googleCustomerId, post: gaqlPost(headers, account.googleCustomerId), mutate: gadsMutate(headers, account.googleCustomerId) };
 };
 
@@ -1226,7 +1227,7 @@ const retryAssetAutomation = async (organizationId, userId, draftId) => {
   if (!draft) throw new AppError('Draft not found.', 404, 'NOT_FOUND');
   if (draft.advertisingChannelType !== 'PERFORMANCE_MAX' || !draftStatus.isApprovedStatus(draft.status) || !draft.googleCampaignId) throw new AppError("Only an approved Performance Max draft has a campaign whose asset automation can be checked.", 400, 'VALIDATION_ERROR');
   if (draft.assetAutomation?.status !== 'configured') {
-    const headers = googleHeaders(await getAccessToken(decrypt(draft.adAccount.refreshToken)));
+    const headers = googleHeaders(await getAccessToken(decrypt(draft.adAccount.refreshToken)), draft.adAccount.loginCustomerId);
     const wanted = pmaxExtras.wantedAutomationSettings(draft.assetAutomation?.choice || pmaxExtras.AUTOMATION_OFF, draft.urlExpansionOptOut !== false);
     await applyAssetAutomation({ draft, headers, customerId: draft.adAccount.googleCustomerId, campaignResourceName: draft.googleCampaignId, wanted });
   }
@@ -1286,7 +1287,7 @@ const retryAiMax = async (organizationId, userId, draftId) => {
   if (!draftStatus.isApprovedStatus(draft.status) || !draft.googleCampaignId) throw new AppError('Only an approved draft has a campaign whose AI Max setting can be applied.', 400, 'VALIDATION_ERROR');
   if (!draft.aiMax?.choice) throw new AppError('This draft has no AI Max choice to apply.', 400, 'VALIDATION_ERROR');
   if (draft.aiMax.status !== 'configured') {
-    const headers = googleHeaders(await getAccessToken(decrypt(draft.adAccount.refreshToken)));
+    const headers = googleHeaders(await getAccessToken(decrypt(draft.adAccount.refreshToken)), draft.adAccount.loginCustomerId);
     await applyAiMax({ draft, headers, customerId: draft.adAccount.googleCustomerId, campaignResourceName: draft.googleCampaignId });
   }
   await settleStatus(draft);
@@ -1638,7 +1639,7 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
   let images;
   try {
     const accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken));
-    headers = googleHeaders(accessToken);
+    headers = googleHeaders(accessToken, draft.adAccount.loginCustomerId);
 
     // Where the campaign runs, re-verified with Google before anything is created.
     locationPlan = await prepareLocation({ draft, organizationId, headers });
@@ -1689,7 +1690,7 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
     draft,
     assetGroup,
     budgetMicros: Math.round(Number(draft.dailyBudget) * MICROS_PER_UNIT),
-    startDate: toGoogleDate(Date.now()),
+    startDate: todayInTimeZone(draft.adAccount?.timeZone),
     endDate: toGoogleDate(draft.endDate),
     locationPlan,
     languageConstant,
@@ -1798,7 +1799,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
 
   try {
     const accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken));
-    const headers = googleHeaders(accessToken);
+    const headers = googleHeaders(accessToken, draft.adAccount.loginCustomerId);
 
     // Where the campaign runs, re-verified with Google BEFORE anything is created (it is also what the budget check below estimates for).
     const locationPlan = await prepareLocation({ draft, organizationId, headers });
@@ -1871,9 +1872,9 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       await draft.update({ googleBudgetId: budgetResourceName });
     }
 
-    // A real, enforced stop date; start date is today, in Google's own yyyy-mm-dd format.
+    // A real, enforced stop date; the start date is today in the CUSTOMER's time zone (Google refuses a start in the past, and today in UTC can be yesterday there).
     const toGoogleDate = (d) => new Date(d).toISOString().slice(0, 10);
-    const startDate = toGoogleDate(Date.now());
+    const startDate = todayInTimeZone(draft.adAccount.timeZone);
     const endDate = toGoogleDate(draft.endDate);
 
     // 2. Campaign, created PAUSED - never enabled automatically. Found again by name AND by this draft's own budget, so a campaign the person already
@@ -1900,8 +1901,9 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
             ...(locationPlan.record ? { geoTargetTypeSetting: geoTargetTypeSetting(locationPlan.record) } : {}),
             // Required by Google on every API-created campaign. The advertiser's own answer, stored on the draft - never assumed.
             containsEuPoliticalAdvertising: draft.containsEuPoliticalAdvertising ? 'CONTAINS_EU_POLITICAL_ADVERTISING' : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
-            startDate,
-            endDate,
+            // v25 has no start_date / end_date on a campaign: these are date-times in the customer's time zone (see googleDates.util).
+            startDateTime: startDateTime(startDate),
+            endDateTime: endDateTime(endDate),
             // Explicit rather than left to an undocumented default. Search Partners on (same intent as Search); Display Expansion off (text-only ads).
             networkSettings: { targetGoogleSearch: true, targetSearchNetwork: true, targetContentNetwork: false, targetPartnerSearchNetwork: false },
           },
@@ -2132,7 +2134,7 @@ const rebuildRemoved = async (organizationId, userId, draftId, { confirm = false
   try { accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken)); } catch (err) {
     throw new AppError(`Could not reach Google Ads to check what was removed: ${extractGoogleAdsErrorMessage(err)}. Nothing was changed.`, 502, 'GOOGLE_API_ERROR');
   }
-  const q = googleLookup(googleHeaders(accessToken), draft.adAccount.googleCustomerId);
+  const q = googleLookup(googleHeaders(accessToken, draft.adAccount.loginCustomerId), draft.adAccount.googleCustomerId);
   let campaignRemoved; const removedGroups = [];
   try {
     const state = (await q(`SELECT campaign.status FROM campaign WHERE campaign.resource_name = '${gaqlText(draft.googleCampaignId)}'`))[0]?.campaign?.status;

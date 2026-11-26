@@ -1,6 +1,7 @@
 // A small stand-in for the parts of Google's APIs the platform reads: the OAuth token exchange and Google Ads search (GAQL). Tests state what Google reports for each ad id
 // over a date range, and what the platform asked is recorded so a test can check the exact query.
 const axios = require('axios');
+const googleSchema = require('./googleSchema');
 
 
 // ---- A stateful Google Ads account for campaign CREATION: it remembers everything created through the mutate endpoints, answers the lookups the platform
@@ -144,6 +145,12 @@ const create = () => {
   const sandbox = { testAccount: true };
   axios.post = async (url, body, opts = {}) => {
     if (String(url).includes('oauth2.googleapis.com/token')) return { data: { access_token: 'fake-google-token' } };
+    // Every request to the Google Ads API is checked against Google's own published definitions (field names, enum values, shapes, GAQL fields) before the fake answers.
+    // A request Google would not understand fails the test here, with the exact field named.
+    if (String(url).includes('googleads.googleapis.com')) {
+      const issues = googleSchema.checkRequest(url, body);
+      if (issues.length) throw new Error(`GOOGLE SCHEMA: this request does not match Google's ${googleSchema.version} Ads API definitions:\n  - ${issues.join('\n  - ')}`);
+    }
     // The live sandbox check asks Google whether this is a test account, removes the campaign it made, and reads campaign + ads back by campaign.
     if (String(url).endsWith('googleAds:search') && /FROM customer LIMIT 1/.test(body?.query || '')) return { data: { results: [{ customer: { id: '1234567890', descriptiveName: 'Fake test client', currencyCode: 'INR', testAccount: sandbox.testAccount } }] } };
     if (/campaigns:mutate$/.test(String(url)) && (body?.operations || []).some((o) => o.remove)) { for (const o of body.operations) if (o.remove) { account.mutations.push({ path: 'campaigns:remove', ops: [o] }); account.remove(o.remove); } return { data: { results: body.operations.map((o) => ({ resourceName: o.remove })) } }; }

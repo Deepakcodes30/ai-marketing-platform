@@ -49,7 +49,7 @@ const loadAccount = async (organizationId, adAccountId) => {
 };
 
 const callsFor = async (account) => {
-  const headers = googleAdsHeaders(await getAccessToken(decrypt(account.refreshToken)));
+  const headers = googleAdsHeaders(await getAccessToken(decrypt(account.refreshToken)), account.loginCustomerId);
   const customerId = account.googleCustomerId;
   return {
     customerId,

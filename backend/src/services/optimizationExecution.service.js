@@ -134,20 +134,20 @@ const executeShiftBudget = async (campaign, accessToken) => {
 // campaign's stored google_budget_id, rather than a field on the
 // campaign itself.
 
-const executePauseAdGoogle = async (ad, customerId, accessToken) => {
+const executePauseAdGoogle = async (ad, customerId, accessToken, loginCustomerId) => {
   const previousStatus = ad.status;
   const adGroup = await GoogleAdGroup.findByPk(ad.adGroupId);
   const resourceName = `customers/${customerId}/adGroupAds/${adGroup.googleAdGroupId}~${ad.googleAdId}`;
   await axios.post(
     `${GOOGLE_ADS_BASE}/customers/${customerId}/adGroupAds:mutate`,
     { operations: [{ update: { resourceName, status: 'PAUSED' }, updateMask: 'status' }] },
-    { headers: googleHeaders(accessToken) }
+    { headers: googleHeaders(accessToken, loginCustomerId) }
   );
   await ad.update({ status: 'PAUSED' });
   return { previousValue: { status: previousStatus }, newValue: { status: 'PAUSED' }, description: `Paused ad "${ad.name}".` };
 };
 
-const executeBudgetChangeGoogle = async (campaign, customerId, accessToken, direction) => {
+const executeBudgetChangeGoogle = async (campaign, customerId, accessToken, direction, loginCustomerId) => {
   const currentBudget = Number(campaign.dailyBudget || 0);
   if (currentBudget <= 0) throw new AppError('No current budget to adjust.', 400, 'VALIDATION_ERROR');
   if (!campaign.googleBudgetId) throw new AppError('No budget resource found for this campaign.', 400, 'VALIDATION_ERROR');
@@ -159,7 +159,7 @@ const executeBudgetChangeGoogle = async (campaign, customerId, accessToken, dire
   await axios.post(
     `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignBudgets:mutate`,
     { operations: [{ update: { resourceName: campaign.googleBudgetId, amountMicros: Math.round(newBudgetRounded * MICROS_PER_UNIT) }, updateMask: 'amount_micros' }] },
-    { headers: googleHeaders(accessToken) }
+    { headers: googleHeaders(accessToken, loginCustomerId) }
   );
   await campaign.update({ dailyBudget: newBudgetRounded });
 
@@ -175,7 +175,7 @@ const executeBudgetChangeGoogle = async (campaign, customerId, accessToken, dire
 // genuinely means moving budget between two DIFFERENT campaigns in the
 // same account, not within one - a real structural difference, not an
 // arbitrary choice.
-const executeShiftBudgetGoogle = async (campaign, customerId, accessToken) => {
+const executeShiftBudgetGoogle = async (campaign, customerId, accessToken, loginCustomerId) => {
   const siblingCampaigns = await GoogleCampaign.findAll({ where: { adAccountId: campaign.adAccountId, status: 'ENABLED' } });
   if (siblingCampaigns.length < 2) throw new AppError('Shifting budget needs at least 2 active campaigns in this account.', 400, 'VALIDATION_ERROR');
 
@@ -200,13 +200,13 @@ const executeShiftBudgetGoogle = async (campaign, customerId, accessToken) => {
   await axios.post(
     `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignBudgets:mutate`,
     { operations: [{ update: { resourceName: worst.googleBudgetId, amountMicros: Math.round(newWorstBudget * MICROS_PER_UNIT) }, updateMask: 'amount_micros' }] },
-    { headers: googleHeaders(accessToken) }
+    { headers: googleHeaders(accessToken, loginCustomerId) }
   );
   await worst.update({ dailyBudget: newWorstBudget });
   await axios.post(
     `${GOOGLE_ADS_BASE}/customers/${customerId}/campaignBudgets:mutate`,
     { operations: [{ update: { resourceName: best.googleBudgetId, amountMicros: Math.round(newBestBudget * MICROS_PER_UNIT) }, updateMask: 'amount_micros' }] },
-    { headers: googleHeaders(accessToken) }
+    { headers: googleHeaders(accessToken, loginCustomerId) }
   );
   await best.update({ dailyBudget: newBestBudget });
 
@@ -256,15 +256,15 @@ const executeAction = async (action) => {
       const ad = action.targetId ? await GoogleAd.findByPk(action.targetId) : anomaly.targetGoogleAd;
       if (!ad) throw new AppError('No specific ad found to pause.', 400, 'VALIDATION_ERROR');
       if (await hasReachedDailyActionCap('google_ad', ad.id)) throw new AppError('Daily autonomous action limit reached for this ad.', 400, 'VALIDATION_ERROR');
-      result = await executePauseAdGoogle(ad, customerId, accessToken);
+      result = await executePauseAdGoogle(ad, customerId, accessToken, account.loginCustomerId);
       await action.update({ platform: 'google', targetType: 'google_ad', targetId: ad.id });
     } else if (action.actionType === 'increase_budget' || action.actionType === 'decrease_budget') {
       if (await hasReachedDailyActionCap('google_campaign', campaign.id)) throw new AppError('Daily autonomous action limit reached for this campaign.', 400, 'VALIDATION_ERROR');
-      result = await executeBudgetChangeGoogle(campaign, customerId, accessToken, action.actionType === 'increase_budget' ? 'increase' : 'decrease');
+      result = await executeBudgetChangeGoogle(campaign, customerId, accessToken, action.actionType === 'increase_budget' ? 'increase' : 'decrease', account.loginCustomerId);
       await action.update({ platform: 'google', targetType: 'google_campaign', targetId: campaign.id });
     } else if (action.actionType === 'shift_budget') {
       if (await hasReachedDailyActionCap('google_campaign', campaign.id)) throw new AppError('Daily autonomous action limit reached for this campaign.', 400, 'VALIDATION_ERROR');
-      result = await executeShiftBudgetGoogle(campaign, customerId, accessToken);
+      result = await executeShiftBudgetGoogle(campaign, customerId, accessToken, account.loginCustomerId);
       await action.update({ platform: 'google', targetType: 'google_campaign', targetId: campaign.id });
     } else if (action.actionType === 'refresh_creative') {
       result = await executeRefreshCreative();

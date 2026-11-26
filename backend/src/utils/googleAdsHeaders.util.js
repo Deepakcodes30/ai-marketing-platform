@@ -6,10 +6,22 @@ const env = require('../config/env');
 // on 2026-09-09 and now ignores the header (a future major version will reject
 // it), so sending it is harmless today and stopping is a config change, not a
 // code change.
-const googleAdsHeaders = (accessToken) => ({
-  Authorization: `Bearer ${accessToken}`,
-  ...(env.google.adsDeveloperToken ? { 'developer-token': env.google.adsDeveloperToken } : {}),
-  'Content-Type': 'application/json',
-});
+//
+// login-customer-id: when a client account is reached THROUGH a manager (MCC)
+// account, Google needs to be told which manager the login is acting through,
+// otherwise it refuses the call. The manager's id is kept on the ad account row
+// (loginCustomerId); accounts the person can open directly have none and send
+// no such header, exactly as before.
+const digitsOnly = (v) => String(v == null ? '' : v).replace(/\D/g, '');
 
-module.exports = { googleAdsHeaders };
+const googleAdsHeaders = (accessToken, loginCustomerId) => {
+  const login = digitsOnly(loginCustomerId);
+  return {
+    Authorization: `Bearer ${accessToken}`,
+    ...(env.google.adsDeveloperToken ? { 'developer-token': env.google.adsDeveloperToken } : {}),
+    ...(login ? { 'login-customer-id': login } : {}),
+    'Content-Type': 'application/json',
+  };
+};
+
+module.exports = { googleAdsHeaders, digitsOnly };

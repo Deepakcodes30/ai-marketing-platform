@@ -28,6 +28,8 @@ const createScriptSchema = Joi.object({
   estimatedLength: Joi.string().max(50).allow('', null),
   pillarName: Joi.string().max(100).allow('', null),
   opportunityId: Joi.number().integer().positive().allow(null),
+  // The script preview the person saved came from the AI ('ai_generated'); without this the field was silently dropped and every saved script was recorded as 'manual'.
+  source: Joi.string().valid('manual', 'ai_generated'),
 });
 
 const updateScriptSchema = Joi.object({

@@ -21,7 +21,8 @@ export const googleAdsApi = baseApi.injectEndpoints({
         url: `/organizations/${organizationId}/google-ads/sync-now`,
         method: 'POST',
       }),
-      invalidatesTags: ['GoogleCampaign', 'GoogleAdAccount'],
+      // The Analytics page, the home summary and the health score are all worked out from this synced data, so they refresh too.
+      invalidatesTags: ['GoogleCampaign', 'GoogleAdAccount', 'MarketingDashboard', 'HomeSummary', 'HealthScore'],
     }),
     getGoogleCampaignAdGroups: builder.query({
       query: ({ organizationId, campaignId }) => `/organizations/${organizationId}/google-ads/campaigns/${campaignId}/ad-groups`,

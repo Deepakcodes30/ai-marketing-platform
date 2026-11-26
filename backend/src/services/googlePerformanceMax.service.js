@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { startDateTime, endDateTime } = require('../utils/googleDates.util');
 const sharp = require('sharp');
 const AppError = require('../errors/AppError');
 const { buildLocationCriteria, geoTargetTypeSetting } = require('./googleLocation.service');
@@ -370,8 +371,9 @@ const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMi
         assetAutomationSettings: withFinalUrlExpansion(assetAutomationSettings, draft.urlExpansionOptOut !== false),
         brandGuidelinesEnabled: brandGuidelines,
         containsEuPoliticalAdvertising: draft.containsEuPoliticalAdvertising ? 'CONTAINS_EU_POLITICAL_ADVERTISING' : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
-        startDate,
-        endDate,
+        // v25 has no start_date / end_date on a campaign: these are date-times in the customer's time zone (see googleDates.util).
+        startDateTime: startDateTime(startDate),
+        endDateTime: endDateTime(endDate),
       },
     },
   });

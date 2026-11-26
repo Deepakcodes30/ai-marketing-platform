@@ -37,7 +37,8 @@ export const metaAdsApi = baseApi.injectEndpoints({
         url: `/organizations/${organizationId}/meta-ads/sync-now`,
         method: 'POST',
       }),
-      invalidatesTags: ['MetaCampaign', 'MetaAdAccount'],
+      // The Analytics page, the home summary and the health score are all worked out from this synced data, so they refresh too.
+      invalidatesTags: ['MetaCampaign', 'MetaAdAccount', 'MarketingDashboard', 'HomeSummary', 'HealthScore'],
     }),
     getMetaCampaigns: builder.query({
       query: (organizationId) => `/organizations/${organizationId}/meta-ads/campaigns`,

@@ -216,7 +216,7 @@ const runGoogle = async ({ orgId, userId, adAccountId, finalUrl, budget, go = fa
   let headers;
   try {
     const tokenRes = await axios.post('https://oauth2.googleapis.com/token', null, { params: { client_id: config.google.adsClientId, client_secret: config.google.adsClientSecret, refresh_token: decrypt(account.refreshToken), grant_type: 'refresh_token' } });
-    headers = googleAdsHeaders(tokenRes.data.access_token);
+    headers = googleAdsHeaders(tokenRes.data.access_token, account.loginCustomerId);
     report.add('Google accepts the stored refresh token', true);
   } catch (err) { report.add('Google accepts the stored refresh token', false, msg(err)); return report; }
   const search = async (query) => (await axios.post(`${base}/customers/${customer}/googleAds:search`, { query }, { headers })).data.results || [];

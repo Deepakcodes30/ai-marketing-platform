@@ -50,8 +50,9 @@ platform fault: send the output and we will tell the two apart.
 
 ## One-time setup: Google
 
-1. Create a Google Ads **test manager account**, then a **test client account** under it (separate from your real accounts). Use a **developer token with Test access** (production tokens are
-   not needed and a Test token cannot touch real accounts).
+1. Create a Google Ads **test manager account** (from `https://ads.google.com/nav/selectaccount?sf=mt`, with a Google login that has never opened Google Ads), then a **test client account**
+   under it (separate from your real accounts). Google no longer issues developer tokens (sunset 2026-09-09): API access follows the Google Cloud project that owns the OAuth client, and a project
+   with Test access is the one Google recommends for test accounts. Add the login as a test user on the OAuth consent screen (Audience) while the app is in Testing.
 2. Connect the **test client account** in this platform (Google Ads settings). Note its 10-digit customer id.
 3. Note the workspace id, the owner's user id and the account's database id (`SELECT id, google_customer_id FROM google_ad_accounts;`).
 
@@ -91,3 +92,16 @@ test account.
 The platform asks Meta (`GET act_N/promote_pages`) which Pages an ad account may advertise as, and refuses anything not listed. That is right for real accounts. Meta's sandbox accounts return an
 empty list, so the check always refuses them. Add `--assume-page-eligible` to the `--go` command: that single read-only request, for the allow-listed sandbox account only, is answered locally with the
 Page you pass in `--page`. Everything else (campaign, ad set, creative, ad) still goes to Meta for real. Production code is not changed.
+
+
+## Status of the live checks (as of 2026-11-26)
+
+- **Meta sandbox: partly confirmed.** Meta accepted our campaign request and our ad set request (with a budget above INR's minimum), and deleting the campaign worked. The creative and ad step could not be reached:
+  Meta refuses ad creatives from an app in Development mode ("must be in public to create this ad"). To finish: switch the Meta app to Live, then re-run the `--go --assume-page-eligible` command and use a
+  public image Meta can download (not placehold.co). The paused read-back is untested until then.
+- **Google: not live-checked, but checked offline against Google's own definitions.** Setting up a Google Ads test account was blocked by Google's own account verification, before anything reached our code.
+  Instead every request our Google code builds (and every GAQL query in the source) is compared with Google's published v25 API definitions: `tests/unit/google-schema.test.js`, and the Google test double now
+  refuses any request Google would not understand. This already found a real bug: campaigns were created with `startDate`/`endDate`, which v25 no longer has (it is `startDateTime`/`endDateTime`). Fixed.
+  It cannot know Google's business rules (budget minimums, policy review); only a real account can. When `GOOGLE_ADS_API_VERSION` changes, rebuild the definitions with
+  `node scripts/build-google-schema.js <googleapis checkout> v26` (the first test fails until you do, and the next ones show what Google removed).
+  Manager (MCC) accounts: now supported. When you connect a Google login that opens a manager account, the platform lists the client accounts under it (skipping sub-managers and cancelled accounts) and stores the manager's id on each client (`google_ad_accounts.login_customer_id`). That id is then sent as Google's `login-customer-id` header on every call for that client (sync, campaign creation, optimizer, intelligence, this script). Accounts opened directly send no such header. Run `npm run migrate` to add the column. Only the real run can confirm Google accepts it.

@@ -75,6 +75,17 @@ describe('a script is reviewed before any video is made', () => {
   });
 });
 
+describe('a script saved from the AI preview is recorded as AI-generated', () => {
+  test('the source the app sends is kept, an unknown source is refused, and no source still means manual', async () => {
+    const a = await setup();
+    const body = { scriptType: 'reels', topic: 'Rain test', hook: 'Stop scrolling', scenes: [{ visual: 'Bag', voiceover: 'Meet the bag', duration: '0-3s' }], cta: 'Shop now' };
+    const call = (extra) => srv.call('POST', `/organizations/${a.ws.org}/scripts`, { token: a.ws.owner.token, body: { ...body, ...extra } });
+    const ai = await call({ source: 'ai_generated' }); assert.equal(ai.status, 201, ai.text); assert.equal(ai.json.data.script.source, 'ai_generated');
+    const plain = await call({}); assert.equal(plain.status, 201, plain.text); assert.equal(plain.json.data.script.source, 'manual');
+    assert.equal((await call({ source: 'something_else' })).status, 422);
+  });
+});
+
 describe('a finished video is reviewed, measured and profiled', () => {
   test('real ffmpeg render: the first frame is the hook, the review is stored, the idea is spent, a profile exists', async () => {
     const { ws, product } = await setup(); const o = await opp(ws);

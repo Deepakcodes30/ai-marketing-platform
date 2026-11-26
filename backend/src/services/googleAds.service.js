@@ -103,19 +103,28 @@ const handleCallback = async (code, state) => {
   }
 
   const encryptedRefreshToken = encrypt(tokens.refresh_token);
-  const connected = [];
+
+  // Everything the login can reach: the accounts it opens DIRECTLY, plus the client accounts under any manager (MCC) account it opens. Google's list of accessible
+  // customers holds only the direct ones, so a client reachable only through a manager would never show up (or would be refused) without this step. A client reached
+  // through a manager is stored with that manager's id, which is then sent as the login-customer-id header on every call for it.
+  const toConnect = new Map(); // customerId -> { info, loginCustomerId }
+  const managers = [];
   for (const resourceName of resourceNames) {
     const customerId = resourceName.split('/')[1]; // "customers/1234567890" -> "1234567890"
 
     let accountInfo = { descriptiveName: null, currencyCode: null, timeZone: null };
+    let isManager = false;
     try {
       const infoResponse = await axios.post(
         `${ADS_API_BASE}/customers/${customerId}/googleAds:search`,
-        { query: 'SELECT customer.descriptive_name, customer.currency_code, customer.time_zone FROM customer LIMIT 1' },
+        { query: 'SELECT customer.descriptive_name, customer.currency_code, customer.time_zone, customer.manager FROM customer LIMIT 1' },
         { headers: authHeaders(tokens.access_token) }
       );
       const row = infoResponse.data.results?.[0]?.customer;
-      if (row) accountInfo = { descriptiveName: row.descriptiveName, currencyCode: row.currencyCode, timeZone: row.timeZone };
+      if (row) {
+        accountInfo = { descriptiveName: row.descriptiveName, currencyCode: row.currencyCode, timeZone: row.timeZone };
+        isManager = row.manager === true;
+      }
     } catch (err) {
       // A manager (MCC) account or one with restricted access can fail
       // this lookup independently of the account being genuinely
@@ -123,7 +132,31 @@ const handleCallback = async (code, state) => {
       // aborting the whole connection.
       logHttpError(`[googleAds] could not fetch account info for ${customerId}:`, err);
     }
+    toConnect.set(customerId, { info: accountInfo, loginCustomerId: null });
+    if (isManager) managers.push(customerId);
+  }
 
+  for (const managerId of managers) {
+    try {
+      const clientsResponse = await axios.post(
+        `${ADS_API_BASE}/customers/${managerId}/googleAds:search`,
+        { query: 'SELECT customer_client.id, customer_client.descriptive_name, customer_client.currency_code, customer_client.time_zone, customer_client.manager, customer_client.status FROM customer_client WHERE customer_client.level > 0' },
+        { headers: authHeaders(tokens.access_token, managerId) }
+      );
+      for (const r of clientsResponse.data.results || []) {
+        const c = r.customerClient;
+        if (!c || c.manager === true || String(c.status || 'ENABLED').toUpperCase() !== 'ENABLED') continue; // campaigns live in client accounts, and a cancelled one cannot be used
+        const clientId = String(c.id);
+        if (toConnect.has(clientId)) continue; // already opened directly: no manager needed
+        toConnect.set(clientId, { info: { descriptiveName: c.descriptiveName || null, currencyCode: c.currencyCode || null, timeZone: c.timeZone || null }, loginCustomerId: managerId });
+      }
+    } catch (err) {
+      logHttpError(`[googleAds] could not list the client accounts under manager ${managerId}:`, err);
+    }
+  }
+
+  const connected = [];
+  for (const [customerId, { info: accountInfo, loginCustomerId }] of toConnect) {
     const [account] = await GoogleAdAccount.findOrCreate({
       where: { organizationId, googleCustomerId: customerId },
       defaults: {
@@ -135,6 +168,7 @@ const handleCallback = async (code, state) => {
         refreshToken: encryptedRefreshToken,
         connectedByUserId: userId,
         status: 'connected',
+        loginCustomerId,
       },
     });
     await account.update({
@@ -143,6 +177,7 @@ const handleCallback = async (code, state) => {
       name: accountInfo.descriptiveName,
       currencyCode: accountInfo.currencyCode,
       timeZone: accountInfo.timeZone,
+      loginCustomerId,
     });
     connected.push(account);
   }
@@ -178,7 +213,7 @@ const hasInsightSnapshotToday = async (campaignId) => {
 
 const syncAdAccount = async (account) => {
   const accessToken = await getAccessToken(decrypt(account.refreshToken));
-  const headers = authHeaders(accessToken);
+  const headers = authHeaders(accessToken, account.loginCustomerId);
   let campaignCount = 0;
 
   const campaignsResponse = await axios.post(

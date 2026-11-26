@@ -63,6 +63,34 @@ describe('the spend guard', () => {
     await axios.post('https://graph.facebook.com/v25.0/act_1/campaigns', null, { params: { status: 'PAUSED' }, adapter });
     assert.equal(sent, 1);
   });
+
+  test('Meta\'s own error title and message are reported, not only "Invalid parameter"', () => {
+    const d = live.metaErrorDetail('https://graph.facebook.com/v25.0/act_1/adsets?x=1', { error: { message: 'Invalid parameter', code: 100, error_subcode: 1885272, error_user_title: 'Budget Too Low', error_user_msg: 'The minimum budget is 90.', fbtrace_id: 'AbC' } });
+    assert.match(d, /\/v25\.0\/act_1\/adsets/);
+    assert.match(d, /100\/1885272/);
+    assert.match(d, /Budget Too Low/);
+    assert.match(d, /minimum budget is 90/);
+    assert.doesNotMatch(d, /access_token/);
+    assert.equal(live.metaErrorDetail('u', {}), '');
+  });
+
+  test('the sandbox Page stand-in answers only the allow-listed account\'s promote_pages read, and can be removed', async () => {
+    let sent = 0;
+    const adapter = async (config) => { sent += 1; return { data: { data: [] }, status: 200, statusText: 'OK', headers: {}, config }; };
+    const remove = live.installPageStandIn({ metaAdAccountId: 'act_111', pagePlatformId: '999' });
+    try {
+      const mine = await axios.get('https://graph.facebook.com/v25.0/act_111/promote_pages', { params: { fields: 'id' }, adapter });
+      assert.deepEqual(mine.data.data, [{ id: '999' }]);
+      assert.equal(sent, 0, 'answered locally, nothing sent');
+      const other = await axios.get('https://graph.facebook.com/v25.0/act_222/promote_pages', { params: { fields: 'id' }, adapter });
+      assert.deepEqual(other.data.data, [], 'another account is not touched');
+      const campaigns = await axios.get('https://graph.facebook.com/v25.0/act_111/campaigns', { adapter });
+      assert.deepEqual(campaigns.data.data, [], 'other requests for the same account are not touched');
+      assert.equal(sent, 2);
+    } finally { remove(); }
+    const after = await axios.get('https://graph.facebook.com/v25.0/act_111/promote_pages', { adapter });
+    assert.deepEqual(after.data.data, [], 'removed: back to what Meta says');
+  });
 });
 
 // ---- Meta -------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -160,6 +188,19 @@ describe('Google live check, run against the fake', () => {
     assert.equal(await w.drafts(), 0);
   });
 
+  test('an account reached through a manager sends the manager on every Google call, including the creation the platform makes', async () => {
+    const w = await googleWorld();
+    await h.sequelize.query('UPDATE google_ad_accounts SET login_customer_id = ? WHERE id = ?', { replacements: ['1112223333', w.acct] });
+    const inner = axios.post; const seen = [];
+    axios.post = async (url, body, opts = {}) => { if (String(url).includes('googleads.googleapis.com')) seen.push({ url: String(url), login: opts.headers?.['login-customer-id'] }); return inner(url, body, opts); };
+    try {
+      const r = await w.run();
+      assert.ok(r.ok(), live.format(r));
+    } finally { axios.post = inner; }
+    assert.ok(seen.some((x) => /campaigns:mutate$/.test(x.url) || /googleAds:mutate$/.test(x.url)), 'a creation request was sent');
+    for (const x of seen) assert.equal(x.login, '1112223333', x.url);
+  });
+
   test('an account Google does not report as a test account is refused, and nothing is created', async () => {
     const w = await googleWorld(); gg.sandbox.testAccount = false;
     const r = await w.run();
@@ -194,5 +235,79 @@ describe('Google live check, run against the fake', () => {
     assert.equal(gg.account.objects.filter((o) => o.path === 'campaigns').length, 1);
     assert.equal(gg.account.count('campaigns'), 0, 'and the check removed it');
     assert.equal(await w.drafts(), 0);
+  });
+});
+
+// ---- registering a sandbox account Meta did not list ---------------------------------------------------------------------------------------------------------------
+describe('registering a Meta sandbox account by hand', () => {
+  const setup = async () => {
+    const ws = await h.makeWorkspace();
+    const basics = await h.makeMetaBasics(ws.org, ws.owner.id); // the login already connected (a real-looking ad account)
+    meta = fakeMeta.create({ eligiblePages: [basics.pagePlatformId] });
+    const sandbox = `act_${Date.now()}${Math.floor(Math.random() * 90 + 10)}`;
+    const run = (over = {}) => live.registerMetaSandbox({ orgId: ws.org, userId: ws.owner.id, sandboxAccountId: sandbox, go: true, env: OK_META(sandbox), ...over });
+    const rows = () => h.models.MetaAdAccount.unscoped().findAll({ where: { organizationId: ws.org }, order: [['id', 'ASC']] });
+    return { ws, basics, sandbox, run, rows };
+  };
+
+  test('--go saves one ad account row that reuses the connected login, and creates nothing on Meta', async () => {
+    const w = await setup(); const r = await w.run();
+    assert.ok(r.ok(), live.format(r));
+    const rows = await w.rows();
+    assert.equal(rows.length, 2);
+    assert.equal(rows[1].metaAdAccountId, w.sandbox);
+    assert.equal(rows[1].accessToken, rows[0].accessToken, 'the same saved login, not a new secret');
+    assert.equal(rows[1].status, 'connected');
+    assert.equal(meta.state.posts.length, 0, 'nothing was created or changed on Meta');
+    // once saved, the live check itself accepts it (website, Page, token read all pass; a dry run creates nothing)
+    await h.sequelize.query('UPDATE organizations SET website = ? WHERE id = ?', { replacements: ['https://shop.example.com', w.ws.org] });
+    const dry = await live.runMeta({ orgId: w.ws.org, userId: w.ws.owner.id, adAccountId: rows[1].id, pageId: w.basics.page, imageUrl: 'https://img.example.test/x.png', budget: 5, go: false, env: OK_META(w.sandbox) });
+    assert.ok(dry.ok(), live.format(dry));
+  });
+
+  test('without --go it only reads, and running it twice does not make a second row', async () => {
+    const w = await setup();
+    const dry = await w.run({ go: false });
+    assert.ok(dry.ok()); assert.ok(step(dry, 'Dry run')); assert.equal((await w.rows()).length, 1);
+    await w.run(); await w.run();
+    assert.equal((await w.rows()).length, 2);
+  });
+
+  test('an account that is not on the allow-list is refused before any request', async () => {
+    const w = await setup(); const r = await w.run({ env: OK_META('999') });
+    assert.ok(!r.ok()); assert.match(step(r, 'Safety checks').detail, /not in LIVE_SANDBOX_META_ACCOUNT_IDS/);
+    assert.equal(meta.state.gets.length, 0); assert.equal((await w.rows()).length, 1);
+  });
+
+  test('with no connected Meta login in the workspace it says what to do first', async () => {
+    const ws = await h.makeWorkspace(); meta = fakeMeta.create();
+    const r = await live.registerMetaSandbox({ orgId: ws.org, userId: ws.owner.id, sandboxAccountId: 'act_5550001', go: true, env: OK_META('act_5550001') });
+    assert.ok(!r.ok()); assert.match(r.steps.at(-1).detail, /Connect Meta Ads/);
+  });
+
+  test('a token you supply (Graph API Explorer) is used instead of the saved login, and is saved encrypted', async () => {
+    const w = await setup(); const { decrypt } = require('../../src/utils/tokenEncryption.util');
+    const seen = []; const realGet = axios.get;
+    axios.get = async (url, o) => { if (String(url).endsWith(w.sandbox)) seen.push(o.params.access_token); return realGet(url, o); };
+    try {
+      const r = await w.run({ token: 'explorer-token-123' });
+      assert.ok(r.ok(), live.format(r)); assert.deepEqual(seen, ['explorer-token-123'], 'Meta was asked with the supplied token, not the saved one');
+      const row = (await w.rows())[1];
+      assert.notEqual(row.accessToken, 'explorer-token-123', 'stored encrypted'); assert.equal(decrypt(row.accessToken), 'explorer-token-123');
+      assert.ok(!live.format(r).includes('explorer-token-123'), 'the token is never printed');
+    } finally { axios.get = realGet; meta.restore(); meta = null; }
+  });
+
+  test('a supplied token works even when the workspace has no connected Meta login yet', async () => {
+    const ws = await h.makeWorkspace(); meta = fakeMeta.create();
+    const r = await live.registerMetaSandbox({ orgId: ws.org, userId: ws.owner.id, sandboxAccountId: 'act_5550002', token: 't', go: true, env: OK_META('act_5550002') });
+    assert.ok(r.ok(), live.format(r));
+    assert.equal(await h.models.MetaAdAccount.unscoped().count({ where: { organizationId: ws.org, metaAdAccountId: 'act_5550002' } }), 1);
+  });
+
+  test('a login Meta will not let read the account is reported, and nothing is saved', async () => {
+    const w = await setup(); const realGet = axios.get;
+    axios.get = async (url, o) => { if (String(url).endsWith(w.sandbox)) { const e = new Error('no'); e.response = { data: { error: { message: '(#200) No permission to access this ad account.' } } }; throw e; } return realGet(url, o); };
+    try { const r = await w.run(); assert.ok(!r.ok()); assert.match(step(r, 'Meta lets this login read the sandbox account').detail, /No permission/); assert.equal((await w.rows()).length, 1); } finally { axios.get = realGet; meta.restore(); meta = null; }
   });
 });
