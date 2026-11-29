@@ -20,3 +20,9 @@ test('only the exact value false turns encryption off', () => {
   assert.deepEqual(load({ DB_SSL: 'false' }).dialectOptions, {});
   for (const v of ['0', 'no', 'off', 'FALSE', '', 'true']) assert.equal(load({ DB_SSL: v }).dialectOptions.ssl.require, true, `DB_SSL=${v} must keep TLS on`);
 });
+
+test('production does not log SQL (it carries personal data) unless DB_LOG=true', () => {
+  assert.equal(load({ DB_LOG: undefined }).logging, false);
+  assert.equal(load({ DB_LOG: 'false' }).logging, false);
+  assert.equal(typeof load({ DB_LOG: 'true' }).logging, 'function');
+});
