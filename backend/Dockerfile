@@ -19,5 +19,6 @@ RUN mkdir -p uploads private-uploads && chown -R node:node /app
 USER node
 
 EXPOSE 5050
-# Apply any new database migrations, then start. If a migration fails the container exits and the platform keeps the previous release running.
-CMD ["sh", "-c", "npx sequelize-cli db:migrate && node src/server.js"]
+# 1) wait for the database to accept connections (and say why if it never does), 2) apply any new migrations, 3) start.
+# If any step fails the container exits and the platform keeps the previous release running.
+CMD ["sh", "-c", "node scripts/wait-for-db.js && npx sequelize-cli db:migrate && node src/server.js"]

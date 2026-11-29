@@ -157,6 +157,14 @@ The redirect addresses must be listed exactly, or connecting accounts fails.
 
 ---
 
+## If something goes wrong
+
+**"Application failed to respond"** means the backend never started listening. Open the backend service → **Deployments** → the latest deployment → **Deploy Logs** and read the first lines:
+- `[db] connecting: host=... port=...` shows which database settings the app received. `host=(not set)` or a value that still contains `${{` means the `DB_*` variables are missing or the reference names the wrong service. Use your MySQL service's real name.
+- `[db] attempt N/20 failed: ...` gives the real reason the database could not be reached. It retries for about a minute first, because the database and the backend start at the same time.
+- `Unable to start server: Error: EMAIL_PROVIDER=console cannot be used in production` → set `EMAIL_PROVIDER=resend` and `RESEND_API_KEY`.
+- `Server running on port 5050 [production]` but the page still fails → the Networking target port and the `PORT` variable do not match; both must be `5050`.
+
 ## 7. Updating later
 
 Push to GitHub; both Vercel and Railway redeploy by themselves. New database migrations are applied automatically when the backend starts. If a migration fails, the new release does not go live and the previous one keeps running.
