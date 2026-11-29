@@ -1,0 +1,151 @@
+# Deploying AI-Market (Vercel + Railway)
+
+The app has two parts that go to two places:
+
+| Part | Where | Address (example) |
+|---|---|---|
+| Frontend (`frontend/`, Next.js) | Vercel | `https://app.yourdomain.com` |
+| Backend (`backend/`, Node API) + MySQL database | Railway | `https://api.yourdomain.com` |
+
+**Use two subdomains of the SAME domain** (`app.` and `api.`). Login is kept by a cookie that browsers only send between pages and an API on the same site, so two unrelated domains would log users out on every refresh.
+
+Replace `yourdomain.com` everywhere below. Do the steps in order; each one needs something from the one before.
+
+---
+
+## 0. Accounts you need
+
+1. **Domain** (any registrar: Namecheap, GoDaddy, Cloudflare...).
+2. **GitHub**: this project pushed to a repository (Vercel and Railway both deploy from it).
+3. **Railway** (railway.com): backend and database. The Hobby plan is enough to start.
+4. **Vercel** (vercel.com): frontend. The free plan works.
+5. **Cloudinary** (cloudinary.com, free tier is fine): stores uploaded and generated images and videos. Needed because the backend's own disk is wiped on every redeploy.
+6. **Resend** (resend.com): sends verification and password-reset emails. The server refuses to start in production without a real email provider.
+7. Your **AI keys**: Gemini and/or Anthropic (whichever `AI_PROVIDER` you choose).
+8. Your existing **Meta app** and **Google Cloud OAuth client**.
+
+---
+
+## 1. Push the code to GitHub
+
+From the project folder (the one that contains `backend` and `frontend`):
+
+```
+git init            # skip if it is already a repository
+git add -A
+git commit -m "Initial deploy"
+git remote add origin https://github.com/<you>/<repo>.git
+git push -u origin main
+```
+
+`.env` files are not in the repository (they are ignored). Keep it that way.
+
+---
+
+## 2. Backend and database on Railway
+
+1. Railway → **New Project** → **Deploy from GitHub repo** → pick the repository.
+2. Open the new service → **Settings** → **Root Directory** = `backend`. Railway then finds `backend/Dockerfile` and `backend/railway.json` by itself. They install ffmpeg (needed for video), apply database migrations on every start, and use `/health` as the health check.
+3. In the same project: **+ New** → **Database** → **MySQL**.
+4. Backend service → **Variables**. Add the variables from the table in section 3. For the database, use Railway's references so you never copy a password:
+   - `DB_HOST` = `${{MySQL.MYSQLHOST}}`
+   - `DB_PORT` = `${{MySQL.MYSQLPORT}}`
+   - `DB_NAME` = `${{MySQL.MYSQLDATABASE}}`
+   - `DB_USER` = `${{MySQL.MYSQLUSER}}`
+   - `DB_PASSWORD` = `${{MySQL.MYSQLPASSWORD}}`
+   - `DB_SSL` = `false` (the database is reached over Railway's private network, which does not offer TLS; the app otherwise insists on an encrypted connection)
+5. Backend service → **Settings → Networking → Generate Domain** first, to test (you get `something.up.railway.app`). Open `https://something.up.railway.app/health`. You should see `{"status":"ok","database":"current"}`.
+6. Then **Custom Domain** → `api.yourdomain.com`. Railway shows a CNAME record; add it at your domain's DNS settings. Wait for the green tick.
+
+Run **one** backend instance. (Migrations run at start; several instances starting at once would race.)
+
+---
+
+## 3. Backend variables
+
+Generate the secrets on your own computer, once, and keep them somewhere safe:
+
+```
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"   # run twice: JWT_ACCESS_SECRET and JWT_REFRESH_SECRET
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # run once: ENCRYPTION_KEY (exactly 64 hex characters)
+```
+
+**Never change `ENCRYPTION_KEY` after users connect accounts**: connected Meta, Google and social tokens are stored encrypted with it and would become unreadable.
+
+| Variable | Value |
+|---|---|
+| `NODE_ENV` | `production` (the Dockerfile sets it too) |
+| `APP_URL` | `https://api.yourdomain.com` |
+| `CLIENT_URL` | `https://app.yourdomain.com` (exactly, no trailing slash; the API only accepts requests from this address) |
+| `TRUST_PROXY` | `1` (Railway puts exactly one proxy in front; this makes rate limits see the real visitor) |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `ENCRYPTION_KEY` | the generated values |
+| `DB_*`, `DB_SSL` | as in section 2 |
+| `EMAIL_PROVIDER` | `resend` |
+| `RESEND_API_KEY` | from Resend (verify your domain there first, so mail can be sent from it) |
+| `EMAIL_FROM` | `AI Marketing <no-reply@yourdomain.com>` |
+| `STORAGE_PROVIDER` | `cloudinary` |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | from Cloudinary |
+| `AI_PROVIDER` | `gemini` or `anthropic` |
+| `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` | your key(s) |
+| `IMAGE_PROVIDER`, `IMAGE_MODEL`, `TTS_PROVIDER` | as in `backend/.env.example` |
+| `META_APP_ID`, `META_APP_SECRET` | from your Meta app |
+| `META_REDIRECT_URI` | `https://api.yourdomain.com/api/v1/social-accounts/callback/meta` |
+| `META_ADS_REDIRECT_URI` | `https://api.yourdomain.com/api/v1/meta-ads/callback` |
+| `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET` | from your Google Cloud OAuth client |
+| `GOOGLE_ADS_REDIRECT_URI` | `https://api.yourdomain.com/api/v1/google-ads/callback` |
+| `DEFAULT_PLAN_NAME` | `Pro` (or the plan new businesses should start on) |
+| `PAYMENT_PROVIDER` | `none` until you set up Razorpay (checkout stays closed) |
+| `BILLING_DEFAULT_MODE` | `off` until you decide to charge credits |
+| `FAL_KEY` | only if you use AI video generation |
+
+Optional: everything else in `backend/.env.example` has a safe default.
+
+Changing a variable restarts the service automatically.
+
+---
+
+## 4. Frontend on Vercel
+
+1. Vercel → **Add New → Project** → import the same repository.
+2. **Root Directory** = `frontend`. Framework is detected as Next.js.
+3. **Environment Variables** (these are read when the site is built; change one and you must redeploy):
+   - `NEXT_PUBLIC_API_URL` = `https://api.yourdomain.com/api/v1`
+4. Deploy. Then **Settings → Domains** → add `app.yourdomain.com` and create the DNS record Vercel shows.
+
+---
+
+## 5. Tell Meta and Google the new addresses
+
+The redirect addresses must be listed exactly, or connecting accounts fails.
+
+- **Meta** (developers.facebook.com → your app → Facebook Login → Settings → *Valid OAuth Redirect URIs*): add both
+  `https://api.yourdomain.com/api/v1/social-accounts/callback/meta` and `https://api.yourdomain.com/api/v1/meta-ads/callback`.
+  Also add `yourdomain.com` under *App Domains*, and your Privacy Policy URL.
+  **Switch the app to Live mode** (top bar). In Development mode Meta refuses to create ads, and only app testers can connect.
+- **Google** (console.cloud.google.com → APIs & Services → Credentials → your OAuth client): add
+  `https://api.yourdomain.com/api/v1/google-ads/callback` under *Authorized redirect URIs*.
+  OAuth consent screen: set the publishing status to **In production** (in Testing, only listed test users can sign in and tokens expire after 7 days).
+  The Google Ads API must be enabled on that same Cloud project.
+
+---
+
+## 6. Check it works
+
+1. `https://api.yourdomain.com/health` → `{"status":"ok","database":"current"}`.
+2. Open `https://app.yourdomain.com`, create an account, and confirm the verification email arrives.
+3. Sign in, **refresh the page**: you must stay signed in. (If you are logged out on refresh, the app and API are not on the same site, or `CLIENT_URL` is not exactly the app's address.)
+4. Upload an image on the content page: it should appear (it is stored on Cloudinary).
+5. Connect Meta and Google from Settings.
+6. Railway → backend → **Deployments → View logs**: you should see `Server running on port ... [production]` and the scheduler lines.
+
+---
+
+## 7. Updating later
+
+Push to GitHub; both Vercel and Railway redeploy by themselves. New database migrations are applied automatically when the backend starts. If a migration fails, the new release does not go live and the previous one keeps running.
+
+## 8. Before you take real payments or real ad spend
+
+- Google Ads campaign creation has only been checked offline against Google's published definitions, not against a live account. Create the first campaign as a trial and check it in Google Ads (everything the platform creates starts PAUSED).
+- Meta's creative and ad step needs the Meta app in **Live** mode (section 5).
+- Back up the database: Railway MySQL → **Backups** (turn on a schedule).

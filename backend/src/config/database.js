@@ -39,7 +39,9 @@ module.exports = {
     host: process.env.DB_HOST,
     port: process.env.DB_PORT,
     dialect: 'mysql',
-    dialectOptions: {
+    // DB_SSL=false turns the encrypted connection OFF. Only for a database reached over a PRIVATE network that does not offer TLS (for example a platform's internal
+    // address, like Railway's *.railway.internal). Anything reached over the public internet must keep the default.
+    dialectOptions: process.env.DB_SSL === 'false' ? {} : {
       ssl: {
         require: true,
         rejectUnauthorized: true,
