@@ -112,6 +112,23 @@ Changing a variable restarts the service automatically.
    - `NEXT_PUBLIC_API_URL` = `https://api.yourdomain.com/api/v1`
 4. Deploy. Then **Settings → Domains** → add `app.yourdomain.com` and create the DNS record Vercel shows.
 
+### Testing without a domain (temporary)
+
+For a test deployment you can skip the domain: the app lives on `https://<project>.vercel.app` and the API on `https://<service>.up.railway.app`. Those are different sites, so the frontend forwards its API calls to the backend itself, and the browser only ever talks to the Vercel address (this keeps the login cookie first-party).
+
+**On Vercel** use these instead of the single variable above, then redeploy (both are read at build time):
+- `NEXT_PUBLIC_API_URL` = `/api/v1`
+- `API_PROXY_TARGET` = `https://<service>.up.railway.app` (the Railway domain from section 2, step 5)
+
+**On Railway** set:
+- `CLIENT_URL` = `https://<project>.vercel.app` (exactly, no trailing slash)
+- `APP_URL` = `https://<service>.up.railway.app`
+- `TRUST_PROXY` = `2` (two proxies now sit in front of the API: Vercel, then Railway; this makes rate limits see the real visitor and not Vercel)
+
+Meta and Google redirect addresses stay on the Railway domain (section 5), exactly as with a custom domain.
+
+Limits of this mode: Vercel gives each proxied request 120 seconds to start answering, and its documentation does not state a size limit for proxied uploads, so test large video uploads early. Images and videos should be on Cloudinary. Before selling, move to a custom domain: unset `API_PROXY_TARGET`, set `NEXT_PUBLIC_API_URL` to the real API address, and set `TRUST_PROXY=1`.
+
 ---
 
 ## 5. Tell Meta and Google the new addresses
