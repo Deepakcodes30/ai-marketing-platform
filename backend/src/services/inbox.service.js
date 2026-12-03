@@ -7,6 +7,8 @@ const { InboxItem, SocialAccount } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { runIdempotent } = require('./idempotency.service');
 const { isMetaRevokedTokenError } = require('../utils/metaErrors.util');
+const { graphBaseFor } = require('./social/graphBase');
+const platforms = require('./social/platforms');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const aiProvider = require('./ai');
 const { wrapUntrusted, withUntrustedRule } = require('./ai/untrusted');
@@ -16,7 +18,6 @@ const AppError = require('../errors/AppError');
 const { bulkCreateEntries } = require('./customerLanguage.service');
 const env = require('../config/env');
 
-const GRAPH_BASE = `https://graph.facebook.com/${env.meta.graphApiVersion}`;
 // Bounded per sync run so this stays a quick poll, not an unbounded crawl
 // through an account's entire history.
 const RECENT_POSTS_LIMIT = 10;
@@ -46,12 +47,12 @@ const upsertInboxItem = async (organizationId, account, item) => {
 // comments on each - real, pollable Graph API calls, not webhook-dependent.
 const syncFacebookComments = async (organizationId, account, accessToken) => {
   const newItems = [];
-  const postsResponse = await axios.get(`${GRAPH_BASE}/${account.platformAccountId}/posts`, {
+  const postsResponse = await axios.get(`${graphBaseFor(account)}/${account.platformAccountId}/posts`, {
     params: { fields: 'id', limit: RECENT_POSTS_LIMIT, access_token: accessToken },
   });
 
   for (const post of postsResponse.data.data || []) {
-    const commentsResponse = await axios.get(`${GRAPH_BASE}/${post.id}/comments`, {
+    const commentsResponse = await axios.get(`${graphBaseFor(account)}/${post.id}/comments`, {
       params: { fields: 'id,from,message,created_time,permalink_url', access_token: accessToken },
     });
     for (const c of commentsResponse.data.data || []) {
@@ -77,7 +78,7 @@ const syncFacebookComments = async (organizationId, account, accessToken) => {
 // genuinely need webhooks, which aren't set up here - see the report.
 const syncFacebookMentions = async (organizationId, account, accessToken) => {
   const newItems = [];
-  const response = await axios.get(`${GRAPH_BASE}/${account.platformAccountId}/tagged`, {
+  const response = await axios.get(`${graphBaseFor(account)}/${account.platformAccountId}/tagged`, {
     params: { fields: 'id,message,created_time,permalink_url,from', limit: RECENT_POSTS_LIMIT, access_token: accessToken },
   });
   for (const m of response.data.data || []) {
@@ -97,12 +98,12 @@ const syncFacebookMentions = async (organizationId, account, accessToken) => {
 
 const syncFacebookMessages = async (organizationId, account, accessToken) => {
   const newItems = [];
-  const conversationsResponse = await axios.get(`${GRAPH_BASE}/${account.platformAccountId}/conversations`, {
+  const conversationsResponse = await axios.get(`${graphBaseFor(account)}/${account.platformAccountId}/conversations`, {
     params: { fields: 'id', limit: RECENT_CONVERSATIONS_LIMIT, access_token: accessToken },
   });
 
   for (const conv of conversationsResponse.data.data || []) {
-    const messagesResponse = await axios.get(`${GRAPH_BASE}/${conv.id}/messages`, {
+    const messagesResponse = await axios.get(`${graphBaseFor(account)}/${conv.id}/messages`, {
       params: { fields: 'id,from,message,created_time', access_token: accessToken },
     });
     for (const m of messagesResponse.data.data || []) {
@@ -122,12 +123,12 @@ const syncFacebookMessages = async (organizationId, account, accessToken) => {
 
 const syncInstagramComments = async (organizationId, account, accessToken) => {
   const newItems = [];
-  const mediaResponse = await axios.get(`${GRAPH_BASE}/${account.platformAccountId}/media`, {
+  const mediaResponse = await axios.get(`${graphBaseFor(account)}/${account.platformAccountId}/media`, {
     params: { fields: 'id,permalink', limit: RECENT_POSTS_LIMIT, access_token: accessToken },
   });
 
   for (const media of mediaResponse.data.data || []) {
-    const commentsResponse = await axios.get(`${GRAPH_BASE}/${media.id}/comments`, {
+    const commentsResponse = await axios.get(`${graphBaseFor(account)}/${media.id}/comments`, {
       params: { fields: 'id,username,text,timestamp', access_token: accessToken },
     });
     for (const c of commentsResponse.data.data || []) {
@@ -149,12 +150,12 @@ const syncInstagramComments = async (organizationId, account, accessToken) => {
 
 const syncInstagramMessages = async (organizationId, account, accessToken) => {
   const newItems = [];
-  const conversationsResponse = await axios.get(`${GRAPH_BASE}/${account.platformAccountId}/conversations`, {
+  const conversationsResponse = await axios.get(`${graphBaseFor(account)}/${account.platformAccountId}/conversations`, {
     params: { platform: 'instagram', fields: 'id', limit: RECENT_CONVERSATIONS_LIMIT, access_token: accessToken },
   });
 
   for (const conv of conversationsResponse.data.data || []) {
-    const messagesResponse = await axios.get(`${GRAPH_BASE}/${conv.id}/messages`, {
+    const messagesResponse = await axios.get(`${graphBaseFor(account)}/${conv.id}/messages`, {
       params: { fields: 'id,from,message,created_time', access_token: accessToken },
     });
     for (const m of messagesResponse.data.data || []) {
@@ -221,6 +222,10 @@ const syncAllAccounts = async (organizationId = null) => {
       const accessToken = decrypt(account.accessToken);
       let newItems = [];
 
+      // Only platforms whose adapter says it can read an inbox are synced; anything else is skipped, never an error.
+      const adapter = platforms.get(account.platform);
+      if (!adapter || !adapter.capabilities.inbox) continue;
+
       if (account.platform === 'facebook') {
         newItems = [
           ...(await syncFacebookComments(account.organizationId, account, accessToken)),
@@ -232,6 +237,9 @@ const syncAllAccounts = async (organizationId = null) => {
           ...(await syncInstagramComments(account.organizationId, account, accessToken)),
           ...(await syncInstagramMessages(account.organizationId, account, accessToken)),
         ];
+      } else if (typeof adapter.syncInbox === 'function') {
+        // A newer platform brings its own inbox reader.
+        newItems = await adapter.syncInbox(account, accessToken, { upsertInboxItem: (item) => upsertInboxItem(account.organizationId, account, item) });
       }
 
       for (const item of newItems) {
@@ -339,14 +347,31 @@ const sendReplyInternal = async (organizationId, userId, itemId, replyText) => {
   if (!account) throw new AppError('The connected account for this item no longer exists.', 400, 'VALIDATION_ERROR');
   const accessToken = decrypt(account.accessToken);
 
+  const adapter = platforms.get(item.platform);
+  if (adapter && typeof adapter.sendReply === 'function') {
+    // A newer platform sends its own replies.
+    try {
+      await adapter.sendReply(item, account, accessToken, replyText);
+    } catch (err) {
+      const message = err.response?.data?.error?.message || err.message || 'Unknown error';
+      logHttpError('[inbox] reply failed:', err);
+      throw new AppError(`Sending the reply failed: ${message}`, 502, 'REPLY_ERROR');
+    }
+    await item.update({ status: 'replied', suggestedReply: replyText });
+    return item;
+  }
+  if (item.platform !== 'facebook' && item.platform !== 'instagram') {
+    throw new AppError('Replying from here is not supported for this platform yet.', 400, 'VALIDATION_ERROR');
+  }
+
   try {
     if (item.type === 'comment' || item.type === 'mention') {
       const edge = item.platform === 'instagram' ? 'replies' : 'comments';
-      await axios.post(`${GRAPH_BASE}/${item.externalId}/${edge}`, null, {
+      await axios.post(`${graphBaseFor(account)}/${item.externalId}/${edge}`, null, {
         params: { message: replyText, access_token: accessToken },
       });
     } else if (item.type === 'message') {
-      await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/messages`, null, {
+      await axios.post(`${graphBaseFor(account)}/${account.platformAccountId}/messages`, null, {
         params: {
           recipient: JSON.stringify({ id: item.fromPlatformId }),
           message: JSON.stringify({ text: replyText }),

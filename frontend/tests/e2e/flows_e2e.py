@@ -84,6 +84,8 @@ class Sim:
         if key == 'home-summary': return ok({'summary': s.summary()})
         # ---- social accounts (the OAuth screen itself is on Meta's side: the redirect is simulated as an immediate return)
         if key == 'social-accounts' and m == 'GET': return ok({'accounts': s.accounts})
+        if key == 'social-accounts/providers':
+            return ok({'providers': [{'id': 'meta', 'label': 'Facebook Pages', 'description': 'Connect your Facebook Pages.', 'requirements': 'You need to manage a Facebook Page.', 'platforms': [{'id': 'facebook', 'label': 'Facebook'}, {'id': 'instagram', 'label': 'Instagram'}], 'configured': True}]})
         if key == 'social-accounts/connect-url':
             s.connect_requested += 1; s.accounts = [{'id': 1, 'platform': 'instagram', 'accountName': 'brandig', 'status': 'connected'}]
             return ok({'url': BASE + '/settings/accounts?view=social&connected=1'})

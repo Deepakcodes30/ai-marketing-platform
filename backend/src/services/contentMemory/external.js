@@ -8,9 +8,10 @@ const { assertMembership } = require('../organizationAccess.service');
 const { decrypt } = require('../../utils/tokenEncryption.util');
 const { isMetaRevokedTokenError } = require('../../utils/metaErrors.util');
 const { clean } = require('./shape');
+const { graphBaseFor } = require('../social/graphBase');
+const platforms = require('../social/platforms');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
-const GRAPH_BASE = `https://graph.facebook.com/${env.meta.graphApiVersion}`;
 const MAX_IMPORT = 100;
 const SYNC_LIMIT = 25;
 const KEEP_PER_WORKSPACE = 500;
@@ -58,10 +59,15 @@ const remove = async (organizationId, userId, id) => {
 
 const fetchPosts = async (account, token) => {
   if (account.platform === 'facebook') {
-    const r = await axios.get(`${GRAPH_BASE}/${account.platformAccountId}/posts`, { params: { fields: 'id,message,created_time,permalink_url', limit: SYNC_LIMIT, access_token: token } });
+    const r = await axios.get(`${graphBaseFor(account)}/${account.platformAccountId}/posts`, { params: { fields: 'id,message,created_time,permalink_url', limit: SYNC_LIMIT, access_token: token } });
     return (r.data.data || []).map((p) => ({ platformPostId: p.id, text: p.message, publishedAt: p.created_time, url: p.permalink_url }));
   }
-  const r = await axios.get(`${GRAPH_BASE}/${account.platformAccountId}/media`, { params: { fields: 'id,caption,timestamp,permalink', limit: SYNC_LIMIT, access_token: token } });
+  if (account.platform !== 'instagram') {
+    // a newer platform reads its own recent posts; one that cannot simply has none to remember
+    const adapter = platforms.get(account.platform);
+    return adapter && typeof adapter.fetchPosts === 'function' ? adapter.fetchPosts(account, token) : [];
+  }
+  const r = await axios.get(`${graphBaseFor(account)}/${account.platformAccountId}/media`, { params: { fields: 'id,caption,timestamp,permalink', limit: SYNC_LIMIT, access_token: token } });
   return (r.data.data || []).map((p) => ({ platformPostId: p.id, text: p.caption, publishedAt: p.timestamp, url: p.permalink }));
 };
 

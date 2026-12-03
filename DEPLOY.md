@@ -91,6 +91,8 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # run
 | `META_APP_ID`, `META_APP_SECRET` | from your Meta app |
 | `META_REDIRECT_URI` | `https://api.yourdomain.com/api/v1/social-accounts/callback/meta` |
 | `META_ADS_REDIRECT_URI` | `https://api.yourdomain.com/api/v1/meta-ads/callback` |
+| `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` | optional: from the Meta app's **Instagram** product (see section 5); lets people connect an Instagram account with no Facebook Page |
+| `INSTAGRAM_REDIRECT_URI` | `https://api.yourdomain.com/api/v1/social-accounts/callback/instagram` |
 | `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET` | from your Google Cloud OAuth client |
 | `GOOGLE_ADS_REDIRECT_URI` | `https://api.yourdomain.com/api/v1/google-ads/callback` |
 | `DEFAULT_PLAN_NAME` | `Pro` (or the plan new businesses should start on) |
@@ -139,6 +141,12 @@ The redirect addresses must be listed exactly, or connecting accounts fails.
   `https://api.yourdomain.com/api/v1/social-accounts/callback/meta` and `https://api.yourdomain.com/api/v1/meta-ads/callback`.
   Also add `yourdomain.com` under *App Domains*, and your Privacy Policy URL.
   **Switch the app to Live mode** (top bar). In Development mode Meta refuses to create ads, and only app testers can connect.
+- **Instagram without a Facebook Page** (optional): in the same Meta app, **Add use case / product → Instagram**, then open
+  *API setup with Instagram login*. Copy the **Instagram App ID** and **Instagram App Secret** into `INSTAGRAM_APP_ID` and
+  `INSTAGRAM_APP_SECRET` on Railway, and under *Business login settings* add
+  `https://api.yourdomain.com/api/v1/social-accounts/callback/instagram` as a valid OAuth redirect URI. Only Instagram **Business or
+  Creator** accounts can connect this way. While the app has no Advanced Access, only people with a role on the app (admin,
+  developer, tester) can connect; Instagram logins are renewed automatically every ~60 days.
 - **Google** (console.cloud.google.com → APIs & Services → Credentials → your OAuth client): add
   `https://api.yourdomain.com/api/v1/google-ads/callback` under *Authorized redirect URIs*.
   OAuth consent screen: set the publishing status to **In production** (in Testing, only listed test users can sign in and tokens expire after 7 days).

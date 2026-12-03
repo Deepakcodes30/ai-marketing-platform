@@ -6,7 +6,7 @@ module.exports = (sequelize, DataTypes) => {
       organizationId: { type: DataTypes.INTEGER, allowNull: false, field: 'organization_id' },
       socialAccountId: { type: DataTypes.INTEGER, allowNull: false, field: 'social_account_id' },
       calendarEntryId: { type: DataTypes.INTEGER, allowNull: true, field: 'calendar_entry_id' },
-      platform: { type: DataTypes.ENUM('facebook', 'instagram'), allowNull: false },
+      platform: { type: DataTypes.STRING(30), allowNull: false },
       caption: { type: DataTypes.TEXT, allowNull: true },
       mediaUrls: { type: DataTypes.JSON, allowNull: true, field: 'media_urls' },
       mediaType: { type: DataTypes.ENUM('image', 'video'), allowNull: true, field: 'media_type' },

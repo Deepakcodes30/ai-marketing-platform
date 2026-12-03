@@ -2,6 +2,7 @@
 const { startAutoPublishScheduler } = require('./socialPost.scheduler');
 const { startInboxScheduler } = require('./inbox.scheduler');
 const { startSocialGrowthScheduler } = require('./socialGrowth.scheduler');
+const { startSocialTokenRefreshScheduler } = require('./socialTokenRefresh.scheduler');
 const { startMetaAdsScheduler } = require('./metaAds.scheduler');
 const { startWeeklyReportScheduler } = require('./weeklyReport.scheduler');
 const { startGoogleAdsScheduler } = require('./googleAds.scheduler');
@@ -14,6 +15,7 @@ const startAllSchedulers = () => {
   startAutoPublishScheduler();
   startInboxScheduler();
   startSocialGrowthScheduler();
+  startSocialTokenRefreshScheduler();
   startMetaAdsScheduler();
   startWeeklyReportScheduler();
   startGoogleAdsScheduler();

@@ -1,23 +1,16 @@
 const { logHttpError } = require('../utils/httpErrorLog.util');
-const axios = require('axios');
 const { Op } = require('sequelize');
 const { SocialAccount, SocialAccountSnapshot } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
-const env = require('../config/env');
+const platforms = require('./social/platforms');
 
-const GRAPH_BASE = `https://graph.facebook.com/${env.meta.graphApiVersion}`;
-
-// followers_count is the correct field for both Facebook Pages and
-// Instagram Business accounts as of the current Graph API - distinct from
-// the older fan_count (Page "likes", a different, less meaningful number
-// for a growth metric).
+// What a "follower" count is, and how to read it, is the platform adapter's business (services/social/platforms): Facebook and
+// Instagram read followers_count; a platform with no adapter, or one that cannot count followers, returns null and is skipped.
 const fetchFollowerCount = async (account) => {
-  const accessToken = decrypt(account.accessToken);
-  const response = await axios.get(`${GRAPH_BASE}/${account.platformAccountId}`, {
-    params: { fields: 'followers_count', access_token: accessToken },
-  });
-  return response.data.followers_count;
+  const adapter = platforms.get(account.platform);
+  if (!adapter || !adapter.capabilities.followers) return null;
+  return adapter.fetchFollowers(account, decrypt(account.accessToken));
 };
 
 const hasSnapshotToday = async (socialAccountId) => {
@@ -41,6 +34,7 @@ const captureSnapshotsForAllAccounts = async () => {
     try {
       if (await hasSnapshotToday(account.id)) continue;
       const followerCount = await fetchFollowerCount(account);
+      if (followerCount === null || followerCount === undefined) continue;
       await SocialAccountSnapshot.create({
         organizationId: account.organizationId,
         socialAccountId: account.id,
@@ -66,6 +60,7 @@ const captureSnapshotsNow = async (organizationId, userId) => {
   for (const account of accounts) {
     try {
       const followerCount = await fetchFollowerCount(account);
+      if (followerCount === null || followerCount === undefined) continue;
       await SocialAccountSnapshot.create({
         organizationId,
         socialAccountId: account.id,

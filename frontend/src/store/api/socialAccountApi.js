@@ -12,8 +12,16 @@ export const socialAccountApi = baseApi.injectEndpoints({
         method: 'POST',
       }),
     }),
+    // The ways to connect (Facebook Pages, Instagram directly, later TikTok, LinkedIn ...), and whether the server has the keys for each.
+    getSocialProviders: builder.query({
+      query: (organizationId) => `/organizations/${organizationId}/social-accounts/providers`,
+    }),
+    // Takes { organizationId, provider } (provider defaults to 'meta'); a bare organizationId still works.
     getConnectUrl: builder.mutation({
-      query: (organizationId) => `/organizations/${organizationId}/social-accounts/connect-url`,
+      query: (arg) => {
+        const { organizationId, provider } = typeof arg === 'object' && arg !== null ? arg : { organizationId: arg };
+        return `/organizations/${organizationId}/social-accounts/connect-url?provider=${encodeURIComponent(provider || 'meta')}`;
+      },
     }),
     pauseSocialAccount: builder.mutation({
       query: ({ organizationId, accountId }) => ({
@@ -41,6 +49,7 @@ export const socialAccountApi = baseApi.injectEndpoints({
 
 export const {
   useGetSocialAccountsQuery,
+  useGetSocialProvidersQuery,
   useCaptureFollowerSnapshotsMutation,
   useGetConnectUrlMutation,
   usePauseSocialAccountMutation,

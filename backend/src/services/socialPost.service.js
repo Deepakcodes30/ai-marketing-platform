@@ -3,6 +3,7 @@ const { Op } = require('sequelize');
 const axios = require('axios');
 const { SocialPost, SocialAccount, CalendarEntry, Creative, Carousel, Video, Caption } = require('../models');
 const { isMetaRevokedTokenError } = require('../utils/metaErrors.util');
+const platforms = require('./social/platforms');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { assertMembership } = require('./organizationAccess.service');
 const { runIdempotent } = require('./idempotency.service');
@@ -14,7 +15,6 @@ const { statusAfterEdit } = require('./contentPipeline.service');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
-const GRAPH_BASE = `https://graph.facebook.com/${env.meta.graphApiVersion}`;
 
 // Pulls media from an EXISTING AI-generated Creative/Carousel/Video instead
 // of requiring a fresh upload - closes the loop where Creative Studio
@@ -104,8 +104,9 @@ const createPost = async (organizationId, userId, data, files) => {
 
   // Instagram has no concept of a text-only post via the API - every post
   // requires media.
-  if (account.platform === 'instagram' && !mediaUrls) {
-    throw new AppError('Instagram posts require at least one image or a video - Meta\'s API has no text-only post type.', 400, 'VALIDATION_ERROR');
+  const adapter = platforms.get(account.platform);
+  if (adapter && adapter.requiresMedia && !mediaUrls) {
+    throw new AppError(adapter.requiresMediaMessage || `${adapter.label} posts require at least one image or a video.`, 400, 'VALIDATION_ERROR');
   }
 
   const post = await SocialPost.create({
@@ -216,8 +217,9 @@ const updatePost = async (organizationId, userId, postId, data, files) => {
     updates.mediaType = mediaType;
   }
 
-  if (post.platform === 'instagram' && !(updates.mediaUrls || post.mediaUrls)) {
-    throw new AppError('Instagram posts require at least one image or a video.', 400, 'VALIDATION_ERROR');
+  const adapter = platforms.get(post.platform);
+  if (adapter && adapter.requiresMedia && !(updates.mediaUrls || post.mediaUrls)) {
+    throw new AppError(`${adapter.label} posts require at least one image or a video.`, 400, 'VALIDATION_ERROR');
   }
 
   await post.update(updates);
@@ -256,119 +258,17 @@ const rejectPost = async (organizationId, userId, postId) => {
   return post;
 };
 
-const publishFacebook = async (post, account, accessToken) => {
-  const isCarousel = post.mediaType === 'image' && post.mediaUrls?.length > 1;
-
-  if (post.mediaType === 'video') {
-    const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/videos`, null, {
-      params: { file_url: post.mediaUrls[0], description: post.caption || '', access_token: accessToken },
-    });
-    return response.data.id;
-  }
-
-  if (isCarousel) {
-    // Upload each photo unpublished first to get a photo ID, then
-    // reference all of them in one feed post via attached_media - this is
-    // Facebook's real (documented) multi-photo post pattern, distinct
-    // from Instagram's carousel container approach below.
-    const photoIds = [];
-    for (const url of post.mediaUrls) {
-      const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/photos`, null, {
-        params: { url, published: false, access_token: accessToken },
-      });
-      photoIds.push(response.data.id);
-    }
-    const attachedMedia = photoIds.map((id) => ({ media_fbid: id }));
-    const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/feed`, null, {
-      params: {
-        message: post.caption || '',
-        attached_media: JSON.stringify(attachedMedia),
-        access_token: accessToken,
-      },
-    });
-    return response.data.id;
-  }
-
-  if (post.mediaType === 'image') {
-    const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/photos`, null, {
-      params: { url: post.mediaUrls[0], caption: post.caption || '', access_token: accessToken },
-    });
-    return response.data.post_id || response.data.id;
-  }
-
-  const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/feed`, null, {
-    params: { message: post.caption || '', access_token: accessToken },
-  });
-  return response.data.id;
-};
-
-const publishInstagram = async (post, account, accessToken) => {
-  const isCarousel = post.mediaType === 'image' && post.mediaUrls.length > 1;
-
-  if (post.mediaType === 'video') {
-    const createResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media`, null, {
-      params: {
-        video_url: post.mediaUrls[0],
-        media_type: 'REELS',
-        caption: post.caption || '',
-        access_token: accessToken,
-      },
-    });
-    const publishResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media_publish`, null, {
-      params: { creation_id: createResponse.data.id, access_token: accessToken },
-    });
-    return publishResponse.data.id;
-  }
-
-  if (isCarousel) {
-    // Each image first becomes its own unpublished item container, then a
-    // parent CAROUSEL container references them all in order via
-    // "children" - Meta's real, documented (and only) way to build an IG
-    // carousel, distinct from a single image post below.
-    const itemIds = [];
-    for (const url of post.mediaUrls) {
-      const response = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media`, null, {
-        params: { image_url: url, is_carousel_item: true, access_token: accessToken },
-      });
-      itemIds.push(response.data.id);
-    }
-    const carouselResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media`, null, {
-      params: {
-        media_type: 'CAROUSEL',
-        children: itemIds.join(','),
-        caption: post.caption || '',
-        access_token: accessToken,
-      },
-    });
-    const publishResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media_publish`, null, {
-      params: { creation_id: carouselResponse.data.id, access_token: accessToken },
-    });
-    return publishResponse.data.id;
-  }
-
-  const createResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media`, null, {
-    params: { image_url: post.mediaUrls[0], caption: post.caption || '', access_token: accessToken },
-  });
-  const publishResponse = await axios.post(`${GRAPH_BASE}/${account.platformAccountId}/media_publish`, null, {
-    params: { creation_id: createResponse.data.id, access_token: accessToken },
-  });
-  return publishResponse.data.id;
-};
-
-// The actual Meta publish call. Accurate per Meta's real documented Graph
-// API shapes for every combination (single image, image carousel, video/
-// Reel) on both platforms, but untested from this environment - no
-// network route to Meta's servers, same situation as every OAuth/Graph
-// call in Step 26/27.
-const publishToMetaInternal = async (post) => {
+// The actual publish call. What a given platform needs (Graph calls for Facebook and Instagram, and whatever TikTok, LinkedIn or
+// YouTube need later) lives in that platform's adapter - see services/social/platforms. Accurate per each platform's documented
+// shapes, but Meta's are untested from this environment (no network route to Meta's servers).
+const publishToPlatformInternal = async (post) => {
   const account = await SocialAccount.unscoped().findByPk(post.socialAccountId);
   if (!account) throw new Error('Connected account no longer exists.');
 
-  const accessToken = decrypt(account.accessToken);
+  const adapter = platforms.get(post.platform);
+  if (!adapter || !adapter.capabilities.publish) throw new Error(`Unsupported platform: ${post.platform}`);
 
-  if (post.platform === 'facebook') return publishFacebook(post, account, accessToken);
-  if (post.platform === 'instagram') return publishInstagram(post, account, accessToken);
-  throw new Error(`Unsupported platform: ${post.platform}`);
+  return adapter.publish(post, account, decrypt(account.accessToken));
 };
 
 // Closes security audit #8/#9 for social publishing. A real post going out
@@ -379,7 +279,7 @@ const publishToMetaInternal = async (post) => {
 // given post once - a repeat gets the original real platform post id back
 // instead of posting again. (Meta's Graph API has no idempotency-key
 // support for feed posts, so this is our own guard, not Meta's.)
-const publishToMeta = async (post) => runIdempotent(`social-post-publish-${post.id}`, () => publishToMetaInternal(post));
+const publishToPlatform = async (post) => runIdempotent(`social-post-publish-${post.id}`, () => publishToPlatformInternal(post));
 
 // If this post was spawned from a Calendar Entry, reflect the real
 // outcome back on the plan - otherwise the calendar silently stays on
@@ -402,7 +302,9 @@ const syncCalendarEntryOnPublish = async (post) => {
 // anything wrong with each individual post.
 
 const markAccountRevokedIfNeeded = async (post, err) => {
-  if (!isMetaRevokedTokenError(err)) return;
+  const adapter = platforms.get(post.platform);
+  const isRevoked = (adapter && adapter.isRevokedTokenError) || isMetaRevokedTokenError;
+  if (!isRevoked(err)) return;
   const account = await SocialAccount.findByPk(post.socialAccountId);
   if (account && account.status !== 'revoked') await account.update({ status: 'revoked' });
 };
@@ -416,7 +318,7 @@ const publishNow = async (organizationId, userId, postId) => {
   }
 
   try {
-    const platformPostId = await publishToMeta(post);
+    const platformPostId = await publishToPlatform(post);
     await post.update({ status: 'published', publishedAt: new Date(), platformPostId, errorMessage: null });
     await syncCalendarEntryOnPublish(post);
     return post;
@@ -448,7 +350,7 @@ const findDuePosts = async () => {
 
 const autoPublishDuePost = async (post) => {
   try {
-    const platformPostId = await publishToMeta(post);
+    const platformPostId = await publishToPlatform(post);
     await post.update({ status: 'published', publishedAt: new Date(), platformPostId, errorMessage: null });
     await syncCalendarEntryOnPublish(post);
     console.log(`[socialPost] auto-published post ${post.id} (${post.platform})`);

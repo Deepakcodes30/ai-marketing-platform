@@ -16,7 +16,9 @@ const external = require('../contentMemory/external');
 const basisLib = require('./basis');
 const { tagPost, ctaCategory } = require('./tags');
 const { colorFamilyOfUrl } = require('./image');
-const { GRAPH_BASE, intOrNull, insightValue, tolerant, rateOf, rateFields, readImpressions, isFinal } = require('./insights');
+const { intOrNull, insightValue, tolerant, rateOf, rateFields, readImpressions, isFinal } = require('./insights');
+const { graphBaseFor } = require('../social/graphBase');
+const platforms = require('../social/platforms');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const DAY = 864e5;
@@ -64,7 +66,7 @@ const FB_FIELDS = 'id,message,created_time,permalink_url,full_picture,attachment
 // Pages newest-first until the cut-off date or the cap. Returns normalised posts inside the window.
 const readPosts = async (account, token, { cutoff, max }) => {
   const isIg = account.platform === 'instagram';
-  const url = `${GRAPH_BASE}/${account.platformAccountId}/${isIg ? 'media' : 'posts'}`;
+  const url = `${graphBaseFor(account)}/${account.platformAccountId}/${isIg ? 'media' : 'posts'}`;
   const out = []; let after = null;
   for (let page = 0; page < LIMITS.MAX_PAGES && out.length < max; page += 1) {
     const r = await axios.get(url, { params: { fields: isIg ? IG_FIELDS : FB_FIELDS, limit: LIMITS.PAGE, access_token: token, ...(after ? { after } : {}) }, timeout: 20000 });
@@ -84,11 +86,11 @@ const readPosts = async (account, token, { cutoff, max }) => {
 
 const readReach = async (account, token, post) => {
   if (account.platform === 'instagram') {
-    const ins = await tolerant(() => axios.get(`${GRAPH_BASE}/${post.platformPostId}/insights`, { params: { metric: 'reach,saved,shares', access_token: token }, timeout: 15000 }));
+    const ins = await tolerant(() => axios.get(`${graphBaseFor(account)}/${post.platformPostId}/insights`, { params: { metric: 'reach,saved,shares', access_token: token }, timeout: 15000 }));
     const rows = ins && ins.data && ins.data.data;
     return { reach: insightValue(rows, 'reach'), saves: insightValue(rows, 'saved'), shares: insightValue(rows, 'shares') };
   }
-  const ins = await tolerant(() => axios.get(`${GRAPH_BASE}/${post.platformPostId}/insights`, { params: { metric: 'post_impressions_unique', access_token: token }, timeout: 15000 }));
+  const ins = await tolerant(() => axios.get(`${graphBaseFor(account)}/${post.platformPostId}/insights`, { params: { metric: 'post_impressions_unique', access_token: token }, timeout: 15000 }));
   return { reach: ins ? insightValue(ins.data && ins.data.data, 'post_impressions_unique') : null, saves: null, shares: undefined };
 };
 
@@ -116,7 +118,7 @@ const importAccount = async (account, { organizationId, now, days, max }) => {
     if (p.hiddenLikes) res.hiddenLikes += 1;
     const extra = p.hiddenLikes ? { reach: null, saves: null, shares: null } : await readReach(account, token, p);
     const raw = { likes: p.counts.likes, comments: p.counts.comments, shares: extra.shares === undefined ? p.counts.shares : extra.shares, saves: extra.saves, reach: extra.reach };
-    if (!p.hiddenLikes && raw.reach === null) raw.impressions = await readImpressions(account.platform, p.platformPostId, token);
+    if (!p.hiddenLikes && raw.reach === null) raw.impressions = await readImpressions(account.platform, p.platformPostId, token, graphBaseFor(account));
     const rate = p.hiddenLikes ? { engagements: null, engagementRate: null, basis: null, denominator: null } : rateOf(raw, snap ? snap.followerCount : null);
     if (rate.engagementRate === null) res.noRate += 1;
     const fields = { ...raw, ...rateFields(rate), metricsSyncedAt: now };
@@ -155,6 +157,8 @@ const importOrg = async (organizationId, { now = new Date(), days, maxPerAccount
   const accounts = await SocialAccount.unscoped().findAll({ where: { organizationId, status: 'connected', ...(accountId ? { id: accountId } : {}) }, order: [['id', 'ASC']] });
   const out = { accounts: [], imported: 0, updated: 0, found: 0 };
   for (const account of accounts) {
+    // history is read only for platforms whose adapter can (Facebook and Instagram today); others are left alone
+    if (!platforms.supports(account.platform, 'importPosts')) continue;
     const first = (await PostPerformance.count({ where: { socialAccountId: account.id, source: 'imported' } })) === 0;
     const window = Math.min(LIMITS.MAX_DAYS, Math.max(1, Number(days) || (first ? LIMITS.FIRST_DAYS : LIMITS.TOPUP_DAYS)));
     try {

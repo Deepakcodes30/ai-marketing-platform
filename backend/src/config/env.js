@@ -250,6 +250,14 @@ module.exports = {
     // shouldn't risk destabilizing Steps 26-29's already-working version.
     marketingApiVersion: process.env.META_MARKETING_API_VERSION || 'v25.0',
     adsRedirectUri: process.env.META_ADS_REDIRECT_URI || 'http://localhost:5050/api/v1/meta-ads/callback',
+    // "Instagram API with Instagram Login": connects an Instagram Business/Creator account directly, with no Facebook Page.
+    // It is a separate login with its own App ID and secret (Meta app dashboard -> Instagram -> API setup with Instagram login),
+    // which are NOT the same as META_APP_ID / META_APP_SECRET. Leave unset to hide the "Connect Instagram" option.
+    instagramLogin: {
+      appId: process.env.INSTAGRAM_APP_ID,
+      appSecret: process.env.INSTAGRAM_APP_SECRET,
+      redirectUri: process.env.INSTAGRAM_REDIRECT_URI || 'http://localhost:5050/api/v1/social-accounts/callback/instagram',
+    },
   },
   google: {
     adsClientId: process.env.GOOGLE_ADS_CLIENT_ID,

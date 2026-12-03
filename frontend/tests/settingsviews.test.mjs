@@ -19,7 +19,7 @@ const OLD = {
   '/personas': { file: 'PersonasPanel', page: 'personas/index.js', to: '/settings?view=personas', hooks: ['useGetPersonasQuery'] },
   '/competitors': { file: 'CompetitorsPanel', page: 'competitors/index.js', to: '/settings?view=competitors', hooks: ['useCreateCompetitorMutation', 'useGetCompetitorsQuery'] },
   '/customer-language': { file: 'CustomerLanguagePanel', page: 'customer-language/index.js', to: '/settings?view=language', hooks: ['useAnalyzeCustomerLanguageMutation', 'useBulkCreateCustomerLanguageEntriesMutation', 'useCreateCustomerLanguageEntryMutation', 'useDeleteCustomerLanguageEntryMutation', 'useGetCustomerLanguageEntriesQuery', 'useGetCustomerLanguageReportsQuery'] },
-  '/social-accounts': { file: 'SocialAccountsPanel', page: 'social-accounts/index.js', to: '/settings/accounts?view=social', hooks: ['useCaptureFollowerSnapshotsMutation', 'useDisconnectSocialAccountMutation', 'useGetConnectUrlMutation', 'useGetSocialAccountsQuery', 'usePauseSocialAccountMutation', 'useResumeSocialAccountMutation'] },
+  '/social-accounts': { file: 'SocialAccountsPanel', page: 'social-accounts/index.js', to: '/settings/accounts?view=social', hooks: ['useCaptureFollowerSnapshotsMutation', 'useDisconnectSocialAccountMutation', 'useGetConnectUrlMutation', 'useGetSocialAccountsQuery', 'useGetSocialProvidersQuery', 'usePauseSocialAccountMutation', 'useResumeSocialAccountMutation'] },
   '/profile': { file: 'ProfilePanel', page: 'profile.js', to: '/settings/preferences?view=profile', hooks: ['useChangePasswordMutation', 'useGetMeQuery', 'useGetOrganizationQuery', 'useUpdateProfileMutation'] },
 };
 const VIEWS_FOR = (path) => (path === '/settings' ? v.BRAND_VIEWS : path === '/settings/accounts' ? v.ACCOUNT_VIEWS : v.PREFERENCE_VIEWS);

@@ -13,9 +13,11 @@ const env = require('../../config/env');
 const { tagPost } = require('./tags');
 const basisLib = require('./basis');
 const { colorFamilyOfUrl } = require('./image');
+const { graphBaseFor } = require('../social/graphBase');
+const platforms = require('../social/platforms');
 const lineageLib = require('./lineage');
 
-const GRAPH_BASE = `https://graph.facebook.com/${env.meta.graphApiVersion}`;
+const GRAPH_BASE = `https://graph.facebook.com/${env.meta.graphApiVersion}`; // the default host; an account connected with Instagram Login uses its own (see social/graphBase.js)
 const DAY = 864e5;
 const WINDOW = { MIN_AGE_HOURS: 2, FINAL_AFTER_DAYS: 7, LOOKBACK_DAYS: 45, MAX_PER_RUN: 60 };
 
@@ -30,28 +32,28 @@ const tolerant = async (fn) => {
   try { return await fn(); } catch (err) { if (isMetaRevokedTokenError(err)) throw err; return null; }
 };
 
-const fetchFacebook = async (post, token) => {
-  const base = await axios.get(`${GRAPH_BASE}/${post.platformPostId}`, { params: { fields: 'reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares', access_token: token }, timeout: 15000 });
+const fetchFacebook = async (post, token, host = GRAPH_BASE) => {
+  const base = await axios.get(`${host}/${post.platformPostId}`, { params: { fields: 'reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0),shares', access_token: token }, timeout: 15000 });
   const d = base.data || {};
-  const ins = await tolerant(() => axios.get(`${GRAPH_BASE}/${post.platformPostId}/insights`, { params: { metric: 'post_impressions_unique', access_token: token }, timeout: 15000 }));
+  const ins = await tolerant(() => axios.get(`${host}/${post.platformPostId}/insights`, { params: { metric: 'post_impressions_unique', access_token: token }, timeout: 15000 }));
   return {
     likes: intOrNull(d.reactions && d.reactions.summary && d.reactions.summary.total_count), comments: intOrNull(d.comments && d.comments.summary && d.comments.summary.total_count),
     shares: intOrNull(d.shares && d.shares.count) ?? 0, saves: null, reach: ins ? insightValue(ins.data && ins.data.data, 'post_impressions_unique') : null,
   };
 };
 
-const fetchInstagram = async (post, token) => {
-  const base = await axios.get(`${GRAPH_BASE}/${post.platformPostId}`, { params: { fields: 'like_count,comments_count', access_token: token }, timeout: 15000 });
+const fetchInstagram = async (post, token, host = GRAPH_BASE) => {
+  const base = await axios.get(`${host}/${post.platformPostId}`, { params: { fields: 'like_count,comments_count', access_token: token }, timeout: 15000 });
   const d = base.data || {};
-  const ins = await tolerant(() => axios.get(`${GRAPH_BASE}/${post.platformPostId}/insights`, { params: { metric: 'reach,saved,shares', access_token: token }, timeout: 15000 }));
+  const ins = await tolerant(() => axios.get(`${host}/${post.platformPostId}/insights`, { params: { metric: 'reach,saved,shares', access_token: token }, timeout: 15000 }));
   const rows = ins && ins.data && ins.data.data;
   return { likes: intOrNull(d.like_count), comments: intOrNull(d.comments_count), shares: insightValue(rows, 'shares'), saves: insightValue(rows, 'saved'), reach: insightValue(rows, 'reach') };
 };
 
 // Impressions (views), asked for only when reach is missing: a separate call, so an unsupported metric can never cost the reach.
-const readImpressions = async (platform, id, token) => {
+const readImpressions = async (platform, id, token, host = GRAPH_BASE) => {
   const metric = platform === 'instagram' ? 'views' : 'post_impressions';
-  const ins = await tolerant(() => axios.get(`${GRAPH_BASE}/${id}/insights`, { params: { metric, access_token: token }, timeout: 15000 }));
+  const ins = await tolerant(() => axios.get(`${host}/${id}/insights`, { params: { metric, access_token: token }, timeout: 15000 }));
   return ins ? insightValue(ins.data && ins.data.data, metric) : null;
 };
 
@@ -86,13 +88,19 @@ const syncOrg = async (organizationId, { now = new Date() } = {}) => {
   for (const post of posts) {
     const account = byId.get(post.socialAccountId);
     if (!account || stopped.has(account.id)) { out.skipped += 1; continue; }
+    // a platform whose adapter cannot report post results is skipped, never mis-read as a Facebook post
+    if (!platforms.supports(post.platform, 'insights')) { out.skipped += 1; continue; }
     const perf = await PostPerformance.findOne({ where: { socialPostId: post.id } });
     if (isFinal(perf, post.publishedAt)) { out.skipped += 1; continue; }
     try {
       const token = decrypt(account.accessToken);
-      const raw = post.platform === 'instagram' ? await fetchInstagram(post, token) : await fetchFacebook(post, token);
+      const base = graphBaseFor(account);
+      const adapter = platforms.get(post.platform);
+      const raw = post.platform === 'instagram' ? await fetchInstagram(post, token, base)
+        : post.platform === 'facebook' ? await fetchFacebook(post, token, base)
+          : await adapter.fetchInsights(post, account, token);
       const snap = await SocialAccountSnapshot.findOne({ where: { socialAccountId: account.id }, order: [['capturedAt', 'DESC']] });
-      if (raw.reach === null) raw.impressions = await readImpressions(post.platform, post.platformPostId, token);
+      if (raw.reach === null) raw.impressions = await readImpressions(post.platform, post.platformPostId, token, base);
       const rate = rateOf(raw, snap ? snap.followerCount : null);
       if (rate.engagements === null) {
         out.unavailable += 1;
