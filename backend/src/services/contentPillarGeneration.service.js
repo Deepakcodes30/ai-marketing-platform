@@ -5,6 +5,7 @@ const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const schemas = require('./ai/schemas');
 const AppError = require('../errors/AppError');
+const { MarketingLearning } = require('../models');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
@@ -23,11 +24,20 @@ Respond with ONLY a JSON object, no other text, no markdown fences, matching exa
 }
 Generate 6 to 8 distinct pillars.`;
 
+// How this brand's EXISTING pillars have actually performed, from its own published posts (the organic learnings about pillars). Only learnings that have held up
+// (supported or confirmed) are used; a one-off observation, a reversed one or a stale one is left out. Nothing yet = no block, and pillars are suggested from the business alone.
+const pillarPerformanceText = async (organizationId) => {
+  const rows = await MarketingLearning.findAll({ where: { organizationId, platform: 'organic', dimension: 'pillar', status: ['supported', 'confirmed'] }, order: [['lastObservedAt', 'DESC']], limit: 12 });
+  if (!rows.length) return '';
+  const lines = rows.map((r) => `- "${r.value}" pillar: ${r.kind === 'WORKED' ? 'WORKED' : 'FAILED'} (${r.status}) - ${r.claim}`);
+  return `\n\nHOW THE CURRENT PILLARS HAVE PERFORMED (this brand's own published posts; associations, not proof):\n${lines.join('\n')}\nUse it: keep and build on the themes that worked, rework or replace the ones that failed, and propose new pillars in the spirit of what worked. Do not just repeat a pillar that failed.`;
+};
+
 const generatePillarSuggestions = async (organizationId, userId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const context = await buildContext(organizationId);
-  const contextText = formatContextAsText(context);
+  const contextText = formatContextAsText(context) + await pillarPerformanceText(organizationId).catch((err) => { console.error('[contentPillarGeneration] could not read pillar results:', err.message); return ''; });
 
   let raw;
   try {

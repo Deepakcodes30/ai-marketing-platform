@@ -190,6 +190,36 @@ describe('5. Google campaigns are watched and optimised on Google\'s own schedul
   });
 });
 
+describe('extra A. content pillar suggestions are written knowing how the current pillars performed', () => {
+  test('proven pillar learnings are in the prompt; unproven and reversed ones are not; nothing learned adds nothing', async () => {
+    const pillars = require('../../src/services/contentPillarGeneration.service');
+    const ws = await h.makeWorkspace();
+    await seedLearning(ws.org, { platform: 'organic', dimension: 'pillar', value: 'Education', kind: 'WORKED', status: 'confirmed', claim: 'EDU-CLAIM Education posts earned 40% more engagement' });
+    await seedLearning(ws.org, { platform: 'organic', dimension: 'pillar', value: 'Memes', kind: 'FAILED', status: 'supported', claim: 'MEME-CLAIM Memes earned 30% less' });
+    await seedLearning(ws.org, { platform: 'organic', dimension: 'pillar', value: 'Offers', kind: 'WORKED', status: 'hypothesis', claim: 'HYPO-CLAIM seen once' });
+    await seedLearning(ws.org, { platform: 'organic', dimension: 'pillar', value: 'Stories', kind: 'WORKED', status: 'contradicted', claim: 'GONE-CLAIM flipped' });
+    await seedLearning(ws.org, { platform: 'meta', dimension: 'pillar', value: 'Other', kind: 'WORKED', status: 'confirmed', claim: 'META-PILLAR-CLAIM' });
+    const reply = JSON.stringify({ pillars: [{ name: 'a', description: 'b', objective: 'c', exampleTopics: [] }] });
+    const sent = await capture(reply, () => pillars.generatePillarSuggestions(ws.org, ws.owner.id));
+    assert.match(sent, /EDU-CLAIM/); assert.match(sent, /MEME-CLAIM/); assert.match(sent, /FAILED/);
+    for (const no of ['HYPO-CLAIM', 'GONE-CLAIM', 'META-PILLAR-CLAIM']) assert.doesNotMatch(sent, new RegExp(no));
+    const bare = await h.makeWorkspace();
+    assert.doesNotMatch(await capture(reply, () => pillars.generatePillarSuggestions(bare.org, bare.owner.id)), /HOW THE CURRENT PILLARS/);
+  });
+});
+
+describe('extra B. plain image prompts avoid scenes the recent posts already used', () => {
+  test('recent visual concepts are listed as to-avoid; none yet adds nothing; a person\'s own prompt stays in the prompt', async () => {
+    const { buildImagePrompt } = require('../../src/services/creativeGeneration.service');
+    const ws = await h.makeWorkspace();
+    const bare = await buildImagePrompt(ws.org, { creativeType: 'social_post', prompt: 'MY-OWN-REQUEST' });
+    assert.doesNotMatch(bare, /already used these visual concepts/);
+    await models.CreativeBrief.create({ organizationId: ws.org, creativeType: 'social_post', concept: 'c', storyArc: 's', hook: 'h', visualDirection: { scene: 'SCENE-ONE backpack on a bench at dawn' }, typography: {}, brand: {} });
+    const withMemory = await buildImagePrompt(ws.org, { creativeType: 'social_post', prompt: 'MY-OWN-REQUEST' });
+    assert.match(withMemory, /SCENE-ONE/); assert.match(withMemory, /MY-OWN-REQUEST/); assert.match(withMemory, /unless the request above specifically asks/);
+  });
+});
+
 describe('6. image generation uses what worked visually', () => {
   test('the plain image prompt carries the learned visual sentence once enough has been learned, and nothing when nothing has', async () => {
     const guidance = require('../../src/services/contentDna/guidance');

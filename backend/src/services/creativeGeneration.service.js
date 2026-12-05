@@ -15,6 +15,7 @@ const env = require('../config/env');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext } = require('./businessBrain.service');
 const contentDnaGuidance = require('./contentDna/guidance');
+const contentMemory = require('./contentMemory');
 const imageProvider = require('./image');
 const storage = require('./storage');
 const AppError = require('../errors/AppError');
@@ -64,6 +65,10 @@ const buildImagePrompt = async (organizationId, { creativeType, prompt, productN
   // What this brand's own published posts show works visually (framing, setting, style, colour). Only the visual side, and only once there is enough evidence; none learned = nothing added.
   const learnedVisuals = contentDnaGuidance.visualSentence(await contentDnaGuidance.forOrg(organizationId).catch(() => null));
   if (learnedVisuals) parts.push(learnedVisuals);
+
+  // What the recent posts already showed, so a new picture does not repeat a scene. Advisory only: a person's own explicit request above still wins. Off or nothing yet = nothing added.
+  const recent = await contentMemory.forOrg(organizationId).then((m) => (m.memory.visuals || []).slice(0, 5)).catch(() => []);
+  if (recent.length) parts.push(`Recent posts already used these visual concepts, so show a clearly different scene, setting and camera position unless the request above specifically asks for one of them: ${recent.join(' | ')}.`);
 
   parts.push(CREATIVE_TYPE_GUIDANCE[creativeType]);
   parts.push(
@@ -553,6 +558,7 @@ const downloadCreative = async (organizationId, userId, creativeId, format) => {
 
 module.exports = {
   generateCreative,
+  buildImagePrompt, // exported so tests can read exactly what the image model is sent
   regenerateCreative,
   reviseCreative,
   markReviewed,
