@@ -272,8 +272,12 @@ const detectAllForOrganization = async (organizationId, userId) => {
 // mirroring syncAllAdAccounts's shape exactly. This is what the
 // scheduler calls after each sync run, across every campaign on every
 // platform in the entire system.
-const detectAndPersistAllCampaigns = async () => {
-  const [metaCampaigns, googleCampaigns] = await Promise.all([MetaCampaign.findAll(), GoogleCampaign.findAll()]);
+// `platform` ('meta' | 'google') limits the run to that platform's campaigns, so each platform's scheduler checks its own data right after its own sync; omitted = both.
+const detectAndPersistAllCampaigns = async ({ platform } = {}) => {
+  const [metaCampaigns, googleCampaigns] = await Promise.all([
+    platform && platform !== 'meta' ? [] : MetaCampaign.findAll(),
+    platform && platform !== 'google' ? [] : GoogleCampaign.findAll(),
+  ]);
   let totalNew = 0;
   for (const campaign of metaCampaigns) {
     try {

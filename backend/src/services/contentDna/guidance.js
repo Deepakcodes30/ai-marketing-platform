@@ -56,7 +56,17 @@ const forOrg = async (organizationId, { explore = false } = {}) => {
 // For services that take an optional pre-built block: undefined means "load it yourself" (not an exploration slot), anything else is used as given.
 const textFor = async (organizationId, given) => (given === undefined ? (await forOrg(organizationId)).text : given || '');
 
+// The visual side of what has worked, as one short line for a picture or video prompt (framing, shot distance, setting, style, colours). Hooks and calls to action are
+// left out: a video model cannot use them. '' when nothing visual has been learned yet (or this piece is an exploration slot, which steers nothing).
+const VISUAL_ORDER = ['visualFraming', 'shotDistance', 'setting', 'visualStyle', 'colorFamily'];
+const visualSentence = (guidance) => {
+  const steer = (guidance && guidance.steer) || {};
+  const parts = VISUAL_ORDER.filter((d) => steer[d] && DIMENSIONS[d]).slice(0, 3).map((d) => DIMENSIONS[d].phrase(steer[d]));
+  if (!parts.length) return '';
+  return `This brand's best-performing visuals tend to use ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]}; lean towards that where it suits the product.`;
+};
+
 // The carousel style to default to when nobody chose one.
 const archetypeFrom = (guidance) => normalizeArchetype(guidance && guidance.steer && guidance.steer.layout) || null;
 
-module.exports = { forOrg, textFor, archetypeFrom, summarise, isExploreSlot, PLATFORM, HEADER };
+module.exports = { forOrg, textFor, archetypeFrom, visualSentence, summarise, isExploreSlot, PLATFORM, HEADER };

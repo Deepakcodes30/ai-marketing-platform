@@ -8,6 +8,7 @@ const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { Video, Script, Product, BrandProfile, ContentOpportunity } = require('../models');
 const { reviewVideo } = require('./qualityJudge/videoReview');
 const { buildPack } = require('./contextPack.service');
+const contentDnaGuidance = require('./contentDna/guidance');
 const { assertMembership } = require('./organizationAccess.service');
 const { generateScript } = require('./scriptGeneration.service');
 const { createScript } = require('./script.service');
@@ -248,7 +249,8 @@ const VALID_VIDEO_STYLES = ['ugc', 'cinematic', 'voiceover'];
 // this one generates actual AI motion video (via fal.ai's Seedance
 // model) grounded in a real product photo, matching whichever style
 // (ugc/cinematic/voiceover) the caller's content plan decided fits.
-const generateReel = async (organizationId, userId, { topic, contentConcept, videoStyle, productName }) => {
+// `dna`: a Content DNA guidance object the caller already has (undefined = load it here). Only its visual side reaches the video prompt.
+const generateReel = async (organizationId, userId, { topic, contentConcept, videoStyle, productName, dna: givenDna }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const style = VALID_VIDEO_STYLES.includes(videoStyle) ? videoStyle : 'cinematic';
@@ -271,6 +273,8 @@ const generateReel = async (organizationId, userId, { topic, contentConcept, vid
   ]
     .filter(Boolean)
     .join(' ');
+  // what this brand's own best-performing pictures and videos tend to look like (an association measured on its real posts; empty until something is learned)
+  const learnedVisuals = contentDnaGuidance.visualSentence(givenDna === undefined ? await contentDnaGuidance.forOrg(organizationId).catch(() => null) : givenDna);
 
   const video = await Video.create({
     organizationId,
@@ -297,7 +301,7 @@ const generateReel = async (organizationId, userId, { topic, contentConcept, vid
 
   try {
     const clipBuffer = await generateReelClip({
-      prompt: `${topic}. ${contentConcept || ''} ${brandGrounding}`.trim(),
+      prompt: `${topic}. ${contentConcept || ''} ${brandGrounding} ${learnedVisuals}`.replace(/\s+/g, ' ').trim(),
       style,
       imageUrl: product.images[0],
     }, { onEnqueue });

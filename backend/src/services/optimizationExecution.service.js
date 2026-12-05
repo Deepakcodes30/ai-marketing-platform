@@ -412,9 +412,10 @@ const rejectAction = async (organizationId, userId, actionId) => {
 // System-level - no user context, for the scheduler to process every
 // active anomaly with a recommendation across the entire system,
 // regardless of platform.
-const processAllForAutomation = async ({ assertHeld } = {}) => {
+// `platform` ('meta' | 'google') limits it to that platform's anomalies; omitted = both.
+const processAllForAutomation = async ({ assertHeld, platform } = {}) => {
   const anomalies = await CampaignAnomaly.findAll({
-    where: { status: 'active' },
+    where: { status: 'active', ...(platform ? { platform } : {}) },
     include: [
       { model: MetaAd, as: 'targetAd' },
       { model: GoogleAd, as: 'targetGoogleAd' },

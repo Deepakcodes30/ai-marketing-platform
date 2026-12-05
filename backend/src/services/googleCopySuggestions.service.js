@@ -45,7 +45,7 @@ const SYSTEM = (fieldType) => `You write Google Search ad ${fieldType.toLowerCas
 Respond with ONLY JSON: {"suggestions": ["string", ...]} - up to 5.`;
 
 // Asks the AI for lines, then keeps only the valid ones. Never throws: an AI outage just means no suggestions.
-const suggestCopy = async ({ generateText, fieldType, adGroupName, intentLabel, existing = [], best = [], winningTerms = [], missingWords = [], businessText = '', competitorNames = [] }) => {
+const suggestCopy = async ({ generateText, fieldType, adGroupName, intentLabel, existing = [], best = [], winningTerms = [], missingWords = [], businessText = '', competitorNames = [], learnings = null }) => {
   if (!generateText) return { suggestions: [], rejected: [], error: 'no AI available' };
   try {
     const prompt = [
@@ -54,6 +54,7 @@ const suggestCopy = async ({ generateText, fieldType, adGroupName, intentLabel, 
       winningTerms.length ? `Searches that converted (data):\n${winningTerms.slice(0, 10).map((t) => `- ${String(t).slice(0, 80)}`).join('\n')}` : '',
       best.length ? `Lines Google rated BEST in this ad group (data):\n${best.slice(0, 8).map((t) => `- ${String(t).slice(0, 90)}`).join('\n')}` : '',
       existing.length ? `Lines already running (do not repeat):\n${existing.slice(0, 20).map((t) => `- ${String(t).slice(0, 90)}`).join('\n')}` : '',
+      learnings ? `\n${String(learnings).slice(0, 2500)}` : '',
       businessText ? `\nAbout the business:\n${String(businessText).slice(0, 1500)}` : '',
     ].filter(Boolean).join('\n\n');
     const raw = await generateText({ json: true, schema: schemas.googleCopySuggestions, system: SYSTEM(fieldType), prompt, maxTokens: 500 });

@@ -5,6 +5,7 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { postingSentence } = require('./brainAvailability.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const { buildEvidenceText } = require('./strategyEvidence.service');
 const schemas = require('./ai/schemas');
 const AppError = require('../errors/AppError');
 
@@ -30,7 +31,7 @@ const generateContentStrategy = async (organizationId, userId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const context = await buildContext(organizationId);
-  const contextText = formatContextAsText(context);
+  const contextText = formatContextAsText(context) + await buildEvidenceText(organizationId, userId);
 
   let raw;
   try {

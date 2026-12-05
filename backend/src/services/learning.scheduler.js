@@ -5,6 +5,7 @@ const learning = require('./learning.service');
 const outcomes = require('./actionOutcome.service');
 const experiments = require('./experiment.service');
 const cmo = require('./cmo.service');
+const feedback = require('./customerFeedbackLearning.service');
 const { startScheduler } = require('./schedulerRunner.service');
 const { runAs } = require('../utils/requestContext.util');
 
@@ -53,6 +54,8 @@ const runLearningRefresh = async (ctx) => {
         await contentDna.history.importOrg(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] history import failed for org ${organizationId}:`, err.message); });
         await contentDna.insights.syncOrg(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] post metrics failed for org ${organizationId}:`, err.message); });
         await contentDna.vision.readOrg(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] picture reading failed for org ${organizationId}:`, err.message); });
+        // customer comments and messages become customer language (and the report is refreshed when there is enough new feedback) before anything reads the Business Brain
+        await feedback.learnOrg(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] customer feedback failed for org ${organizationId}:`, err.message); });
         await learning.refreshLedger(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] refresh failed for org ${organizationId}:`, err.message); });
         await contentDna.assess.assessOrg(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] post assessment failed for org ${organizationId}:`, err.message); });
         await outcomes.measureOutcomes(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] outcome measurement failed for org ${organizationId}:`, err.message); });

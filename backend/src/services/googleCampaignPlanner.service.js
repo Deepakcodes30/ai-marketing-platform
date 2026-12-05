@@ -11,6 +11,7 @@ const schemas = require('./ai/schemas');
 const AppError = require('../errors/AppError');
 const { vetPlanKeywords } = require('./googleKeywords.service');
 const { businessSelfText } = require('./googleNegativeKeywords.service');
+const { getGuidanceText } = require('./learning.service');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 // Deliberately scoped to the two channel types that fit a small
@@ -61,9 +62,11 @@ const generatePlan = async (organizationId, userId, data) => {
   }
 
   // Personas, goals and strategies come from the Business Brain context below - they are not fetched and appended again here.
-  const [businessContext, googleDnaReports] = await Promise.all([
+  // What this business's own Google campaigns have shown (proven learnings steer; unproven ones are only "worth testing"). A plan is never blocked because the ledger could not be read.
+  const [businessContext, googleDnaReports, adLearnings] = await Promise.all([
     buildContext(organizationId),
     listGoogleAdDnaReports(organizationId, userId).catch(() => []),
+    getGuidanceText(organizationId, 'google').catch(() => null),
   ]);
 
   const promptParts = [
@@ -72,8 +75,10 @@ const generatePlan = async (organizationId, userId, data) => {
     `Stated goal: "${data.goalDescription}"`,
   ];
 
+  if (adLearnings) promptParts.push(`\n${adLearnings}`);
+
   const latestGoogleDna = googleDnaReports[0];
-  if (latestGoogleDna) {
+  if (latestGoogleDna && !adLearnings) {
     promptParts.push(`\nReal proven Google ad copy patterns for this business:\n${latestGoogleDna.narrative}`);
   }
 

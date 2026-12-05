@@ -6,8 +6,9 @@
 // Two things make this a loop rather than a pile of reports: every campaign RECORDS which learnings it was given, and every launched campaign is MEASURED against its predecessors,
 // with the result flowing back so a learning that keeps failing loses standing. Nothing here claims causation - see learningLedger and campaignAssessment for how evidence is graded.
 //
-// Measurement is built for Google, where campaign performance can be read by date. Meta campaigns learn and apply learnings and record provenance, but are not yet assessed: the
-// platform stores Meta insights as windowed snapshots, not daily rows, so the first 14 serving days cannot be compared honestly.
+// Measurement works the same way on both platforms: a launched campaign's first 14 serving days are compared with the account's earlier campaigns (assessGoogleCampaigns,
+// assessMetaCampaigns), and both run in the daily learning refresh. Meta reads the daily rows its sync keeps; only sales, leads and traffic campaigns are judged, because
+// awareness and engagement have no result this method can compare honestly.
 
 const { Op } = require('sequelize');
 const AppError = require('../errors/AppError');

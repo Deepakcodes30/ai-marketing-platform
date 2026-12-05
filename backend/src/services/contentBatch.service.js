@@ -274,6 +274,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
           contentConcept: entry.contentConcept,
           videoStyle: videoPlan.videoStyle,
           productName: resolvedEntryProductName || undefined,
+          dna,
         });
         if (video.status === 'completed') videoId = video.id;
         else creativeNote = video.errorMessage || 'Video generation did not complete - add one manually.';
@@ -558,6 +559,7 @@ const regenerateVideo = async (organizationId, userId, itemId, { videoStyle, pro
       contentConcept: entry.contentConcept,
       videoStyle: videoStyle || existingVideo?.videoStyle,
       productName: resolvedProductName || undefined,
+      dna: await dnaForEntry(organizationId, entry.id),
     });
     if (video.status === 'completed') {
       await item.update({ videoId: video.id, errorMessage: null });
@@ -605,6 +607,7 @@ const switchContentType = async (organizationId, userId, itemId, { targetType, v
         contentConcept: entry.contentConcept,
         videoStyle,
         productName: resolvedProductName || undefined,
+        dna: await dnaForEntry(organizationId, entry.id),
       });
       if (video.status !== 'completed') throw new AppError(video.errorMessage || 'Video generation did not complete.', 502, 'AI_PROVIDER_ERROR');
       await item.update({ videoId: video.id, creativeId: null, carouselId: null, errorMessage: null });

@@ -190,9 +190,12 @@ const saveProposals = async ({ organizationId, account, proposals }) => {
 };
 
 // AI-written lines for the ad-copy proposals (validated by suggestCopy), plus replacement suggestions for headlines/descriptions Google rates LOW.
-const addCopyProposals = async ({ proposals, adGroups, assetRows, ctx, intentLabelFor }) => {
+const addCopyProposals = async ({ organizationId, proposals, adGroups, assetRows, ctx, intentLabelFor }) => {
   const competitorNames = ctx.intentCtx?.competitorNames || [];
   const generateText = aiProvider.generateText;
+  // Read once for all the suggestions in this run: what this business's own Google campaigns have shown.
+  // (required here, not at the top: learning.service itself requires this file, so a top-level require would see a half-loaded module)
+  const learnings = await require('./learning.service').getGuidanceText(organizationId, 'google').catch(() => null);
   const ratedByGroup = new Map();
   for (const r of assetRows) {
     if (!ratedByGroup.has(r.adGroupRef)) ratedByGroup.set(r.adGroupRef, []);
@@ -204,7 +207,7 @@ const addCopyProposals = async ({ proposals, adGroups, assetRows, ctx, intentLab
     const ag = adGroups.get(p.adGroupRef);
     const rows = ratedByGroup.get(p.adGroupRef) || [];
     aiCalls++;
-    const res = await suggestCopy({ generateText, fieldType: 'HEADLINE', adGroupName: ag.name, intentLabel: intentLabelFor(ag), existing: rows.filter((r) => r.fieldType === 'HEADLINE').map((r) => r.text).concat(ag.adsText), best: assets.bestAssets(rows).filter((r) => r.fieldType === 'HEADLINE').map((r) => r.text), winningTerms: p.payload.winningTerms, missingWords: p.payload.missingWords, businessText: ctx.businessText, competitorNames });
+    const res = await suggestCopy({ generateText, fieldType: 'HEADLINE', adGroupName: ag.name, intentLabel: intentLabelFor(ag), existing: rows.filter((r) => r.fieldType === 'HEADLINE').map((r) => r.text).concat(ag.adsText), best: assets.bestAssets(rows).filter((r) => r.fieldType === 'HEADLINE').map((r) => r.text), winningTerms: p.payload.winningTerms, missingWords: p.payload.missingWords, businessText: ctx.businessText, competitorNames, learnings });
     p.payload.suggestions = res.suggestions;
   }
   const lows = assets.lowPerformers(assetRows);
@@ -216,7 +219,7 @@ const addCopyProposals = async ({ proposals, adGroups, assetRows, ctx, intentLab
       if (!lowOfType.length) continue;
       const rows = ratedByGroup.get(ref) || [];
       const res = aiCalls < MAX_COPY_AI_CALLS * 2
-        ? await suggestCopy({ generateText, fieldType, adGroupName: ag.name, intentLabel: intentLabelFor(ag), existing: rows.filter((r) => r.fieldType === fieldType).map((r) => r.text), best: assets.bestAssets(rows).filter((r) => r.fieldType === fieldType).map((r) => r.text), winningTerms: [], businessText: ctx.businessText, competitorNames })
+        ? await suggestCopy({ generateText, fieldType, adGroupName: ag.name, intentLabel: intentLabelFor(ag), existing: rows.filter((r) => r.fieldType === fieldType).map((r) => r.text), best: assets.bestAssets(rows).filter((r) => r.fieldType === fieldType).map((r) => r.text), winningTerms: [], businessText: ctx.businessText, competitorNames, learnings })
         : { suggestions: [] };
       aiCalls++;
       const texts = [...new Set(lowOfType.map((r) => r.text))].sort();
@@ -258,7 +261,7 @@ const generateProposals = async (organizationId, userId, { adAccountId }) => {
   const ctx = await buildAnalysisContext(organizationId, adGroups, live !== null);
   const result = engine.buildProposals({ terms, adGroups, ctx });
   const assetRows = (await loadAssetRows(account)).filter((r) => adGroups.has(r.adGroupRef));
-  await addCopyProposals({ proposals: result.proposals, adGroups, assetRows, ctx, intentLabelFor: (ag) => (ag.intent ? INTENTS[ag.intent]?.label : null) });
+  await addCopyProposals({ organizationId, proposals: result.proposals, adGroups, assetRows, ctx, intentLabelFor: (ag) => (ag.intent ? INTENTS[ag.intent]?.label : null) });
   const saved = await saveProposals({ organizationId, account, proposals: result.proposals });
   const byType = {};
   for (const p of result.proposals) byType[p.type] = (byType[p.type] || 0) + 1;

@@ -14,6 +14,7 @@ const ai = require('./ai');
 const env = require('../config/env');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildContext } = require('./businessBrain.service');
+const contentDnaGuidance = require('./contentDna/guidance');
 const imageProvider = require('./image');
 const storage = require('./storage');
 const AppError = require('../errors/AppError');
@@ -59,6 +60,10 @@ const buildImagePrompt = async (organizationId, { creativeType, prompt, productN
     const product = await Product.findOne({ where: { organizationId, name: productName } });
     if (product?.description) parts.push(`The product being featured: ${product.description}`);
   }
+
+  // What this brand's own published posts show works visually (framing, setting, style, colour). Only the visual side, and only once there is enough evidence; none learned = nothing added.
+  const learnedVisuals = contentDnaGuidance.visualSentence(await contentDnaGuidance.forOrg(organizationId).catch(() => null));
+  if (learnedVisuals) parts.push(learnedVisuals);
 
   parts.push(CREATIVE_TYPE_GUIDANCE[creativeType]);
   parts.push(

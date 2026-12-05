@@ -288,10 +288,11 @@ const generateMissingRecommendations = async (organizationId, userId) => {
 // Genuinely system-level - no organization or user scoping, for the
 // scheduler to call after each detection run across every platform in
 // the entire system.
-const generateMissingRecommendationsForAll = async () => {
+// `platform` ('meta' | 'google') limits it to that platform's anomalies; omitted = both.
+const generateMissingRecommendationsForAll = async ({ platform } = {}) => {
   await reconsiderHeld({});
   const anomalies = await CampaignAnomaly.findAll({
-    where: { status: 'active', recommendationText: null },
+    where: { status: 'active', recommendationText: null, ...(platform ? { platform } : {}) },
     include: includeBothCampaigns,
   });
   let generated = 0;

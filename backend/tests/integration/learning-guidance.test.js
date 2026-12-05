@@ -31,6 +31,7 @@ describe('daily learning refresh job', () => {
     learning.assessGoogleCampaigns = async (o, u) => { calls.push(['assess', o, u]); };
     learning.assessMetaCampaigns = async (o, u) => { calls.push(['assessMeta', o, u]); };
     outcomes.measureOutcomes = async (o, u) => { calls.push(['outcomes', o, u]); };
+    require('../../src/services/customerFeedbackLearning.service').learnOrg = async (o, u) => { calls.push(['feedback', o, u]); };
     require('../../src/services/experiment.service').evaluateRunning = async (o) => { calls.push(['experiments', o]); };
     require('../../src/services/cmo.service').generatePlan = async (o) => { calls.push(['cmo', o]); };
     const dnaMod = require('../../src/services/contentDna'); dnaMod.history.importOrg = async (o) => { calls.push(['history', o]); return {}; }; dnaMod.vision.readOrg = async (o) => { calls.push(['vision', o]); return {}; };
@@ -48,6 +49,7 @@ describe('daily learning refresh job', () => {
     const at = (n, o) => calls.findIndex((c) => c[0] === n && c[1] === o);
     assert.ok(at('vision', 2) >= 0 && at('vision', 2) < at('refresh', 2), 'pictures are looked at before the ledger learns from them');
     assert.ok(at('vision', 1) >= 0, 'a picture step runs for every organisation');
+    assert.ok(at('feedback', 1) >= 0 && at('feedback', 2) >= 0 && at('feedback', 2) < at('cmo', 2), 'customer feedback is learned for every organisation, before the CMO plan reads it');
     assert.ok(calls.some((c) => c[0] === 'outcomes' && c[1] === 2) && calls.some((c) => c[0] === 'assessMeta' && c[1] === 1));
   });
 });

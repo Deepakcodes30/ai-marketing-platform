@@ -2,6 +2,9 @@ const aiLog = require('../utils/aiLog.util');
 const { Hook } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildPack, GROUNDING_RULE } = require('./contextPack.service');
+const contentDnaGuidance = require('./contentDna/guidance');
+const contentMemory = require('./contentMemory');
+const { getGuidanceText } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const schemas = require('./ai/schemas');
@@ -36,13 +39,20 @@ Respond with ONLY a JSON object, no other text, no markdown fences, matching exa
   "estimatedLength": "string (e.g. '30 seconds')"
 }`;
 
-const generateScript = async (organizationId, userId, params, outPack = {}) => {
+// `options`: { memoryText, dna } - a Content Memory block and a Content DNA guidance object the caller already has (undefined = load them here, so a script is
+// written knowing what worked before and what was recently said, the same as hooks and captions).
+const generateScript = async (organizationId, userId, params, outPack = {}, options = {}) => {
   const { scriptType, topic, pillarName, hookId } = params;
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
-  const pack = await buildPack({ organizationId, task: 'video', request: { ...params, topic, pillarName } });
+  const [pack, adLearnings] = await Promise.all([
+    buildPack({ organizationId, task: 'video', request: { ...params, topic, pillarName } }),
+    getGuidanceText(organizationId, 'meta').catch(() => null),
+  ]);
   outPack.pack = pack;
   const contextText = pack.text;
+  const memory = await contentMemory.textFor(organizationId, options.memoryText);
+  const dna = options.dna === undefined ? await contentDnaGuidance.forOrg(organizationId) : options.dna;
 
   let hookText = null;
   if (hookId) {
@@ -54,7 +64,10 @@ const generateScript = async (organizationId, userId, params, outPack = {}) => {
     `Topic: ${topic}`,
     pack.request.pillarName ? `\nContent pillar: ${pack.request.pillarName}` : '',
     hookText ? `\nExisting hook to use as the opening: "${hookText}"` : '',
+    adLearnings ? `\n\n${adLearnings}` : '',
     `\n\nBusiness context:\n${contextText}`,
+    memory ? `\n\n${memory}` : '',
+    dna && dna.text ? `\n\n${dna.text}` : '',
   ];
 
   let raw;

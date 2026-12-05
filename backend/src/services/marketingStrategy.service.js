@@ -6,6 +6,7 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { adsSentence } = require('./brainAvailability.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
+const { buildEvidenceText } = require('./strategyEvidence.service');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -52,12 +53,13 @@ const generateStrategy = async (organizationId, userId, goal) => {
 
   const context = await buildContext(organizationId);
   const contextText = formatContextAsText(context);
-  const auditSummary = await buildAuditSummary(organizationId);
+  const [auditSummary, evidence] = await Promise.all([buildAuditSummary(organizationId), buildEvidenceText(organizationId, userId)]);
 
   const promptParts = [
     `Goal: ${goal}`,
     `\n\nBusiness context:\n${contextText}`,
     auditSummary ? `\n\nLatest marketing audit:\n${auditSummary}` : '\n\nNo marketing audit run yet.',
+    evidence,
   ];
 
   let raw;
