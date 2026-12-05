@@ -507,7 +507,7 @@ function AutoGenerateModal({ organizationId, onClose }) {
           <p className="text-sm text-gray-500">Here's what was generated. Click any card for the full details. Nothing has gone live yet.</p>
           {loadingBatch && <Spinner />}
           {batch && (
-            <div className="grid max-h-[28rem] grid-cols-1 gap-4 overflow-y-auto pr-1 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:max-h-[28rem] sm:grid-cols-2 sm:overflow-y-auto sm:pr-1">
               {batch.items?.map((item) => {
                 const isReady = item.status === 'ready' && (item.creativeId || item.videoId || item.carouselId);
                 const imageUrl = item.creative?.imageUrl || item.carousel?.coverImageUrl;
@@ -857,7 +857,7 @@ export default function ContentCalendarPage() {
                   <button
                     type="button"
                     onClick={() => setQuickAddDate(cell.dateStr)}
-                    className="rounded-full px-1.5 text-gray-300 opacity-0 transition hover:bg-primary-50 hover:text-primary-500 group-hover:opacity-100"
+                    className="rounded-full px-1.5 text-gray-400 transition hover:bg-primary-50 hover:text-primary-500 md:text-gray-300 md:opacity-0 md:group-hover:opacity-100"
                     aria-label={`Add entry on ${cell.dateStr}`}
                   >
                     +
