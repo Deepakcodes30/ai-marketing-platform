@@ -93,11 +93,11 @@ with sync_playwright() as p:
 
     print('old addresses still work')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, DATA); orgroutes(ctx, ORG, PLAN); page = ctx.new_page()
-    for r, to in [('/social-accounts', '/settings/accounts?view=social'), ('/brand', '/settings?view=brand'), ('/products', '/settings?view=products'), ('/business-brain', '/settings?view=brain'), ('/personas', '/settings?view=personas'), ('/competitors', '/settings?view=competitors'), ('/customer-language', '/settings?view=language'), ('/workspace', '/workspace'), ('/profile', '/settings/preferences?view=profile')]:
+    for r, to in [('/social-accounts', '/settings/accounts?view=social'), ('/brand', '/settings?view=brand'), ('/products', '/settings?view=products'), ('/business-brain', '/settings'), ('/brand-voice', '/settings?view=voice'), ('/personas', '/settings?view=personas'), ('/competitors', '/settings?view=competitors'), ('/customer-language', '/settings?view=language'), ('/workspace', '/workspace'), ('/profile', '/settings/preferences?view=profile')]:
         resp = page.goto(BASE + r); page.wait_for_selector('h1, h2'); page.wait_for_url('**' + to); check(resp.status == 200 and page.url.endswith(to), f'{r} opens {to}')
     page.goto(BASE + '/settings'); page.click('button:has-text("More")'); page.wait_for_selector('[role=menu]')
     for h in ['/workspace', '/settings/usage', '/settings/advanced']: check(page.locator(f'[role=menu] a[href="{h}"]').count() == 1, f'More lists {h}')
-    check(page.locator('[role=menu] a[href="/business-brain"]').count() == 0 and page.locator('nav[aria-label="Main"] a[href="/business-brain"]').count() == 0, 'Business Brain is a view, not a More entry, tab or sidebar row'); ctx.close()
+    check(page.locator('[role=menu] a[href="/business-brain"]').count() == 0 and page.locator('nav[aria-label="Main"] a[href="/business-brain"]').count() == 0, 'Business Brain is not a More entry, tab or sidebar row'); ctx.close()
 
     print('phone')
     ctx = b.new_context(viewport={'width': 375, 'height': 800}, bypass_csp=True); mock(ctx, DATA); orgroutes(ctx, ORG, PLAN); page = ctx.new_page()

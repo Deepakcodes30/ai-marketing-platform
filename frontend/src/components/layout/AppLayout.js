@@ -57,8 +57,8 @@ function NavList({ pathname, urgentInboxCount, onNavigate }) {
 // markOnly: on a phone's top bar there is no room for the name beside the buttons, so only the mark shows there (the name is in the menu that opens from it).
 function Brand({ onNavigate, markOnly = false }) {
   return (
-    <Link href="/dashboard" onClick={onNavigate} className="flex items-center gap-2.5">
-      <BrandMark size={32} />
+    <Link href="/dashboard" onClick={onNavigate} className="flex min-w-0 items-center gap-2.5">
+      <BrandMark size={32} className="shrink-0" />
       <span className={`truncate font-display text-base font-semibold text-white ${markOnly ? 'hidden sm:inline' : ''}`}>AI Marketing Team</span>
     </Link>
   );
@@ -121,8 +121,8 @@ export default function AppLayout({ children, user }) {
     <div className="flex h-screen overflow-hidden bg-gray-50">
       {/* desktop: the persistent sidebar */}
       <aside className="hidden h-full w-[240px] shrink-0 flex-col bg-ink-900 md:flex">
-        <div className="shrink-0 border-b border-ink-700 p-4">
-          <div className="flex items-center justify-between gap-2"><Brand /><AttentionBell organizationId={activeOrganizationId} className="shrink-0" /></div>
+        <div className="relative shrink-0 border-b border-ink-700 p-4">
+          <div className="flex items-center justify-between gap-2"><Brand /><AttentionBell organizationId={activeOrganizationId} className="shrink-0 md:static" panelClassName="md:left-3 md:right-3 md:w-auto" /></div>
           <WorkspaceSwitcher />
           {quickCreate && <CreateMenu className="mt-3" />}
         </div>

@@ -29,7 +29,7 @@ with sync_playwright() as p:
     check(page.locator('#marketing >> text=Track this goal').count() == 1, 'a KPI can be tracked as a goal')
     check('no ad account' not in page.inner_text('main').lower() and 'connected yet' not in page.inner_text('main').lower(), 'no stale "nothing is connected" claim')
     check(page.locator('aside nav a[aria-current="page"]').inner_text().strip().endswith('Home'), 'sidebar highlights Home')
-    check('Strategy' in [a.inner_text() for a in page.locator('main nav[aria-label="Home pages"] a').all()], 'Strategy is a tab under Home')
+    check('Marketing & content strategy' in [a.inner_text() for a in page.locator('main nav[aria-label="Home pages"] a').all()] and page.locator('h1').first.inner_text() == 'Marketing and content strategy', 'Marketing & content strategy is a tab under Home, and the page is titled the same')
     items = page.locator('#history li').count(); check(items == 3, f'three saved versions listed: {items}')
     check(page.locator('#history button:has-text("Remove")').count() == 1, 'only the newest version can be removed')
     check('carried over from your earlier strategies' in text(page, '#history'), 'a carried-over version is labelled')

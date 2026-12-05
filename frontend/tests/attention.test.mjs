@@ -41,3 +41,15 @@ describe('Home and the bell share one source', () => {
   test('a failed load says so with Try again, instead of a silent empty bell', () => { assert.match(bell, /This could not be loaded\./); assert.match(bell, /Try again/); assert.match(bell, /isError/); });
   test('no notification pages: the sidebar is unchanged and the bell only links to existing pages', () => { assert.equal(NAV_SECTIONS.length, 6); assert.ok(!NAV_SECTIONS.some((s) => s.items.some((i) => /notif|attention|alert/i.test(i.href + i.label)))); assert.match(bell, /href="\/dashboard#needs-attention"/); });
 });
+
+describe('the bell stays inside the sidebar', () => {
+  const layout = readFileSync(join(import.meta.dirname, '..', 'src/components/layout/AppLayout.js'), 'utf8');
+  const bell = readFileSync(join(import.meta.dirname, '..', 'src/components/layout/AttentionBell.js'), 'utf8');
+  test('the name beside the bell can shrink (min-w-0) so the bell is never pushed past the sidebar edge', () => {
+    assert.match(layout, /className="flex min-w-0 items-center gap-2\.5"/); assert.match(layout, /<BrandMark size=\{32\} className="shrink-0" \/>/);
+  });
+  test('on desktop the pop-up opens inside the sidebar, not out over the page', () => {
+    assert.match(layout, /panelClassName="md:left-3 md:right-3 md:w-auto"/); assert.match(layout, /className="relative shrink-0 border-b border-ink-700 p-4"/);
+    assert.match(bell, /panelClassName = 'md:left-0 md:w-80'/); assert.match(bell, /\$\{panelClassName\}/);
+  });
+});

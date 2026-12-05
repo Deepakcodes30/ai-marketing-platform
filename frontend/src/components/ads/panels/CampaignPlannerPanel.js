@@ -177,9 +177,11 @@ function GooglePlanCard({ plan, organizationId }) {
   );
 }
 
-export default function CampaignPlannerPanel() {
+// `platform` (when the page already chose Meta or Google) limits the panel to that platform: its form, its plans and nothing of the other. Without it the panel keeps its own Meta | Google tabs.
+export default function CampaignPlannerPanel({ platform: fixedPlatform } = {}) {
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
-  const [platform, setPlatform] = useState('meta');
+  const [ownPlatform, setPlatform] = useState('meta');
+  const platform = fixedPlatform || ownPlatform;
 
   const [goalDescription, setGoalDescription] = useState('');
   const [budgetType, setBudgetType] = useState(''); // Meta plans only; deliberately empty so the person chooses
@@ -229,7 +231,7 @@ export default function CampaignPlannerPanel() {
 
   return (
     <>
-      <PanelHeader title="AI Campaign Planner" description="Describe your budget and goal — get a grounded, reviewable plan." />
+      <PanelHeader title={fixedPlatform ? `${fixedPlatform === 'google' ? 'Google' : 'Meta'} campaign plans` : 'AI Campaign Planner'} description="Describe your budget and goal — get a grounded, reviewable plan." />
       <p data-new-flow className="mt-2 text-sm text-gray-500">Creating a new campaign? The <Link href="/ads?create=campaign" className="font-medium text-primary-600 hover:underline">guided flow in Ads</Link> takes you from goal to draft in one place. This page keeps your saved plans.</p>
       <Notice message="This only produces a recommendation to review — nothing here creates a real campaign or spends money. That's a separate, later step you'll explicitly approve." />
       {dnaData?.reports?.length > 0 && (
@@ -238,7 +240,7 @@ export default function CampaignPlannerPanel() {
         </div>
       )}
 
-      <PlatformTabs value={platform} onChange={setPlatform} />
+      {!fixedPlatform && <PlatformTabs value={platform} onChange={setPlatform} />}
 
       <form onSubmit={handleGenerate} className="flex flex-col gap-4 rounded-2xl bg-white p-6 shadow-sm">
         <TextArea

@@ -62,7 +62,7 @@ export default function DetailsStep({ form, set, idea, onClearIdea, personas, pi
 
       <div className="mt-5 rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600" id="audience-note">
         <p className="font-medium text-gray-700">Audience</p>
-        <p className="mt-0.5">{personas.length > 0 ? `Written for ${personas.find((p) => p.isPrimary) ? `your main audience (${personas.find((p) => p.isPrimary).name})` : 'your customers'}, using your Business Brain and what has worked before. Pick a different audience, or a product, under Advanced settings.` : 'Written for your customers, using your Business Brain and what has worked before. Add an audience in Settings to sharpen this.'}</p>
+        <p className="mt-0.5">{personas.length > 0 ? `Written for ${personas.find((p) => p.isPrimary) ? `your main audience (${personas.find((p) => p.isPrimary).name})` : 'your customers'}, using your brand information and what has worked before. Pick a different audience, or a product, under Advanced settings.` : 'Written for your customers, using your brand information and what has worked before. Add an audience in Settings to sharpen this.'}</p>
       </div>
 
       <Advanced changed={contentAdvancedChanged(form).length}>

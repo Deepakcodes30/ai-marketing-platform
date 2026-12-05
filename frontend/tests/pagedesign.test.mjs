@@ -8,7 +8,7 @@ const read = (p) => readFileSync(join(SRC, p), 'utf8');
 const H1 = /<h1 className="font-display text-2xl font-bold text-ink-900"/;
 
 // Every primary workspace page, by the file that draws its header.
-const HEADERED = ['pages/dashboard.js', 'pages/content/index.js', 'pages/content/strategy.js', 'pages/content/create.js', 'components/content/ContentTab.js', 'components/ads/AdsPage.js', 'components/analytics/AnalyticsPage.js', 'pages/insights.js', 'pages/inbox/index.js', 'pages/settings.js', 'components/settings/SettingsPage.js'];
+const HEADERED = ['pages/dashboard.js', 'pages/content/index.js', 'pages/strategy/index.js', 'pages/content/create.js', 'components/content/ContentTab.js', 'components/ads/AdsPage.js', 'components/analytics/AnalyticsPage.js', 'pages/insights.js', 'pages/inbox/index.js', 'pages/settings.js', 'components/settings/SettingsPage.js'];
 
 describe('one page header', () => {
   test('every primary workspace draws its header with PageHeader, not its own h1', () => {
@@ -42,7 +42,7 @@ describe('one set of loading, empty and error states', () => {
   test('states exist with the same wording everywhere', () => { assert.match(st, /export function Skeleton/); assert.match(st, /export function EmptyState/); assert.match(st, /export function ErrorState/); assert.match(st, /This could not be loaded\./); assert.match(st, /Try again/); });
   test('Section, Content lists, Experiments, Campaigns and Strategy use them instead of their own markup', () => {
     assert.match(read('components/home/Section.js'), /ErrorState/); assert.match(read('components/home/Section.js'), /EmptyState/);
-    for (const f of ['components/content/ContentTab.js', 'components/ads/ExperimentsView.js', 'pages/ads/campaigns.js', 'pages/content/strategy.js']) { const s = read(f); assert.match(s, /common\/states/, f); assert.ok(!/animate-pulse/.test(s), `${f} has its own skeleton`); assert.ok(!/This could not be loaded/.test(s), `${f} has its own error text`); }
+    for (const f of ['components/content/ContentTab.js', 'components/ads/ExperimentsView.js', 'pages/ads/campaigns.js', 'pages/strategy/index.js']) { const s = read(f); assert.match(s, /common\/states/, f); assert.ok(!/animate-pulse/.test(s), `${f} has its own skeleton`); assert.ok(!/This could not be loaded/.test(s), `${f} has its own error text`); }
   });
   test('an empty block can say what to do next', () => {
     assert.match(read('components/home/Section.js'), /emptyAction/); assert.match(st, /data-empty-action/);

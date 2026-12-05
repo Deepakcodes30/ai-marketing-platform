@@ -2853,23 +2853,26 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   );
 }
 
-export default function CampaignBuilderPanel() {
+// `platform` (when the page already chose Meta or Google) limits the panel to that platform: its form, its drafts and nothing of the other. Without it the
+// panel keeps its own Meta | Google tabs (and follows ?platform= in the address).
+export default function CampaignBuilderPanel({ platform: fixedPlatform } = {}) {
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const router = useRouter();
-  const [platform, setPlatform] = useState('meta');
+  const [ownPlatform, setPlatform] = useState('meta');
+  const platform = fixedPlatform || ownPlatform;
 
   useEffect(() => {
-    if (router.query.platform === 'google' || router.query.platform === 'meta') {
+    if (!fixedPlatform && (router.query.platform === 'google' || router.query.platform === 'meta')) {
       setPlatform(router.query.platform);
     }
-  }, [router.query.platform]);
+  }, [fixedPlatform, router.query.platform]);
 
   
 
   return (
     <>
-      <PanelHeader title="AI Campaign Builder" description="Generate a launch-ready campaign structure — nothing goes live until you approve it." />
-      <PlatformTabs value={platform} onChange={setPlatform} />
+      <PanelHeader title={fixedPlatform ? `${fixedPlatform === 'google' ? 'Google' : 'Meta'} campaign drafts` : 'AI Campaign Builder'} description="Generate a launch-ready campaign structure — nothing goes live until you approve it." />
+      {!fixedPlatform && <PlatformTabs value={platform} onChange={setPlatform} />}
       {platform === 'meta' ? (
         <MetaCampaignBuilderSection organizationId={activeOrganizationId} />
       ) : (

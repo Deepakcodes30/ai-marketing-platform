@@ -163,13 +163,13 @@ describe('the AI CMO plan, as Home shows it', () => {
   test('what needs a decision is most important first; what is left alone is separate and never mixed in', () => {
     const v = h.planView(plan); assert.deepEqual(v.doing.map((i) => i.key), ['b', 'c', 'a']); assert.deepEqual(v.holding.map((i) => i.key), ['h']);
   });
-  test('the briefing, where it came from, when it was checked and the Brain version are all kept', () => {
-    const v = h.planView(plan); assert.equal(v.briefing, 'Two things need you.'); assert.equal(v.source, 'Briefing written by AI from the plan below'); assert.equal(v.checkedAt, '2026-11-20T10:00:00Z'); assert.equal(v.brainVersion, 7); assert.equal(v.readiness.length, 2);
+  test('the briefing, where it came from, and when it was checked are all kept (the Business Brain version is not shown)', () => {
+    const v = h.planView(plan); assert.equal(v.briefing, 'Two things need you.'); assert.equal(v.source, 'Briefing written by AI from the plan below'); assert.equal(v.checkedAt, '2026-11-20T10:00:00Z'); assert.equal(v.brainVersion, undefined); assert.equal(v.readiness.length, 2);
     assert.equal(h.planView({ ...plan, briefingSource: 'rules' }).source, 'Briefing written by the platform');
   });
   test('no plan is null, and an empty or odd plan does not throw', () => {
     assert.equal(h.planView(null), null); assert.equal(h.planView(undefined), null);
-    const v = h.planView({}); assert.deepEqual([v.doing, v.holding, v.readiness], [[], [], []]); assert.equal(v.brainVersion, null); assert.equal(h.planView({ items: [null, { key: 'z', kind: 'do', priority: 'weird' }] }).doing.length, 1);
+    const v = h.planView({}); assert.deepEqual([v.doing, v.holding, v.readiness], [[], [], []]); assert.equal(v.brainVersion, undefined); assert.equal(h.planView({ items: [null, { key: 'z', kind: 'do', priority: 'weird' }] }).doing.length, 1);
   });
 });
 
@@ -192,8 +192,8 @@ describe('/cmo and /brand-setup now live on Home with nothing lost', () => {
   test('Home has both, under the anchors the old addresses redirect to', () => {
     assert.match(plan, /id="plan"/); assert.match(setup, /id="setup"/); assert.match(page, /<CmoPlan /); assert.match(page, /<SetupList /);
   });
-  test('everything the AI CMO page did is on Home: briefing and its source, checked date, Brain version, readiness, what needs a decision, what is left alone, and Refresh plan', () => {
-    assert.match(plan, /useGetCmoPlanQuery/); assert.match(plan, /useRefreshCmoPlanMutation/); assert.match(plan, /Refresh plan/); assert.match(plan, /Checking/); assert.match(plan, /view\.briefing/); assert.match(plan, /view\.source/); assert.match(plan, /checked/); assert.match(plan, /Business Brain v/);
+  test('everything the AI CMO page did is on Home: briefing and its source, checked date, readiness, what needs a decision, what is left alone, and Refresh plan', () => {
+    assert.match(plan, /useGetCmoPlanQuery/); assert.match(plan, /useRefreshCmoPlanMutation/); assert.match(plan, /Refresh plan/); assert.match(plan, /Checking/); assert.match(plan, /view\.briefing/); assert.match(plan, /view\.source/); assert.match(plan, /checked/); assert.ok(!/Business Brain/.test(plan));
     assert.match(plan, /view\.readiness/); assert.match(plan, /view\.doing/); assert.match(plan, /view\.holding/); assert.match(plan, /Deliberately left alone/); assert.match(plan, /Leave alone/); assert.match(plan, /Nothing needs a decision right now/); assert.match(plan, /never changes anything itself/); assert.match(plan, /FormError/);
     for (const area of ['Strategy', 'Creative', 'Media', 'Experiments']) assert.match(plan, new RegExp(`'${area}'`)); assert.match(plan, /item\.action\.href/); assert.match(plan, /blockedUntil/);
   });
@@ -206,8 +206,8 @@ describe('/cmo and /brand-setup now live on Home with nothing lost', () => {
     assert.equal(legacyTo('/cmo'), '/dashboard#plan'); assert.equal(legacyTo('/brand-setup'), '/dashboard#setup');
     for (const gone of ['Recommendations', 'NextActions', 'SetupChecklist']) { assert.ok(!page.includes(`<${gone} `), gone); assert.ok(!existsSync(join(SRC, 'components', 'home', `${gone}.js`)), gone); }
   });
-  test('Home has one primary action, and its tabs are Overview, Strategy, Goals and Marketing Audit, with no dropdown', () => {
+  test('Home has one primary action, and its tabs are Overview, Marketing & content strategy, Goals and Marketing Audit, with no dropdown', () => {
     assert.match(page, /primary=\{\{ label: "Create this week's content", href: '\/content-calendar' \}\}/);
-    const home = NAV_SECTIONS.find((s) => s.key === 'home'); assert.deepEqual(home.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Strategy', 'Goals', 'Marketing Audit']); assert.deepEqual(home.items.filter((i) => i.more), [], 'a dropdown that would hold one link is not worth having: Marketing Audit is a tab');
+    const home = NAV_SECTIONS.find((s) => s.key === 'home'); assert.deepEqual(home.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Marketing & content strategy', 'Goals', 'Marketing Audit']); assert.deepEqual(home.items.filter((i) => i.more), [], 'a dropdown that would hold one link is not worth having: Marketing Audit is a tab');
   });
 });

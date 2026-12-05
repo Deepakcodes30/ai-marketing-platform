@@ -31,7 +31,10 @@ export const LEGACY_ROUTES = [
   { from: '/content-strategy', to: '/strategy', redirect: true, label: 'Content Strategy' },
   { from: '/brand', to: '/settings?view=brand', redirect: true, label: 'Brand Profile' },
   { from: '/products', to: '/settings?view=products', redirect: true, label: 'Products' },
-  { from: '/business-brain', to: '/settings?view=brain', redirect: true, label: 'Business Brain' },
+  // The Business Brain is the AI's own working copy of the business information, so it is no longer shown; the old address opens Brand & Business, where that information is edited.
+  { from: '/business-brain', to: '/settings', redirect: true, label: 'Business Brain' },
+  { from: '/brand-voice', to: '/settings?view=voice', redirect: true, label: 'Brand Voice' },
+  { from: '/content/strategy', to: '/strategy', redirect: true, label: 'Strategy & voice' },
   { from: '/personas', to: '/settings?view=personas', redirect: true, label: 'Personas' },
   { from: '/competitors', to: '/settings?view=competitors', redirect: true, label: 'Competitors' },
   { from: '/customer-language', to: '/settings?view=language', redirect: true, label: 'Customer Language' },

@@ -40,6 +40,10 @@ describe('which view opens', () => {
     assert.equal(v.adsView(v.CAMPAIGN_VIEWS, 'plans', 'meta').key, 'plans'); assert.equal(v.adsView(v.CAMPAIGN_VIEWS, 'nope', 'meta').key, 'running'); assert.equal(v.adsView(v.CAMPAIGN_VIEWS, undefined, 'meta').key, 'running'); assert.equal(v.adsView(v.CAMPAIGN_VIEWS, ['drafts', 'x'], 'meta').key, 'drafts');
     assert.equal(v.adsView(v.CREATIVE_VIEWS, 'copy', 'google').key, 'summary'); assert.equal(v.adsView(v.CREATIVE_VIEWS, 'dna', 'google').key, 'summary'); assert.equal(v.adsView(v.INSIGHT_VIEWS, 'search', 'meta').key, 'summary');
   });
+  test('Optimization is the one general view; every other Campaigns view belongs to the chosen platform', () => {
+    assert.deepEqual(v.generalViews().map((x) => x.key), ['optimization']); assert.deepEqual(v.platformViews().map((x) => x.key), ['running', 'manage', 'plans', 'drafts']);
+    assert.equal(v.adsView(v.CAMPAIGN_VIEWS, 'optimization', 'google').key, 'optimization'); assert.equal(v.adsView(v.CAMPAIGN_VIEWS, 'optimization', 'meta').general, true);
+  });
   test('addresses carry the view and, only when it matters, the platform', () => {
     assert.equal(v.viewHref('campaigns', 'plans', null), '/ads/campaigns?view=plans'); assert.equal(v.viewHref('creative', 'dna', 'meta'), '/ads/creative?view=dna&platform=meta');
   });
@@ -86,8 +90,8 @@ describe('the host pages', () => {
       const t = read(f); assert.match(t, /router\.isReady/); assert.match(t, new RegExp(`label="${label}"`)); assert.match(t, new RegExp(list)); assert.match(t, new RegExp(`id="${id}" data-view=\\{view\\.key\\}`)); assert.match(t, /<AdsPage/);
     });
   }
-  test('Campaigns shows the platform switch only for views that depend on a platform; Creative and Insights always do', () => {
-    assert.match(read('pages/ads/campaigns.js'), /view\.platform \? <PlatformSwitch \/> : null/); assert.match(read('pages/ads/creative.js'), /switcher=\{<PlatformSwitch \/>\}/); assert.match(read('pages/ads/insights.js'), /switcher=\{<PlatformSwitch \/>\}/);
+  test('Campaigns is Meta | Google | Optimization; Creative and Insights keep their platform switch', () => {
+    const c = read('pages/ads/campaigns.js'); assert.match(c, /<CampaignScopeTabs /); assert.ok(!/<PlatformSwitch/.test(c)); assert.match(c, /\{!general && <ViewChips /); assert.match(c, /<CampaignPlannerPanel platform=\{platform\} \/>/); assert.match(c, /<CampaignBuilderPanel platform=\{platform\} \/>/); assert.match(c, /optimization: <OptimizationPanel \/>/); assert.match(read('pages/ads/creative.js'), /switcher=\{<PlatformSwitch \/>\}/); assert.match(read('pages/ads/insights.js'), /switcher=\{<PlatformSwitch \/>\}/);
   });
   test('the view chips are links that keep the page where it is (no scroll jump) and mark the open view', () => { const t = read('components/common/ViewChips.js'); assert.match(t, /scroll=\{false\}/); assert.match(t, /aria-current/); });
 });
@@ -99,5 +103,22 @@ describe('Ads navigation', () => {
   });
   test('no screen links to an old Ads address any more', () => {
     for (const from of Object.keys(OLD)) for (const f of ['utils/ads.js', 'utils/home.js', 'utils/analytics.js', 'utils/settingsHub.js', 'utils/createCampaign.js']) assert.ok(!new RegExp(`['"\\x60]${from}['"\\x60?]`).test(read(f)), `${f} still links to ${from}`);
+  });
+});
+
+describe('Campaigns: platform first, Optimization beside the platforms', () => {
+  const tabs = read('components/ads/CampaignScopeTabs.js');
+  test('the top row lists Meta, Google, then the general views; each tab is a real address that marks the open one', () => {
+    assert.match(tabs, /AD_PLATFORMS\.map/); assert.match(tabs, /\.\.\.general\.map/); assert.match(tabs, /aria-current=\{scope === t\.key/); assert.match(tabs, /<Link /);
+  });
+  test('moving between Meta and Google keeps the view; coming from Optimization lands on Running; Optimization carries no platform', () => {
+    const c = read('pages/ads/campaigns.js');
+    assert.match(c, /const platformView = general \? 'running' : view\.key/); assert.match(c, /hrefForPlatform=\{\(p\) => viewHref\('campaigns', platformView, p\)\}/); assert.match(c, /hrefForGeneral=\{\(g\) => viewHref\('campaigns', g\.key, null\)\}/);
+    assert.equal(v.viewHref('campaigns', 'plans', 'google'), '/ads/campaigns?view=plans&platform=google'); assert.equal(v.viewHref('campaigns', 'optimization', null), '/ads/campaigns?view=optimization');
+  });
+  test('Plans and Drafts show the chosen platform only: they take it as a prop and then draw no Meta | Google tabs of their own', () => {
+    for (const f of ['CampaignPlannerPanel', 'CampaignBuilderPanel']) {
+      const t = read(`components/ads/panels/${f}.js`); assert.match(t, /platform: fixedPlatform/); assert.match(t, /const platform = fixedPlatform \|\| ownPlatform/); assert.match(t, /\{!fixedPlatform && <PlatformTabs /);
+    }
   });
 });

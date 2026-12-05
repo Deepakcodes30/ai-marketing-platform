@@ -9,7 +9,7 @@ POSTS = {'posts': [
     {'id': 1, 'status': 'published', 'publishedAt': '2026-10-05T10:00:00Z', 'platform': 'instagram', 'socialAccount': {'accountName': 'brandig'}, 'caption': 'Our spring range is here'},
     {'id': 2, 'status': 'published', 'publishedAt': '2026-10-07T10:00:00Z', 'platform': 'linkedin', 'caption': 'We are hiring'},
     {'id': 3, 'status': 'draft', 'caption': 'Not out yet'}, {'id': 4, 'status': 'scheduled', 'scheduledAt': '2026-10-12T10:00:00Z', 'caption': 'Later'}]}
-TABS = {'Home': ['Overview', 'Strategy', 'Goals', 'Marketing Audit'], 'Content': ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library'], 'Ads': ['Overview', 'Campaigns', 'Creative', 'Insights'],
+TABS = {'Home': ['Overview', 'Marketing & content strategy', 'Goals', 'Marketing Audit'], 'Content': ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library', 'Content Pillars'], 'Ads': ['Overview', 'Campaigns', 'Creative', 'Insights'],
         'Analytics': ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments'], 'Settings': ['Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Preferences']}
 START = {'Home': '/dashboard', 'Content': '/content', 'Ads': '/ads', 'Analytics': '/analytics', 'Settings': '/settings'}
 

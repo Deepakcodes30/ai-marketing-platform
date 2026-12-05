@@ -3,11 +3,11 @@
 export const BRAND_VIEWS = [
   { key: 'overview', label: 'Overview', note: 'What is set, and what is still missing' },
   { key: 'brand', label: 'Brand profile', note: 'Your name, mission, positioning and visual identity' },
+  { key: 'voice', label: 'Brand voice', note: 'How your brand sounds: tone, words to use and avoid, writing rules' },
   { key: 'products', label: 'Products', note: 'Your real products' },
   { key: 'personas', label: 'Personas', note: 'Who you are writing to' },
   { key: 'competitors', label: 'Competitors', note: 'Who you are up against' },
   { key: 'language', label: 'Customer language', note: 'Real phrases and objections from customers' },
-  { key: 'brain', label: 'Business Brain', note: 'What the AI knows about your business, version by version' },
 ];
 export const ACCOUNT_VIEWS = [
   { key: 'overview', label: 'Overview', note: 'Every connected account and its state' },

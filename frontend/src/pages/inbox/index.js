@@ -217,7 +217,7 @@ export default function InboxPage() {
         primary={{ label: 'Sync now', loadingLabel: 'Syncing…', loading: syncing, onClick: () => syncNow(activeOrganizationId) }}
         secondary={[{ label: 'Import to Customer Language Intelligence', disabled: importing, onClick: handleImport }]} />
       {importMessage && <div className="mt-3"><Notice message={importMessage} /></div>}
-      <Notice message="Complaints are automatically assessed for severity. Suggested replies are drafted from your Business Brain and always reviewable before sending — nothing is ever sent automatically." />
+      <Notice message="Complaints are automatically assessed for severity. Suggested replies are drafted from what the AI knows about your business and always reviewable before sending — nothing is ever sent automatically." />
 
       <div className="mt-6 flex flex-wrap items-end gap-4">
         <div className="w-48">

@@ -79,9 +79,10 @@ describe('batches and snippets', () => {
 
 describe('the Content section', () => {
   const content = nav.NAV_SECTIONS.find((s) => s.key === 'content');
-  test('tabs are Overview, Calendar, Drafts, Scheduled, Published, Library - in that order, with strategy and voice under More', () => {
-    assert.deepEqual(content.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library']);
-    assert.deepEqual(content.items.filter((i) => i.more).map((i) => i.href), ['/content/strategy', '/content-pillars', '/brand-voice']);
+  test('tabs are Overview, Calendar, Drafts, Scheduled, Published, Library, Content Pillars - in that order; strategy is on Home and brand voice is in Settings, so neither is here', () => {
+    assert.deepEqual(content.items.filter((i) => !i.more).map((i) => i.label), ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library', 'Content Pillars']);
+    assert.deepEqual(content.items.filter((i) => i.more).map((i) => i.href), []);
+    for (const gone of ['/content/strategy', '/brand-voice']) assert.ok(!content.items.some((i) => i.href === gone), gone);
   });
   test('the sidebar row opens the new Overview; the old addresses now open the Library', () => {
     assert.equal(content.href, '/content');

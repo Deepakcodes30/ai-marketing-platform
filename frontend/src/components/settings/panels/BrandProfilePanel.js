@@ -189,11 +189,11 @@ export default function BrandProfilePanel() {
         <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Voice &amp; style</h2>
           <p className="mb-4 text-sm text-gray-500">
-            Tone of voice, words to use/avoid, and brand rules now live on the{' '}
-            <Link href="/brand-voice" className="font-medium text-primary-600 hover:underline">
-              Brand Voice
+            Tone of voice, words to use/avoid, and brand rules live in the{' '}
+            <Link href="/settings?view=voice" className="font-medium text-primary-600 hover:underline">
+              Brand voice
             </Link>{' '}
-            page — one place for how the brand sounds, instead of split across two.
+            tab — one place for how the brand sounds.
           </p>
           <div className="flex flex-col gap-4">
             <SelectField

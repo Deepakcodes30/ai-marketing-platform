@@ -41,6 +41,15 @@ with sync_playwright() as p:
         check(any(c[1].startswith('/organizations/2/home-summary') for c in calls), 'switching business reloads what is waiting')
     ctx.close()
 
+    print('the bell stays inside the sidebar')
+    for w in (1280, 1024):
+        ctx = b.new_context(viewport={'width': w, 'height': 900}, bypass_csp=True); mock(ctx, DATA); page = ctx.new_page(); page.goto(BASE + '/dashboard'); page.wait_for_selector('aside [data-attention-count]')
+        side = page.locator('aside').first.bounding_box(); bb = bell(page).bounding_box()
+        check(bb['x'] >= side['x'] and bb['x'] + bb['width'] <= side['x'] + side['width'], f'{w}px: the bell is inside the sidebar ({round(bb["x"] + bb["width"])} <= {round(side["x"] + side["width"])})')
+        bell(page).click(); page.wait_for_selector('[data-attention-panel]'); pb = page.locator('[data-attention-panel]').bounding_box()
+        check(pb['x'] >= side['x'] and pb['x'] + pb['width'] <= side['x'] + side['width'], f'{w}px: the pop-up opens inside the sidebar, not over the page'); check(noscroll(page), f'{w}px: no horizontal scroll')
+        ctx.close()
+
     print('phone')
     ctx = b.new_context(viewport={'width': 375, 'height': 800}, bypass_csp=True); mock(ctx, DATA); page = ctx.new_page()
     for r in ['/dashboard', '/content', '/analytics', '/inbox']:

@@ -22,14 +22,14 @@ RICH = {
       'upcomingPosts': [{'id': 1, 'platform': 'instagram', 'accountName': 'brandig', 'caption': 'New pack drops Friday', 'scheduledAt': '2026-10-12T10:00:00Z'}], 'ads': None}},
   'brand-setup': {'items': [
       {'key': 'brandProfile', 'label': 'Brand Profile', 'description': 'Name, mission, positioning.', 'complete': True, 'href': '/brand'},
-      {'key': 'brandVoice', 'label': 'Brand Voice', 'description': 'Tone and rules.', 'complete': True, 'href': '/brand-voice'},
+      {'key': 'brandVoice', 'label': 'Brand Voice', 'description': 'Tone and rules.', 'complete': True, 'href': '/settings?view=voice'},
       {'key': 'products', 'label': 'Products', 'description': 'Your real product catalogue.', 'complete': True, 'count': 3, 'href': '/products'},
       {'key': 'contentPillars', 'label': 'Content Pillars', 'description': 'Recurring themes.', 'complete': False, 'count': 0, 'href': '/content-pillars'},
       {'key': 'personas', 'label': 'Personas', 'description': 'Who you write to.', 'complete': False, 'count': 0, 'href': '/personas'},
       {'key': 'customerLanguage', 'label': 'Customer Language', 'description': 'Real phrases.', 'complete': False, 'href': '/customer-language'},
       {'key': 'competitors', 'label': 'Competitors', 'description': 'Who you are up against.', 'complete': False, 'count': 0, 'href': '/competitors'},
-      {'key': 'contentStrategy', 'label': 'Content Strategy', 'description': 'Your content approach.', 'complete': False, 'href': '/strategy'}]},
-  'cmo/plan': {'plan': {'checkedAt': '2026-10-07T08:00:00Z', 'briefingSource': 'ai', 'businessBrainVersion': 4, 'readiness': [{'key': 'brain', 'label': 'Business Brain', 'ready': True, 'detail': 'v4'}, {'key': 'ads', 'label': 'Ad account', 'ready': False, 'detail': 'none connected'}], 'briefing': 'Two things need a decision today.', 'items': [
+      {'key': 'strategy', 'label': 'Marketing and Content Strategy', 'description': 'Your marketing direction and content approach.', 'complete': False, 'href': '/strategy'}]},
+  'cmo/plan': {'plan': {'checkedAt': '2026-10-07T08:00:00Z', 'briefingSource': 'ai', 'businessBrainVersion': 4, 'readiness': [{'key': 'brain', 'label': 'Business information', 'ready': True, 'detail': 'saved'}, {'key': 'ads', 'label': 'Ad account', 'ready': False, 'detail': 'none connected'}], 'briefing': 'Two things need a decision today.', 'items': [
       {'key': 'k1', 'kind': 'do', 'priority': 'high', 'area': 'media', 'title': 'Connect an ad account', 'why': ['No Meta or Google ad account is connected.'], 'action': {'label': 'Open Meta Ads', 'href': '/ads/campaigns?view=manage&platform=meta'}},
       {'key': 'k2', 'kind': 'do', 'priority': 'low', 'area': 'strategy', 'title': 'Set a measurable goal', 'why': ['No goal is set.'], 'action': {'label': 'Open Marketing Goals', 'href': '/marketing-goals'}},
       {'key': 'k3', 'kind': 'hold', 'priority': 'low', 'area': 'media', 'title': 'Leave "Spring" alone', 'why': ['Observing.'], 'action': {'label': 'See the review', 'href': '/ads/campaigns?view=optimization'}}]}},
@@ -98,8 +98,8 @@ with sync_playwright() as p:
     check(page.locator('section[aria-label="Marketing overview"] a').count() == 4, 'four KPI tiles')
     # recommendations / actions / learned / health / report / audit / this week
     plan = text(page, '#plan')
-    check('Two things need a decision today.' in plan and 'Briefing written by AI from the plan below' in plan and 'checked' in plan and 'Business Brain v4' in plan, f'plan: briefing, source, checked date and Brain version: {plan[:200]!r}')
-    check('Business Brain: v4' in plan and 'Ad account: none connected' in plan, 'plan: readiness chips')
+    check('Two things need a decision today.' in plan and 'Briefing written by AI from the plan below' in plan and 'checked' in plan and 'Business Brain' not in plan, f'plan: briefing, source and checked date; no Business Brain version: {plan[:200]!r}')
+    check('Business information: saved' in plan and 'Ad account: none connected' in plan, 'plan: readiness chips')
     check('Connect an ad account' in plan and 'No Meta or Google ad account is connected.' in plan and 'high priority' in plan and 'Open Meta Ads' in plan, 'plan: what to do next with why and action')
     check('Set a measurable goal' in plan and plan.index('Connect an ad account') < plan.index('Set a measurable goal'), 'plan: most important first')
     check('Deliberately left alone' in plan and 'Leave "Spring" alone' in plan and 'Leave alone' in plan, 'plan: held items are listed separately')

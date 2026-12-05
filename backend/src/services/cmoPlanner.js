@@ -34,7 +34,7 @@ const buildPlan = (snap) => {
 
   // ---------------------------------------------------------------- strategy: the foundation everything else stands on
   if (!snap.brain) {
-    items.push(item({ key: 'brain', area: 'strategy', priority: 'high', title: 'Complete the Business Brain', why: ['The Business Brain is empty, so every campaign, caption and recommendation is written without knowing the business.'], action: { label: 'Open Business Brain', href: '/settings?view=brain' } }));
+    items.push(item({ key: 'brain', area: 'strategy', priority: 'high', title: 'Fill in your business information', why: ['Nothing is saved about the business yet, so every campaign, caption and recommendation is written without knowing it.'], action: { label: 'Open Brand & Business', href: '/settings' } }));
   }
   if (!snap.strategy) {
     items.push(item({ key: 'strategy', area: 'strategy', priority: snap.brain ? 'high' : 'medium', title: 'Create a marketing strategy', why: ['There is no marketing strategy yet, so campaigns have no stated goal to be judged against.'], action: { label: 'Open Marketing Strategy', href: '/strategy' } }));
@@ -136,7 +136,7 @@ const buildPlan = (snap) => {
   const capped = items.slice(0, MAX_ITEMS);
 
   const readiness = [
-    { key: 'brain', label: 'Business Brain', ready: Boolean(snap.brain), detail: snap.brain ? `version ${snap.brain.version}` : 'empty' },
+    { key: 'brain', label: 'Business information', ready: Boolean(snap.brain), detail: snap.brain ? 'saved' : 'empty' },
     { key: 'strategy', label: 'Marketing strategy', ready: Boolean(snap.strategy), detail: snap.strategy ? 'set' : 'missing' },
     { key: 'goals', label: 'Goals', ready: (snap.goals || []).length > 0, detail: plural((snap.goals || []).length, 'goal') },
     { key: 'media', label: 'Ad accounts', ready: connected > 0, detail: plural(connected, 'connected account') },

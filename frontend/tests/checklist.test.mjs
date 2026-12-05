@@ -44,7 +44,8 @@ describe('Navigation', () => {
   });
   test('terminology: the tabs people use every day name a task, not an internal system', () => {
     const JARGON = /\b(hooks?|captions?|scripts?|pillars?|planner|builder|dna|brain|learning loop|intelligence|optimi[sz]ation)\b/i;
-    for (const i of all.filter((x) => !x.more)) assert.ok(!JARGON.test(i.label), `tab "${i.label}" uses an internal term`);
+    // "Content Pillars" is the one exception: a content calendar cannot be planned without a pillar (it says so), so the page has to be easy to find - it is a plain tab in Content, not hidden away
+    for (const i of all.filter((x) => !x.more && x.href !== '/content-pillars')) assert.ok(!JARGON.test(i.label), `tab "${i.label}" uses an internal term`);
   });
   test('terminology: the labels that used to read like duplicates now say what they are for', () => {
     assert.equal(labelOf('/workspace'), 'Switch business'); assert.equal(labelOf('/settings/accounts'), 'Connected accounts'); assert.equal(labelOf('/settings'), 'Brand & Business');
@@ -59,7 +60,7 @@ describe('Content', () => {
   });
   test('advanced controls remain: the form keeps its Advanced settings and every old generator is still reachable in the Library', () => {
     assert.match(read('components/content/create/DetailsStep.js'), /<Advanced\b/); assert.match(read('components/common/Advanced.js'), /Advanced settings/);
-    for (const h of ['/content-pillars', '/brand-voice']) assert.equal(all.find((i) => i.href === h)?.more, true, h);
+    assert.ok(all.some((i) => i.href === '/content-pillars' && !i.more), 'Content Pillars is a tab in Content'); assert.ok(!all.some((i) => i.href === '/brand-voice'), 'Brand voice is a view in Settings, not a Content page');
     for (const k of ['hooks', 'captions', 'scripts', 'carousels', 'videos', 'images', 'batches', 'posts', 'past-posts']) assert.ok(LIBRARY_KINDS.some((x) => x.key === k), `the Library has ${k}`);
   });
   test('existing generation is intact: the generators still call the same endpoints', () => {

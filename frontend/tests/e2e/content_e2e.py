@@ -28,7 +28,7 @@ with sync_playwright() as p:
     print('overview with data')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); calls = mock(ctx, RICH); page = ctx.new_page()
     page.goto(BASE + '/content'); page.wait_for_selector('h1:has-text("Content")'); page.wait_for_selector('#needs-review li'); page.wait_for_timeout(500)
-    check(tabs(page) == ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library'], f'tabs: {tabs(page)}')
+    check(tabs(page) == ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library', 'Content Pillars'], f'tabs: {tabs(page)}')
     check(cur(page) == 'Overview', 'Overview is the current tab')
     strip = text(page, 'section[aria-label="Content overview"]')
     check(all(w in strip for w in ['AWAITING APPROVAL', 'SCHEDULED', 'PUBLISHED', 'FAILED TO PUBLISH']) or all(w.lower() in strip.lower() for w in ['Awaiting approval', 'Scheduled', 'Published', 'Failed to publish']), 'four counts shown')

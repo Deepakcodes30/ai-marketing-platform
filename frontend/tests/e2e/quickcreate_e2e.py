@@ -13,7 +13,7 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); calls = mock(ctx, DATA); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
     print('where it shows')
-    for r, want in [('/dashboard', 1), ('/content', 1), ('/content/strategy', 1), ('/ads', 1), ('/ads/campaigns', 1), ('/analytics', 1), ('/inbox', 1), ('/settings', 1), ('/insights', 1)]:
+    for r, want in [('/dashboard', 1), ('/content', 1), ('/strategy', 1), ('/ads', 1), ('/ads/campaigns', 1), ('/analytics', 1), ('/inbox', 1), ('/settings', 1), ('/insights', 1)]:
         page.goto(BASE + r); page.wait_for_selector('header[data-page-header]'); page.wait_for_timeout(300); check(page.locator('aside [data-quick-create]').count() == want, f'{r}: Create menu {"shown" if want else "not shown"}')
     check(page.locator('aside nav[aria-label="Main"] a').count() == 6, 'sidebar still has six rows')
     print('the menu')

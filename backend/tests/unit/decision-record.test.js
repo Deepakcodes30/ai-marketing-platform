@@ -80,7 +80,7 @@ describe('Meta decision record', () => {
   test('names the exact versions and data the campaign was built from', () => {
     const { record } = meta.buildMetaDecisionRecord(baseMeta());
     const labels = record.dataUsed.map((d) => d.label);
-    assert.ok(labels.includes('Business Brain v18'));
+    assert.ok(labels.includes('Business information v18'));
     assert.ok(labels.includes('Creative DNA v7'));
     assert.ok(labels.includes('Marketing strategy v3'));
     assert.ok(labels.some((l) => /Audience data from Meta interest search/.test(l)));

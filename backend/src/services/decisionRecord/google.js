@@ -56,7 +56,7 @@ const buildGoogleDecisionRecord = (input) => {
   if (!inputs.dna) add('There is no proven ad-copy pattern yet, so the copy is untested for this business.');
   if (conversionBased && !(conversions30 > 0)) add('Conversion-based bidding has no recent conversions to learn from, so results will be unpredictable at first.');
   if (location?.mode === 'WORLDWIDE') add('The campaign targets worldwide, so spend can go to countries you do not serve.');
-  if (inputs.brain.characters < 500) add('The Business Brain holds very little about this business, so the copy rests on limited knowledge.');
+  if (inputs.brain.characters < 500) add('Very little is known about this business, so the copy rests on limited knowledge.');
   reasoning.risks.forEach((text) => risks.push({ source: 'ai', text }));
 
   const isSearch = channelType === 'SEARCH';

@@ -1,5 +1,5 @@
 // "Brand & Business" as plain functions (no React, no network). It reads what the app already stores - the brand-setup status (which counts products,
-// personas, competitors and says what is set), the brand profile, and the Business Brain versions - and never copies or edits any of it.
+// personas, competitors and says what is set) and the brand profile - and never copies or edits any of it. (The AI's own working copy of this information is not shown.)
 // A row whose source has not loaded is "unknown": it is not counted and nothing is claimed about it.
 
 const clean = (s) => String(s == null ? '' : s).trim();
@@ -23,9 +23,9 @@ export const assetsDetail = (profile) => {
   return parts;
 };
 
-// sources: { setup: [items] | null, profile: object | null | undefined, brain: { latestVersion, hasUnsavedChanges } | null }
+// sources: { setup: [items] | null, profile: object | null | undefined }
 // `profile === undefined` means "not loaded"; `null` means "loaded, none saved yet".
-export const buildHub = ({ setup, profile, brain }) => {
+export const buildHub = ({ setup, profile }) => {
   const setupKnown = Array.isArray(setup);
   const profileKnown = profile !== undefined;
   const set = (condition, detail) => ({ state: 'set', detail, condition });
@@ -47,16 +47,12 @@ export const buildHub = ({ setup, profile, brain }) => {
       : clean(profile && profile.website) ? row('website', 'Website', '/settings?view=brand', 'set', host(profile.website), 'Edit')
         : row('website', 'Website', '/settings?view=brand', 'empty', 'Import your website to fill in your profile', 'Import'),
     products: fromSetup('products', 'Products', '/settings?view=products', (it) => plural(it.count || 0, 'product', 'products'), 'Your real products ground every generated image and video', 'Add'),
-    voice: fromSetup('brandVoice', 'Brand voice', '/brand-voice', () => 'Tone, words and writing rules', 'How your brand sounds', 'Set'),
+    voice: fromSetup('brandVoice', 'Brand voice', '/settings?view=voice', () => 'Tone, words and writing rules', 'How your brand sounds', 'Set'),
     assets: !profileKnown ? row('assets', 'Brand assets', '/settings?view=brand', 'unknown', '', '')
       : (() => { const a = assetsDetail(profile); return a.length ? row('assets', 'Brand assets', '/settings?view=brand', 'set', a.join(', '), 'Edit') : row('assets', 'Brand assets', '/settings?view=brand', 'empty', 'Logo, colors and fonts', 'Add'); })(),
     personas: fromSetup('personas', 'Personas', '/settings?view=personas', (it) => plural(it.count || 0, 'persona', 'personas'), 'Who you are writing to', 'Add'),
     language: fromSetup('customerLanguage', 'Customer language', '/settings?view=language', () => 'Phrases from real customers', 'Real phrases and objections from customer feedback', 'Add'),
     competitors: fromSetup('competitors', 'Competitors', '/settings?view=competitors', (it) => plural(it.count || 0, 'competitor', 'competitors'), "Who you're up against", 'Add'),
-    brain: brain && brain.latestVersion
-      ? row('brain', 'Business knowledge', '/settings?view=brain', 'info', `Saved as version ${brain.latestVersion}${brain.hasUnsavedChanges ? ' - your information has changed since' : ''}`, 'Open')
-      : brain ? row('brain', 'Business knowledge', '/settings?view=brain', 'info', 'Built automatically from everything above', 'Open')
-        : row('brain', 'Business knowledge', '/settings?view=brain', 'unknown', '', ''),
   };
 
   const groups = [
@@ -64,9 +60,8 @@ export const buildHub = ({ setup, profile, brain }) => {
     { key: 'brand', title: 'Your brand', rows: [rows.voice, rows.assets] },
     { key: 'audience', title: 'Your audience', rows: [rows.personas, rows.language] },
     { key: 'market', title: 'Your market', rows: [rows.competitors] },
-    { key: 'knowledge', title: 'What the AI knows', rows: [rows.brain] },
   ];
-  const counted = groups.flatMap((g) => g.rows).filter((r) => r.state === 'set' || r.state === 'empty' || r.state === 'unknown').filter((r) => r.key !== 'brain');
+  const counted = groups.flatMap((g) => g.rows).filter((r) => r.state === 'set' || r.state === 'empty' || r.state === 'unknown');
   const known = counted.every((r) => r.state !== 'unknown');
   return { groups, progress: known ? { done: counted.filter((r) => r.state === 'set').length, total: counted.length } : null };
 };

@@ -5,7 +5,7 @@ src = open(__file__.replace('pagedesign_e2e.py', 'home_e2e.py')).read().split("w
 sys.argv = sys.argv[:2] if len(sys.argv) > 1 else ['x']
 exec(src)  # BASE, CORS, check, mock, noscroll, text, fails, checks, RICH, EMPTY (home mocks)
 
-ROUTES = ['/dashboard', '/content', '/content/strategy', '/content/create', '/content/drafts', '/ads', '/ads/campaigns', '/ads/creative', '/ads/insights', '/ads/experiments', '/analytics', '/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics/reports', '/insights', '/inbox', '/settings']
+ROUTES = ['/dashboard', '/content', '/strategy', '/content/create', '/content/drafts', '/ads', '/ads/campaigns', '/ads/creative', '/ads/insights', '/ads/experiments', '/analytics', '/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics/reports', '/insights', '/inbox', '/settings']
 def header(page):
     return page.evaluate("""() => { const hs = [...document.querySelectorAll('h1')]; const h = document.querySelector('header[data-page-header]'); if (!h) return null;
       const t = h.querySelector('h1'); const cs = getComputedStyle(t); const d = h.querySelector('[data-page-description]');

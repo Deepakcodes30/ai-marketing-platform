@@ -44,10 +44,10 @@ const depthPoints = (n, strong, some) => (n >= strong ? 2 : n >= some ? 1 : 0);
 
 const brainDepthFactor = (characters) => ({
   key: 'business_brain',
-  label: 'Business Brain depth',
+  label: 'Business information depth',
   points: depthPoints(characters, 1500, 500),
   max: 2,
-  note: `${characters} characters of business knowledge were available${characters < 500 ? ' - thin; the more the Brain knows, the better the targeting and copy' : ''}.`,
+  note: `${characters} characters of business knowledge were available${characters < 500 ? ' - thin; the more the AI knows about the business, the better the targeting and copy' : ''}.`,
 });
 
 const dnaFactor = (dna, noun) => ({
@@ -80,7 +80,7 @@ const explainedFactor = (reasoning, keys) => {
 
 const dataEntry = (kind, label, detail) => ({ kind, label, detail: detail || null });
 
-const brainEntry = (brain) => dataEntry('business_brain', `Business Brain v${brain.version}`, `${brain.characters} characters of business knowledge as of ${new Date(brain.createdAt).toISOString().slice(0, 10)}`);
+const brainEntry = (brain) => dataEntry('business_brain', `Business information v${brain.version}`, `${brain.characters} characters of business knowledge as of ${new Date(brain.createdAt).toISOString().slice(0, 10)}`);
 
 const dnaEntry = (dna, name) => dna && dataEntry('creative_dna', `${name} v${dna.version}`, `from ${dna.adsAnalyzed} analyzed ads; winners: ${dna.winners.map((w) => `${w.dimension} = ${w.value}`).join(', ')}`);
 

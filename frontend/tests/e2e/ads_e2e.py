@@ -47,12 +47,12 @@ with sync_playwright() as p:
     page.goto(BASE + '/ads/campaigns'); page.wait_for_selector('[data-campaign]')
     check(page.locator('[data-campaign]').count() == 2 and page.locator('[data-campaign]').first.get_attribute('data-campaign') == '1', 'Meta rows, active first')
     check('2 campaigns, 1 running.' in text(page, '#campaign-summary'), 'summary text')
-    check(page.locator('[role=tab][aria-selected=true]').inner_text() == 'Meta', 'Meta selected by default')
-    page.click('[role=tab]:has-text("Google")'); page.wait_for_selector('[data-campaign="7"]')
+    check(page.locator('nav[aria-label="Campaign scope"] a[aria-current=page]').inner_text() == 'Meta', 'Meta selected by default')
+    page.click('nav[aria-label="Campaign scope"] a:has-text("Google")'); page.wait_for_selector('[data-campaign="7"]')
     check('platform=google' in page.url and page.locator('[data-campaign]').count() == 1, 'switch to Google keeps it in the address')
     check(page.locator('a:has-text("Create campaign")').get_attribute('href') == '/ads/create?platform=google', 'Create follows the platform')
     check('SEARCH' in text(page, '[data-campaign="7"]') and '$25.00' in text(page, '[data-campaign="7"]'), 'Google row shows channel and budget')
-    page.reload(); page.wait_for_selector('[data-campaign="7"]'); check(page.locator('[role=tab][aria-selected=true]').inner_text() == 'Google', 'refresh keeps Google')
+    page.reload(); page.wait_for_selector('[data-campaign="7"]'); check(page.locator('nav[aria-label="Campaign scope"] a[aria-current=page]').inner_text() == 'Google', 'refresh keeps Google')
     page.click('[data-campaign="7"] a:has-text("Manage")'); page.wait_for_url(lambda u: 'view=manage' in u and 'platform=google' in u); page.wait_for_selector('#campaign-view[data-view="manage"]'); check(True, 'Manage opens the Google management view')
     page.goto(BASE + '/ads/campaigns?platform=google'); page.wait_for_selector('[data-campaign]'); page.go_back() if False else None
 

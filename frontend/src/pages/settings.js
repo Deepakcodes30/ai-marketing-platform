@@ -10,32 +10,29 @@ import ProductsPanel from '../components/settings/panels/ProductsPanel';
 import PersonasPanel from '../components/settings/panels/PersonasPanel';
 import CompetitorsPanel from '../components/settings/panels/CompetitorsPanel';
 import CustomerLanguagePanel from '../components/settings/panels/CustomerLanguagePanel';
-import BusinessBrainPanel from '../components/settings/panels/BusinessBrainPanel';
+import BrandVoicePanel from '../components/settings/panels/BrandVoicePanel';
 import { useAuthGuard } from '../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../hooks/useWorkspaceGuard';
 import { useGetBrandSetupStatusQuery } from '../store/api/brandSetupApi';
 import { useGetBrandProfileQuery } from '../store/api/brandProfileApi';
-import { useGetBusinessBrainVersionsQuery } from '../store/api/businessBrainApi';
 import { buildHub, progressLine } from '../utils/brandHub';
 import { BRAND_VIEWS, BRAND_BASE, settingsView, viewHref } from '../utils/settingsViews';
 
 const DOT = { set: 'bg-emerald-500', empty: 'bg-gray-300', info: 'bg-primary-400', unknown: 'bg-gray-200' };
 
 // Brand & Business: everything the AI knows about the business, in one place. Each row shows what is set and opens the existing page where it is edited.
-// The AI reads all of it automatically (the Business Brain is built from these); nothing here is stored separately.
+// The AI reads all of it automatically; nothing here is stored separately.
 function BrandOverview() {
   const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const skip = { skip: !organizationId };
   const setup = useGetBrandSetupStatusQuery(organizationId, skip);
   const profile = useGetBrandProfileQuery(organizationId, skip);
-  const brain = useGetBusinessBrainVersionsQuery(organizationId, skip);
   const hub = buildHub({
     setup: setup.data ? setup.data.items || [] : null,
     profile: profile.data ? profile.data.brandProfile || null : undefined,
-    brain: brain.data ? { latestVersion: brain.data.latestVersion, hasUnsavedChanges: brain.data.hasUnsavedChanges } : null,
   });
-  const failed = [setup, profile, brain].filter((q) => q.isError && !q.isLoading);
-  const loading = [setup, profile, brain].some((q) => q.isLoading);
+  const failed = [setup, profile].filter((q) => q.isError && !q.isLoading);
+  const loading = [setup, profile].some((q) => q.isLoading);
   const line = progressLine(hub.progress);
 
   return (
@@ -64,7 +61,7 @@ function BrandOverview() {
           </section>
         ))}
       </div>
-      <p className="mt-6 text-sm text-gray-500">Strategy, pillars and voice for content live in <Link href="/content/strategy" className="font-medium text-primary-600 hover:underline">Content</Link>. Your <Link href="/workspace" className="font-medium text-primary-600 hover:underline">businesses</Link> and <Link href="/settings/accounts?view=social" className="font-medium text-primary-600 hover:underline">connected accounts</Link> are also here in Settings.</p>
+      <p className="mt-6 text-sm text-gray-500">Your marketing and content <Link href="/strategy" className="font-medium text-primary-600 hover:underline">strategy</Link> is on Home and your <Link href="/content-pillars" className="font-medium text-primary-600 hover:underline">content pillars</Link> are in Content. Your <Link href="/workspace" className="font-medium text-primary-600 hover:underline">businesses</Link> and <Link href="/settings/accounts?view=social" className="font-medium text-primary-600 hover:underline">connected accounts</Link> are also here in Settings.</p>
     </>
   );
 }
@@ -77,7 +74,7 @@ export default function BrandAndBusinessPage() {
   const view = settingsView(BRAND_VIEWS, router.query.view);
   if (authLoading || workspaceLoading) return <div className="flex min-h-screen items-center justify-center bg-gray-50"><Spinner /></div>;
   const body = !router.isReady ? <div className="flex justify-center py-12"><Spinner /></div> : {
-    overview: <BrandOverview />, brand: <BrandProfilePanel />, products: <ProductsPanel />, personas: <PersonasPanel />, competitors: <CompetitorsPanel />, language: <CustomerLanguagePanel />, brain: <BusinessBrainPanel />,
+    overview: <BrandOverview />, brand: <BrandProfilePanel />, voice: <BrandVoicePanel />, products: <ProductsPanel />, personas: <PersonasPanel />, competitors: <CompetitorsPanel />, language: <CustomerLanguagePanel />,
   }[view.key];
   return (
     <AppLayout>

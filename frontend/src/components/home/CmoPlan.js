@@ -52,7 +52,7 @@ export default function CmoPlan({ organizationId }) {
           <div className="border-l-2 border-gray-200 pl-4">
             <p data-plan-briefing className="text-sm text-ink-900">{view.briefing}</p>
             <p className="mt-2 text-xs text-gray-400">
-              {view.source}{view.checkedAt ? ` · checked ${dayText(view.checkedAt)}` : ''}{view.brainVersion ? ` · Business Brain v${view.brainVersion}` : ''}
+              {view.source}{view.checkedAt ? ` · checked ${dayText(view.checkedAt)}` : ''}
             </p>
           </div>
 

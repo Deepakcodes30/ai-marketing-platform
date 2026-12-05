@@ -15,7 +15,7 @@ def measure(page): return page.evaluate(PROBE)
 
 # ---- the checks (run this file directly): boxes per page must stay low. Before Step 19 the same pages measured: Analytics Overview 10, Analytics Ads 13, Home 6,
 # Strategy 4, Creative 4, Reports 3, AI Insights 2 (counted the same way, with rich data).
-CAPS = {'/dashboard': 3, '/content': 2, '/content/strategy': 1, '/ads': 2, '/ads/campaigns': 2, '/ads/creative': 2, '/ads/insights': 2, '/analytics': 2, '/analytics/content': 2, '/analytics/ads': 2, '/analytics/audience': 2, '/analytics/reports': 2, '/insights': 1}
+CAPS = {'/dashboard': 3, '/content': 2, '/ads': 2, '/ads/campaigns': 2, '/ads/creative': 2, '/ads/insights': 2, '/analytics': 2, '/analytics/content': 2, '/analytics/ads': 2, '/analytics/audience': 2, '/analytics/reports': 2, '/insights': 1}
 if True:
     if True:
         with sync_playwright() as p:
@@ -27,7 +27,7 @@ if True:
             t = page.locator('#overview-tiles [data-tile]').first; check(page.evaluate("(e) => getComputedStyle(e).boxShadow === 'none' && getComputedStyle(e).borderTopWidth === '0px'", t.element_handle()), 'a figure has no box of its own')
             check(page.locator('[data-deeper]').count() == 4 and page.evaluate("document.querySelector('[data-deeper]').getBoundingClientRect().height < 40"), '"Go deeper" is four one-line links')
             ctx.close(); ctx = b.new_context(viewport={'width': 375, 'height': 800}, bypass_csp=True); mock(ctx, RICH); page = ctx.new_page()
-            for r in ['/analytics', '/analytics/ads', '/analytics/reports', '/insights', '/dashboard', '/ads', '/content/strategy']:
+            for r in ['/analytics', '/analytics/ads', '/analytics/reports', '/insights', '/dashboard', '/ads']:
                 page.goto(BASE + r); page.wait_for_selector('header[data-page-header]'); page.wait_for_timeout(700); check(noscroll(page), f'{r}: no horizontal scroll on a phone')
             page.goto(BASE + '/analytics'); page.wait_for_selector('#overview-tiles'); page.screenshot(path='/tmp/claude-0/density_m.png', full_page=True); b.close()
         print(f'\n{checks} checks, {len(fails)} failed'); sys.exit(1 if fails else 0)

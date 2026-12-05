@@ -113,7 +113,7 @@ describe('the AI Decision Record', () => {
     assert.equal(rec.budget.why, reasoning.budgetWhy);
     assert.equal(rec.budget.type, 'DAILY');
     assert.deepEqual(rec.budget.shares.map((s) => [s.adSet, s.percent, s.amount]), [['Cold', 60, 18000], ['Warm', 40, 12000]]);
-    assert.ok(rec.dataUsed.some((x) => x.label === 'Business Brain v1'));
+    assert.ok(rec.dataUsed.some((x) => x.label === 'Business information v1'));
     assert.ok(['high', 'medium', 'low'].includes(rec.confidence.level));
     assert.ok(rec.risks.some((x) => x.source === 'ai' && /Festival/.test(x.text)));
     assert.equal(rec.versions.businessBrain, 1);

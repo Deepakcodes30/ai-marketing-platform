@@ -12,7 +12,6 @@ const CONFIDENCE_STYLES = {
 // The versions a campaign was built from, shown on the draft card at all times (they are stored on the draft itself).
 export function VersionChips({ draft }) {
   const chips = [
-    draft.businessBrainVersion && `Business Brain v${draft.businessBrainVersion}`,
     draft.creativeDnaVersion && `Creative DNA v${draft.creativeDnaVersion}`,
     draft.strategyVersion && `Strategy v${draft.strategyVersion}`,
   ].filter(Boolean);

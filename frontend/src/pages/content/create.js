@@ -136,7 +136,7 @@ export default function CreateContentPage() {
 
   return (
     <AppLayout>
-      <PageHeader title="Create content" description={<>Tell us what you want and why. Your brand, audience and past results are applied for you. <Link href="/content/strategy" className="font-medium text-primary-600 hover:underline">Review your strategy &amp; voice</Link>.</>} />
+      <PageHeader title="Create content" description={<>Tell us what you want and why. Your brand, audience and past results are applied for you. <Link href="/strategy" className="font-medium text-primary-600 hover:underline">Review your strategy</Link>.</>} />
       <div className="max-w-3xl">
         {step === 'type' && <TypeStep onPick={pick} />}
         {step === 'type' && <IdeasPanel organizationId={organizationId} onUse={startFromIdea} />}

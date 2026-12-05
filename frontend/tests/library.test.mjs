@@ -61,7 +61,7 @@ describe('the Library page', () => {
   });
   test('it is a Content tab, and the moved pages are no longer in the navigation', () => {
     const content = NAV_SECTIONS.find((x) => x.key === 'content');
-    assert.deepEqual(content.items.filter((i) => !i.more).map((i) => i.label).slice(-1), ['Library']); assert.deepEqual(content.items.filter((i) => i.more).map((i) => i.href), ['/content/strategy', '/content-pillars', '/brand-voice']);
+    assert.deepEqual(content.items.filter((i) => !i.more).map((i) => i.label).slice(-2), ['Library', 'Content Pillars']); assert.deepEqual(content.items.filter((i) => i.more).map((i) => i.href), []);
     for (const o of Object.values(OLD)) assert.ok(!NAV_SECTIONS.some((sec) => sec.items.some((i) => i.href === o.old)), o.old); assert.equal(locate('/content/library').section.key, 'content');
   });
   test('the posts the library lists link to the Library for editing, and Home and the overview link to its panels', () => {

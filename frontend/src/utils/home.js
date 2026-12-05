@@ -119,7 +119,6 @@ export const planView = (plan) => {
     briefing: plan.briefing || '',
     source: plan.briefingSource === 'ai' ? 'Briefing written by AI from the plan below' : 'Briefing written by the platform',
     checkedAt: plan.checkedAt || null,
-    brainVersion: plan.businessBrainVersion || null,
     readiness: plan.readiness || [],
     doing: items.filter((i) => i.kind === 'do').sort((a, b) => (PRIORITY[a.priority] ?? 3) - (PRIORITY[b.priority] ?? 3)),
     holding: items.filter((i) => i.kind === 'hold'),

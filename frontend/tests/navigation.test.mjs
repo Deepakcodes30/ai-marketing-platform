@@ -62,8 +62,8 @@ describe('no route is lost, none is duplicated, no link is dead', () => {
     }
   });
   test('pages reachable before only by a typed URL or Brand Setup now have a place too', () => {
-    for (const href of ['/settings', '/brand-voice', '/content-pillars', '/strategy', '/personas/9', '/personas/new', '/competitors/4', '/products/new', '/products/3/edit', '/marketing-goals', '/workspace']) assert.ok(locate(href), href);
-    for (const href of ['/brand', '/personas', '/customer-language', '/competitors']) assert.ok(LEGACY_ROUTES.some((r) => r.redirect && r.from === href), `${href} is a view now`);
+    for (const href of ['/settings', '/content-pillars', '/strategy', '/personas/9', '/personas/new', '/competitors/4', '/products/new', '/products/3/edit', '/marketing-goals', '/workspace']) assert.ok(locate(href), href);
+    for (const href of ['/brand', '/brand-voice', '/content/strategy', '/personas', '/customer-language', '/competitors']) assert.ok(LEGACY_ROUTES.some((r) => r.redirect && r.from === href), `${href} is a view now`);
   });
   test('labels are unchanged from the old sidebar where a page had one', () => {
     const label = (h) => NAV_SECTIONS.flatMap((s) => s.items).find((i) => i.href === h).label;
@@ -84,7 +84,7 @@ describe('highlighting: nested pages belong to their section', () => {
     assert.equal(key('/inbox#top'), 'inbox:/inbox');
   });
   test('a longer name is never mistaken for a shorter one that prefixes it', () => {
-    assert.equal(sectionForPath('/brand'), null); /* now a view of Brand & Business */ assert.equal(key('/brand-voice'), 'content:/brand-voice'); assert.equal(sectionForPath('/brand-setup'), null); /* moved to Home */
+    assert.equal(sectionForPath('/brand'), null); /* now a view of Brand & Business */ assert.equal(sectionForPath('/brand-voice'), null); /* a view of Brand & Business now */ assert.equal(key('/content-pillars'), 'content:/content-pillars'); assert.equal(key('/content'), 'content:/content'); assert.equal(sectionForPath('/brand-setup'), null); /* moved to Home */
     assert.equal(sectionForPath('/google-ads'), null); /* moved into Campaigns */ assert.equal(sectionForPath('/google-intelligence'), null); assert.equal(key('/ads/insights'), 'ads:/ads/insights'); assert.equal(key('/ads/creative'), 'ads:/ads/creative');
     assert.equal(sectionForPath('/content-dna'), null); /* moved into AI Insights */ assert.equal(key('/content-calendar'), 'content:/content-calendar'); assert.equal(sectionForPath('/content-batches'), null); /* moved to the Library */
   });
@@ -92,7 +92,7 @@ describe('highlighting: nested pages belong to their section', () => {
     for (const p of ['/nope', '/', '', undefined, null, '/login', '/dashboardx']) assert.equal(sectionForPath(p), null, String(p));
   });
   test('the section of each old page is the one the audit planned', () => {
-    const expect = { home: ['/dashboard', '/strategy', '/marketing-goals', '/marketing-audit'], content: ['/content/strategy', '/content-pillars', '/brand-voice', '/content', '/content/drafts', '/content/scheduled', '/content/published', '/content/create', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/ads', '/ads/campaigns', '/ads/creative', '/ads/insights', '/ads/create', '/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/analytics', '/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics/reports', '/analytics/experiments', '/marketing-dashboard', '/insights', '/health-score', '/learning', '/content-dna'], settings: ['/settings', '/settings/accounts', '/settings/workspace', '/settings/billing', '/settings/preferences', '/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
+    const expect = { home: ['/dashboard', '/strategy', '/content/strategy', '/marketing-goals', '/marketing-audit'], content: ['/content-pillars', '/content', '/content/drafts', '/content/scheduled', '/content/published', '/content/create', '/content-batches', '/content-calendar', '/scheduler', '/past-posts', '/hooks', '/captions', '/scripts', '/carousels', '/videos', '/creatives'], ads: ['/ads', '/ads/campaigns', '/ads/creative', '/ads/insights', '/ads/create', '/meta-ads', '/google-ads', '/campaign-planner', '/campaign-builder', '/optimization', '/ad-copy', '/creative-dna', '/creative-intelligence'], inbox: ['/inbox'], analytics: ['/analytics', '/analytics/content', '/analytics/ads', '/analytics/audience', '/analytics/reports', '/analytics/experiments', '/marketing-dashboard', '/insights', '/health-score', '/learning', '/content-dna'], settings: ['/settings', '/settings/accounts', '/settings/workspace', '/settings/billing', '/settings/preferences', '/brand', '/products', '/business-brain', '/social-accounts', '/profile'] };
     // an old address that now redirects belongs wherever it was sent
     const where = (h) => { const r = LEGACY_ROUTES.find((x) => x.redirect && x.from === h); return r ? r.to.split(/[?#]/)[0] : h; };
     for (const [k, list] of Object.entries(expect)) for (const h of list) assert.equal(sectionForPath(where(h)).key, k, h);
@@ -110,9 +110,9 @@ describe('the second-level bar', () => {
     }
   });
   test('a page that lives under More is shown as a tab while the person is on it, and not listed twice', () => {
-    const n = subNavFor('/brand-voice');
-    assert.equal(n.current.href, '/brand-voice'); assert.ok(n.tabs.some((t) => t.href === '/brand-voice')); assert.ok(!n.more.some((t) => t.href === '/brand-voice'));
-    const plain = subNavFor('/content-calendar'); assert.ok(!plain.tabs.some((t) => t.href === '/brand-voice')); assert.ok(plain.more.some((t) => t.href === '/brand-voice'));
+    const n = subNavFor('/settings/usage');
+    assert.equal(n.current.href, '/settings/usage'); assert.ok(n.tabs.some((t) => t.href === '/settings/usage')); assert.ok(!n.more.some((t) => t.href === '/settings/usage'));
+    const plain = subNavFor('/settings/billing'); assert.ok(!plain.tabs.some((t) => t.href === '/settings/usage')); assert.ok(plain.more.some((t) => t.href === '/settings/usage'));
   });
   test('a nested page marks its parent page as current', () => { assert.equal(subNavFor('/personas/[id]').current.href, '/settings'); assert.equal(subNavFor('/marketing-goals/[id]').section.key, 'home'); });
 });

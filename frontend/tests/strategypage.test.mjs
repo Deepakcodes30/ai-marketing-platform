@@ -73,7 +73,7 @@ describe('the Strategy page', () => {
   });
   test('offers both sections, the goal form, the history and removing the newest version', () => {
     for (const q of ['useGenerateMarketingStrategyMutation', 'useGenerateContentStrategyMutation', 'useRemoveStrategyVersionMutation', 'useGetStrategyQuery']) assert.match(page, new RegExp(q));
-    assert.match(page, /Saved versions/); assert.match(page, /v\.id === newestId/); assert.match(page, /id="goal"/); assert.match(page, /<PageHeader title="Strategy"/);
+    assert.match(page, /Saved versions/); assert.match(page, /v\.id === newestId/); assert.match(page, /id="goal"/); assert.match(page, /<PageHeader title="Marketing and content strategy"/);
   });
   test('old versions are shown read-only (no "Track this goal" there)', () => { assert.match(page, /trackable=\{false\}/); assert.match(read('components/strategy/MarketingStrategyView.js'), /trackable &&/); });
   test('no hard-coded claim about what is or is not connected remains in the strategy screens', () => {
@@ -95,9 +95,16 @@ describe('where Strategy lives and what happened to the old addresses', () => {
       assert.match(read(`pages${r}/index.js`), new RegExp(`<LegacyRedirect from="${r}" />`));
     }
   });
-  test('the setup checklist and the Strategy & voice page send people to Strategy', () => {
-    assert.match(read('utils/strategyHub.js'), /href: '\/strategy#content'/);
-    assert.match(read('pages/content/strategy.js'), /useGetStrategyQuery/);
+  test('Strategy is on Home only: Content has no strategy page, and its old address sends people to Home', () => {
+    const content = nav.NAV_SECTIONS.find((s) => s.key === 'content');
+    assert.ok(!content.items.some((i) => /strategy|voice/i.test(i.label) || i.href === '/content/strategy' || i.href === '/brand-voice'));
+    assert.equal(legacyRoute('/content/strategy').to, '/strategy'); assert.equal(legacyRoute('/content/strategy').redirect, true);
+    assert.match(read('pages/content/strategy.js'), /<LegacyRedirect from="\/content\/strategy" \/>/);
+    assert.equal(nav.sectionForPath('/strategy').key, 'home');
+  });
+  test('the Home tab and the page itself are called Marketing and content strategy', () => {
+    assert.equal(nav.NAV_SECTIONS.find((s) => s.key === 'home').items.find((i) => i.href === '/strategy').label, 'Marketing & content strategy');
+    assert.match(read('pages/strategy/index.js'), /title="Marketing and content strategy"/);
   });
 });
 

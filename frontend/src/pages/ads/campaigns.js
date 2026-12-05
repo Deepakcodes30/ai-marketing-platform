@@ -3,7 +3,8 @@ import { useSelector } from 'react-redux';
 import { Skeleton, ErrorState } from '../../components/common/states';
 import { useRouter } from 'next/router';
 import AdsPage from '../../components/ads/AdsPage';
-import PlatformSwitch, { usePlatform } from '../../components/ads/PlatformSwitch';
+import { usePlatform } from '../../components/ads/PlatformSwitch';
+import CampaignScopeTabs from '../../components/ads/CampaignScopeTabs';
 import ViewChips from '../../components/common/ViewChips';
 import Spinner from '../../components/common/Spinner';
 import MetaAdsPanel from '../../components/ads/panels/MetaAdsPanel';
@@ -11,7 +12,7 @@ import GoogleAdsPanel from '../../components/ads/panels/GoogleAdsPanel';
 import CampaignPlannerPanel from '../../components/ads/panels/CampaignPlannerPanel';
 import CampaignBuilderPanel from '../../components/ads/panels/CampaignBuilderPanel';
 import OptimizationPanel from '../../components/ads/panels/OptimizationPanel';
-import { CAMPAIGN_VIEWS, adsView, viewHref } from '../../utils/adsViews';
+import { CAMPAIGN_VIEWS, adsView, viewHref, platformViews, generalViews } from '../../utils/adsViews';
 import { useGetMetaAdAccountsQuery, useGetMetaCampaignsQuery } from '../../store/api/metaAdsApi';
 import { useGetGoogleAdAccountsQuery, useGetGoogleCampaignsQuery } from '../../store/api/googleAdsApi';
 import { MANAGE_HREF, platformLabel, connection, connectionText, campaignRows, campaignSummary } from '../../utils/ads';
@@ -66,23 +67,28 @@ function RunningCampaigns({ platform }) {
   );
 }
 
-// Campaigns, in one place: what is running, the full per-platform management (connect, sync, every campaign / ad set / ad), saved AI plans, campaign drafts to build and approve, and
-// how much the AI may change on its own. One view at a time (?view=), and ?platform= where the view depends on Meta or Google. Each view is the page it used to be.
+// Campaigns, organised by platform. The top row is Meta | Google | Optimization: Meta and Google each have Running, Manage, Plans and Drafts for that platform
+// only, and Optimization (how much the AI may change on its own) sits beside them because it is not about one platform. The address keeps both choices
+// (?platform= and ?view=). Each view is the page it used to be.
 export default function AdsCampaignsPage() {
   const router = useRouter();
   const platform = usePlatform();
   const view = adsView(CAMPAIGN_VIEWS, router.query.view, platform);
+  const general = !!view.general;
+  // moving between Meta and Google keeps the view you are on (Plans stays Plans); coming from Optimization lands on Running
+  const platformView = general ? 'running' : view.key;
   const body = !router.isReady ? <div className="flex justify-center py-12"><Spinner /></div> : {
     running: <RunningCampaigns platform={platform} />,
     manage: platform === 'google' ? <GoogleAdsPanel /> : <MetaAdsPanel />,
-    plans: <CampaignPlannerPanel />,
-    drafts: <CampaignBuilderPanel />,
+    plans: <CampaignPlannerPanel platform={platform} />,
+    drafts: <CampaignBuilderPanel platform={platform} />,
     optimization: <OptimizationPanel />,
   }[view.key];
   return (
-    <AdsPage title="Campaigns" intro="Everything that is running, and what you have drafted." platform={platform} switcher={view.platform ? <PlatformSwitch /> : null}>
-      <ViewChips label="Campaign views" items={CAMPAIGN_VIEWS} current={view.key} hrefFor={(v) => viewHref('campaigns', v.key, v.platform ? platform : null)} />
-      <div id="campaign-view" data-view={view.key}>{body}</div>
+    <AdsPage title="Campaigns" intro="Everything that is running, and what you have drafted." platform={platform}>
+      <CampaignScopeTabs scope={general ? view.key : platform} general={generalViews()} hrefForPlatform={(p) => viewHref('campaigns', platformView, p)} hrefForGeneral={(g) => viewHref('campaigns', g.key, null)} />
+      {!general && <ViewChips label="Campaign views" items={platformViews()} current={view.key} hrefFor={(v) => viewHref('campaigns', v.key, platform)} />}
+      <div id="campaign-view" data-view={view.key} data-platform={general ? undefined : platform}>{body}</div>
     </AdsPage>
   );
 }

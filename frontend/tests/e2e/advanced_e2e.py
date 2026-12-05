@@ -17,7 +17,7 @@ with sync_playwright() as p:
     print('the directory')
     page.wait_for_selector('[data-tool]'); check(text(page, 'h1') == 'Advanced tools', 'title'); check('never need these' in text(page, 'main'), 'says normal people do not need it')
     groups = [g.get_attribute('aria-label') for g in page.locator('main section[aria-label]').all()]; check(groups == ['Experiments and optimization', 'Detailed intelligence', 'Campaign planning tools', 'Research', 'Diagnostics'], f'groups {groups}')
-    tools = [t.get_attribute('data-tool') for t in page.locator('[data-tool]').all()]; check(len(tools) == 17 and len(set(tools)) == 17, f'17 tools, each once: {len(tools)}')
+    tools = [t.get_attribute('data-tool') for t in page.locator('[data-tool]').all()]; check(len(tools) == 16 and len(set(tools)) == 16, f'16 tools (the Business Brain is not one), each once: {len(tools)}')
     check('Automated Optimization' in text(page, '[data-tool="/ads/campaigns?view=optimization"]') and 'AI Campaign Planner' in text(page, '[data-tool="/ads/campaigns?view=plans"]'), 'labels match the rest of the app')
     check(page.locator('main section[aria-label] button').count() == 0, 'nothing runs from here: links only'); check(noscroll(page), 'no horizontal scroll')
     print('every link opens its page')

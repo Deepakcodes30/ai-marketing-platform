@@ -14,11 +14,11 @@ SIDEBAR = ['Home', 'Content', 'Ads', 'Inbox', 'Analytics', 'Settings']
 # every route that uses the app shell, with the sidebar row that must be highlighted
 ROUTES = {
   '/dashboard': 'Home', '/marketing-goals': 'Home', '/marketing-goals/5': 'Home', '/strategy': 'Home', '/marketing-audit': 'Home',
-  '/content': 'Content', '/content/drafts': 'Content', '/content/scheduled': 'Content', '/content/published': 'Content', '/content/create': 'Content', '/content/strategy': 'Content', '/content-calendar': 'Content', '/content/library': 'Content',
+  '/content': 'Content', '/content/drafts': 'Content', '/content/scheduled': 'Content', '/content/published': 'Content', '/content/create': 'Content', '/content/strategy': 'Home', '/content-calendar': 'Content', '/content/library': 'Content',
   '/ads': 'Ads', '/ads/campaigns': 'Ads', '/ads/creative': 'Ads', '/ads/insights': 'Ads', '/ads/create': 'Ads', '/meta-ads': 'Ads', '/google-ads': 'Ads', '/campaign-planner': 'Ads', '/campaign-builder': 'Ads', '/campaign-builder?platform=google': 'Ads', '/optimization': 'Ads', '/ad-copy': 'Ads', '/creative-intelligence': 'Ads', '/creative-dna': 'Ads', '/google-creative-intelligence': 'Ads', '/google-intelligence': 'Ads',
   '/inbox': 'Inbox',
   '/analytics': 'Analytics', '/analytics/content': 'Analytics', '/analytics/ads': 'Analytics', '/analytics/audience': 'Analytics', '/analytics/reports': 'Analytics', '/marketing-dashboard': 'Analytics', '/weekly-reports': 'Analytics', '/health-score': 'Analytics', '/experiments': 'Analytics', '/ads/experiments': 'Analytics', '/analytics/experiments': 'Analytics', '/settings/billing': 'Settings', '/settings/advanced': 'Settings', '/settings/usage': 'Settings', '/learning': 'Analytics', '/insights': 'Analytics', '/content-dna': 'Analytics',
-  '/settings': 'Settings', '/settings/accounts': 'Settings', '/settings/workspace': 'Settings', '/settings/preferences': 'Settings', '/brand': 'Settings', '/products': 'Settings', '/products/new': 'Settings', '/products/3/edit': 'Settings', '/social-accounts': 'Settings', '/profile': 'Settings', '/brand-voice': 'Content', '/business-brain': 'Settings',
+  '/settings': 'Settings', '/settings/accounts': 'Settings', '/settings/workspace': 'Settings', '/settings/preferences': 'Settings', '/brand': 'Settings', '/products': 'Settings', '/products/new': 'Settings', '/products/3/edit': 'Settings', '/social-accounts': 'Settings', '/profile': 'Settings', '/brand-voice': 'Settings', '/business-brain': 'Settings',
   '/personas': 'Settings', '/personas/new': 'Settings', '/personas/9': 'Settings', '/competitors': 'Settings', '/competitors/4': 'Settings', '/customer-language': 'Settings', 
   '/content-pillars': 'Content', '/content-pillars/new': 'Content', '/content-pillars/2': 'Content', '/workspace': 'Settings',
 }
@@ -105,17 +105,19 @@ with sync_playwright() as p:
     print('desktop: section bar, More, click-through, back/forward, refresh')
     page.goto(BASE + '/content-calendar'); page.wait_for_selector('main nav[aria-label="Content pages"]')
     tabs = [a.inner_text() for a in page.locator('main nav[aria-label="Content pages"] a').all()]
-    check(tabs == ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library'], f'Content tabs: {tabs}')
-    page.click('main nav[aria-label="Content pages"] button:has-text("More")'); check(page.locator('[role=menu] a').count() == 3, 'More lists Strategy & voice, Pillars and Brand Voice')
+    check(tabs == ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library', 'Content Pillars'], f'Content tabs: {tabs}')
+    check(page.locator('main nav[aria-label="Content pages"] button:has-text("More")').count() == 0, 'Content has no More menu: strategy is on Home and brand voice is in Settings')
+    page.goto(BASE + '/settings/billing'); page.wait_for_selector('main nav[aria-label="Settings pages"]')
+    page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); check(page.locator('[role=menu] a').count() == 3, 'More lists Switch business, Page usage and Advanced tools')
     page.keyboard.press('Escape'); check(page.locator('[role=menu]').count() == 0, 'Escape closes More')
     page.click('main nav button:has-text("More")'); page.mouse.click(600, 500); check(page.locator('[role=menu]').count() == 0, 'clicking elsewhere closes More')
-    page.click('main nav button:has-text("More")'); page.click('[role=menu] a:has-text("Brand Voice")'); page.wait_for_url('**/brand-voice')
-    page.wait_for_selector('main nav[aria-label="Content pages"] a[aria-current="page"]:has-text("Brand Voice")', timeout=5000)
-    check(page.locator('main nav[aria-label="Content pages"] a[aria-current="page"]').inner_text() == 'Brand Voice', 'a page opened from More is shown as the current tab')
+    page.click('main nav button:has-text("More")'); page.click('[role=menu] a:has-text("Advanced tools")'); page.wait_for_url('**/settings/advanced')
+    page.wait_for_selector('main nav[aria-label="Settings pages"] a[aria-current="page"]:has-text("Advanced tools")', timeout=5000)
+    check(page.locator('main nav[aria-label="Settings pages"] a[aria-current="page"]').inner_text() == 'Advanced tools', 'a page opened from More is shown as the current tab')
     check(page.locator('[role=menu]').count() == 0, 'More closes after navigating')
-    page.go_back(); page.wait_for_url('**/content-calendar'); check(active_row(page, 'aside') == 'Content', 'back works and keeps the highlight')
-    page.go_forward(); page.wait_for_url('**/brand-voice'); check(active_row(page, 'aside') == 'Content', 'forward works')
-    page.reload(); page.wait_for_selector('aside nav[aria-label="Main"]'); check(page.url.endswith('/brand-voice') and active_row(page, 'aside') == 'Content', 'refresh keeps the page and the highlight')
+    page.go_back(); page.wait_for_url('**/settings/billing'); check(active_row(page, 'aside') == 'Settings', 'back works and keeps the highlight')
+    page.go_forward(); page.wait_for_url('**/settings/advanced'); check(active_row(page, 'aside') == 'Settings', 'forward works')
+    page.reload(); page.wait_for_selector('aside nav[aria-label="Main"]'); check(page.url.endswith('/settings/advanced') and active_row(page, 'aside') == 'Settings', 'refresh keeps the page and the highlight')
     page.click('aside nav[aria-label="Main"] a:has-text("Ads")'); page.wait_for_url('**/ads'); page.wait_for_selector('aside nav a[aria-current="page"]:has-text("Ads")'); check(active_row(page, 'aside') == 'Ads', 'Ads row opens the Ads overview and highlights')
     page.click('main a:has-text("Create campaign")'); page.wait_for_url('**/ads/create**')
     page.click('aside nav[aria-label="Main"] a:has-text("Analytics")'); page.wait_for_url('**/analytics')
@@ -124,7 +126,7 @@ with sync_playwright() as p:
     page.click('aside nav[aria-label="Main"] a:has-text("Settings")'); page.wait_for_url('**/settings')
     page.goto(BASE + '/personas/9'); page.wait_for_selector('aside nav'); check(active_row(page, 'aside') == 'Settings' and page.locator('main nav[aria-label="Settings pages"] a[aria-current="page"]').inner_text() == 'Brand & Business', 'a nested page highlights its section and its parent page')
     print('desktop: organization switching')
-    page.goto(BASE + '/brand-voice'); page.wait_for_selector('aside nav'); page.click('aside button:has-text("Business 1")'); page.click('aside button:has-text("Business 2")'); page.wait_for_url('**/dashboard')
+    page.goto(BASE + '/content-pillars'); page.wait_for_selector('aside nav'); page.click('aside button:has-text("Business 1")'); page.click('aside button:has-text("Business 2")'); page.wait_for_url('**/dashboard')
     page.wait_for_timeout(400)
     check(any(c[1] == '/organizations/2/home-summary' for c in calls), 'after switching, the badge is read for the new organization')
     check(page.locator('aside >> text=Business 2').count() >= 1, 'the sidebar shows the new workspace')

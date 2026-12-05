@@ -170,18 +170,38 @@ describe('what every consumer reads is the same Strategy', () => {
     assert.equal(calendar.strategy.frequency, 'Five a week');
     const setup = await srv.call('GET', `/organizations/${ws.org}/brand-setup`, { token: ws.owner.token });
     const items = Object.fromEntries((setup.json.data.items || []).map((i) => [i.key, i]));
-    assert.equal(items.contentStrategy.complete, true);
-    assert.equal(items.marketingStrategy.complete, true);
-    assert.equal(items.contentStrategy.href, '/strategy');
-    assert.equal(items.marketingStrategy.href, '/strategy');
+    assert.equal(items.strategy.complete, true);
+    assert.equal(items.strategy.href, '/strategy');
+    assert.equal(items.strategy.label, 'Marketing and Content Strategy');
+    // one checklist step for the one Strategy page - the two old steps are gone
+    assert.equal(items.contentStrategy, undefined);
+    assert.equal(items.marketingStrategy, undefined);
+  });
+
+  test('the strategy step is done only when both the marketing and the content strategy exist', async () => {
+    const ws = await h.makeWorkspace();
+    const status = async () => {
+      const setup = await srv.call('GET', `/organizations/${ws.org}/brand-setup`, { token: ws.owner.token });
+      return Object.fromEntries((setup.json.data.items || []).map((i) => [i.key, i]));
+    };
+    await h.addStrategy(ws.org, { marketing: { positioning: 'Calm premium' }, goal: 'Own the gifting season' });
+    assert.equal((await status()).strategy.complete, false);
+    await h.addStrategy(ws.org, { section: 'content', content: { frequency: 'Five a week' } });
+    assert.equal((await status()).strategy.complete, true);
+  });
+
+  test('the brand voice step opens the Brand voice tab in Settings', async () => {
+    const ws = await h.makeWorkspace();
+    const setup = await srv.call('GET', `/organizations/${ws.org}/brand-setup`, { token: ws.owner.token });
+    const voice = setup.json.data.items.find((i) => i.key === 'brandVoice');
+    assert.equal(voice.href, '/settings?view=voice');
   });
 
   test('a business with neither section is shown as not set up', async () => {
     const ws = await h.makeWorkspace();
     const setup = await srv.call('GET', `/organizations/${ws.org}/brand-setup`, { token: ws.owner.token });
     const items = Object.fromEntries((setup.json.data.items || []).map((i) => [i.key, i]));
-    assert.equal(items.contentStrategy.complete, false);
-    assert.equal(items.marketingStrategy.complete, false);
+    assert.equal(items.strategy.complete, false);
   });
 });
 

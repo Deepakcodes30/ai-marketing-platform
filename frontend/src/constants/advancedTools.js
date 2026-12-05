@@ -24,7 +24,6 @@ export const ADVANCED_GROUPS = [
     { href: '/settings?view=competitors', label: 'Competitors', does: 'Competitors and the reports written about them.' },
     { href: '/settings?view=language', label: 'Customer Language', does: 'The words your customers use, collected for the AI.' },
     { href: '/marketing-audit', does: 'A full audit of your marketing, with its findings.' },
-    { href: '/settings?view=brain', label: 'Business Brain', does: 'What the AI knows about your business, version by version.' },
   ] },
   { key: 'diagnostics', title: 'Diagnostics', tools: [
     { href: '/settings/usage', does: 'Which pages and workflows are used, and which actions fail (owners and admins).' },

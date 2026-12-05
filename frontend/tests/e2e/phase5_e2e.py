@@ -22,7 +22,7 @@ BLOCKED = {'scorecard': {'platform': 'meta', 'draftId': 11, 'verdict': 'blocked'
 READY = {'scorecard': {'platform': 'meta', 'draftId': 11, 'verdict': 'ready', 'counts': {'block': 0, 'warn': 0, 'pass': 3, 'info': 0}, 'note': 'It does not predict sales, leads or ROAS.',
     'areas': [{'key': 'budget', 'label': 'Budget', 'level': 'pass', 'count': 3}], 'items': [it(i, 'budget', 'pass', f'Check {i} passed.') for i in range(3)]}, 'aiReview': None}
 STALE = {'success': False, 'error': {'code': 'PLAN_OUT_OF_DATE', 'message': 'This saved plan is out of date: the budget is different. Make a new plan for this campaign, or choose to use the old one as background only.',
-         'details': {'planId': 4, 'options': ['replan', 'reuse_as_background'], 'changes': [{'field': 'budgetAmount', 'label': 'The budget is different.', 'was': '300.00', 'now': '500.00'}, {'field': 'businessBrain', 'label': 'Your Business Brain has changed since it was made.', 'was': 'version 3', 'now': 'version 5'}]}}}
+         'details': {'planId': 4, 'options': ['replan', 'reuse_as_background'], 'changes': [{'field': 'budgetAmount', 'label': 'The budget is different.', 'was': '300.00', 'now': '500.00'}, {'field': 'businessBrain', 'label': 'Your business information has changed since it was made.', 'was': 'version 3', 'now': 'version 5'}]}}}
 BASE_DATA = {
   'meta-ads/ad-accounts': {'adAccounts': [{'id': 3, 'name': 'Main', 'status': 'connected', 'currency': 'USD'}]}, 'google-ads/ad-accounts': {'adAccounts': []},
   'campaign-plans/generate': META_PLAN, 'campaign-drafts/eligible-pages': {'pages': [{'id': 7, 'accountName': 'My Page'}]},
@@ -63,7 +63,7 @@ with sync_playwright() as p:
     to_recommendation(page); page.click('button:has-text("Approve & build")'); page.wait_for_selector('[data-testid=plan-out-of-date]')
     panel = text(page, '[data-testid=plan-out-of-date]')
     check('This saved plan is out of date' in panel and 'The budget is different.' in panel and '300.00 → 500.00' in panel, f'the panel lists what changed: {panel[:140]!r}')
-    check('Business Brain has changed' in panel and 'version 3 → version 5' in panel, 'including the Business Brain')
+    check('business information has changed' in panel and 'version 3 → version 5' in panel, 'including the business information')
     check(page.locator('[data-testid=plan-out-of-date] button').count() == 2, 'two ways forward')
     check('out of date' not in text(page, '#recommendation').split('This saved plan is out of date')[0], 'the raw server message is not shown twice')
     check(page.locator('#review').count() == 0, 'no draft was shown')

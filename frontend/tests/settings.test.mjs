@@ -69,6 +69,6 @@ describe('Settings navigation and pages', () => {
     assert.match(read('store/api/planApi.js'), /\/plans\/\$\{planId\}/);
   });
   test('old addresses still exist as pages', () => {
-    for (const f of ['components/settings/panels/SocialAccountsPanel.js', 'components/settings/panels/BrandProfilePanel.js', 'components/settings/panels/ProductsPanel.js', 'components/settings/panels/BusinessBrainPanel.js', 'components/settings/panels/PersonasPanel.js', 'components/settings/panels/CompetitorsPanel.js', 'components/settings/panels/CustomerLanguagePanel.js', 'pages/workspace/index.js']) assert.ok(read(f).length > 0, f);
+    for (const f of ['components/settings/panels/SocialAccountsPanel.js', 'components/settings/panels/BrandProfilePanel.js', 'components/settings/panels/ProductsPanel.js', 'components/settings/panels/BrandVoicePanel.js', 'components/settings/panels/PersonasPanel.js', 'components/settings/panels/CompetitorsPanel.js', 'components/settings/panels/CustomerLanguagePanel.js', 'pages/workspace/index.js']) assert.ok(read(f).length > 0, f);
   });
 });

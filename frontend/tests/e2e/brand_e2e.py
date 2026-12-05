@@ -7,10 +7,9 @@ exec(src)
 
 RICH = {
   'brand-setup': {'items': [
-    {'key': 'brandProfile', 'complete': True, 'href': '/brand'}, {'key': 'brandVoice', 'complete': False, 'href': '/brand-voice'}, {'key': 'products', 'complete': True, 'count': 3, 'href': '/products'},
+    {'key': 'brandProfile', 'complete': True, 'href': '/brand'}, {'key': 'brandVoice', 'complete': False, 'href': '/settings?view=voice'}, {'key': 'products', 'complete': True, 'count': 3, 'href': '/products'},
     {'key': 'contentPillars', 'complete': True, 'count': 4, 'href': '/content-pillars'}, {'key': 'personas', 'complete': True, 'count': 2, 'href': '/personas'}, {'key': 'customerLanguage', 'complete': False, 'href': '/customer-language'},
-    {'key': 'competitors', 'complete': False, 'count': 0, 'href': '/competitors'}, {'key': 'contentStrategy', 'complete': True, 'href': '/strategy'}]},
-  'business-brain/versions': {'versions': [{'id': 1, 'version': 4}], 'latestVersion': 4, 'hasUnsavedChanges': True},
+    {'key': 'competitors', 'complete': False, 'count': 0, 'href': '/competitors'}, {'key': 'strategy', 'complete': True, 'href': '/strategy'}]},
   'home-summary': {'summary': {'needsAttention': {}, 'goals': [], 'upcomingPosts': [], 'ads': None}},
 }
 PROFILE = {'brandProfile': {'name': 'Acme Bags', 'website': 'https://www.acme.com/shop', 'logoUrl': '/logo.png', 'brandColors': ['#111111', '#eeeeee'], 'headingFont': 'Inter'}}
@@ -33,9 +32,9 @@ with sync_playwright() as p:
     ctx, calls = new(b, RICH); page = ctx.new_page(); page.goto(BASE + '/settings'); page.wait_for_selector('#progress'); page.wait_for_timeout(500)
     check(text(page, 'h1') == 'Brand & Business', 'page title')
     check('5 of 8 set up' in text(page, '#progress'), f'progress: {text(page, "#progress")}')
-    check([page.locator(f'#{g} h2').inner_text() for g in ('business', 'brand', 'audience', 'market', 'knowledge')] == ['Your business', 'Your brand', 'Your audience', 'Your market', 'What the AI knows'], 'five groups')
-    want = {'info': ('set', 'Acme Bags', '/settings?view=brand'), 'website': ('set', 'acme.com', '/settings?view=brand'), 'products': ('set', '3 products', '/settings?view=products'), 'voice': ('empty', 'How your brand sounds', '/brand-voice'), 'assets': ('set', 'Logo, 2 colors, Fonts', '/settings?view=brand'),
-            'personas': ('set', '2 personas', '/settings?view=personas'), 'language': ('empty', 'Real phrases', '/settings?view=language'), 'competitors': ('empty', "Who you're up against", '/settings?view=competitors'), 'brain': ('info', 'Saved as version 4 - your information has changed since', '/settings?view=brain')}
+    check([page.locator(f'#{g} h2').inner_text() for g in ('business', 'brand', 'audience', 'market')] == ['Your business', 'Your brand', 'Your audience', 'Your market'], 'four groups'); check(page.locator('#knowledge, [data-row="brain"]').count() == 0 and 'Business Brain' not in page.locator('main').inner_text() and 'Business knowledge' not in page.locator('main').inner_text(), 'nothing about the Business Brain is shown')
+    want = {'info': ('set', 'Acme Bags', '/settings?view=brand'), 'website': ('set', 'acme.com', '/settings?view=brand'), 'products': ('set', '3 products', '/settings?view=products'), 'voice': ('empty', 'How your brand sounds', '/settings?view=voice'), 'assets': ('set', 'Logo, 2 colors, Fonts', '/settings?view=brand'),
+            'personas': ('set', '2 personas', '/settings?view=personas'), 'language': ('empty', 'Real phrases', '/settings?view=language'), 'competitors': ('empty', "Who you're up against", '/settings?view=competitors')}
     for k, (st, detail, href) in want.items():
         r = row(page, k); check(r.get_attribute('data-state') == st and detail in r.inner_text() and r.locator('a').get_attribute('href') == href, f'{k}: {st} / {detail} / {href}')
     check(row(page, 'voice').locator('a').inner_text().strip().endswith('Set') and row(page, 'competitors').locator('a').inner_text().strip().endswith('Add'), 'empty rows offer a first step')
@@ -56,25 +55,25 @@ with sync_playwright() as p:
     check(not any(x in more for x in ['Business Brain', 'Personas', 'Competitors', 'Customer Language', 'Brand profile']) and 'Advanced tools' in more, f'the brand pages are views now, not under More: {more}'); ctx.close()
 
     print('empty business')
-    EMPTY = {'brand-setup': {'items': [{'key': k, 'complete': False, 'count': 0} for k in ('brandProfile', 'brandVoice', 'products', 'personas', 'customerLanguage', 'competitors')]}, 'business-brain/versions': {'versions': [], 'latestVersion': None, 'hasUnsavedChanges': True}, 'home-summary': RICH['home-summary']}
+    EMPTY = {'brand-setup': {'items': [{'key': k, 'complete': False, 'count': 0} for k in ('brandProfile', 'brandVoice', 'products', 'personas', 'customerLanguage', 'competitors')]}, 'home-summary': RICH['home-summary']}
     ctx, calls = new(b, EMPTY, profile={'brandProfile': None}); page = ctx.new_page(); page.goto(BASE + '/settings'); page.wait_for_selector('#progress'); page.wait_for_timeout(500)
     check('0 of 8 set up' in text(page, '#progress'), 'progress 0 of 8')
     check(all(row(page, k).get_attribute('data-state') == 'empty' for k in ('info', 'website', 'products', 'voice', 'assets', 'personas', 'language', 'competitors')), 'all eight are empty')
-    check(row(page, 'website').locator('a').inner_text().strip().endswith('Import'), 'website offers Import'); check('Built automatically' in row(page, 'brain').inner_text(), 'business knowledge explains itself'); ctx.close()
+    check(row(page, 'website').locator('a').inner_text().strip().endswith('Import'), 'website offers Import'); ctx.close()
 
     print('failures stay local')
     ctx, calls = new(b, RICH, fail=('brand-setup',)); page = ctx.new_page(); page.goto(BASE + '/settings'); page.wait_for_selector('#load-error', timeout=20000)
     check(page.locator('#progress').count() == 0, 'no progress claim while a source is missing')
-    check(row(page, 'website').get_attribute('data-state') == 'set' and row(page, 'assets').get_attribute('data-state') == 'set' and row(page, 'brain').get_attribute('data-state') == 'info', 'rows with data still show')
+    check(row(page, 'website').get_attribute('data-state') == 'set' and row(page, 'assets').get_attribute('data-state') == 'set', 'rows with data still show')
     check(row(page, 'products').get_attribute('data-state') == 'unknown' and row(page, 'voice').get_attribute('data-state') == 'unknown', 'rows without data are unknown, not "empty"')
     n = len([c for c in calls if c[1].endswith('/brand-setup')]); page.click('#load-error >> text=Try again'); page.wait_for_timeout(800); check(len([c for c in calls if c[1].endswith('/brand-setup')]) > n, '"Try again" re-requests'); ctx.close()
-    ctx, calls = new(b, RICH, fail=('brand-profile', 'business-brain/versions')); page = ctx.new_page(); page.goto(BASE + '/settings'); page.wait_for_selector('#load-error', timeout=20000); page.wait_for_timeout(500)
+    ctx, calls = new(b, RICH, fail=('brand-profile',)); page = ctx.new_page(); page.goto(BASE + '/settings'); page.wait_for_selector('#load-error', timeout=20000); page.wait_for_timeout(500)
     check(row(page, 'products').get_attribute('data-state') == 'set' and row(page, 'website').get_attribute('data-state') == 'unknown', 'the other way round: setup rows show, profile rows unknown'); ctx.close()
 
     print('organization switch')
     ctx, calls = new(b, RICH); page = ctx.new_page(); page.goto(BASE + '/settings'); page.wait_for_selector('#progress'); calls.clear()
     page.click('aside button:has-text("Business 1")'); page.click('aside button:has-text("Business 2")'); page.wait_for_timeout(2000); after = [c[1] for c in calls]
-    for k in ('brand-setup', 'business-brain/versions'): check(f'/organizations/2/{k}' in after, f'after switching, {k} is read for organization 2')
+    for k in ('brand-setup',): check(f'/organizations/2/{k}' in after, f'after switching, {k} is read for organization 2')
     check('/brand-profile/2' in after, 'after switching, the brand profile is read for organization 2'); ctx.close()
 
     print('old pages open their own page')

@@ -45,18 +45,15 @@ describe('the screens still talk to endpoints the server really has', () => {
   });
 });
 
-describe('the Business Brain page only shows what the AI knows', () => {
+describe('the Business Brain has no page: it is the AI\'s own working copy, and no question cards remain anywhere', () => {
   // The question cards and "ask" box were removed: nothing else read their answers, so every one cost credits for nothing.
-  test('no question cards, ask box or answer calls remain on the page or in its API client', () => {
-    const page = readFileSync(join(SRC, 'components/settings/panels/BusinessBrainPanel.js'), 'utf8');
+  test('no question cards, ask box or answer calls remain in its API client', () => {
+    assert.ok(!existsSync(join(SRC, 'components/settings/panels/BusinessBrainPanel.js')), 'the Business Brain panel is not shown to people');
     const api = readFileSync(join(SRC, 'store/api/businessBrainApi.js'), 'utf8');
     for (const bad of [/Ask something else/, /Generate answer/, /useAskBusinessBrain/, /useGenerateStandardAnswer/, /useGetBusinessBrainAnswers/]) {
-      assert.doesNotMatch(page, bad);
       assert.doesNotMatch(api, bad);
     }
     assert.doesNotMatch(api, /business-brain\/(answers|ask)/);
-    assert.match(page, /What the AI knows today/);
-    assert.match(page, /VersionHistory/);
   });
 });
 

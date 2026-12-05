@@ -46,7 +46,7 @@ const systemRisks = ({ data, currency, draft, adSets, inputs, interests, retarge
   if (interests.lookupFailed) add('Interest targeting options could not be looked up, so audiences rely on location, age and gender only.');
   if (assetCount <= 2) add(`Only ${assetCount} creative asset${assetCount === 1 ? ' was' : 's were'} available, which limits testing and speeds up ad fatigue.`);
   if (allocation.usedEqualSplit) add('The AI gave no usable budget split, so the budget was divided equally.');
-  if (brainCharacters < 500) add('The Business Brain holds very little about this business, so targeting and copy rest on limited knowledge.');
+  if (brainCharacters < 500) add('Very little is known about this business, so targeting and copy rest on limited knowledge.');
   return risks;
 };
 

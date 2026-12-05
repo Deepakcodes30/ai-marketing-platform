@@ -73,7 +73,7 @@ export default function StrategyPage() {
 
   return (
     <AppLayout>
-      <PageHeader title="Strategy" description="One strategy for your marketing and your content. The AI, your content calendar and your campaigns all work from the same version." />
+      <PageHeader title="Marketing and content strategy" description="One strategy for your marketing and your content. The AI, your content calendar and your campaigns all work from the same version." />
       {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : (
         <div className="flex flex-col gap-6">
           <p data-strategy-headline className="text-sm text-gray-500">{strategyHeadline(data)}</p>

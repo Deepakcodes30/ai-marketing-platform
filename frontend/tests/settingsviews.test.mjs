@@ -15,7 +15,7 @@ const hooksOf = (s) => [...new Set([...s.matchAll(/\buse[A-Z][A-Za-z]*(?:Query|M
 const OLD = {
   '/brand': { file: 'BrandProfilePanel', page: 'brand/index.js', to: '/settings?view=brand', hooks: ['useGetBrandProfileOptionsQuery', 'useGetBrandProfileQuery', 'useGetOrganizationQuery', 'useUpdateBrandProfileMutation', 'useUploadBrandLogoMutation'] },
   '/products': { file: 'ProductsPanel', page: 'products/index.js', to: '/settings?view=products', hooks: ['useGetOrganizationQuery', 'useGetProductsQuery'] },
-  '/business-brain': { file: 'BusinessBrainPanel', page: 'business-brain/index.js', to: '/settings?view=brain', hooks: ['useCompareBusinessBrainVersionsQuery', 'useGetBusinessBrainVersionsQuery', 'useGetBusinessContextQuery', 'useGetOrganizationQuery'] },
+  '/brand-voice': { file: 'BrandVoicePanel', page: 'brand-voice/index.js', to: '/settings?view=voice', hooks: ['useGenerateBrandVoiceMutation', 'useGetBrandVoiceQuery', 'useUpsertBrandVoiceMutation'] },
   '/personas': { file: 'PersonasPanel', page: 'personas/index.js', to: '/settings?view=personas', hooks: ['useGetPersonasQuery'] },
   '/competitors': { file: 'CompetitorsPanel', page: 'competitors/index.js', to: '/settings?view=competitors', hooks: ['useCreateCompetitorMutation', 'useGetCompetitorsQuery'] },
   '/customer-language': { file: 'CustomerLanguagePanel', page: 'customer-language/index.js', to: '/settings?view=language', hooks: ['useAnalyzeCustomerLanguageMutation', 'useBulkCreateCustomerLanguageEntriesMutation', 'useCreateCustomerLanguageEntryMutation', 'useDeleteCustomerLanguageEntryMutation', 'useGetCustomerLanguageEntriesQuery', 'useGetCustomerLanguageReportsQuery'] },
@@ -26,11 +26,11 @@ const VIEWS_FOR = (path) => (path === '/settings' ? v.BRAND_VIEWS : path === '/s
 
 describe('which view opens', () => {
   test('Brand & Business, Accounts and Preferences hold the expected views', () => {
-    assert.deepEqual(v.BRAND_VIEWS.map((x) => x.key), ['overview', 'brand', 'products', 'personas', 'competitors', 'language', 'brain']);
+    assert.deepEqual(v.BRAND_VIEWS.map((x) => x.key), ['overview', 'brand', 'voice', 'products', 'personas', 'competitors', 'language']);
     assert.deepEqual(v.ACCOUNT_VIEWS.map((x) => x.key), ['overview', 'social']); assert.deepEqual(v.PREFERENCE_VIEWS.map((x) => x.key), ['preferences', 'profile']);
   });
   test('an unknown or missing view opens the first one; a list value uses its first entry', () => {
-    assert.equal(v.settingsView(v.BRAND_VIEWS, 'brain').key, 'brain'); assert.equal(v.settingsView(v.BRAND_VIEWS, 'nope').key, 'overview'); assert.equal(v.settingsView(v.BRAND_VIEWS, undefined).key, 'overview');
+    assert.equal(v.settingsView(v.BRAND_VIEWS, 'voice').key, 'voice'); assert.equal(v.settingsView(v.BRAND_VIEWS, 'brain').key, 'overview', 'the Business Brain has no view any more'); assert.equal(v.settingsView(v.BRAND_VIEWS, 'nope').key, 'overview'); assert.equal(v.settingsView(v.BRAND_VIEWS, undefined).key, 'overview');
     assert.equal(v.settingsView(v.ACCOUNT_VIEWS, ['social', 'x']).key, 'social'); assert.equal(v.settingsView(v.PREFERENCE_VIEWS, 'brain').key, 'preferences');
   });
   test('addresses carry the view', () => { assert.equal(v.viewHref(v.BRAND_BASE, 'products'), '/settings?view=products'); assert.equal(v.viewHref(v.ACCOUNTS_BASE, 'social'), '/settings/accounts?view=social'); assert.equal(v.viewHref(v.PREFERENCES_BASE, 'profile'), '/settings/preferences?view=profile'); });
@@ -46,6 +46,11 @@ describe('every old Settings address still works and leads to its view', () => {
       const key = new URLSearchParams(qs).get('view'); assert.equal(v.settingsView(VIEWS_FOR(path), key).key, key);
     });
   }
+  test('the Business Brain is not shown: its old address opens Brand & Business, and no view, row or link names it', () => {
+    const r = LEGACY_ROUTES.find((x) => x.from === '/business-brain'); assert.ok(r && r.redirect); assert.equal(r.to, '/settings'); assert.match(read('pages/business-brain/index.js'), /<LegacyRedirect from="\/business-brain"/);
+    assert.ok(!v.BRAND_VIEWS.some((x) => /brain/i.test(x.key + x.label))); assert.ok(!existsSync(join(SRC, 'components/settings/panels/BusinessBrainPanel.js')));
+    for (const f of ['pages/settings.js', 'utils/brandHub.js', 'constants/advancedTools.js', 'components/home/CmoPlan.js', 'components/common/DecisionRecordPanel.js', 'components/content/create/DetailsStep.js', 'pages/inbox/index.js']) assert.ok(!/Business Brain/.test(read(f)), `${f} names the Business Brain`);
+  });
   test('saved links keep their extra parameters and hash', () => { assert.equal(redirectTarget('/products', { q: 'x' }, '#top'), '/settings?view=products&q=x#top'); });
 });
 

@@ -35,7 +35,7 @@ const check = ({ plan, request, versions, now = new Date() }) => {
   let unverified = false;
   if (plan.businessBrainVersion == null) unverified = true;
   else if (versions.businessBrain != null && Number(plan.businessBrainVersion) !== Number(versions.businessBrain)) {
-    add('businessBrain', 'Your Business Brain has changed since it was made.', `version ${plan.businessBrainVersion}`, `version ${versions.businessBrain}`);
+    add('businessBrain', 'Your business information has changed since it was made.', `version ${plan.businessBrainVersion}`, `version ${versions.businessBrain}`);
   }
   // The strategy: an older plan with no version recorded cannot be compared (unverified); a plan that recorded one is compared exactly, a strategy that has since
   // appeared or disappeared counting as a change.

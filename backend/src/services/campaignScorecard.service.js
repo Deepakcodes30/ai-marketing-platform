@@ -104,7 +104,7 @@ const evaluateMeta = (input) => {
   if (!draft.campaignPlanId) o.info('plan', 'Built without a saved plan.', 'The campaign was drafted straight from your goal and your business knowledge.');
   else if (!fresh) o.info('plan', `Built from plan #${draft.campaignPlanId}, but whether the plan matched was not recorded.`, 'This draft was made before plans were checked against the campaign.');
   else if (fresh.reusedAsHistory) o.warn('plan', 'Built from an out-of-date plan, used as background only.', `It had changed: ${asArray(fresh.changes).map((c) => c.label.replace(/\.$/, '').toLowerCase()).join('; ')}. The plan did not decide anything in this campaign.`);
-  else if (fresh.status === 'unverified') o.info('plan', `Built from plan #${draft.campaignPlanId}, an older plan that cannot be confirmed.`, 'It did not record which Business Brain or strategy it was written against; nothing contradicts it.');
+  else if (fresh.status === 'unverified') o.info('plan', `Built from plan #${draft.campaignPlanId}, an older plan that cannot be confirmed.`, 'It did not record which business information or strategy it was written against; nothing contradicts it.');
   else o.pass('plan', `Built from plan #${draft.campaignPlanId}, which matched this account, budget, goal and your business knowledge when it was used.`);
   const adherence = draft.planAdherence && draft.planAdherence.objective;
   if (adherence) {
@@ -112,8 +112,8 @@ const evaluateMeta = (input) => {
     else o.warn('plan', 'The campaign departs from the plan\'s objective.', adherence.reason || 'The objective differs from the one the plan recommended.');
   }
   if (draft.businessBrainVersion != null && input.currentBrainVersion != null && Number(draft.businessBrainVersion) !== Number(input.currentBrainVersion)) {
-    o.warn('plan', 'Your business knowledge has changed since this draft was made.', `The draft used Business Brain version ${draft.businessBrainVersion}; it is now version ${input.currentBrainVersion}.`, 'Reject this draft and generate a new one if the change matters to this campaign.');
-  } else if (draft.businessBrainVersion != null) o.pass('plan', `Built from Business Brain version ${draft.businessBrainVersion}, which is still current.`);
+    o.warn('plan', 'Your business knowledge has changed since this draft was made.', `The draft used business information version ${draft.businessBrainVersion}; it is now version ${input.currentBrainVersion}.`, 'Reject this draft and generate a new one if the change matters to this campaign.');
+  } else if (draft.businessBrainVersion != null) o.pass('plan', `Built from business information version ${draft.businessBrainVersion}, which is still current.`);
 
   // goal fit
   const gf = goalFit(draft.goalDescription, draft.objective);
@@ -222,8 +222,8 @@ const evaluateGoogle = (input) => {
   const ch = draft.planAdherence && draft.planAdherence.channelType;
   if (ch) { if (ch.kept) o.pass('plan', 'The campaign keeps the plan\'s campaign type.'); else o.warn('plan', 'The campaign type differs from the plan.', ch.reason); }
   if (draft.businessBrainVersion != null && input.currentBrainVersion != null && Number(draft.businessBrainVersion) !== Number(input.currentBrainVersion)) {
-    o.warn('plan', 'Your business knowledge has changed since this draft was made.', `The draft used Business Brain version ${draft.businessBrainVersion}; it is now version ${input.currentBrainVersion}.`, 'Reject this draft and generate a new one if the change matters to this campaign.');
-  } else if (draft.businessBrainVersion != null) o.pass('plan', `Built from Business Brain version ${draft.businessBrainVersion}, which is still current.`);
+    o.warn('plan', 'Your business knowledge has changed since this draft was made.', `The draft used business information version ${draft.businessBrainVersion}; it is now version ${input.currentBrainVersion}.`, 'Reject this draft and generate a new one if the change matters to this campaign.');
+  } else if (draft.businessBrainVersion != null) o.pass('plan', `Built from business information version ${draft.businessBrainVersion}, which is still current.`);
 
   o[draft.goalDescription ? 'pass' : 'info']('goal', draft.goalDescription ? `Built for your goal: "${String(draft.goalDescription).slice(0, 120)}".` : 'The goal was not recorded for this draft.');
 

@@ -15,7 +15,7 @@ export const NAV_SECTIONS = [
     href: '/dashboard',
     items: [
       { href: '/dashboard', label: 'Overview' },
-      { href: '/strategy', label: 'Strategy' },
+      { href: '/strategy', label: 'Marketing & content strategy' },
       { href: '/marketing-goals', label: 'Goals' },
       { href: '/marketing-audit', label: 'Marketing Audit' },
     ],
@@ -31,9 +31,7 @@ export const NAV_SECTIONS = [
       { href: '/content/scheduled', label: 'Scheduled' },
       { href: '/content/published', label: 'Published' },
       { href: '/content/library', label: 'Library' },
-      { href: '/content/strategy', label: 'Strategy & voice', more: true },
-      { href: '/content-pillars', label: 'Content Pillars', more: true },
-      { href: '/brand-voice', label: 'Brand Voice', more: true },
+      { href: '/content-pillars', label: 'Content Pillars' },
     ],
   },
   {
@@ -73,7 +71,7 @@ export const NAV_SECTIONS = [
     href: '/settings',
     items: [
       // `also` lists the addresses of pages that still exist below this one (a persona's page, a product's edit form): they highlight Settings and this tab.
-      { href: '/settings', label: 'Brand & Business', also: ['/personas', '/competitors', '/products'] },
+      { href: '/settings', label: 'Brand & Business', also: ['/personas', '/competitors', '/products'] }, // Brand voice is one of its views
       { href: '/settings/accounts', label: 'Connected accounts' },
       { href: '/settings/workspace', label: 'Workspace' },
       { href: '/settings/billing', label: 'Billing' },
@@ -96,7 +94,7 @@ const clean = (pathname) => {
 };
 
 // { section, item } for a pathname (the route pattern Next gives, e.g. "/personas/[id]", or a real path), or null for a page outside the app shell.
-// The longest matching item wins, so "/brand-voice" is never mistaken for "/brand".
+// The longest matching item wins, so "/content-pillars" is never mistaken for "/content".
 export const locate = (pathname) => {
   const p = clean(pathname);
   let best = null;
