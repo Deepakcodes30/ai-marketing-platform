@@ -5,7 +5,7 @@ const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { uploadRateLimiter } = require('../middlewares/rateLimiter.middleware');
 const { uploadSocialMedia } = require('../middlewares/upload.middleware');
-const { createSocialPostSchema, updateSocialPostSchema } = require('../validators/socialPost.validator');
+const { createSocialPostSchema, updateSocialPostSchema, fromCaptionSchema } = require('../validators/socialPost.validator');
 
 const router = express.Router();
 
@@ -19,7 +19,13 @@ router.post('/:organizationId/social-posts', requireFeature('social_scheduler'),
   controller.create
 );
 router.post('/:organizationId/social-posts/from-calendar/:calendarEntryId', requireFeature('social_scheduler'), controller.createFromCalendar);
-router.post('/:organizationId/social-posts/from-caption/:captionId', requireFeature('social_scheduler'), controller.createFromCaption);
+// a caption becoming a post may carry the person's own media (or an existing creative/carousel/video); with neither it is text-only, as before
+router.post('/:organizationId/social-posts/from-caption/:captionId', requireFeature('social_scheduler'),
+  uploadRateLimiter,
+  uploadSocialMedia('media'),
+  validate(fromCaptionSchema),
+  controller.createFromCaption
+);
 
 router.patch('/:organizationId/social-posts/:postId', requireFeature('social_scheduler'),
   uploadRateLimiter,

@@ -28,8 +28,9 @@ describe('where it lives', () => {
   const shell = read('components/layout/AppLayout.js'); const menu = read('components/layout/CreateMenu.js'); const page = read('pages/content/create.js');
   test('the app shell shows it for those sections, in the sidebar and the phone top bar', () => { assert.equal((shell.match(/<CreateMenu/g) || []).length, 2); assert.match(shell, /showQuickCreate\(currentSection && currentSection\.key\)/); assert.ok(!/QUICK_CREATE_SECTIONS/.test(read('utils/quickCreate.js'))); });
   test('the menu is accessible and closes on Escape, outside click and navigation', () => { assert.match(menu, /aria-haspopup="menu"/); assert.match(menu, /aria-expanded/); assert.match(menu, /role="menu"/); assert.match(menu, /Escape/); assert.match(menu, /mousedown/); assert.match(menu, /router\.asPath/); });
-  test('Create content opens past the first question once the accounts are known, and only once', () => {
-    assert.match(page, /typeFromQuery\(router\.query\.type\)/); assert.match(page, /presetDone/); assert.match(page, /accountsQuery\.isSuccess \|\| accountsQuery\.isError/);
+  test('an old Create content link with a type goes to the matching Library tab; the form starts once the accounts are known, and only once', () => {
+    assert.match(page, /typeFromQuery\(router\.query\.type\)/); assert.match(page, /router\.replace\(createHref\(preset\)\)/);
+    const flow = read('components/content/create/CreateFlow.js'); assert.match(flow, /started\.current/); assert.match(flow, /settled\(accountsQuery\)/);
   });
   test('the sidebar is unchanged: still six rows, and Create is not one of them', () => { assert.equal(NAV_SECTIONS.length, 6); assert.ok(!NAV_SECTIONS.some((s) => /create/i.test(s.label))); });
   test('the generators and the existing Create pages are untouched', () => { for (const p of ['components/content/library/HooksPanel.js', 'components/content/library/CaptionsPanel.js', 'components/content/library/ScriptsPanel.js', 'pages/ads/create.js', 'components/content/library/ImagesPanel.js']) assert.ok(read(p).length > 500, p); });

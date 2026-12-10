@@ -186,7 +186,7 @@ with sync_playwright() as p:
     page.wait_for_selector('text=brandig'); check(True, 'the connected account is listed after returning')
     side(page, 'Home'); page.wait_for_url('**/dashboard'); page.wait_for_selector('#setup [data-setup-count]'); check('1 of 6 done' in text(page, '#setup'), 'Home: setup still shows what is left')
     # create content
-    page.click('button[aria-haspopup=menu]:has-text("Create")'); page.click('[role=menu] a:has-text("Content")'); page.wait_for_url('**/content/create**'); page.wait_for_selector('#promo')
+    page.click('button[aria-haspopup=menu]:has-text("Create")'); page.click('[role=menu] a:has-text("Content")'); page.wait_for_url('**/content/library?type=posts'); page.wait_for_selector('#promo')
     check(page.locator('#promo').count() == 1, 'Home > Create > Content opens the post form directly'); page.click('[role=radio]:has-text("Conversion")'); page.fill('#promo', 'Leather backpack, 20% off')
     page.click('button:has-text("Create social post")'); page.wait_for_selector('#hooks li'); page.click('button:has-text("Use this hook")'); page.wait_for_selector('#results li')
     card = page.locator('#results li[data-platform="instagram"]'); check(card.locator('select[aria-label="Post to"]').count() == 1, 'the connected account is offered to post to')

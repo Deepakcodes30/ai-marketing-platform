@@ -105,9 +105,9 @@ describe('results', () => {
 
 describe('component contracts and scope', () => {
   test('the page uses the existing generator mutations and is scoped to the active organization', () => {
-    const s = read('pages/content/create.js');
+    const s = read('components/content/create/CreateFlow.js');
     for (const h of ['useGenerateHooksMutation', 'useBulkCreateHooksMutation', 'useGenerateCaptionsMutation', 'useGenerateScriptMutation', 'useCreateScriptMutation', 'useGenerateCarouselMutation', 'useGenerateVideoMutation', 'useGetPersonasQuery', 'useGetContentPillarsQuery']) assert.match(s, new RegExp(h));
-    assert.match(s, /skip: !organizationId/); assert.match(s, /useAuthGuard/); assert.match(s, /useWorkspaceGuard/);
+    assert.match(s, /skip: !organizationId/); assert.match(read('pages/content/create.js'), /useAuthGuard/); assert.match(read('pages/content/create.js'), /useWorkspaceGuard/);
   });
   test('saving a caption as a post uses the existing from-caption endpoint; nothing is published directly', () => {
     const s = read('components/content/create/Results.js'); assert.match(s, /useCreateSocialPostFromCaptionMutation/); assert.doesNotMatch(s, /publishNow|PublishSocialPostNow/);

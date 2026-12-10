@@ -9,6 +9,13 @@ const createSocialPostSchema = Joi.object({
   sourceId: Joi.number().integer().allow('', null),
 });
 
+const fromCaptionSchema = Joi.object({
+  socialAccountId: Joi.number().integer().required(),
+  scheduledAt: Joi.date().iso().allow(null, ''),
+  sourceType: Joi.string().valid('creative', 'carousel', 'video').allow('', null),
+  sourceId: Joi.number().integer().allow('', null),
+});
+
 const updateSocialPostSchema = Joi.object({
   caption: Joi.string().max(3000).allow('', null),
   scheduledAt: Joi.date().iso().allow(null, ''),
@@ -18,4 +25,4 @@ const scheduleSchema = Joi.object({
   scheduledAt: Joi.date().iso().required(),
 });
 
-module.exports = { createSocialPostSchema, updateSocialPostSchema, scheduleSchema };
+module.exports = { createSocialPostSchema, fromCaptionSchema, updateSocialPostSchema, scheduleSchema };

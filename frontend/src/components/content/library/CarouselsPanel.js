@@ -1,14 +1,10 @@
 // Moved here from its own page (/carousels): the carousels panel of Content > Library. The page body is unchanged apart from the page frame, so nothing it did is lost.
 import { useState } from 'react';
 import { useSelector } from 'react-redux';
-import { useGetCarouselsQuery, useGenerateCarouselMutation, useDeleteCarouselMutation } from '../../../store/api/carouselApi';
-import { useGetProductsQuery } from '../../../store/api/productApi';
-import { useGetContentPillarsQuery } from '../../../store/api/contentPillarApi';
-import TextField from '../../common/TextField';
-import SelectField from '../../common/SelectField';
-import Button from '../../common/Button';
-import FormError from '../../common/FormError';
+import { useGetCarouselsQuery, useDeleteCarouselMutation } from '../../../store/api/carouselApi';
 import Spinner from '../../common/Spinner';
+import CreateFlow from '../create/CreateFlow';
+import JumpToList from '../create/JumpToList';
 import AdUseControl from '../AdUseControl';
 
 function CarouselCard({ carousel, organizationId }) {
@@ -108,123 +104,24 @@ const ARCHETYPE_LABELS = {
   editorial: 'Editorial', educational: 'Educational', product_led: 'Product-led', comparison: 'Comparison', storytelling: 'Storytelling',
   data: 'Data', contrarian: 'Contrarian', before_after: 'Before / After', list: 'List', founder_pov: 'Founder POV',
 };
-const AUTO = 'Auto (best fit)';
-const BACKDROP_OPTIONS = ['Auto', 'Always', 'Never'];
 
 export default function CarouselsPanel() {
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
-
-  const [topic, setTopic] = useState('');
-  const [pillarName, setPillarName] = useState('');
-  const [productName, setProductName] = useState('');
-  const [useProductPhoto, setUseProductPhoto] = useState(true);
-  const [archetype, setArchetype] = useState('');
-  const [backdrop, setBackdrop] = useState('Auto');
-
-  const { data, isLoading: carouselsLoading } = useGetCarouselsQuery(activeOrganizationId, {
-    skip: !activeOrganizationId,
-  });
-  const { data: productsData } = useGetProductsQuery(activeOrganizationId, { skip: !activeOrganizationId });
-  const { data: pillarsData } = useGetContentPillarsQuery(activeOrganizationId, { skip: !activeOrganizationId });
-  const [generate, { isLoading: generating, error: generateError }] = useGenerateCarouselMutation();
-
-  if (carouselsLoading) return <div className="flex justify-center py-12"><Spinner /></div>;
-
+  const { data, isLoading: carouselsLoading } = useGetCarouselsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const carousels = data?.carousels || [];
-  const products = productsData?.products || [];
-  const pillars = pillarsData?.pillars || [];
-  const selectedProduct = products.find((p) => p.name === productName);
-
-  const handleGenerate = async (e) => {
-    e.preventDefault();
-    await generate({
-      organizationId: activeOrganizationId,
-      topic,
-      pillarName: pillarName || undefined,
-      productName: productName || undefined,
-      useProductPhoto,
-      archetype: archetype || undefined,
-      useGeneratedBackdrop: backdrop === 'Auto' ? undefined : backdrop === 'Always',
-    });
-    setTopic('');
-  };
 
   return (
     <>
       <p data-panel-intro className="text-sm text-gray-500">One story told across several frames: a planned hook-to-call-to-action arc, one shared design system in your brand colors, and your product photo carried through the slides.</p>
+      <JumpToList href="#your-carousels" label="Your carousels" count={carousels.length} />
 
       <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
-        <form onSubmit={handleGenerate} className="flex flex-col gap-4">
-          <TextField
-            id="topic"
-            label="What's the carousel about?"
-            placeholder="e.g. Why premium backpacks are worth the money"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            required
-          />
-
-          <div className="flex flex-wrap gap-4">
-            <div className="w-56">
-              <SelectField
-                id="archetype"
-                label="Style of carousel"
-                options={[AUTO, ...Object.values(ARCHETYPE_LABELS)]}
-                value={archetype ? ARCHETYPE_LABELS[archetype] : AUTO}
-                onChange={(e) => setArchetype(Object.keys(ARCHETYPE_LABELS).find((k) => ARCHETYPE_LABELS[k] === e.target.value) || '')}
-              />
-            </div>
-            <div className="w-56">
-              <SelectField
-                id="backdrop"
-                label="Continuous AI background"
-                options={BACKDROP_OPTIONS}
-                value={backdrop}
-                onChange={(e) => setBackdrop(e.target.value)}
-              />
-            </div>
-            {pillars.length > 0 && (
-              <div className="w-56">
-                <SelectField
-                  id="pillarName"
-                  label="Pillar (optional)"
-                  options={['None', ...pillars.map((p) => p.name)]}
-                  value={pillarName || 'None'}
-                  onChange={(e) => setPillarName(e.target.value === 'None' ? '' : e.target.value)}
-                />
-              </div>
-            )}
-            {products.length > 0 && (
-              <div className="w-56">
-                <SelectField
-                  id="productName"
-                  label="Use a product's photo through the carousel (optional)"
-                  options={['None', ...products.map((p) => p.name)]}
-                  value={productName || 'None'}
-                  onChange={(e) => {
-                    setProductName(e.target.value === 'None' ? '' : e.target.value);
-                    setUseProductPhoto(e.target.value !== 'None');
-                  }}
-                />
-                {productName && !selectedProduct?.images?.length && (
-                  <p className="mt-1 text-xs text-gray-400">
-                    No photos on this product yet — the carousel will use text layouts on your brand colors instead.
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-
-          <FormError message={generateError?.data?.message} />
-          <Button type="submit" isLoading={generating} disabled={topic.trim().length < 5} className="w-fit">
-            Generate carousel
-          </Button>
-        </form>
+        <CreateFlow type="carousel" />
       </div>
 
       <div className="mt-8">
-        <h2 className="mb-3 font-display text-lg font-semibold text-ink-900">Your carousels</h2>
-        {carousels.length === 0 ? (
+        <h2 id="your-carousels" className="mb-3 scroll-mt-20 font-display text-lg font-semibold text-ink-900">Your carousels</h2>
+        {carouselsLoading ? <div className="flex justify-center py-8"><Spinner /></div> : carousels.length === 0 ? (
           <p className="text-sm text-gray-400">No carousels generated yet.</p>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

@@ -1,0 +1,152 @@
+import { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/router';
+import Link from 'next/link';
+import { useSelector } from 'react-redux';
+import DetailsStep from './DetailsStep';
+import HookStep from './HookStep';
+import { PostGenerated, VideoGenerated, CarouselGenerated, MadeCard } from './Results';
+import { useGenerateHooksMutation, useBulkCreateHooksMutation } from '../../../store/api/hookApi';
+import { useGenerateCaptionsMutation } from '../../../store/api/captionApi';
+import { useGenerateScriptMutation, useCreateScriptMutation } from '../../../store/api/scriptApi';
+import { useGenerateCarouselMutation } from '../../../store/api/carouselApi';
+import { useGenerateVideoMutation } from '../../../store/api/videoApi';
+import { useGetPersonasQuery } from '../../../store/api/personaApi';
+import { useGetContentPillarsQuery } from '../../../store/api/contentPillarApi';
+import { useGetProductsQuery } from '../../../store/api/productApi';
+import { useGetSocialAccountsQuery } from '../../../store/api/socialAccountApi';
+import { defaultPlatforms, requestFor, captionsRequest, carouselCaptionRequest, ownMediaCaptionsRequest, usesOwnMedia, videoFields, subjectOf } from '../../../utils/createContent';
+import { hookOptions, hookToSave, scriptParts, scriptToSave, carouselParts } from '../../../utils/generated';
+import { ideaToForm, takeStoredIdea } from '../../../utils/ideas';
+
+const BLANK = { backdrop: 'auto', useProductPhoto: true, type: '', goal: '', promo: '', personaId: '', tone: '', cta: '', hookStyle: '', pillarId: '', productId: '', opportunityId: '', direction: '', archetype: '', scriptType: 'reels', voiceover: false, platforms: [] };
+const msg = (res, fallback) => res.error?.data?.message || fallback;
+
+// The Create content form for ONE kind of content (a post, a carousel or a video): what and why, the optional extras under "Advanced settings", the person's own media,
+// then an editable "Generated content" made from the existing generators. It is the body of the Library's Posts, Carousels and Videos tabs, so the kind never changes
+// while it is on screen (to make another kind, the person opens that tab).
+export default function CreateFlow({ type }) {
+  const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
+  const skip = { skip: !organizationId };
+  const personas = useGetPersonasQuery(organizationId, skip).data?.personas || [];
+  const pillarsQuery = useGetContentPillarsQuery(organizationId, skip);
+  const productsQuery = useGetProductsQuery(organizationId, skip);
+  const pillars = pillarsQuery.data?.pillars || [];
+  const products = productsQuery.data?.products || [];
+  const settled = (q) => q.isSuccess || q.isError;
+  const accountsQuery = useGetSocialAccountsQuery(organizationId, skip);
+  const accounts = accountsQuery.data?.accounts || [];
+  const router = useRouter();
+  const started = useRef(false);
+
+  const [form, setForm] = useState({ ...BLANK, type });
+  const [step, setStep] = useState('details');
+  const [error, setError] = useState('');
+  const [media, setMedia] = useState([]);
+  const [source, setSource] = useState({ type: 'creative', id: '' });
+  const [music, setMusic] = useState(null);
+  const [sent, setSent] = useState({ media: [], source: null }); // what the result was made with, kept while the person keeps editing the form
+  const [hooks, setHooks] = useState([]);
+  const [hookText, setHookText] = useState('');
+  const [captions, setCaptions] = useState([]);
+  const [idea, setIdea] = useState(null);
+  const [scriptReview, setScriptReview] = useState(null);
+  const [quality, setQuality] = useState(null);
+  const [notes, setNotes] = useState([]);
+  const [script, setScript] = useState(null);
+  const [carousel, setCarousel] = useState(null);
+  const [carouselCaption, setCarouselCaption] = useState({ caption: null, failed: false, quality: null });
+  const [genHooks, h] = useGenerateHooksMutation();
+  const [saveHooks, sh] = useBulkCreateHooksMutation();
+  const [genCaptions, c] = useGenerateCaptionsMutation();
+  const [genScript, sc] = useGenerateScriptMutation();
+  const [saveScript, ss] = useCreateScriptMutation();
+  const [genCarousel, k] = useGenerateCarouselMutation();
+  const [genVideo, v] = useGenerateVideoMutation();
+
+  // Once the connected accounts are known, a post starts with the right platforms. An idea picked on the Create content page arrives with the person
+  // (kept for one trip), and fills the form in.
+  useEffect(() => {
+    if (started.current || !organizationId || !settled(accountsQuery) || !settled(productsQuery) || !settled(pillarsQuery)) return; // an idea is matched to products and pillars by name, so they are known first
+    started.current = true;
+    const platforms = defaultPlatforms(accounts);
+    const stored = takeStoredIdea(type);
+    if (stored) { setIdea(stored); setForm({ ...BLANK, ...ideaToForm(stored, { products, pillars, defaultPlatforms: platforms }), type }); } else setForm((f) => ({ ...f, platforms: type === 'post' ? platforms : [] }));
+  }, [organizationId, accountsQuery.status, productsQuery.status, pillarsQuery.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const busy = h.isLoading || sc.isLoading || k.isLoading || c.isLoading;
+
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const clearIdea = () => { setIdea(null); set({ opportunityId: '' }); };
+  const restart = () => { setIdea(null); setScriptReview(null); setForm({ ...BLANK, type, platforms: type === 'post' ? defaultPlatforms(accounts) : [] }); setMedia([]); setMusic(null); setSource({ type: 'creative', id: '' }); setHooks([]); setCaptions([]); setScript(null); setCarousel(null); setError(''); setStep('details'); };
+  const meta = { topic: subjectOf(form), pillarName: (pillars.find((p) => String(p.id) === String(form.pillarId)) || {}).name || '' };
+
+  const loadHooks = async () => {
+    const req = requestFor(form);
+    const res = await genHooks({ organizationId, ...req.args });
+    if (res.error) { setError(msg(res, 'Could not write hooks. Try again in a moment.')); return false; }
+    const opts = hookOptions(res.data?.hooks);
+    if (opts.length === 0) { setError('The AI did not return any hooks. Try changing the brief.'); return false; }
+    setHooks(opts); setNotes(res.data?.notes || []); setStep('hook'); return true;
+  };
+
+  const submit = async () => {
+    setError('');
+    const req = requestFor(form, media);
+    if (!req) return;
+    setSent({ media, source: source.id ? source : null });
+    if (req.engine === 'hooks') { await loadHooks(); return; }
+    if (req.engine === 'captions') {
+      // the person's own images or video: no slides or script are generated, only the caption
+      const res = await genCaptions({ organizationId, ...ownMediaCaptionsRequest(form, accounts) });
+      if (res.error) { setError(msg(res, 'Could not write the caption. Try again in a moment.')); return; }
+      setHookText(''); setCaptions(res.data?.captions || []); setQuality(res.data?.quality || null); setNotes(res.data?.notes || []); setStep('result'); return;
+    }
+    if (req.engine === 'scripts') {
+      const res = await genScript({ organizationId, ...req.args });
+      if (res.error) { setError(msg(res, 'Could not write the script. Try again in a moment.')); return; }
+      setScript(scriptParts(res.data?.script)); setNotes(res.data?.notes || []); setScriptReview(res.data?.review || null); setStep('result'); return;
+    }
+    const res = await genCarousel({ organizationId, ...req.args });
+    if (res.error) { setError(msg(res, 'That did not work. Try again in a moment.')); return; }
+    setCarousel(carouselParts(res.data?.carousel));
+    const cap = await genCaptions({ organizationId, ...carouselCaptionRequest(form, accounts) });
+    const first = cap.data?.captions?.[0] || null;
+    setCarouselCaption({ caption: first, failed: !first, quality: cap.data?.quality || null });
+    setStep('result');
+  };
+
+  const useHook = async (option, text) => {
+    setError('');
+    const saved = await saveHooks({ organizationId, hooks: [hookToSave(option, text, meta)] });
+    const hookId = saved.data?.hooks?.[0]?.id;
+    if (!hookId) { setError(msg(saved, 'Could not keep that hook. Try again.')); return; }
+    const res = await genCaptions({ organizationId, ...captionsRequest(form, hookId) });
+    if (res.error) { setError(msg(res, 'Could not write the caption. Try again in a moment.')); return; }
+    setHookText(text); setCaptions(res.data?.captions || []); setQuality(res.data?.quality || null); setNotes(res.data?.notes || []); setStep('result');
+  };
+
+  const makeVideo = async () => {
+    setError('');
+    const saved = await saveScript({ organizationId, ...scriptToSave(script, { scriptType: form.scriptType || 'reels', topic: meta.topic, pillarName: meta.pillarName, opportunityId: Number(form.opportunityId) || undefined }) });
+    const id = saved.data?.script?.id;
+    if (!id) { setError(msg(saved, 'Could not save the script. Try again.')); return; }
+    const fd = new FormData(); Object.entries(videoFields(form, id)).forEach(([key, val]) => fd.append(key, val));
+    if (music) fd.append('music', music);
+    const res = await genVideo({ organizationId, formData: fd });
+    if (res.error) { setError(`The script is saved, but the video could not be started${res.error?.data?.message ? `: ${res.error.data.message}` : '. Try again in a moment.'}`); return; }
+    setStep('made');
+  };
+
+  // a post (or caption for the person's own media) shows the caption result; otherwise the kind's own result
+  const captionResult = type === 'post' || usesOwnMedia(type, sent.media);
+  return (
+    <div data-create-flow={type} className="max-w-3xl">
+      {step === 'details' && <DetailsStep form={form} set={set} idea={idea} onClearIdea={clearIdea} personas={personas} pillars={pillars} products={products} busy={busy} error={error} onBack={() => router.push('/content/create')} onSubmit={submit} media={media} setMedia={setMedia} source={source} setSource={setSource} organizationId={organizationId} music={music} setMusic={setMusic} />}
+      {step === 'hook' && <HookStep options={hooks} notes={notes} busy={c.isLoading || sh.isLoading} error={error} onUse={useHook} onBack={() => { setError(''); setStep('details'); }} onRegenerate={loadHooks} />}
+      {step === 'result' && captionResult && <PostGenerated captions={captions} hookText={hookText} defaultCta={form.cta} accounts={accounts} organizationId={organizationId} meta={meta} quality={quality} notes={notes} onHook={hooks.length > 0 && type === 'post' ? () => setStep('hook') : null} onAgain={restart} onEdit={() => setStep('details')} media={sent.media} source={sent.source} />}
+      {step === 'result' && !captionResult && type === 'video' && script && <VideoGenerated parts={script} setParts={setScript} notes={notes} review={scriptReview} busy={ss.isLoading || v.isLoading} error={error} onMake={makeVideo} onAgain={restart} onEdit={() => setStep('details')} />}
+      {step === 'result' && !captionResult && type === 'carousel' && carousel && <CarouselGenerated parts={carousel} caption={carouselCaption.caption} captionError={carouselCaption.failed} captionQuality={carouselCaption.quality} notes={notes} organizationId={organizationId} meta={meta} onAgain={restart} onEdit={() => setStep('details')} />}
+      {step === 'made' && <MadeCard type="video" onAgain={restart} onEdit={() => setStep('result')} />}
+      {step === 'details' && <p className="mt-6 text-sm text-gray-500">Need a week of posts at once? <Link href="/content/library?type=batches" className="font-medium text-primary-600 hover:underline">Plan a week of content</Link>.</p>}
+    </div>
+  );
+}

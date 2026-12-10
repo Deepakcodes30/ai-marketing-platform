@@ -25,9 +25,10 @@ with sync_playwright() as p:
     page.keyboard.press('Escape'); check(page.locator('[data-create-menu]').count() == 0, 'Escape closes it')
     menu(page).click(); page.click('h1'); check(page.locator('[data-create-menu]').count() == 0, 'clicking elsewhere closes it')
     print('each door')
-    for key, label, url, expect in [('content', 'Social post', '**/content/create?type=post', 'Social post'), ('carousel', 'Carousel', '**/content/create?type=carousel', 'Carousel'), ('video', 'Video', '**/content/create?type=video', 'Video')]:
+    for key, label, url, expect in [('content', 'Social post', '**/content/library?type=posts', 'Social post'), ('carousel', 'Carousel', '**/content/library?type=carousels', 'Carousel'), ('video', 'Video', '**/content/library?type=videos', 'Video')]:
         page.goto(BASE + '/content'); page.wait_for_selector('aside [data-quick-create]'); menu(page).click(); page.click(f'[data-create="{key}"]'); page.wait_for_url(url)
-        page.wait_for_selector('#promo', timeout=10000); check(page.locator('h2').filter(has_text=expect).count() >= 1 and page.locator('[data-type]').count() == 0, f'{label}: opens past the first question')
+        page.wait_for_selector('#promo', timeout=10000); check(page.locator('h2').filter(has_text=expect).count() >= 1 and page.locator('[data-type]').count() == 0, f'{label}: opens the Library tab with the form, past the first question')
+        check(page.locator('nav[aria-label="Library types"] [aria-current]').count() >= 1 and page.locator(f'#library-panel[data-library-kind]').count() == 1, f'{label}: it is the Library page')
         if key == 'content':
             page.click('button:has-text("Advanced settings")'); check([t.lower() for t in page.locator('#advanced button[aria-pressed="true"]').all_inner_texts()] == ['facebook'], 'a post starts with the connected platform already chosen')
     page.goto(BASE + '/ads'); page.wait_for_selector('aside [data-quick-create]'); menu(page).click(); page.click('[data-create="campaign"]'); page.wait_for_url('**/ads/create'); page.wait_for_selector('#create-goal'); check(True, 'Ad campaign opens the campaign flow')
@@ -44,7 +45,7 @@ with sync_playwright() as p:
     page.goto(BASE + '/dashboard'); page.wait_for_selector('header [data-quick-create]'); check(page.locator('aside [data-quick-create]').count() == 0 or not page.locator('aside [data-quick-create]').first.is_visible(), 'phone: the sidebar copy is hidden')
     page.locator('header [data-quick-create] button').click(); page.wait_for_selector('[data-create-menu]'); check(noscroll(page), 'phone: no horizontal scroll with the menu open')
     box = page.locator('[data-create-menu]').bounding_box(); check(box['x'] >= 0 and box['x'] + box['width'] <= 376, f'phone: menu stays on screen {box}')
-    page.click('[data-create="video"]'); page.wait_for_url('**/content/create?type=video'); page.wait_for_selector('#promo'); check(True, 'phone: a door works')
+    page.click('[data-create="video"]'); page.wait_for_url('**/content/library?type=videos'); page.wait_for_selector('#promo'); check(True, 'phone: a door works')
     page.goto(BASE + '/analytics'); page.wait_for_selector('header[data-page-header]'); check(page.locator('header [data-quick-create]').count() == 1, 'phone: shown on Analytics too'); ctx.close()
     b.close()
 print(f'\n{checks} checks, {len(fails)} failed'); sys.exit(1 if fails else 0)

@@ -68,14 +68,14 @@ describe('the screens', () => {
   });
   test('video shows Hook, Script, Scene plan and CTA, all editable, and is made from the saved edited script', () => {
     const r = read('components/content/create/Results.js'); for (const l of ['label="Hook"', 'label="Script"', 'label="Scene plan"', 'label="Call to action"']) assert.ok(r.includes(l), l);
-    const p = read('pages/content/create.js'); assert.match(p, /scriptToSave\(script/); assert.match(p, /videoFields\(form, id\)/); assert.ok(p.indexOf('saveScript(') < p.indexOf('genVideo({'), 'script saved before the video starts');
+    const p = read('components/content/create/CreateFlow.js'); assert.match(p, /scriptToSave\(script/); assert.match(p, /videoFields\(form, id\)/); assert.ok(p.indexOf('saveScript(') < p.indexOf('genVideo({'), 'script saved before the video starts');
   });
   test('carousel shows Hook, Slide structure, CTA and Caption; slides are read-only', () => {
     const r = read('components/content/create/Results.js'); for (const l of ['label="Hook"', 'label="Slide structure"', 'label="Call to action"', 'label="Caption"']) assert.ok(r.includes(l), l);
     assert.doesNotMatch(r.slice(r.indexOf('export function CarouselGenerated'), r.indexOf('export function MadeCard')), /aria-label=\{`Slide/);
   });
-  test('a failed carousel caption does not hide the carousel', () => { assert.match(read('pages/content/create.js'), /failed: !first/); });
+  test('a failed carousel caption does not hide the carousel', () => { assert.match(read('components/content/create/CreateFlow.js'), /failed: !first/); });
   test('nothing here duplicates AI: no new backend calls beyond the existing endpoints, and the old pages are untouched', () => {
-    const p = read('pages/content/create.js'); assert.doesNotMatch(p, /fetch\(|axios/); for (const page of ['hooks', 'captions', 'scripts', 'carousels', 'videos']) assert.ok(read(`components/content/library/${page[0].toUpperCase()}${page.slice(1)}Panel.js`).length > 500, page);
+    const p = read('components/content/create/CreateFlow.js'); assert.doesNotMatch(p, /fetch\(|axios/); for (const page of ['hooks', 'captions', 'scripts', 'carousels', 'videos']) assert.ok(read(`components/content/library/${page[0].toUpperCase()}${page.slice(1)}Panel.js`).length > 500, page);
   });
 });

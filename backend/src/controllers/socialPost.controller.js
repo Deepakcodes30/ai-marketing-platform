@@ -28,7 +28,8 @@ const createFromCaption = catchAsync(async (req, res) => {
     req.user.id,
     req.params.captionId,
     req.body.socialAccountId,
-    req.body.scheduledAt
+    req.body.scheduledAt,
+    { files: req.files, sourceType: req.body.sourceType, sourceId: req.body.sourceId }
   );
   return success(res, { post }, null, 201);
 });

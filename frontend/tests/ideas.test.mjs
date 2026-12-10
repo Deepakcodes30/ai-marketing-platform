@@ -55,7 +55,7 @@ describe('where it shows', () => {
     const panel = read('components/content/create/IdeasPanel.js'); const api = read('store/api/contentOpportunityApi.js'); const page = read('pages/content/create.js');
     assert.match(panel, /useState\(false\)/); assert.match(panel, /Use this idea/); assert.match(panel, /Finding new ideas uses credits/);
     assert.match(api, /content-opportunities\/generate/); assert.match(api, /content-opportunities`/);
-    assert.match(page, /<IdeasPanel/); assert.match(page, /step === 'type' && <IdeasPanel/);
+    assert.match(page, /<IdeasPanel/); assert.match(page, /<TypeStep onPick=\{pick\} \/>\s*<IdeasPanel/); assert.match(page, /storeIdea\(idea\)/);
   });
   test('the form shows which idea it is built on and lets the person drop it', () => {
     const s = read('components/content/create/DetailsStep.js'); assert.match(s, /id="idea-card"/); assert.match(s, /Write without this idea/);

@@ -39,3 +39,15 @@ export const offerable = (ideas = [], n = 5) => (Array.isArray(ideas) ? ideas : 
 
 export const EMOTION_LABEL = { surprise: 'Surprise', curiosity: 'Curiosity', trust: 'Trust', desire: 'Desire', relief: 'Relief', urgency: 'Urgency', belonging: 'Belonging', confidence: 'Confidence', joy: 'Joy' };
 export const FORMAT_LABEL = { carousel: 'Carousel', image: 'Image post', video: 'Video', story: 'Story', text: 'Text post' };
+
+// An idea picked on the Create content page travels to the form for its kind of content in the browser's session storage, and is used once.
+const IDEA_KEY = 'createIdea';
+export const storeIdea = (idea) => { try { sessionStorage.setItem(IDEA_KEY, JSON.stringify(idea)); } catch (e) { /* storage unavailable: the idea is simply not carried over */ } };
+export const takeStoredIdea = (type) => {
+  try {
+    const raw = sessionStorage.getItem(IDEA_KEY); if (!raw) return null;
+    const idea = JSON.parse(raw);
+    if (typeForIdea(idea) !== type) return null; // meant for another kind: leave it where it is
+    sessionStorage.removeItem(IDEA_KEY); return idea;
+  } catch (e) { return null; }
+};

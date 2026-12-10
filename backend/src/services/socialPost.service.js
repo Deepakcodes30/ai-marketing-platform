@@ -159,7 +159,7 @@ const createFromCalendarEntry = async (organizationId, userId, calendarEntryId, 
 // Same bridge for Step 19's Captions - an entire phase exists to write
 // platform-native copy, but it had no path into the Scheduler beyond
 // manually retyping the text.
-const createFromCaption = async (organizationId, userId, captionId, socialAccountId, scheduledAt) => {
+const createFromCaption = async (organizationId, userId, captionId, socialAccountId, scheduledAt, media = {}) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const caption = await Caption.findOne({ where: { id: captionId, organizationId } });
@@ -178,9 +178,9 @@ const createFromCaption = async (organizationId, userId, captionId, socialAccoun
 
   const text = caption.hashtags?.length ? `${caption.text}\n\n${caption.hashtags.join(' ')}` : caption.text;
   return createPost(organizationId, userId, {
-    socialAccountId, caption: text, scheduledAt,
+    socialAccountId, caption: text, scheduledAt, sourceType: media.sourceType || undefined, sourceId: media.sourceId || undefined,
     qualityStatus: caption.qualityStatus || undefined, qualityEvaluationId: caption.qualityEvaluationId || undefined, generationProvenance: caption.generationProvenance || undefined,
-  });
+  }, media.files);
 };
 
 const listPosts = async (organizationId, userId) => {

@@ -32,7 +32,7 @@ export default function ContentLibraryPage() {
     <AppLayout>
       <PageHeader title="Library" description="Everything you have made and saved: posts, hooks, captions, scripts, carousels, videos, images and batches." primary={{ label: 'Create content', href: '/content/create', icon: Plus }} />
       <ViewChips label="Library types" items={LIBRARY_KINDS} current={kind.key} hrefFor={(k) => libraryHref(k.key)} />
-      <div id="library-panel" data-library-kind={kind.key}><Panel /></div>
+      <div id="library-panel" data-library-kind={kind.key}><Panel key={kind.key} /></div>
     </AppLayout>
   );
 }

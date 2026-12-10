@@ -2,19 +2,21 @@ import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
 import Advanced from '../../common/Advanced';
 import { contentAdvancedChanged } from '../../../utils/disclosure';
-import { CONTENT_TYPES, GOALS, PLATFORMS, TONES, HOOK_STYLES, VIDEO_TYPES, TOPIC_LIMITS, DIRECTION_MAX, promoProblem, canSubmit, missingProductFacts } from '../../../utils/createContent';
+import { CONTENT_TYPES, GOALS, PLATFORMS, TONES, HOOK_STYLES, VIDEO_TYPES, TOPIC_LIMITS, DIRECTION_MAX, BACKDROPS, promoProblem, canSubmit, missingProductFacts, usesOwnMedia } from '../../../utils/createContent';
+import { MediaSection } from './MediaUpload';
 
 const ARCHETYPES = { editorial: 'Editorial', educational: 'Educational', product_led: 'Product-led', comparison: 'Comparison', storytelling: 'Storytelling', data: 'Data', contrarian: 'Contrarian', before_after: 'Before / After', list: 'List', founder_pov: 'Founder POV' };
 const field = 'mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-ink-900 outline-none focus:ring-2 focus:ring-primary-400';
 const chip = (on) => `rounded-full px-3 py-1.5 text-xs font-medium transition ${on ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`;
 
 // Goal, what is being promoted, the audience (taken from what the app already knows), and the optional extras behind "Advanced".
-export default function DetailsStep({ form, set, idea, onClearIdea, personas, pillars, products, busy, error, onBack, onSubmit }) {
+export default function DetailsStep({ form, set, idea, onClearIdea, personas, pillars, products, busy, error, onBack, onSubmit, media = [], setMedia = () => {}, source = { type: 'creative', id: '' }, setSource = () => {}, organizationId, music = null, setMusic = () => {} }) {
   const type = CONTENT_TYPES.find((t) => t.key === form.type);
   const limit = TOPIC_LIMITS[form.type];
   const problem = form.promo ? promoProblem(form.type, form.promo) : null;
   const chosenProduct = products.find((p) => String(p.id) === String(form.productId)) || null;
   const missing = missingProductFacts(chosenProduct);
+  const ownMedia = usesOwnMedia(form.type, media); // a carousel or video made from the person's files is written up as a caption, so it needs a platform
   const togglePlatform = (p) => set({ platforms: form.platforms.includes(p) ? form.platforms.filter((x) => x !== p) : [...form.platforms, p] });
 
   if (form.type === 'ad') {
@@ -29,8 +31,8 @@ export default function DetailsStep({ form, set, idea, onClearIdea, personas, pi
   }
 
   return (
-    <form aria-label={`Create a ${type.label.toLowerCase()}`} onSubmit={(e) => { e.preventDefault(); if (canSubmit(form) && !busy) onSubmit(); }}>
-      <button type="button" onClick={onBack} className="text-sm text-primary-600 hover:underline">← Change what to create</button>
+    <form aria-label={`Create a ${type.label.toLowerCase()}`} onSubmit={(e) => { e.preventDefault(); if (canSubmit(form, media) && !busy) onSubmit(); }}>
+      {onBack && <button type="button" onClick={onBack} className="text-sm text-primary-600 hover:underline">← Change what to create</button>}
       <h2 className="mt-3 font-display text-lg font-semibold text-ink-900">{type.label}</h2>
 
       {idea && form.opportunityId && (
@@ -65,9 +67,11 @@ export default function DetailsStep({ form, set, idea, onClearIdea, personas, pi
         <p className="mt-0.5">{personas.length > 0 ? `Written for ${personas.find((p) => p.isPrimary) ? `your main audience (${personas.find((p) => p.isPrimary).name})` : 'your customers'}, using your brand information and what has worked before. Pick a different audience, or a product, under Advanced settings.` : 'Written for your customers, using your brand information and what has worked before. Add an audience in Settings to sharpen this.'}</p>
       </div>
 
+      <MediaSection type={form.type} media={media} setMedia={setMedia} source={source} setSource={setSource} organizationId={organizationId} />
+
       <Advanced changed={contentAdvancedChanged(form).length}>
         <div className="mt-3 grid gap-4 rounded-xl border border-gray-200 bg-white p-4 sm:grid-cols-2">
-          {form.type === 'post' && (
+          {(form.type === 'post' || ownMedia) && (
             <div className="sm:col-span-2"><span className="text-xs font-medium text-gray-500">Platform</span>
               <div className="mt-1.5 flex flex-wrap gap-2">{PLATFORMS.map((p) => <button key={p} type="button" aria-pressed={form.platforms.includes(p)} onClick={() => togglePlatform(p)} className={`${chip(form.platforms.includes(p))} capitalize`}>{p}</button>)}</div>
             </div>
@@ -79,6 +83,10 @@ export default function DetailsStep({ form, set, idea, onClearIdea, personas, pi
           <div>
             <label className="text-xs font-medium text-gray-500">Product
               <select aria-label="Product" value={form.productId} onChange={(e) => set({ productId: e.target.value })} className={field}><option value="">No specific product</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+            {form.type === 'carousel' && chosenProduct && (
+              <label className="mt-2 flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" id="use-product-photo" checked={form.useProductPhoto !== false} onChange={(e) => set({ useProductPhoto: e.target.checked })} />Use this product&apos;s photo through the carousel</label>
+            )}
+            {form.type === 'carousel' && chosenProduct && form.useProductPhoto !== false && !(chosenProduct.images && chosenProduct.images.length) && <p id="product-photo-missing" className="mt-1 text-xs text-gray-500">{chosenProduct.name} has no photos yet, so the carousel will use text layouts on your brand colors instead.</p>}
             {missing.length > 0 && <p id="product-missing" className="mt-1 text-xs text-gray-500">{chosenProduct.name} has no {missing.join(', ')} saved, so the copy will stay general about it. <Link href="/settings?view=products" className="font-medium text-primary-600 hover:underline">Add them</Link> for stronger copy.</p>}
           </div>
           {form.type !== 'video' && (
@@ -95,8 +103,10 @@ export default function DetailsStep({ form, set, idea, onClearIdea, personas, pi
           )}
           {form.type === 'carousel' && (
             <>
-              <label className="text-xs font-medium text-gray-500">Visual style
-                <select aria-label="Visual style" value={form.archetype} onChange={(e) => set({ archetype: e.target.value })} className={field}><option value="">Auto (best fit)</option>{Object.entries(ARCHETYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+              <label className="text-xs font-medium text-gray-500">Style of carousel
+                <select aria-label="Style of carousel" value={form.archetype} onChange={(e) => set({ archetype: e.target.value })} className={field}><option value="">Auto (best fit)</option>{Object.entries(ARCHETYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+              <label className="text-xs font-medium text-gray-500">Continuous AI background
+                <select aria-label="Continuous AI background" value={form.backdrop || 'auto'} onChange={(e) => set({ backdrop: e.target.value })} className={field}>{BACKDROPS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
             </>
           )}
           {form.type === 'video' && (
@@ -104,6 +114,13 @@ export default function DetailsStep({ form, set, idea, onClearIdea, personas, pi
               <label className="text-xs font-medium text-gray-500">Video type
                 <select aria-label="Video type" value={form.scriptType} onChange={(e) => set({ scriptType: e.target.value })} className={field}>{VIDEO_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select></label>
               <label className="flex items-center gap-2 self-end text-sm text-gray-700"><input type="checkbox" checked={form.voiceover} onChange={(e) => set({ voiceover: e.target.checked })} />Add a voiceover</label>
+              {!ownMedia && (
+                <div className="sm:col-span-2">
+                  <label htmlFor="video-music" className="text-xs font-medium text-gray-500">Background music (optional, your own licensed track)</label>
+                  <input id="video-music" aria-label="Background music" type="file" accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,.mp3,.wav,.m4a,.aac,.ogg,.flac" onChange={(e) => setMusic(e.target.files?.[0] || null)} className="mt-1 block w-full max-w-full text-sm text-gray-500" />
+                  <p className="mt-1 text-xs text-gray-400">{music ? `${music.name} will play under the video.` : 'MP3, WAV, M4A, AAC, OGG or FLAC, up to 15 MB and 10 minutes.'}</p>
+                </div>
+              )}
             </>
           )}
           <label className="text-xs font-medium text-gray-500 sm:col-span-2">Anything else the AI should know (optional)
@@ -112,9 +129,9 @@ export default function DetailsStep({ form, set, idea, onClearIdea, personas, pi
       </Advanced>
 
       {error && <p role="alert" className="mt-4 text-sm text-danger-500">{error}</p>}
-      <div className="mt-6 flex items-center gap-3">
-        <button type="submit" disabled={!canSubmit(form) || busy} className="inline-flex items-center gap-1.5 rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600 disabled:opacity-50"><Sparkles size={15} />{busy ? 'Creating…' : `Create ${type.label.toLowerCase()}`}</button>
-        {form.type === 'video' && <span className="text-xs text-gray-400">Videos are slideshow-style, not photorealistic footage.</span>}
+      <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <button type="submit" disabled={!canSubmit(form, media) || busy} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600 disabled:opacity-50"><Sparkles size={15} />{busy ? 'Creating…' : ownMedia ? 'Write the caption' : `Create ${type.label.toLowerCase()}`}</button>
+        {form.type === 'video' && !ownMedia && <span className="text-xs text-gray-400">Videos are slideshow-style, not photorealistic footage.</span>}
       </div>
     </form>
   );

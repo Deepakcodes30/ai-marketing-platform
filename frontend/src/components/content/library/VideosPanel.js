@@ -1,27 +1,12 @@
 // Moved here from its own page (/videos): the videos panel of Content > Library. The page body is unchanged apart from the page frame, so nothing it did is lost.
-import { useState } from 'react';
 import QualityBadge from '../QualityBadge';
 import { useSelector } from 'react-redux';
-import { useGetVideosQuery, useGenerateVideoMutation, useDeleteVideoMutation } from '../../../store/api/videoApi';
-import { useGetScriptsQuery } from '../../../store/api/scriptApi';
-import TextField from '../../common/TextField';
-import SelectField from '../../common/SelectField';
-import Button from '../../common/Button';
-import FormError from '../../common/FormError';
+import { useGetVideosQuery, useDeleteVideoMutation } from '../../../store/api/videoApi';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
 import AdUseControl from '../AdUseControl';
-
-const SCRIPT_TYPES = [
-  { value: 'reels', label: 'Reels' },
-  { value: 'tiktok', label: 'TikTok' },
-  { value: 'shorts', label: 'Shorts' },
-  { value: 'ugc', label: 'UGC' },
-  { value: 'founder_video', label: 'Founder video' },
-  { value: 'product_demo', label: 'Product demonstration' },
-  { value: 'educational', label: 'Educational' },
-  { value: 'testimonial', label: 'Testimonial' },
-];
+import CreateFlow from '../create/CreateFlow';
+import JumpToList from '../create/JumpToList';
 
 function VideoCard({ video, organizationId }) {
   const [deleteVideo, { isLoading: deleting }] = useDeleteVideoMutation();
@@ -83,142 +68,22 @@ function VideoCard({ video, organizationId }) {
 
 export default function VideosPanel() {
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
-
-  const [mode, setMode] = useState('fresh'); // 'fresh' or 'existing'
-  const [scriptId, setScriptId] = useState('');
-  const [topic, setTopic] = useState('');
-  const [scriptType, setScriptType] = useState('reels');
-  const [includeVoiceover, setIncludeVoiceover] = useState(false);
-  const [includeCaptions, setIncludeCaptions] = useState(true);
-  const [musicFile, setMusicFile] = useState(null);
-
   const { data, isLoading: videosLoading } = useGetVideosQuery(activeOrganizationId, { skip: !activeOrganizationId });
-  const { data: scriptsData } = useGetScriptsQuery(activeOrganizationId, { skip: !activeOrganizationId });
-  const [generate, { isLoading: generating, error: generateError }] = useGenerateVideoMutation();
-
-  if (videosLoading) return <div className="flex justify-center py-12"><Spinner /></div>;
-
   const videos = data?.videos || [];
-  const scripts = scriptsData?.scripts || [];
-  const canGenerate = mode === 'existing' ? !!scriptId : topic.trim().length >= 3;
-
-  const handleGenerate = async (e) => {
-    e.preventDefault();
-    const formData = new FormData();
-    if (mode === 'existing') {
-      formData.append('scriptId', scriptId);
-    } else {
-      formData.append('topic', topic);
-      formData.append('scriptType', scriptType);
-    }
-    formData.append('includeVoiceover', String(includeVoiceover));
-    formData.append('includeCaptions', String(includeCaptions));
-    if (musicFile) formData.append('music', musicFile);
-
-    await generate({ organizationId: activeOrganizationId, formData });
-    setTopic('');
-    setMusicFile(null);
-  };
 
   return (
     <>
-      <p data-panel-intro className="text-sm text-gray-500">A slideshow-style video built from a script&apos;s scenes — pan/zoom, transitions, captions, and optional voiceover.</p>
+      <p data-panel-intro className="text-sm text-gray-500">A slideshow-style video built from a script&apos;s scenes — pan/zoom, transitions, captions, and optional voiceover. Or upload your own video and let the AI write the caption.</p>
+      <JumpToList href="#your-videos" label="Your videos" count={videos.length} />
       <Notice message="This is not photorealistic AI video — scenes render as clean typographic cards, honestly representing the shot rather than faking footage. Voiceover uses a newly wired TTS provider; the first real attempt is the true test, same as Creative Studio's image generation." />
 
       <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
-        <form onSubmit={handleGenerate} className="flex flex-col gap-4">
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setMode('fresh')}
-              className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${mode === 'fresh' ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500'}`}
-            >
-              Generate a new script
-            </button>
-            {scripts.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setMode('existing')}
-                className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${mode === 'existing' ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500'}`}
-              >
-                Use an existing script
-              </button>
-            )}
-          </div>
-
-          {mode === 'fresh' ? (
-            <div className="flex flex-wrap gap-4">
-              <div className="flex-1 min-w-[220px]">
-                <TextField
-                  id="topic"
-                  label="Topic"
-                  placeholder="e.g. Why our warranty matters"
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="w-56">
-                <SelectField
-                  id="scriptType"
-                  label="Script type"
-                  options={SCRIPT_TYPES.map((t) => t.label)}
-                  value={SCRIPT_TYPES.find((t) => t.value === scriptType)?.label}
-                  onChange={(e) => {
-                    const match = SCRIPT_TYPES.find((t) => t.label === e.target.value);
-                    setScriptType(match?.value || 'reels');
-                  }}
-                />
-              </div>
-            </div>
-          ) : (
-            <div className="w-72">
-              <SelectField
-                id="scriptId"
-                label="Script"
-                options={scripts.map((s) => s.topic || `Script #${s.id}`)}
-                value={scripts.find((s) => String(s.id) === scriptId)?.topic || ''}
-                onChange={(e) => {
-                  const match = scripts.find((s) => (s.topic || `Script #${s.id}`) === e.target.value);
-                  setScriptId(match ? String(match.id) : '');
-                }}
-              />
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-6">
-            <label className="flex items-center gap-2 text-sm text-gray-600">
-              <input type="checkbox" checked={includeVoiceover} onChange={(e) => setIncludeVoiceover(e.target.checked)} />
-              Include voiceover (via text-to-speech)
-            </label>
-            <label className="flex items-center gap-2 text-sm text-gray-600">
-              <input type="checkbox" checked={includeCaptions} onChange={(e) => setIncludeCaptions(e.target.checked)} />
-              Burn in captions
-            </label>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">Background music (optional, your own licensed track)</label>
-            <input
-              type="file"
-              accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,.mp3,.wav,.m4a,.aac,.ogg,.flac"
-              onChange={(e) => setMusicFile(e.target.files?.[0] || null)}
-              className="text-sm text-gray-500"
-            />
-            <p className="mt-1 text-xs text-gray-400">MP3, WAV, M4A, AAC, OGG or FLAC — up to 15MB, 10 minutes.</p>
-          </div>
-
-          <FormError message={generateError?.data?.message} />
-          <p className="text-xs text-gray-400">Generation can take a minute or two — script writing, image rendering, and video assembly all happen before this returns.</p>
-          <Button type="submit" isLoading={generating} disabled={!canGenerate} className="w-fit">
-            Generate video
-          </Button>
-        </form>
+        <CreateFlow type="video" />
       </div>
 
       <div className="mt-8">
-        <h2 className="mb-3 font-display text-lg font-semibold text-ink-900">Your videos</h2>
-        {videos.length === 0 ? (
+        <h2 id="your-videos" className="mb-3 scroll-mt-20 font-display text-lg font-semibold text-ink-900">Your videos</h2>
+        {videosLoading ? <div className="flex justify-center py-8"><Spinner /></div> : videos.length === 0 ? (
           <p className="text-sm text-gray-400">No videos generated yet.</p>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

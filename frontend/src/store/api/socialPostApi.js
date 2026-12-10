@@ -15,11 +15,18 @@ export const socialPostApi = baseApi.injectEndpoints({
       invalidatesTags: ['SocialPost', 'HomeSummary'],
     }),
     createSocialPostFromCaption: builder.mutation({
-      query: ({ organizationId, captionId, socialAccountId, scheduledAt }) => ({
-        url: `/organizations/${organizationId}/social-posts/from-caption/${captionId}`,
-        method: 'POST',
-        body: { socialAccountId, scheduledAt },
-      }),
+      // With the person's own files (or an existing creative/carousel/video) it is sent as a form; otherwise as before
+      query: ({ organizationId, captionId, socialAccountId, scheduledAt, files, sourceType, sourceId }) => {
+        const url = `/organizations/${organizationId}/social-posts/from-caption/${captionId}`;
+        if ((files && files.length) || sourceId) {
+          const body = new FormData();
+          body.append('socialAccountId', String(socialAccountId));
+          if (scheduledAt) body.append('scheduledAt', scheduledAt);
+          if (sourceId) { body.append('sourceType', sourceType); body.append('sourceId', String(sourceId)); } else files.forEach((f) => body.append('media', f));
+          return { url, method: 'POST', body };
+        }
+        return { url, method: 'POST', body: { socialAccountId, scheduledAt } };
+      },
       invalidatesTags: ['SocialPost', 'HomeSummary'],
     }),
     updateSocialPost: builder.mutation({

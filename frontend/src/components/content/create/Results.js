@@ -13,7 +13,7 @@ const btn = 'rounded-lg bg-primary-500 px-3.5 py-2 text-sm font-medium text-whit
 const linkBtn = 'text-sm font-medium text-primary-600 hover:underline';
 
 // One generated caption with its parts: the hook it was written around (fixed), the caption and the CTA (both editable), then where it goes.
-function PostOption({ caption, hookText, defaultCta, accounts, organizationId, meta, quality }) {
+function PostOption({ caption, hookText, defaultCta, accounts, organizationId, meta, quality, media = [], source = null }) {
   const matching = accountsFor(accounts, caption.platform);
   const [text, setText] = useState(caption.text || '');
   const [cta, setCta] = useState(defaultCta || '');
@@ -30,7 +30,7 @@ function PostOption({ caption, hookText, defaultCta, accounts, organizationId, m
     const id = res.data?.captions?.[0]?.id;
     if (!id) return;
     if (!accountId) { setSaved('library'); return; }
-    const post = await makePost({ organizationId, captionId: id, socialAccountId: Number(accountId), scheduledAt: when ? new Date(when).toISOString() : undefined });
+    const post = await makePost({ organizationId, captionId: id, socialAccountId: Number(accountId), scheduledAt: when ? new Date(when).toISOString() : undefined, files: media, sourceType: source && source.id ? source.type : undefined, sourceId: source && source.id ? source.id : undefined });
     if (post.data) setSaved(when ? 'scheduled' : 'draft');
   };
 
@@ -38,7 +38,8 @@ function PostOption({ caption, hookText, defaultCta, accounts, organizationId, m
     <li className="rounded-2xl bg-white p-5 shadow-sm" data-platform={caption.platform}>
       <div className="flex flex-wrap items-start gap-2"><span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium capitalize text-primary-600">{caption.platform}</span>
         {quality && <QualityBadge status={quality.status} reasons={quality.reasons} />}</div>
-      <Part id={`${key}-hook`} label="Hook" hint="The opening line you picked"><p className="mt-1 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{hookText}</p></Part>
+      {hookText && <Part id={`${key}-hook`} label="Hook" hint="The opening line you picked"><p className="mt-1 rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">{hookText}</p></Part>}
+      {(media.length > 0 || (source && source.id)) && <p data-with-media className="mt-2 text-xs text-gray-500">Posts with {media.length > 0 ? `your ${media.length} uploaded ${media.length === 1 ? 'file' : 'files'}` : 'the content you picked'}.</p>}
       <Part id={`${key}-caption`} label="Caption" hint="Edit freely" value={text} onChange={setText} rows={5} max={3000} />
       {caption.hashtags?.length > 0 && <p className="mt-1 text-xs text-primary-600">{caption.hashtags.join(' ')}</p>}
       <Part id={`${key}-cta`} label="Call to action" hint="Added to the end if the caption does not already say it" value={cta} onChange={setCta} rows={1} max={200} />
@@ -61,14 +62,14 @@ function PostOption({ caption, hookText, defaultCta, accounts, organizationId, m
         </div>
       )}
       {(saveError || postError) && <p role="alert" className="mt-2 text-xs text-danger-500">{errText(saveError || postError)}</p>}
-      {postError && !saveError && caption.platform === 'instagram' && (
-        <p className="mt-1 text-xs text-gray-500">Your caption is kept in <Link href="/content/library?type=captions" className="font-medium text-primary-600 hover:underline">Captions</Link>. Add an image or video in the <Link href="/content/library?type=posts" className="font-medium text-primary-600 hover:underline">Scheduler</Link> to post it.</p>
+      {postError && !saveError && caption.platform === 'instagram' && media.length === 0 && !(source && source.id) && (
+        <p className="mt-1 text-xs text-gray-500">Your caption is kept in <Link href="/content/library?type=captions" className="font-medium text-primary-600 hover:underline">Captions</Link>. Instagram needs an image or a video: add one under "Photos or video" in the form, then save again.</p>
       )}
     </li>
   );
 }
 
-export function PostGenerated({ captions, hookText, defaultCta, accounts, organizationId, meta, quality, notes, onAgain, onEdit, onHook }) {
+export function PostGenerated({ captions, hookText, defaultCta, accounts, organizationId, meta, quality, notes, onAgain, onEdit, onHook, media = [], source = null }) {
   return (
     <section aria-label="Generated content">
       <h2 className="font-display text-lg font-semibold text-ink-900">Your post</h2>
@@ -76,8 +77,8 @@ export function PostGenerated({ captions, hookText, defaultCta, accounts, organi
       <Notes notes={notes} />
       {quality && isBlocked(quality.status) && <p role="alert" id="blocked-note" className="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-600">This copy states something the business has not confirmed. Remove it, or change the brief to include it, before you approve it.</p>}
       {captions.length === 0 ? <p className="mt-4 text-sm text-gray-500">The AI did not return any captions. Try a different hook or change the brief.</p>
-        : <ul className="mt-4 flex flex-col gap-4" id="results">{captions.map((c, i) => <PostOption key={`${i}-${c.platform}`} caption={c} hookText={hookText} defaultCta={defaultCta} accounts={accounts} organizationId={organizationId} meta={meta} quality={quality} />)}</ul>}
-      <div className="mt-5 flex flex-wrap gap-4"><button type="button" onClick={onHook} className={linkBtn}>Pick a different hook</button><button type="button" onClick={onEdit} className={linkBtn}>Change the brief</button><button type="button" onClick={onAgain} className={linkBtn}>Create something else</button></div>
+        : <ul className="mt-4 flex flex-col gap-4" id="results">{captions.map((c, i) => <PostOption key={`${i}-${c.platform}`} caption={c} hookText={hookText} defaultCta={defaultCta} accounts={accounts} organizationId={organizationId} meta={meta} quality={quality} media={media} source={source} />)}</ul>}
+      <div className="mt-5 flex flex-wrap gap-4">{onHook && <button type="button" onClick={onHook} className={linkBtn}>Pick a different hook</button>}<button type="button" onClick={onEdit} className={linkBtn}>Change the brief</button><button type="button" onClick={onAgain} className={linkBtn}>Create something else</button></div>
     </section>
   );
 }
