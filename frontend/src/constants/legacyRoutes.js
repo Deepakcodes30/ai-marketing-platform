@@ -42,6 +42,10 @@ export const LEGACY_ROUTES = [
   { from: '/profile', to: '/settings/profile', redirect: true, label: 'Your Profile' },
   // Preferences was only the AI-autonomy summary plus Your profile; the controls the summary described are in Ads > Optimization, so the old address opens Your profile.
   { from: '/settings/preferences', to: '/settings/profile', redirect: true, label: 'Preferences' },
+  // Advanced tools only linked to pages that each have a place in their own section, so the directory is gone and its old address opens Settings.
+  { from: '/settings/advanced', to: '/settings', redirect: true, label: 'Advanced tools' },
+  // Listing, switching and creating businesses is one page now: Settings > Workspace.
+  { from: '/workspace', to: '/settings/workspace', redirect: true, label: 'Your businesses' },
   { from: '/marketing-dashboard', to: '/analytics?view=metrics', redirect: true, label: 'Marketing Dashboard' },
   { from: '/health-score', to: '/analytics?view=health', redirect: true, label: 'Marketing Health Score' },
   { from: '/learning', to: '/insights?view=learning', redirect: true, label: 'Learning Loop' },

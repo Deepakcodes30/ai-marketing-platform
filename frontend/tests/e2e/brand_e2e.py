@@ -52,7 +52,7 @@ with sync_playwright() as p:
     check(len(page.locator('aside nav[aria-label="Main"] a').all()) == 6, 'sidebar still six rows')
     page.click('nav[aria-label="Brand views"] a:has-text("Brand profile")'); page.wait_for_selector('#brand-view[data-view="brand"]'); check('view=brand' in page.url, 'Brand profile opens as a view inside Settings')
     page.goto(BASE + '/settings'); page.wait_for_selector('main nav[aria-label="Settings pages"]'); page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); more = page.locator('[role=menu] a').all_inner_texts()
-    check(not any(x in more for x in ['Business Brain', 'Personas', 'Competitors', 'Customer Language', 'Brand profile']) and 'Advanced tools' in more, f'the brand pages are views now, not under More: {more}'); ctx.close()
+    check(not any(x in more for x in ['Business Brain', 'Personas', 'Competitors', 'Customer Language', 'Brand profile']) and 'Advanced tools' not in more, f'the brand pages are views now, not under More: {more}'); ctx.close()
 
     print('empty business')
     EMPTY = {'brand-setup': {'items': [{'key': k, 'complete': False, 'count': 0} for k in ('brandProfile', 'brandVoice', 'products', 'personas', 'customerLanguage', 'competitors')]}, 'home-summary': RICH['home-summary']}

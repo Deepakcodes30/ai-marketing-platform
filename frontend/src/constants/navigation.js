@@ -74,11 +74,9 @@ export const NAV_SECTIONS = [
       { href: '/settings/profile', label: 'Your profile' },
       { href: '/settings', label: 'Brand & Business', also: ['/personas', '/competitors', '/products'] }, // Brand voice is one of its views
       { href: '/settings/accounts', label: 'Connected accounts' },
-      { href: '/settings/workspace', label: 'Workspace' },
+      { href: '/settings/workspace', label: 'Workspace', also: ['/workspace'] }, // /workspace/new (create a business) opens from this page
       { href: '/settings/billing', label: 'Billing' },
-      { href: '/workspace', label: 'Switch business', more: true },
       { href: '/settings/usage', label: 'Page usage', more: true },
-      { href: '/settings/advanced', label: 'Advanced tools', more: true },
     ],
   },
 ];

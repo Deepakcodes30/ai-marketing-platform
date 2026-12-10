@@ -49,7 +49,7 @@ describe('every old Settings address still works and leads to its view', () => {
   test('the Business Brain is not shown: its old address opens Brand & Business, and no view, row or link names it', () => {
     const r = LEGACY_ROUTES.find((x) => x.from === '/business-brain'); assert.ok(r && r.redirect); assert.equal(r.to, '/settings'); assert.match(read('pages/business-brain/index.js'), /<LegacyRedirect from="\/business-brain"/);
     assert.ok(!v.BRAND_VIEWS.some((x) => /brain/i.test(x.key + x.label))); assert.ok(!existsSync(join(SRC, 'components/settings/panels/BusinessBrainPanel.js')));
-    for (const f of ['pages/settings.js', 'utils/brandHub.js', 'constants/advancedTools.js', 'components/home/CmoPlan.js', 'components/common/DecisionRecordPanel.js', 'components/content/create/DetailsStep.js', 'pages/inbox/index.js']) assert.ok(!/Business Brain/.test(read(f)), `${f} names the Business Brain`);
+    for (const f of ['pages/settings.js', 'utils/brandHub.js', 'components/home/CmoPlan.js', 'components/common/DecisionRecordPanel.js', 'components/content/create/DetailsStep.js', 'pages/inbox/index.js']) assert.ok(!/Business Brain/.test(read(f)), `${f} names the Business Brain`);
   });
   test('saved links keep their extra parameters and hash', () => { assert.equal(redirectTarget('/products', { q: 'x' }, '#top'), '/settings?view=products&q=x#top'); });
 });
@@ -75,6 +75,6 @@ describe('the host pages and navigation', () => {
     assert.ok(st.items.filter((i) => !i.more).length <= 6);
   });
   test('no screen links to an old Settings address any more', () => {
-    for (const from of Object.keys(OLD)) for (const f of ['utils/brandHub.js', 'utils/settingsHub.js', 'utils/home.js', 'utils/healthWhy.js', 'pages/content/strategy.js', 'components/home/Learned.js', 'pages/ads/create.js', 'constants/advancedTools.js']) assert.ok(!new RegExp(`['"\\x60]${from}['"\\x60?#]`).test(read(f)), `${f} still links to ${from}`);
+    for (const from of Object.keys(OLD)) for (const f of ['utils/brandHub.js', 'utils/settingsHub.js', 'utils/home.js', 'utils/healthWhy.js', 'pages/content/strategy.js', 'components/home/Learned.js', 'pages/ads/create.js']) assert.ok(!new RegExp(`['"\\x60]${from}['"\\x60?#]`).test(read(f)), `${f} still links to ${from}`);
   });
 });

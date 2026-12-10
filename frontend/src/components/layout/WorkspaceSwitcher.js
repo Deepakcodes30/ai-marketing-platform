@@ -73,7 +73,7 @@ export default function WorkspaceSwitcher() {
             + Create new business
           </Link>
           <Link
-            href="/workspace"
+            href="/settings/workspace"
             onClick={() => setOpen(false)}
             className="block rounded-md px-2.5 py-2 text-sm text-gray-500 hover:bg-gray-50"
           >

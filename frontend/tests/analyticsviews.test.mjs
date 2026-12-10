@@ -65,6 +65,6 @@ describe('the host pages and navigation', () => {
     const an = NAV_SECTIONS.find((s) => s.key === 'analytics'); assert.deepEqual(an.items.map((i) => i.label), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments']); assert.ok(!an.items.some((i) => i.more));
   });
   test('no screen links to an old Analytics address any more', () => {
-    for (const from of Object.keys(OLD)) for (const f of ['utils/analytics.js', 'utils/home.js', 'utils/insights.js', 'components/home/Learned.js', 'components/analytics/HealthBlock.js', 'pages/analytics/content.js', 'constants/advancedTools.js']) assert.ok(!new RegExp(`['"\\x60]${from}['"\\x60?]`).test(read(f)), `${f} still links to ${from}`);
+    for (const from of Object.keys(OLD)) for (const f of ['utils/analytics.js', 'utils/home.js', 'utils/insights.js', 'components/home/Learned.js', 'components/analytics/HealthBlock.js', 'pages/analytics/content.js']) assert.ok(!new RegExp(`['"\\x60]${from}['"\\x60?]`).test(read(f)), `${f} still links to ${from}`);
   });
 });

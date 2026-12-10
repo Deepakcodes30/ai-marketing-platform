@@ -78,7 +78,7 @@ describe('navigation', () => {
     for (const [h, tab] of Object.entries(moved)) { const r = LEGACY_ROUTES.find((x) => x.redirect && x.from === h); assert.ok(r && r.to.startsWith(tab + '?view='), h); assert.ok(settings.items.some((i) => i.href === tab), tab); assert.ok(!settings.items.some((i) => i.href === h), `${h} is a view, not a place of its own`); }
     // the Business Brain is not shown: its old address opens Brand & Business itself, not a view of it
     assert.equal(LEGACY_ROUTES.find((x) => x.from === '/business-brain').to, '/settings'); assert.equal(LEGACY_ROUTES.find((x) => x.from === '/brand-voice').to, '/settings?view=voice');
-    assert.ok(settings.items.some((i) => i.href === '/workspace'));
+    assert.ok(!settings.items.some((i) => i.href === '/workspace') && settings.items.find((i) => i.href === '/settings/workspace').also.includes('/workspace'), 'businesses are listed and switched on the Workspace tab');
     assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.label), ['Your profile', 'Brand & Business', 'Connected accounts', 'Workspace', 'Billing']);
   });
   test('Business Brain, Personas, Customer Language and Competitors are not tabs or sidebar rows (the Business Brain has no view at all)', () => {

@@ -48,7 +48,7 @@ describe('Navigation', () => {
     for (const i of all.filter((x) => !x.more && x.href !== '/content-pillars')) assert.ok(!JARGON.test(i.label), `tab "${i.label}" uses an internal term`);
   });
   test('terminology: the labels that used to read like duplicates now say what they are for', () => {
-    assert.equal(labelOf('/workspace'), 'Switch business'); assert.equal(labelOf('/settings/accounts'), 'Connected accounts'); assert.equal(labelOf('/settings'), 'Brand & Business');
+    assert.equal(labelOf('/settings/workspace'), 'Workspace'); assert.equal(labelOf('/workspace'), undefined, 'Switch business is no separate page any more'); assert.equal(labelOf('/settings/accounts'), 'Connected accounts'); assert.equal(labelOf('/settings'), 'Brand & Business');
     const label = (views, k) => views.find((v) => v.key === k).label; assert.equal(label(SV.ACCOUNT_VIEWS, 'social'), 'Social accounts'); assert.equal(labelOf('/settings/profile'), 'Your profile'); assert.equal(label(SV.BRAND_VIEWS, 'brand'), 'Brand profile');
   });
 });

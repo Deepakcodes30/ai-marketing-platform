@@ -61,7 +61,7 @@ function BrandOverview() {
           </section>
         ))}
       </div>
-      <p className="mt-6 text-sm text-gray-500">Your marketing and content <Link href="/strategy" className="font-medium text-primary-600 hover:underline">strategy</Link> is on Home and your <Link href="/content-pillars" className="font-medium text-primary-600 hover:underline">content pillars</Link> are in Content. Your <Link href="/workspace" className="font-medium text-primary-600 hover:underline">businesses</Link> and <Link href="/settings/accounts?view=social" className="font-medium text-primary-600 hover:underline">connected accounts</Link> are also here in Settings.</p>
+      <p className="mt-6 text-sm text-gray-500">Your marketing and content <Link href="/strategy" className="font-medium text-primary-600 hover:underline">strategy</Link> is on Home and your <Link href="/content-pillars" className="font-medium text-primary-600 hover:underline">content pillars</Link> are in Content. Your <Link href="/settings/workspace" className="font-medium text-primary-600 hover:underline">businesses</Link> and <Link href="/settings/accounts?view=social" className="font-medium text-primary-600 hover:underline">connected accounts</Link> are also here in Settings.</p>
     </>
   );
 }

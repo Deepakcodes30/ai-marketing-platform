@@ -77,7 +77,7 @@ describe('highlighting: nested pages belong to their section', () => {
     assert.equal(key('/personas/[id]'), 'settings:/settings'); assert.equal(key('/personas/new'), 'settings:/settings');
     assert.equal(key('/products/[id]/edit'), 'settings:/settings'); assert.equal(key('/competitors/[id]'), 'settings:/settings');
     assert.equal(key('/content-pillars/new'), 'content:/content-pillars'); assert.equal(key('/marketing-goals/[id]'), 'home:/marketing-goals');
-    assert.equal(key('/workspace/new'), 'settings:/workspace');
+    assert.equal(key('/workspace/new'), 'settings:/settings/workspace');
   });
   test('real paths, trailing slashes, queries and hashes resolve the same way', () => {
     assert.equal(key('/personas/42'), 'settings:/settings'); assert.equal(key('/ads/create/'), 'ads:/ads'); assert.equal(key('/ads/create?platform=google'), 'ads:/ads');

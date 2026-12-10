@@ -54,7 +54,10 @@ describe('Settings navigation and pages', () => {
   test('tabs are configuration; marketing pages stay under More; Business Brain is not a tab', () => {
     assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.href), ['/settings/profile', '/settings', '/settings/accounts', '/settings/workspace', '/settings/billing']);
     for (const h of ['/profile', '/settings/preferences', '/brand', '/products', '/social-accounts', '/business-brain', '/personas', '/competitors', '/customer-language']) assert.ok(!settings.items.some((i) => i.href === h), `${h} is a view now`);
-    assert.deepEqual(settings.items.filter((i) => i.more).map((i) => i.href), ['/workspace', '/settings/usage', '/settings/advanced']);
+    assert.deepEqual(settings.items.filter((i) => i.more).map((i) => i.href), ['/settings/usage']);
+    assert.ok(!settings.items.some((i) => i.href === '/settings/advanced' || i.href === '/workspace'), 'Advanced tools and Switch business are gone from Settings: businesses are switched on the Workspace page and in the left menu');
+    assert.equal((legacyRoute('/workspace') || {}).to, '/settings/workspace');
+    assert.equal((legacyRoute('/settings/advanced') || {}).to, '/settings');
     assert.ok(subNavFor('/settings/accounts'));
   });
   test('no label promises something the product does not have', () => {
@@ -64,6 +67,11 @@ describe('Settings navigation and pages', () => {
     for (const f of ['pages/settings/accounts.js', 'pages/settings/workspace.js']) { const t = read(f); assert.match(t, /<SettingsPage /, f); assert.match(t, /<Section /, f); assert.ok(!/(^|[^a-zA-Z])fetch\(|axios/.test(t), f); }
     assert.match(read('pages/settings/accounts.js'), /useGetSocialAccountsQuery[\s\S]*useGetMetaAdAccountsQuery[\s\S]*useGetGoogleAdAccountsQuery/);
     assert.match(read('pages/settings/profile.js'), /<SettingsPage [^>]*title="Your profile"/); assert.match(read('pages/settings/preferences.js'), /LegacyRedirect from="\/settings\/preferences"/);
+    const ws = read('pages/settings/workspace.js');
+    assert.match(ws, /useGetOrganizationsQuery/); assert.match(ws, /switchOrganization\(o\.id\)/, 'a business can be switched to from this page'); assert.match(ws, /href: '\/workspace\/new'/, 'and a new one created from it');
+    assert.ok(!/router\.push/.test(ws), 'switching keeps you on the page');
+    assert.match(read('components/layout/WorkspaceSwitcher.js'), /href="\/settings\/workspace"[\s\S]*Manage workspaces/, 'Manage workspaces opens the Workspace page');
+    assert.match(read('pages/workspace/index.js'), /LegacyRedirect from="\/workspace"/);
     assert.match(read('store/api/planApi.js'), /\/plans\/\$\{planId\}/);
   });
   test('old addresses still exist as pages', () => {
