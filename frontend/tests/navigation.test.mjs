@@ -109,10 +109,10 @@ describe('the second-level bar', () => {
       assert.equal(n.current.href, s.href);
     }
   });
-  test('a page that lives under More is shown as a tab while the person is on it, and not listed twice', () => {
+  test('Page usage is a tab next to Billing, and no section has a More dropdown any more', () => {
     const n = subNavFor('/settings/usage');
-    assert.equal(n.current.href, '/settings/usage'); assert.ok(n.tabs.some((t) => t.href === '/settings/usage')); assert.ok(!n.more.some((t) => t.href === '/settings/usage'));
-    const plain = subNavFor('/settings/billing'); assert.ok(!plain.tabs.some((t) => t.href === '/settings/usage')); assert.ok(plain.more.some((t) => t.href === '/settings/usage'));
+    assert.equal(n.current.href, '/settings/usage'); assert.deepEqual(n.tabs.map((t) => t.label).slice(-2), ['Billing', 'Page usage']); assert.deepEqual(n.more, []);
+    for (const s of NAV_SECTIONS) assert.ok(!s.items.some((i) => i.more), `${s.key} has nothing under More`);
   });
   test('a nested page marks its parent page as current', () => { assert.equal(subNavFor('/personas/[id]').current.href, '/settings'); assert.equal(subNavFor('/marketing-goals/[id]').section.key, 'home'); });
 });

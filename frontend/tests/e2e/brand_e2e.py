@@ -40,7 +40,7 @@ with sync_playwright() as p:
     check(row(page, 'voice').locator('a').inner_text().strip().endswith('Set') and row(page, 'competitors').locator('a').inner_text().strip().endswith('Add'), 'empty rows offer a first step')
     check(page.locator('aside nav a[aria-current="page"]').inner_text().strip().endswith('Settings'), 'sidebar highlights Settings')
     check(page.locator('main nav[aria-label="Settings pages"] a[aria-current="page"]').inner_text() == 'Brand & Business', 'its tab is current')
-    check([a.inner_text() for a in page.locator('main nav[aria-label="Settings pages"] a').all()] == ['Your profile', 'Brand & Business', 'Connected accounts', 'Workspace', 'Billing'], 'Settings tabs')
+    check([a.inner_text() for a in page.locator('main nav[aria-label="Settings pages"] a').all()] == ['Your profile', 'Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Page usage'], 'Settings tabs')
     check(not any(m not in ('GET', 'OPTIONS') and ('/organizations/' in pth or 'brand-profile' in pth) for m, pth in calls), 'the page only reads')
     check(noscroll(page), 'no horizontal scroll'); page.screenshot(path='/tmp/claude-0/brand_desktop.png', full_page=True)
     page.click('[data-row="personas"] a'); page.wait_for_selector('#brand-view[data-view="personas"]', timeout=10000); check(page.locator('main nav[aria-label="Settings pages"] a[aria-current="page"]').inner_text() == 'Brand & Business', 'a row opens its view, still inside Brand & Business')
@@ -51,8 +51,8 @@ with sync_playwright() as p:
     page.click('aside nav[aria-label="Main"] a:has-text("Settings")'); page.wait_for_url('**/settings'); page.wait_for_selector('#progress'); check(True, 'the Settings row opens Brand & Business')
     check(len(page.locator('aside nav[aria-label="Main"] a').all()) == 6, 'sidebar still six rows')
     page.click('nav[aria-label="Brand views"] a:has-text("Brand profile")'); page.wait_for_selector('#brand-view[data-view="brand"]'); check('view=brand' in page.url, 'Brand profile opens as a view inside Settings')
-    page.goto(BASE + '/settings'); page.wait_for_selector('main nav[aria-label="Settings pages"]'); page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); more = page.locator('[role=menu] a').all_inner_texts()
-    check(not any(x in more for x in ['Business Brain', 'Personas', 'Competitors', 'Customer Language', 'Brand profile']) and 'Advanced tools' not in more, f'the brand pages are views now, not under More: {more}'); ctx.close()
+    page.goto(BASE + '/settings'); page.wait_for_selector('main nav[aria-label="Settings pages"]'); tabs_ = page.locator('main nav[aria-label="Settings pages"] a').all_inner_texts()
+    check(page.locator('main nav[aria-label="Settings pages"] button:has-text("More")').count() == 0 and not any(x in tabs_ for x in ['Business Brain', 'Personas', 'Competitors', 'Customer Language', 'Brand profile', 'Advanced tools']), f'no More dropdown, and the brand pages are views, not tabs: {tabs_}'); ctx.close()
 
     print('empty business')
     EMPTY = {'brand-setup': {'items': [{'key': k, 'complete': False, 'count': 0} for k in ('brandProfile', 'brandVoice', 'products', 'personas', 'customerLanguage', 'competitors')]}, 'home-summary': RICH['home-summary']}

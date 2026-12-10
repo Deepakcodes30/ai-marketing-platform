@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
-import { Plus } from 'lucide-react';
+import { Plus, Link2 } from 'lucide-react';
 import PageHeader from '../../components/common/PageHeader';
 import AppLayout from '../../components/layout/AppLayout';
 import Spinner from '../../components/common/Spinner';
@@ -33,7 +33,7 @@ export default function ContentOverviewPage() {
 
   return (
     <AppLayout>
-      <PageHeader title="Content" description="Plan it, create it, approve it, and see what went out." primary={{ label: 'Create content', href: '/content/create', icon: Plus }} />
+      <PageHeader title="Content" description="Plan it, create it, approve it, and see what went out." primary={{ label: 'Create content', href: '/content/create', icon: Plus }} link={{ label: 'Connect social accounts', href: '/settings/accounts?view=social', icon: Link2 }} />
 
       <section aria-label="Content overview" className="grid grid-cols-2 gap-px overflow-hidden border-y border-gray-200 bg-gray-200 md:grid-cols-4">
         {overviewCounts(g).map((c) => (

@@ -7,7 +7,8 @@ const ITEM = 'block w-full px-4 py-2 text-left text-sm text-gray-600 hover:bg-gr
 
 // The header every workspace page shares: the title, one line saying what the page is for, at most ONE primary action, and everything else in a "More actions"
 // menu. A page that needs more than that is doing too much in its header. `primary` and each `secondary` entry is { label, href } or { label, onClick }.
-export default function PageHeader({ title, description, primary, secondary = [], children }) {
+// `link` is an optional plain (outlined) button beside the primary action for a one-click jump to another page, such as connecting an account; it is not a second primary action.
+export default function PageHeader({ title, description, primary, secondary = [], link, children }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -25,7 +26,8 @@ export default function PageHeader({ title, description, primary, secondary = []
           <h1 className="font-display text-2xl font-bold text-ink-900">{title}</h1>
           {description && <p data-page-description className="mt-1.5 text-sm text-gray-500">{description}</p>}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {link && <Link href={link.href} data-header-link className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-ink-900 transition hover:border-primary-300 hover:text-primary-700">{link.icon && <link.icon size={15} />}{link.label}</Link>}
           {primary && (primary.href
             ? <Link href={primary.href} data-primary-action className={PRIMARY}>{Icon && <Icon size={15} />}{primary.label}</Link>
             : <button type="button" data-primary-action onClick={primary.onClick} disabled={primary.disabled || primary.loading} className={PRIMARY}>{Icon && <Icon size={15} />}{primary.loading ? (primary.loadingLabel || `${primary.label}…`) : primary.label}</button>)}

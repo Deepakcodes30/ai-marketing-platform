@@ -43,7 +43,7 @@ with sync_playwright() as p:
     print('tabs and More')
     page.goto(BASE + '/settings'); page.wait_for_selector('h1')
     tabs = [t.inner_text().strip() for t in page.locator('nav[aria-label="Settings"] a, nav[aria-label="Section"] a').all()] or [t.inner_text().strip() for t in page.locator('main a[href^="/settings"], header a[href^="/settings"]').all()]
-    for want in ['Your profile', 'Brand & Business', 'Connected accounts', 'Workspace', 'Billing']: check(any(want in t for t in tabs) or page.locator(f'a:has-text("{want}")').count() > 0, f'tab {want}')
+    for want in ['Your profile', 'Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Page usage']: check(any(want in t for t in tabs) or page.locator(f'a:has-text("{want}")').count() > 0, f'tab {want}')
     check(page.locator('text=/Invoices|Credits|Notifications|Team members/').count() == 0, 'no page for things the product does not have')
     page.click('a[href="/settings/accounts"]'); page.wait_for_url('**/settings/accounts'); page.wait_for_selector('h1:has-text("Connected accounts")'); check(text(page, 'h1') == 'Connected accounts', 'tab opens Connected accounts')
     print('connected accounts')
@@ -103,9 +103,10 @@ with sync_playwright() as p:
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, DATA); orgroutes(ctx, ORG, PLAN); page = ctx.new_page()
     for r, to in [('/social-accounts', '/settings/accounts?view=social'), ('/brand', '/settings?view=brand'), ('/products', '/settings?view=products'), ('/business-brain', '/settings'), ('/brand-voice', '/settings?view=voice'), ('/personas', '/settings?view=personas'), ('/competitors', '/settings?view=competitors'), ('/customer-language', '/settings?view=language'), ('/workspace', '/workspace'), ('/profile', '/settings/profile'), ('/settings/preferences', '/settings/profile')]:
         resp = page.goto(BASE + r); page.wait_for_selector('h1, h2'); page.wait_for_url('**' + to); check(resp.status == 200 and page.url.endswith(to), f'{r} opens {to}')
-    page.goto(BASE + '/settings'); page.click('button:has-text("More")'); page.wait_for_selector('[role=menu]')
-    check(page.locator('[role=menu] a[href="/settings/usage"]').count() == 1 and page.locator('[role=menu] a[href="/workspace"]').count() == 0, 'More lists Page usage only: Switch business is gone')
-    check(page.locator('[role=menu] a[href="/settings/advanced"]').count() == 0, 'Advanced tools is not in More')
+    page.goto(BASE + '/settings'); page.wait_for_selector('main nav[aria-label="Settings pages"]')
+    check(page.locator('main nav[aria-label="Settings pages"] button:has-text("More")').count() == 0, 'no More dropdown')
+    check(page.locator('main nav[aria-label="Settings pages"] a[href="/settings/usage"]').count() == 1 and page.locator('main nav[aria-label="Settings pages"] a[href="/workspace"]').count() == 0 and page.locator('main nav[aria-label="Settings pages"] a[href="/settings/advanced"]').count() == 0, 'Page usage is a tab; Switch business and Advanced tools are gone')
+    tabs_ = page.locator('main nav[aria-label="Settings pages"] a').all_inner_texts(); check(tabs_.index('Page usage') == tabs_.index('Billing') + 1, f'Page usage sits right after Billing: {tabs_}')
     check(page.locator('[role=menu] a[href="/business-brain"]').count() == 0 and page.locator('nav[aria-label="Main"] a[href="/business-brain"]').count() == 0, 'Business Brain is not a More entry, tab or sidebar row'); ctx.close()
 
     print('phone')

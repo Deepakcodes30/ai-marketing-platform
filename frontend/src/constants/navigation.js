@@ -76,7 +76,7 @@ export const NAV_SECTIONS = [
       { href: '/settings/accounts', label: 'Connected accounts' },
       { href: '/settings/workspace', label: 'Workspace', also: ['/workspace'] }, // /workspace/new (create a business) opens from this page
       { href: '/settings/billing', label: 'Billing' },
-      { href: '/settings/usage', label: 'Page usage', more: true },
+      { href: '/settings/usage', label: 'Page usage' },
     ],
   },
 ];

@@ -52,9 +52,10 @@ describe('preferences are gone', () => {
 
 describe('Settings navigation and pages', () => {
   test('tabs are configuration; marketing pages stay under More; Business Brain is not a tab', () => {
-    assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.href), ['/settings/profile', '/settings', '/settings/accounts', '/settings/workspace', '/settings/billing']);
+    assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.href), ['/settings/profile', '/settings', '/settings/accounts', '/settings/workspace', '/settings/billing', '/settings/usage']);
     for (const h of ['/profile', '/settings/preferences', '/brand', '/products', '/social-accounts', '/business-brain', '/personas', '/competitors', '/customer-language']) assert.ok(!settings.items.some((i) => i.href === h), `${h} is a view now`);
-    assert.deepEqual(settings.items.filter((i) => i.more).map((i) => i.href), ['/settings/usage']);
+    assert.deepEqual(settings.items.filter((i) => i.more).map((i) => i.href), [], 'Settings has no More dropdown');
+    assert.deepEqual(settings.items.map((i) => i.href).slice(-2), ['/settings/billing', '/settings/usage'], 'Page usage sits next to Billing');
     assert.ok(!settings.items.some((i) => i.href === '/settings/advanced' || i.href === '/workspace'), 'Advanced tools and Switch business are gone from Settings: businesses are switched on the Workspace page and in the left menu');
     assert.equal((legacyRoute('/workspace') || {}).to, '/settings/workspace');
     assert.equal((legacyRoute('/settings/advanced') || {}).to, '/settings');

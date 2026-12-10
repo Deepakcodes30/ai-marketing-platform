@@ -113,3 +113,9 @@ describe('component contracts', () => {
     const l = read('components/content/PostList.js'); assert.match(l, /needsApproval && \(/); assert.match(l, /blockedByApproval\(post\)/); assert.match(l, /data-blocked/); assert.match(read('components/content/ContentTab.js'), /actions=\{tab !== 'published'\}/);
   });
 });
+
+test('the Content overview has a Connect social accounts button that opens Settings > Connected accounts', () => {
+  const t = readFileSync(new URL('../src/pages/content/index.js', import.meta.url), 'utf8');
+  assert.match(t, /link=\{\{ label: 'Connect social accounts', href: '\/settings\/accounts\?view=social'/);
+  assert.match(readFileSync(new URL('../src/components/common/PageHeader.js', import.meta.url), 'utf8'), /data-header-link/);
+});

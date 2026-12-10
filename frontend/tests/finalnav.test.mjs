@@ -19,7 +19,7 @@ describe('the final target navigation', () => {
   test('Content: Overview, Calendar, Drafts, Scheduled, Published, Library, Content Pillars', () => { assert.deepEqual(tabs('content'), ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library', 'Content Pillars']); });
   test('Ads: Overview, Campaigns, Creative, Insights', () => { assert.deepEqual(tabs('ads'), ['Overview', 'Campaigns', 'Creative', 'Insights']); });
   test('Analytics: Overview, Content, Ads, Audience, AI Insights, Reports, Experiments', () => { assert.deepEqual(tabs('analytics'), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments']); });
-  test('Settings: Your profile, Brand & Business, Connected accounts, Workspace, Billing', () => { assert.deepEqual(tabs('settings'), ['Your profile', 'Brand & Business', 'Connected accounts', 'Workspace', 'Billing']); });
+  test('Settings: Your profile, Brand & Business, Connected accounts, Workspace, Billing, Page usage', () => { assert.deepEqual(tabs('settings'), ['Your profile', 'Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Page usage']); });
   test('Inbox is one page whose type filter covers comments, messages and mentions', () => {
     assert.equal(NAV_SECTIONS.find((s) => s.key === 'inbox').items.length, 1); assert.equal(subNavFor('/inbox'), null);
     assert.match(read('pages/inbox/index.js'), /TYPE_LABELS = \{ comment: 'Comment', message: 'Message', mention: 'Mention' \}/);

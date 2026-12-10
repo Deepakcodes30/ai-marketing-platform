@@ -84,8 +84,8 @@ describe('wiring', () => {
     const m = read('store/usageMiddleware.js'); assert.match(m, /catch \(err\)/); assert.match(m, /'auth\/logout'/); assert.ok(!/await|\.then\(/.test(m.replace(/send:.*unwrap\(\),?/, '')), 'never waits for the network inside the dispatch');
     const t = read('components/common/UsageTracker.js'); assert.match(t, /router\.pathname/); assert.ok(!/asPath|location\.search|router\.query/.test(t), 'never reads the query');
   });
-  test('Page usage is under Settings → More, owners and admins only, and shows evidence without any delete or hide control', () => {
-    const s = NAV_SECTIONS.find((x) => x.key === 'settings'); const item = s.items.find((i) => i.href === '/settings/usage'); assert.ok(item && item.more);
+  test('Page usage is a Settings tab next to Billing, owners and admins only, and shows evidence without any delete or hide control', () => {
+    const s = NAV_SECTIONS.find((x) => x.key === 'settings'); const item = s.items.find((i) => i.href === '/settings/usage'); assert.ok(item && !item.more);
     const p = read('pages/settings/usage.js'); assert.match(p, /status === 403/); assert.match(p, /Nothing is removed automatically/); assert.ok(!/Mutation|delete|remove\(/i.test(p.replace(/Nothing is removed automatically|removing anything/g, '')));
   });
 });

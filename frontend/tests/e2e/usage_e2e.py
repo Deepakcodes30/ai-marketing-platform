@@ -74,7 +74,7 @@ with sync_playwright() as p:
 
     print('Page usage (owner/admin)')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, RICH); posts, sums = usage_routes(ctx); page = ctx.new_page()
-    page.goto(BASE + '/settings'); page.wait_for_selector('main nav[aria-label="Settings pages"] button:has-text("More")'); page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); check(page.locator('[role=menu] a[href="/settings/usage"]').count() == 1, 'Page usage is under More'); page.keyboard.press('Escape')
+    page.goto(BASE + '/settings'); page.wait_for_selector('main nav[aria-label="Settings pages"]'); check(page.locator('main nav[aria-label="Settings pages"] a[href="/settings/usage"]').count() == 1 and page.locator('main nav[aria-label="Settings pages"] button:has-text("More")').count() == 0, 'Page usage is a Settings tab (no More dropdown)')
     page.goto(BASE + '/settings/usage'); page.wait_for_selector('[data-page="/hooks"]'); check(text(page, 'h1') == 'Page usage', 'title')
     N = page.locator('[data-page]').count(); check(N >= 25, f'one row per watched page: {N}')
     first = page.locator('[data-page]').first; check(first.get_attribute('data-page') == '/hooks' and '5 visits by 2 people' in first.inner_text(), f'most-visited first with counts: {first.inner_text()!r}')

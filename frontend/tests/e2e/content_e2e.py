@@ -35,6 +35,8 @@ with sync_playwright() as p:
     nums = [page.locator('section[aria-label="Content overview"] a').nth(i).locator('p').nth(1).inner_text() for i in range(4)]
     check(nums == ['1', '2', '2', '1'], f'counts: {nums}')
     check(page.locator('a:has-text("Create content")').get_attribute('href') == '/content/create', 'Create content goes to Create')
+    cs = page.locator('[data-header-link]'); check(cs.count() == 1 and cs.inner_text().strip() == 'Connect social accounts' and cs.get_attribute('href') == '/settings/accounts?view=social', 'a visible Connect social accounts button sits beside Create content')
+    check(page.locator('[data-primary-action]').count() == 1, 'still exactly one primary action')
     rv = text(page, '#needs-review'); check('Caption number 1' in rv and 'Caption number 3' in rv and 'Token expired' in rv and 'Caption number 2' not in rv, 'review = pending draft + failed post only')
     check(page.locator('#needs-review button:has-text("Approve")').count() == 1 and page.locator('#needs-review button:has-text("Reject")').count() == 1, 'only the pending draft can be approved/rejected')
     cu = page.locator('#coming-up li'); check(cu.count() == 2 and 'Caption number 5' in cu.nth(0).inner_text() and cu.locator('button').count() == 0, 'coming up: soonest first, read-only')
@@ -113,7 +115,7 @@ with sync_playwright() as p:
     for u in ('/content', '/content/drafts', '/content/scheduled', '/content/published'):
         page.goto(BASE + u); page.wait_for_selector('h1'); page.wait_for_timeout(1000); check(noscroll(page), f'{u}: no horizontal scroll at 390px')
     page.goto(BASE + '/content'); page.wait_for_selector('#needs-review li'); page.screenshot(path='/tmp/claude-0/content_mobile.png', full_page=True)
-    check(page.locator('a:has-text("Create content")').is_visible(), 'Create content visible on mobile'); ctx.close()
+    check(page.locator('a:has-text("Create content")').is_visible() and page.locator('[data-header-link]').is_visible(), 'Create content and Connect social accounts are visible on mobile'); check(noscroll(page), 'overview: no sideways scroll on mobile'); ctx.close()
 
     # ------------------------------------------------ old pages
     print('old content pages')

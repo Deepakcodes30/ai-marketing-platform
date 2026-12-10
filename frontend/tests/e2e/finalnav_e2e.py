@@ -10,7 +10,7 @@ POSTS = {'posts': [
     {'id': 2, 'status': 'published', 'publishedAt': '2026-10-07T10:00:00Z', 'platform': 'linkedin', 'caption': 'We are hiring'},
     {'id': 3, 'status': 'draft', 'caption': 'Not out yet'}, {'id': 4, 'status': 'scheduled', 'scheduledAt': '2026-10-12T10:00:00Z', 'caption': 'Later'}]}
 TABS = {'Home': ['Overview', 'Marketing & content strategy', 'Goals', 'Marketing Audit'], 'Content': ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library', 'Content Pillars'], 'Ads': ['Overview', 'Campaigns', 'Creative', 'Insights'],
-        'Analytics': ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments'], 'Settings': ['Your profile', 'Brand & Business', 'Connected accounts', 'Workspace', 'Billing']}
+        'Analytics': ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments'], 'Settings': ['Your profile', 'Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Page usage']}
 START = {'Home': '/dashboard', 'Content': '/content', 'Ads': '/ads', 'Analytics': '/analytics', 'Settings': '/settings'}
 
 with sync_playwright() as p:
@@ -40,7 +40,7 @@ with sync_playwright() as p:
     print('billing and settings')
     ctx.route(re.compile(r'.*/api/v1/organizations/\d+/billing$'), lambda route: route.fulfill(status=204, headers={**CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': '*'}) if route.request.method == 'OPTIONS' else route.fulfill(status=200, content_type='application/json', body=json.dumps({'success': True, 'data': {'profile': None, 'plan': {'slug': 'growth', 'name': 'Growth'}, 'subscription': None, 'paymentsEnabled': False, 'sellerStateCode': '27', 'payments': [], 'catalog': {'currency': 'INR', 'gstPercent': 18, 'months': [1, 3, 6, 12], 'plans': [], 'packs': []}}}), headers=CORS))
     page.goto(BASE + '/settings/billing'); page.wait_for_selector('#plan-detail'); check(page.locator('#billing-note').count() == 0 and 'Usage, credits and invoices are not available yet' not in page.content(), 'old placeholder note is gone'); check(page.locator('text=/Invoice #|Download invoice/').count() == 0, 'no invented billing data')
-    page.goto(BASE + '/settings'); page.wait_for_selector('main nav[aria-label="Settings pages"] button:has-text("More")'); page.click('main nav[aria-label="Settings pages"] button:has-text("More")'); more = page.locator('[role=menu] a').all_inner_texts(); check('Advanced tools' not in more and 'Page usage' in more and 'Switch business' not in more, f'Page usage is under More; Advanced tools and Switch business are gone {more}'); page.keyboard.press('Escape')
+    page.goto(BASE + '/settings'); page.wait_for_selector('main nav[aria-label="Settings pages"]'); more = page.locator('main nav[aria-label="Settings pages"] a').all_inner_texts(); check(page.locator('main nav[aria-label="Settings pages"] button:has-text("More")').count() == 0 and 'Page usage' in more and 'Advanced tools' not in more and 'Switch business' not in more, f'Page usage is a tab, no More dropdown, Advanced tools and Switch business are gone {more}')
     print('experiments moved')
     for old in ['/experiments', '/ads/experiments']:
         page.goto(BASE + old + '?x=1'); page.wait_for_url('**/analytics/experiments?x=1', timeout=10000); check(True, f'{old} → Analytics → Experiments, query kept')
