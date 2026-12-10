@@ -35,7 +35,7 @@ with sync_playwright() as p:
     check(chips(page, 'Brand views') == ['Overview', 'Brand profile', 'Brand voice', 'Products', 'Personas', 'Competitors', 'Customer language'] and current(page, 'Brand views') == 'Overview', 'seven chips, Overview open')
     check(tab(page) == 'Brand & Business' and page.locator('main nav[aria-label="Settings pages"] button:has-text("More")').count() == 0, 'Brand & Business is the open tab, and there is no More dropdown')
     for view, label, sel in [('brand', 'Brand profile', ':has-text("Identity")'), ('products', 'Products', ':has-text("Canvas tote")'), ('personas', 'Personas', ':has-text("Busy founder")'), ('competitors', 'Competitors', ':has-text("RivalBags")'),
-                             ('language', 'Customer language', ':has-text("Add entries")'), ('voice', 'Brand voice', ':has-text("Words to use")')]:
+                             ('language', 'Customer language', ':has-text("Add entries")'), ('voice', 'Brand voice', ':has-text("Create my brand voice")')]:
         page.click(f'nav[aria-label="Brand views"] a:text-is("{label}")'); page.wait_for_selector(f'#brand-view[data-view="{view}"]{sel}', timeout=15000)
         check(current(page, 'Brand views') == label and f'view={view}' in page.url and tab(page) == 'Brand & Business', f'{label} opens, is marked, and the tab stays'); check(noscroll(page), f'{label}: no horizontal scroll')
     page.goto(BASE + '/settings?view=personas'); page.wait_for_selector('#brand-view[data-view="personas"]:has-text("Busy founder")')

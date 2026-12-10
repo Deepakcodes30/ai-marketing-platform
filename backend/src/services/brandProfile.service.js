@@ -44,6 +44,9 @@ const upsertBrandProfile = async (organizationId, userId, data) => {
     await profile.update(payload);
   }
 
+  // the brand now says something about itself: if it has no voice yet, the platform drafts one for the owner to approve (never delays or fails this save)
+  require('./brandVoice.service').draftVoiceInBackground(organizationId, userId);
+
   return withDisplayLogoUrl(profile, organizationId);
 };
 

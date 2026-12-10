@@ -114,6 +114,7 @@ export const baseApi = createApi({
     'ContentPillar',
     'CalendarEntry',
     'BrandVoice',
+    'BrandVoiceSuggestions',
     'Hook',
     'Caption',
     'Script',

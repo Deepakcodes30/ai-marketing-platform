@@ -86,7 +86,7 @@ const personas = root({
 });
 
 const brandVoice = root({
-  wordsToUse: stringList, wordsToAvoid: stringList, sentenceStyle: string, emotionalTone: string, formattingRules: stringList, alwaysRules: stringList, neverRules: stringList,
+  tones: stringList, wordsToUse: stringList, wordsToAvoid: stringList, sentenceStyle: string, emotionalTone: string, formattingRules: stringList, alwaysRules: stringList, neverRules: stringList,
 }, ['sentenceStyle', 'emotionalTone']);
 
 // enums: { contentTypes, emotions, formats, archetypes } from the opportunity service's own lists

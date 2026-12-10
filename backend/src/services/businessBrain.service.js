@@ -239,6 +239,7 @@ const formatContextAsText = ({
   // --- Brand voice: the single source of truth for tone/words/rules ---
   if (brandVoice) {
     lines.push('\nBrand voice:');
+    if (brandVoice.tones?.length) lines.push(`- Tone: ${brandVoice.tones.join(', ')}`);
     if (brandVoice.wordsToUse?.length) lines.push(`- Words to use: ${brandVoice.wordsToUse.join(', ')}`);
     if (brandVoice.wordsToAvoid?.length) lines.push(`- Words to avoid: ${brandVoice.wordsToAvoid.join(', ')}`);
     if (brandVoice.sentenceStyle) lines.push(`- Sentence style: ${brandVoice.sentenceStyle}`);
@@ -246,6 +247,7 @@ const formatContextAsText = ({
     if (brandVoice.formattingRules?.length) lines.push(`- Formatting rules: ${brandVoice.formattingRules.join('; ')}`);
     if (brandVoice.alwaysRules?.length) lines.push(`- Always: ${brandVoice.alwaysRules.join('; ')}`);
     if (brandVoice.neverRules?.length) lines.push(`- Never: ${brandVoice.neverRules.join('; ')}`);
+    if (brandVoice.voiceSamples && String(brandVoice.voiceSamples).trim()) lines.push(`- Examples of how this brand likes to write (match this style, do not copy the wording):\n${String(brandVoice.voiceSamples).trim().slice(0, 1500)}`);
   }
 
   // --- Products ---

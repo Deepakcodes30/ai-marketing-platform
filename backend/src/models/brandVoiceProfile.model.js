@@ -11,6 +11,11 @@ module.exports = (sequelize, DataTypes) => {
       formattingRules: { type: DataTypes.JSON, allowNull: true, field: 'formatting_rules' },
       alwaysRules: { type: DataTypes.JSON, allowNull: true, field: 'always_rules' },
       neverRules: { type: DataTypes.JSON, allowNull: true, field: 'never_rules' },
+      tones: { type: DataTypes.JSON, allowNull: true },
+      voiceSamples: { type: DataTypes.TEXT, allowNull: true, field: 'voice_samples' },
+      status: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'approved' },
+      source: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'manual' },
+      suggestionLog: { type: DataTypes.JSON, allowNull: true, field: 'suggestion_log' },
     },
     {
       tableName: 'brand_voice_profiles',

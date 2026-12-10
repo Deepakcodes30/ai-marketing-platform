@@ -13,8 +13,20 @@ const upsert = catchAsync(async (req, res) => {
 });
 
 const generate = catchAsync(async (req, res) => {
-  const profile = await brandVoiceService.generateBrandVoice(req.params.organizationId, req.user.id);
+  const profile = await brandVoiceService.generateBrandVoice(req.params.organizationId, req.user.id, req.body || {});
   return success(res, { profile });
 });
 
-module.exports = { get, upsert, generate };
+const suggestions = catchAsync(async (req, res) => success(res, await brandVoiceService.listVoiceSuggestions(req.params.organizationId, req.user.id)));
+
+const applySuggestion = catchAsync(async (req, res) => {
+  const profile = await brandVoiceService.applyVoiceSuggestion(req.params.organizationId, req.user.id, Number(req.params.learningId));
+  return success(res, { profile });
+});
+
+const dismissSuggestion = catchAsync(async (req, res) => {
+  const profile = await brandVoiceService.dismissVoiceSuggestion(req.params.organizationId, req.user.id, Number(req.params.learningId));
+  return success(res, { profile });
+});
+
+module.exports = { get, upsert, generate, suggestions, applySuggestion, dismissSuggestion };

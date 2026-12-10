@@ -54,6 +54,8 @@ const runLearningRefresh = async (ctx) => {
         await contentDna.history.importOrg(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] history import failed for org ${organizationId}:`, err.message); });
         await contentDna.insights.syncOrg(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] post metrics failed for org ${organizationId}:`, err.message); });
         await contentDna.vision.readOrg(organizationId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] picture reading failed for org ${organizationId}:`, err.message); });
+        // a business that has told us about itself but never got a voice gets a draft one (a safety net for the save-time draft)
+        await require('./brandVoice.service').ensureDraftVoice(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] voice draft failed for org ${organizationId}:`, err.message); });
         // customer comments and messages become customer language (and the report is refreshed when there is enough new feedback) before anything reads the Business Brain
         await feedback.learnOrg(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] customer feedback failed for org ${organizationId}:`, err.message); });
         await learning.refreshLedger(organizationId, userId).catch((err) => { summary.failed += 1; console.error(`[learning.scheduler] refresh failed for org ${organizationId}:`, err.message); });
