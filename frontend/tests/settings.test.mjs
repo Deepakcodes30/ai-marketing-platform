@@ -44,18 +44,16 @@ describe('workspace', () => {
   });
 });
 
-describe('preferences', () => {
-  test('approval levels are summed up honestly', () => {
-    assert.equal(s.autonomySummary([{ actionType: 'a', approvalLevel: 'manual' }, { actionType: 'b' }]).line, 'Everything is manual: you approve every action yourself.');
-    assert.equal(s.autonomySummary([{ actionType: 'a', approvalLevel: 'manual' }, { actionType: 'b', approvalLevel: 'ai_executes' }, { actionType: 'c', approvalLevel: 'ai_executes' }]).line, '1 Manual · 2 AI executes');
-    assert.equal(s.autonomySummary([]).total, 0); assert.equal(s.autonomySummary(null), null);
+describe('preferences are gone', () => {
+  test('there is no autonomy summary any more: the controls are in Ads > Optimization', () => {
+    assert.equal(s.autonomySummary, undefined);
   });
 });
 
 describe('Settings navigation and pages', () => {
   test('tabs are configuration; marketing pages stay under More; Business Brain is not a tab', () => {
-    assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.href), ['/settings', '/settings/accounts', '/settings/workspace', '/settings/billing', '/settings/preferences']);
-    for (const h of ['/profile', '/brand', '/products', '/social-accounts', '/business-brain', '/personas', '/competitors', '/customer-language']) assert.ok(!settings.items.some((i) => i.href === h), `${h} is a view now`);
+    assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.href), ['/settings/profile', '/settings', '/settings/accounts', '/settings/workspace', '/settings/billing']);
+    for (const h of ['/profile', '/settings/preferences', '/brand', '/products', '/social-accounts', '/business-brain', '/personas', '/competitors', '/customer-language']) assert.ok(!settings.items.some((i) => i.href === h), `${h} is a view now`);
     assert.deepEqual(settings.items.filter((i) => i.more).map((i) => i.href), ['/workspace', '/settings/usage', '/settings/advanced']);
     assert.ok(subNavFor('/settings/accounts'));
   });
@@ -63,9 +61,9 @@ describe('Settings navigation and pages', () => {
     for (const i of settings.items) assert.ok(!/team|roles|permission|invoice|credit|notification/i.test(i.label), i.label);
   });
   test('the pages use the shared frame, sections and existing queries only', () => {
-    for (const f of ['pages/settings/accounts.js', 'pages/settings/workspace.js', 'pages/settings/preferences.js']) { const t = read(f); assert.match(t, /<SettingsPage /, f); assert.match(t, /<Section /, f); assert.ok(!/(^|[^a-zA-Z])fetch\(|axios/.test(t), f); }
+    for (const f of ['pages/settings/accounts.js', 'pages/settings/workspace.js']) { const t = read(f); assert.match(t, /<SettingsPage /, f); assert.match(t, /<Section /, f); assert.ok(!/(^|[^a-zA-Z])fetch\(|axios/.test(t), f); }
     assert.match(read('pages/settings/accounts.js'), /useGetSocialAccountsQuery[\s\S]*useGetMetaAdAccountsQuery[\s\S]*useGetGoogleAdAccountsQuery/);
-    assert.match(read('pages/settings/preferences.js'), /useGetOptimizationSettingsQuery/);
+    assert.match(read('pages/settings/profile.js'), /<SettingsPage [^>]*title="Your profile"/); assert.match(read('pages/settings/preferences.js'), /LegacyRedirect from="\/settings\/preferences"/);
     assert.match(read('store/api/planApi.js'), /\/plans\/\$\{planId\}/);
   });
   test('old addresses still exist as pages', () => {

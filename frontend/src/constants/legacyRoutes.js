@@ -39,7 +39,9 @@ export const LEGACY_ROUTES = [
   { from: '/competitors', to: '/settings?view=competitors', redirect: true, label: 'Competitors' },
   { from: '/customer-language', to: '/settings?view=language', redirect: true, label: 'Customer Language' },
   { from: '/social-accounts', to: '/settings/accounts?view=social', redirect: true, label: 'Social Accounts' },
-  { from: '/profile', to: '/settings/preferences?view=profile', redirect: true, label: 'Your Profile' },
+  { from: '/profile', to: '/settings/profile', redirect: true, label: 'Your Profile' },
+  // Preferences was only the AI-autonomy summary plus Your profile; the controls the summary described are in Ads > Optimization, so the old address opens Your profile.
+  { from: '/settings/preferences', to: '/settings/profile', redirect: true, label: 'Preferences' },
   { from: '/marketing-dashboard', to: '/analytics?view=metrics', redirect: true, label: 'Marketing Dashboard' },
   { from: '/health-score', to: '/analytics?view=health', redirect: true, label: 'Marketing Health Score' },
   { from: '/learning', to: '/insights?view=learning', redirect: true, label: 'Learning Loop' },

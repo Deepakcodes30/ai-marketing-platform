@@ -71,11 +71,11 @@ export const NAV_SECTIONS = [
     href: '/settings',
     items: [
       // `also` lists the addresses of pages that still exist below this one (a persona's page, a product's edit form): they highlight Settings and this tab.
+      { href: '/settings/profile', label: 'Your profile' },
       { href: '/settings', label: 'Brand & Business', also: ['/personas', '/competitors', '/products'] }, // Brand voice is one of its views
       { href: '/settings/accounts', label: 'Connected accounts' },
       { href: '/settings/workspace', label: 'Workspace' },
       { href: '/settings/billing', label: 'Billing' },
-      { href: '/settings/preferences', label: 'Preferences' },
       { href: '/workspace', label: 'Switch business', more: true },
       { href: '/settings/usage', label: 'Page usage', more: true },
       { href: '/settings/advanced', label: 'Advanced tools', more: true },

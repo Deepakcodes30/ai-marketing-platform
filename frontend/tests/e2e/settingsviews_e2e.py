@@ -1,5 +1,5 @@
 # Browser checks for the Settings views: Brand & Business (Overview, Brand profile, Brand voice, Products, Personas, Competitors, Customer language),
-# Connected accounts (Overview, Social accounts) and Preferences (AI autonomy, Your profile). Run against `next start -p 3100`; the API is mocked.
+# Connected accounts (Overview, Social accounts) and the Your profile page. Run against `next start -p 3100`; the API is mocked.
 import sys, json, re, time
 from playwright.sync_api import sync_playwright
 _here = __file__; __file__ = _here.replace('settingsviews_e2e.py', 'brand_e2e.py')
@@ -57,17 +57,17 @@ with sync_playwright() as p:
     page.click('nav[aria-label="Account views"] a:has-text("Social accounts")'); page.wait_for_selector('#accounts-view[data-view="social"]:has-text("brandig")', timeout=15000)
     check(current(page, 'Account views') == 'Social accounts' and 'view=social' in page.url and tab(page) == 'Connected accounts', 'Social accounts opens and is marked'); check(noscroll(page), 'Social accounts: no horizontal scroll')
 
-    print('preferences: two views')
-    page.goto(BASE + '/settings/preferences'); page.wait_for_selector('#preferences-view[data-view="preferences"]')
-    check(chips(page, 'Preference views') == ['AI autonomy', 'Your profile'] and current(page, 'Preference views') == 'AI autonomy', 'two chips, AI autonomy open')
-    page.click('nav[aria-label="Preference views"] a:has-text("Your profile")'); page.wait_for_selector('#preferences-view[data-view="profile"]:has-text("Change password")', timeout=15000)
-    check(current(page, 'Preference views') == 'Your profile' and tab(page) == 'Preferences', 'Your profile opens and is marked'); check(noscroll(page), 'Your profile: no horizontal scroll')
+    print('profile is its own page, first in the Settings menu')
+    page.goto(BASE + '/settings/profile'); page.wait_for_selector('#profile-view:has-text("Change password")', timeout=15000)
+    check(page.locator('nav[aria-label="Preference views"]').count() == 0 and tab(page) == 'Your profile', 'Your profile is marked as the open Settings page, with no view chips'); check(noscroll(page), 'Your profile: no horizontal scroll')
+    labels = [a.inner_text().strip() for a in page.locator('main nav[aria-label="Settings pages"] a').all()]
+    check(labels[:2] == ['Your profile', 'Brand & Business'] and 'Preferences' not in labels, f'Your profile comes before Brand & Business, no Preferences: {labels}')
     check(not errs, f'no page errors {errs[:2]}'); ctx.close()
 
     print('old addresses and saved links')
     ctx, calls = new(b, DATA); page = ctx.new_page()
     for old, sel in [('/brand', '#brand-view[data-view="brand"]'), ('/products', '#brand-view[data-view="products"]'), ('/business-brain', '#brand-view[data-view="overview"]'), ('/brand-voice', '#brand-view[data-view="voice"]'), ('/personas', '#brand-view[data-view="personas"]'), ('/competitors', '#brand-view[data-view="competitors"]'),
-                     ('/customer-language', '#brand-view[data-view="language"]'), ('/social-accounts', '#accounts-view[data-view="social"]'), ('/profile', '#preferences-view[data-view="profile"]')]:
+                     ('/customer-language', '#brand-view[data-view="language"]'), ('/social-accounts', '#accounts-view[data-view="social"]'), ('/profile', '#profile-view'), ('/settings/preferences', '#profile-view'), ('/settings/preferences?view=profile', '#profile-view')]:
         page.goto(BASE + old); page.wait_for_selector(sel, timeout=20000); check(True, f'{old} -> {page.url.split("3100")[1]}')
     ctx.close()
 
@@ -80,7 +80,7 @@ with sync_playwright() as p:
     print('phone')
     ctx, calls = new(b, DATA, vp=(375, 800)); page = ctx.new_page()
     for url, sel in [('/settings', '#brand-view'), ('/settings?view=brand', '#brand-view[data-view="brand"]'), ('/settings?view=products', '#brand-view[data-view="products"]'), ('/settings?view=personas', '#brand-view[data-view="personas"]'), ('/settings?view=competitors', '#brand-view[data-view="competitors"]'),
-                     ('/settings?view=language', '#brand-view[data-view="language"]'), ('/settings?view=voice', '#brand-view[data-view="voice"]'), ('/settings/accounts?view=social', '#accounts-view[data-view="social"]'), ('/settings/preferences?view=profile', '#preferences-view[data-view="profile"]')]:
+                     ('/settings?view=language', '#brand-view[data-view="language"]'), ('/settings?view=voice', '#brand-view[data-view="voice"]'), ('/settings/accounts?view=social', '#accounts-view[data-view="social"]'), ('/settings/profile', '#profile-view')]:
         page.goto(BASE + url); page.wait_for_selector(sel); page.wait_for_timeout(500); check(noscroll(page), f'{url}: no horizontal scroll on a phone')
     ctx.close(); b.close()
 

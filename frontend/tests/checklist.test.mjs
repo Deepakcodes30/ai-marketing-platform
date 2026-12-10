@@ -49,7 +49,7 @@ describe('Navigation', () => {
   });
   test('terminology: the labels that used to read like duplicates now say what they are for', () => {
     assert.equal(labelOf('/workspace'), 'Switch business'); assert.equal(labelOf('/settings/accounts'), 'Connected accounts'); assert.equal(labelOf('/settings'), 'Brand & Business');
-    const label = (views, k) => views.find((v) => v.key === k).label; assert.equal(label(SV.ACCOUNT_VIEWS, 'social'), 'Social accounts'); assert.equal(label(SV.PREFERENCE_VIEWS, 'profile'), 'Your profile'); assert.equal(label(SV.BRAND_VIEWS, 'brand'), 'Brand profile');
+    const label = (views, k) => views.find((v) => v.key === k).label; assert.equal(label(SV.ACCOUNT_VIEWS, 'social'), 'Social accounts'); assert.equal(labelOf('/settings/profile'), 'Your profile'); assert.equal(label(SV.BRAND_VIEWS, 'brand'), 'Brand profile');
   });
 });
 

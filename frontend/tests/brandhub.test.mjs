@@ -72,14 +72,14 @@ describe('progressLine', () => {
 
 describe('navigation', () => {
   const settings = nav.NAV_SECTIONS.find((s) => s.key === 'settings');
-  test('Settings opens on Brand & Business; it is the first tab and a real page of the section', () => { assert.equal(settings.href, '/settings'); assert.equal(settings.items[0].href, '/settings'); assert.equal(settings.items[0].label, 'Brand & Business'); assert.equal(nav.sectionForPath('/settings').key, 'settings'); });
+  test('Settings opens on Brand & Business; Your profile is listed just before it, and Brand & Business is a real page of the section', () => { assert.equal(settings.href, '/settings'); assert.equal(settings.items[0].label, 'Your profile'); assert.equal(settings.items[1].href, '/settings'); assert.equal(settings.items[1].label, 'Brand & Business'); assert.equal(nav.sectionForPath('/settings').key, 'settings'); });
   test('the rest of Settings still opens: Brand profile, Personas, Competitors, Customer Language and Social accounts are views of their tab', () => {
-    const moved = { '/brand': '/settings', '/products': '/settings', '/brand-voice': '/settings', '/personas': '/settings', '/competitors': '/settings', '/customer-language': '/settings', '/social-accounts': '/settings/accounts', '/profile': '/settings/preferences' };
+    const moved = { '/brand': '/settings', '/products': '/settings', '/brand-voice': '/settings', '/personas': '/settings', '/competitors': '/settings', '/customer-language': '/settings', '/social-accounts': '/settings/accounts' };
     for (const [h, tab] of Object.entries(moved)) { const r = LEGACY_ROUTES.find((x) => x.redirect && x.from === h); assert.ok(r && r.to.startsWith(tab + '?view='), h); assert.ok(settings.items.some((i) => i.href === tab), tab); assert.ok(!settings.items.some((i) => i.href === h), `${h} is a view, not a place of its own`); }
     // the Business Brain is not shown: its old address opens Brand & Business itself, not a view of it
     assert.equal(LEGACY_ROUTES.find((x) => x.from === '/business-brain').to, '/settings'); assert.equal(LEGACY_ROUTES.find((x) => x.from === '/brand-voice').to, '/settings?view=voice');
     assert.ok(settings.items.some((i) => i.href === '/workspace'));
-    assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.label), ['Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Preferences']);
+    assert.deepEqual(settings.items.filter((i) => !i.more).map((i) => i.label), ['Your profile', 'Brand & Business', 'Connected accounts', 'Workspace', 'Billing']);
   });
   test('Business Brain, Personas, Customer Language and Competitors are not tabs or sidebar rows (the Business Brain has no view at all)', () => {
     for (const h of ['/business-brain', '/personas', '/customer-language', '/competitors']) assert.ok(!settings.items.some((i) => i.href === h), h);

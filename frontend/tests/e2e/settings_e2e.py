@@ -43,7 +43,7 @@ with sync_playwright() as p:
     print('tabs and More')
     page.goto(BASE + '/settings'); page.wait_for_selector('h1')
     tabs = [t.inner_text().strip() for t in page.locator('nav[aria-label="Settings"] a, nav[aria-label="Section"] a').all()] or [t.inner_text().strip() for t in page.locator('main a[href^="/settings"], header a[href^="/settings"]').all()]
-    for want in ['Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Preferences']: check(any(want in t for t in tabs) or page.locator(f'a:has-text("{want}")').count() > 0, f'tab {want}')
+    for want in ['Your profile', 'Brand & Business', 'Connected accounts', 'Workspace', 'Billing']: check(any(want in t for t in tabs) or page.locator(f'a:has-text("{want}")').count() > 0, f'tab {want}')
     check(page.locator('text=/Invoices|Credits|Notifications|Team members/').count() == 0, 'no page for things the product does not have')
     page.click('a[href="/settings/accounts"]'); page.wait_for_url('**/settings/accounts'); page.wait_for_selector('h1:has-text("Connected accounts")'); check(text(page, 'h1') == 'Connected accounts', 'tab opens Connected accounts')
     print('connected accounts')
@@ -65,35 +65,33 @@ with sync_playwright() as p:
     page.goto(BASE + '/settings/workspace'); page.wait_for_selector('#org-name')
     check('not available yet' in text(page, '#business'), 'honest about teammates and permissions'); check(page.locator('#business a[href="/workspace"]').count() == 1, 'link to switch or create a business')
     page.click('#business a[href="/workspace"]'); page.wait_for_url('**/workspace'); check(True, 'opens /workspace')
-    print('preferences')
-    page.goto(BASE + '/settings/preferences'); page.wait_for_selector('#autonomy-line')
-    check(text(page, '#autonomy-line') == '1 Manual · 1 AI recommends · 1 AI executes', text(page, '#autonomy-line')); check('Across 3 kinds' in text(page, '#autonomy') and 'always wait for your approval' in text(page, '#autonomy'), 'scope and guarantee')
-    page.click('#autonomy a[href="/ads/campaigns?view=optimization"]'); page.wait_for_url(lambda u: 'view=optimization' in u); check(True, 'link to Automated Optimization')
+    print('profile page replaces preferences')
+    page.goto(BASE + '/settings/profile'); page.wait_for_selector('#profile-view:has-text("Change password")', timeout=15000)
+    check(page.locator('#autonomy').count() == 0, 'no AI autonomy block on Settings any more')
+    page.goto(BASE + '/settings/preferences'); page.wait_for_url('**/settings/profile'); check(page.url.endswith('/settings/profile'), 'the old Preferences address opens Your profile')
     check(not errs, f'no page errors {errs[:2]}'); ctx.close()
 
     print('no plan, all manual, empty')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, {**EMPTY, 'optimization/settings': {'settings': [{'actionType': 'a', 'approvalLevel': 'manual'}]}, 'social-accounts': {'accounts': []}, 'meta-ads/ad-accounts': {'adAccounts': []}, 'google-ads/ad-accounts': {'adAccounts': []}}); orgroutes(ctx, {**ORG, 'planId': None, 'role': 'member'}); page = ctx.new_page()
     page.goto(BASE + '/settings/billing'); page.wait_for_selector('#plan-detail'); check('No plan' in text(page, '#plan-detail'), 'no plan says so'); page.goto(BASE + '/settings/workspace'); page.wait_for_selector('#org-role'); check(text(page, '#org-role') == 'Member', 'member role')
-    page.goto(BASE + '/settings/preferences'); page.wait_for_selector('#autonomy-line'); check('Everything is manual' in text(page, '#autonomy-line'), 'all manual')
     page.goto(BASE + '/settings/accounts'); page.wait_for_selector('[data-account="social"]'); check(st('social') == 'none' and 'Connect' in text(page, '[data-account="social"]') and st('meta') == 'none', 'nothing connected offers Connect'); check(page.locator('#reconnect-note').count() == 0, 'no reconnect note'); ctx.close()
 
     print('failures and retry')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); calls = mock(ctx, DATA, fail=('social-accounts', 'optimization/settings')); orgroutes(ctx, ORG, PLAN, plan_fail=True); page = ctx.new_page()
     page.goto(BASE + '/settings/accounts'); page.wait_for_selector('#social-accounts >> text=Try again'); check('could not be loaded' in text(page, '#social-accounts'), 'social failure said plainly'); check(page.locator('#ads-accounts [data-account]').count() == 2, 'ad accounts still shown')
     n0 = len([c for c in calls if c[1].endswith('/social-accounts')]); page.click('#social-accounts >> text=Try again'); page.wait_for_timeout(900); check(len([c for c in calls if c[1].endswith('/social-accounts')]) > n0, 'Try again re-requests')
-    page.goto(BASE + '/settings/preferences'); page.wait_for_selector('#autonomy >> text=Try again'); check(page.locator('#autonomy-line').count() == 0, 'a failed load is not shown as "all manual"')
     page.goto(BASE + '/settings/billing'); page.wait_for_selector('#plan >> text=Try again'); page.goto(BASE + '/settings/workspace'); page.wait_for_selector('#org-name'); check(text(page, '#org-name') == 'Acme Co', 'business still shown when the plan fails'); ctx.close()
 
     print('business switch')
-    ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); calls = mock(ctx, DATA); orgroutes(ctx, ORG, PLAN); page = ctx.new_page(); page.goto(BASE + '/settings/preferences'); page.wait_for_selector('#autonomy-line'); sw = page.locator('aside button:has-text("Business 1")')
+    ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); calls = mock(ctx, DATA); orgroutes(ctx, ORG, PLAN); page = ctx.new_page(); page.goto(BASE + '/settings/accounts'); page.wait_for_selector('[data-account="social"], [data-account="meta"]'); sw = page.locator('aside button:has-text("Business 1")')
     if sw.count():
         sw.first.click(); page.click('[role=menuitem]:has-text("Business 2"), [role=option]:has-text("Business 2"), button:has-text("Business 2")'); page.wait_for_timeout(900)
-        check(any(c[1].startswith('/organizations/2/optimization/settings') for c in calls), 'switching business reloads settings')
+        check(any(c[1].startswith('/organizations/2/social-accounts') for c in calls), 'switching business reloads the settings')
     ctx.close()
 
     print('old addresses still work')
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, DATA); orgroutes(ctx, ORG, PLAN); page = ctx.new_page()
-    for r, to in [('/social-accounts', '/settings/accounts?view=social'), ('/brand', '/settings?view=brand'), ('/products', '/settings?view=products'), ('/business-brain', '/settings'), ('/brand-voice', '/settings?view=voice'), ('/personas', '/settings?view=personas'), ('/competitors', '/settings?view=competitors'), ('/customer-language', '/settings?view=language'), ('/workspace', '/workspace'), ('/profile', '/settings/preferences?view=profile')]:
+    for r, to in [('/social-accounts', '/settings/accounts?view=social'), ('/brand', '/settings?view=brand'), ('/products', '/settings?view=products'), ('/business-brain', '/settings'), ('/brand-voice', '/settings?view=voice'), ('/personas', '/settings?view=personas'), ('/competitors', '/settings?view=competitors'), ('/customer-language', '/settings?view=language'), ('/workspace', '/workspace'), ('/profile', '/settings/profile'), ('/settings/preferences', '/settings/profile')]:
         resp = page.goto(BASE + r); page.wait_for_selector('h1, h2'); page.wait_for_url('**' + to); check(resp.status == 200 and page.url.endswith(to), f'{r} opens {to}')
     page.goto(BASE + '/settings'); page.click('button:has-text("More")'); page.wait_for_selector('[role=menu]')
     for h in ['/workspace', '/settings/usage', '/settings/advanced']: check(page.locator(f'[role=menu] a[href="{h}"]').count() == 1, f'More lists {h}')
@@ -101,7 +99,7 @@ with sync_playwright() as p:
 
     print('phone')
     ctx = b.new_context(viewport={'width': 375, 'height': 800}, bypass_csp=True); mock(ctx, DATA); orgroutes(ctx, ORG, PLAN); page = ctx.new_page()
-    for r in ['/settings/accounts', '/settings/workspace', '/settings/billing', '/settings/preferences']:
+    for r in ['/settings/accounts', '/settings/workspace', '/settings/billing', '/settings/profile']:
         page.goto(BASE + r); page.wait_for_selector('h1'); page.wait_for_timeout(900); check(noscroll(page), f'{r}: no horizontal scroll')
     ctx.close(); b.close()
 print(f'\n{checks} checks, {len(fails)} failed'); sys.exit(1 if fails else 0)

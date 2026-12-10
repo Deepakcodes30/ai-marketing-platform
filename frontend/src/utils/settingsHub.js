@@ -36,14 +36,3 @@ export const workspaceOverview = (org, plan) => {
     plan: plan === undefined ? undefined : plan === null ? { name: null, detail: 'No plan limits are set, so every feature is available.' } : { name: plan.name || 'Plan', detail: plan.description || null, features: Array.isArray(plan.features) ? plan.features.map((f) => f.name || f.key).filter(Boolean) : [] },
   };
 };
-
-// Preferences: how much the AI may do on its own for each kind of ad optimization (the existing approval levels), summed up in one line per level.
-const LEVELS = [['manual', 'Manual'], ['ai_recommends', 'AI recommends'], ['ai_executes', 'AI executes']];
-export const autonomySummary = (settings) => {
-  if (!Array.isArray(settings)) return null;
-  const rows = settings.filter((s) => s && s.actionType);
-  if (rows.length === 0) return { total: 0, levels: [], line: 'No automated actions are set up yet.' };
-  const levels = LEVELS.map(([value, label]) => ({ value, label, count: rows.filter((s) => (s.approvalLevel || 'manual') === value).length })).filter((l) => l.count > 0);
-  const line = levels.length === 1 && levels[0].value === 'manual' ? 'Everything is manual: you approve every action yourself.' : levels.map((l) => `${l.count} ${l.label}`).join(' · ');
-  return { total: rows.length, levels, line };
-};

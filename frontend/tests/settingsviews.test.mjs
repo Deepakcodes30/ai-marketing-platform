@@ -20,20 +20,20 @@ const OLD = {
   '/competitors': { file: 'CompetitorsPanel', page: 'competitors/index.js', to: '/settings?view=competitors', hooks: ['useCreateCompetitorMutation', 'useGetCompetitorsQuery'] },
   '/customer-language': { file: 'CustomerLanguagePanel', page: 'customer-language/index.js', to: '/settings?view=language', hooks: ['useAnalyzeCustomerLanguageMutation', 'useBulkCreateCustomerLanguageEntriesMutation', 'useCreateCustomerLanguageEntryMutation', 'useDeleteCustomerLanguageEntryMutation', 'useGetCustomerLanguageEntriesQuery', 'useGetCustomerLanguageReportsQuery'] },
   '/social-accounts': { file: 'SocialAccountsPanel', page: 'social-accounts/index.js', to: '/settings/accounts?view=social', hooks: ['useCaptureFollowerSnapshotsMutation', 'useDisconnectSocialAccountMutation', 'useGetConnectUrlMutation', 'useGetSocialAccountsQuery', 'useGetSocialProvidersQuery', 'usePauseSocialAccountMutation', 'useResumeSocialAccountMutation'] },
-  '/profile': { file: 'ProfilePanel', page: 'profile.js', to: '/settings/preferences?view=profile', hooks: ['useChangePasswordMutation', 'useGetMeQuery', 'useGetOrganizationQuery', 'useUpdateProfileMutation'] },
+  '/profile': { file: 'ProfilePanel', page: 'profile.js', to: '/settings/profile', hooks: ['useChangePasswordMutation', 'useGetMeQuery', 'useGetOrganizationQuery', 'useUpdateProfileMutation'] },
 };
-const VIEWS_FOR = (path) => (path === '/settings' ? v.BRAND_VIEWS : path === '/settings/accounts' ? v.ACCOUNT_VIEWS : v.PREFERENCE_VIEWS);
+const VIEWS_FOR = (path) => (path === '/settings' ? v.BRAND_VIEWS : path === '/settings/accounts' ? v.ACCOUNT_VIEWS : null);
 
 describe('which view opens', () => {
-  test('Brand & Business, Accounts and Preferences hold the expected views', () => {
+  test('Brand & Business and Accounts hold the expected views; Preferences no longer exists', () => {
     assert.deepEqual(v.BRAND_VIEWS.map((x) => x.key), ['overview', 'brand', 'voice', 'products', 'personas', 'competitors', 'language']);
-    assert.deepEqual(v.ACCOUNT_VIEWS.map((x) => x.key), ['overview', 'social']); assert.deepEqual(v.PREFERENCE_VIEWS.map((x) => x.key), ['preferences', 'profile']);
+    assert.deepEqual(v.ACCOUNT_VIEWS.map((x) => x.key), ['overview', 'social']); assert.equal(v.PREFERENCE_VIEWS, undefined); assert.equal(v.PREFERENCES_BASE, undefined);
   });
   test('an unknown or missing view opens the first one; a list value uses its first entry', () => {
     assert.equal(v.settingsView(v.BRAND_VIEWS, 'voice').key, 'voice'); assert.equal(v.settingsView(v.BRAND_VIEWS, 'brain').key, 'overview', 'the Business Brain has no view any more'); assert.equal(v.settingsView(v.BRAND_VIEWS, 'nope').key, 'overview'); assert.equal(v.settingsView(v.BRAND_VIEWS, undefined).key, 'overview');
-    assert.equal(v.settingsView(v.ACCOUNT_VIEWS, ['social', 'x']).key, 'social'); assert.equal(v.settingsView(v.PREFERENCE_VIEWS, 'brain').key, 'preferences');
+    assert.equal(v.settingsView(v.ACCOUNT_VIEWS, ['social', 'x']).key, 'social'); 
   });
-  test('addresses carry the view', () => { assert.equal(v.viewHref(v.BRAND_BASE, 'products'), '/settings?view=products'); assert.equal(v.viewHref(v.ACCOUNTS_BASE, 'social'), '/settings/accounts?view=social'); assert.equal(v.viewHref(v.PREFERENCES_BASE, 'profile'), '/settings/preferences?view=profile'); });
+  test('addresses carry the view', () => { assert.equal(v.viewHref(v.BRAND_BASE, 'products'), '/settings?view=products'); assert.equal(v.viewHref(v.ACCOUNTS_BASE, 'social'), '/settings/accounts?view=social'); });
 });
 
 describe('every old Settings address still works and leads to its view', () => {
@@ -43,7 +43,7 @@ describe('every old Settings address still works and leads to its view', () => {
       assert.ok(existsSync(join(SRC, 'pages', o.page)), `${from} still has its page`); assert.match(read('pages/' + o.page), new RegExp(`<LegacyRedirect from="${from}"`));
       assert.equal(redirectTarget(from, {}, ''), o.to);
       const [path, qs] = o.to.split('?'); assert.equal(NAV_SECTIONS.find((s) => s.items.some((i) => i.href === path)).key, 'settings');
-      const key = new URLSearchParams(qs).get('view'); assert.equal(v.settingsView(VIEWS_FOR(path), key).key, key);
+      const key = new URLSearchParams(qs).get('view'); if (key) assert.equal(v.settingsView(VIEWS_FOR(path), key).key, key); else assert.equal(VIEWS_FOR(path), null, `${path} is a page of its own, not a set of views`);
     });
   }
   test('the Business Brain is not shown: its old address opens Brand & Business, and no view, row or link names it', () => {
@@ -64,7 +64,7 @@ describe('nothing was lost: each panel keeps every data hook the old page used',
 });
 
 describe('the host pages and navigation', () => {
-  for (const [file, label, id] of [['settings.js', 'Brand views', 'brand-view'], ['settings/accounts.js', 'Account views', 'accounts-view'], ['settings/preferences.js', 'Preference views', 'preferences-view']]) {
+  for (const [file, label, id] of [['settings.js', 'Brand views', 'brand-view'], ['settings/accounts.js', 'Account views', 'accounts-view']]) {
     test(`${file}: waits for the address, one set of chips, marks the open view`, () => { const t = read('pages/' + file); assert.match(t, /router\.isReady/); assert.match(t, new RegExp(`label="${label}"`)); assert.match(t, new RegExp(`id="${id}" data-view=\\{view\\.key\\}`)); });
   }
   test('the brand tab also owns the real pages that open from it, and the old addresses are not tabs', () => {

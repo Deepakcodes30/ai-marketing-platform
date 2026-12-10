@@ -6,5 +6,5 @@ export const ROUTES = {
   RESET_PASSWORD: '/reset-password',
   VERIFY_EMAIL: '/verify-email',
   DASHBOARD: '/dashboard',
-  PROFILE: '/settings/preferences?view=profile',
+  PROFILE: '/settings/profile',
 };

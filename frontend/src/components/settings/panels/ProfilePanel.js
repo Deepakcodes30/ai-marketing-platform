@@ -1,4 +1,4 @@
-// Moved here from its own page (/profile): the Your profile view of Settings > Preferences. The page body is unchanged apart from the page frame, so nothing it did is lost.
+// Moved here from its own page (/profile): the Settings > Your profile page. The page body is unchanged apart from the page frame, so nothing it did is lost.
 import { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
 import {

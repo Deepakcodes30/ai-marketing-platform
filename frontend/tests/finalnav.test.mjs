@@ -19,7 +19,7 @@ describe('the final target navigation', () => {
   test('Content: Overview, Calendar, Drafts, Scheduled, Published, Library, Content Pillars', () => { assert.deepEqual(tabs('content'), ['Overview', 'Calendar', 'Drafts', 'Scheduled', 'Published', 'Library', 'Content Pillars']); });
   test('Ads: Overview, Campaigns, Creative, Insights', () => { assert.deepEqual(tabs('ads'), ['Overview', 'Campaigns', 'Creative', 'Insights']); });
   test('Analytics: Overview, Content, Ads, Audience, AI Insights, Reports, Experiments', () => { assert.deepEqual(tabs('analytics'), ['Overview', 'Content', 'Ads', 'Audience', 'AI Insights', 'Reports', 'Experiments']); });
-  test('Settings: Brand & Business, Connected accounts, Workspace, Billing, Preferences', () => { assert.deepEqual(tabs('settings'), ['Brand & Business', 'Connected accounts', 'Workspace', 'Billing', 'Preferences']); });
+  test('Settings: Your profile, Brand & Business, Connected accounts, Workspace, Billing', () => { assert.deepEqual(tabs('settings'), ['Your profile', 'Brand & Business', 'Connected accounts', 'Workspace', 'Billing']); });
   test('Inbox is one page whose type filter covers comments, messages and mentions', () => {
     assert.equal(NAV_SECTIONS.find((s) => s.key === 'inbox').items.length, 1); assert.equal(subNavFor('/inbox'), null);
     assert.match(read('pages/inbox/index.js'), /TYPE_LABELS = \{ comment: 'Comment', message: 'Message', mention: 'Mention' \}/);
@@ -40,7 +40,8 @@ describe('Billing shows only what exists', () => {
   test('the plan comes from the account; usage, credits and invoices are said not to exist yet; Workspace no longer repeats the plan', () => {
     const b = read('pages/settings/billing.js'); assert.match(b, /useGetBillingQuery/); assert.ok(!/Usage, credits and invoices are not available yet/.test(b)); assert.match(b, /runCheckout/);
     assert.ok(!/id="plan"/.test(read('pages/settings/workspace.js')) && !/useGetPlanQuery/.test(read('pages/settings/workspace.js')));
-    assert.ok(LEGACY_ROUTES.some((r) => r.redirect && r.from === '/profile' && r.to === '/settings/preferences?view=profile'));
+    assert.ok(LEGACY_ROUTES.some((r) => r.redirect && r.from === '/profile' && r.to === '/settings/profile'));
+    assert.ok(LEGACY_ROUTES.some((r) => r.redirect && r.from === '/settings/preferences' && r.to === '/settings/profile'));
   });
 });
 
