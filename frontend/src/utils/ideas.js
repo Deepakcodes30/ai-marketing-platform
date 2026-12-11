@@ -37,6 +37,11 @@ export const ideaToForm = (idea, { products = [], pillars = [], defaultPlatforms
 // The ideas worth offering: not dismissed and not already used, newest first, a handful.
 export const offerable = (ideas = [], n = 5) => (Array.isArray(ideas) ? ideas : []).filter((i) => i && (i.status === 'suggested' || i.status === 'approved')).slice(0, n);
 
+// The ideas the person has said no to: kept (so the engine does not suggest the same idea again) but out of the way.
+export const dismissedIdeas = (ideas = []) => (Array.isArray(ideas) ? ideas : []).filter((i) => i && i.status === 'dismissed');
+export const DISMISS_NOTE = 'It will not be suggested again. You can bring it back from the dismissed list.';
+export const DELETE_NOTE = 'Deleting removes it for good, so a similar idea could be suggested again later.';
+
 export const EMOTION_LABEL = { surprise: 'Surprise', curiosity: 'Curiosity', trust: 'Trust', desire: 'Desire', relief: 'Relief', urgency: 'Urgency', belonging: 'Belonging', confidence: 'Confidence', joy: 'Joy' };
 export const FORMAT_LABEL = { carousel: 'Carousel', image: 'Image post', video: 'Video', story: 'Story', text: 'Text post' };
 

@@ -15,7 +15,11 @@ export const contentOpportunityApi = baseApi.injectEndpoints({
       query: ({ organizationId, opportunityId, status }) => ({ url: `/organizations/${organizationId}/content-opportunities/${opportunityId}/status`, method: 'PATCH', body: { status } }),
       invalidatesTags: ['ContentOpportunity'],
     }),
+    deleteContentOpportunity: builder.mutation({
+      query: ({ organizationId, opportunityId }) => ({ url: `/organizations/${organizationId}/content-opportunities/${opportunityId}`, method: 'DELETE' }),
+      invalidatesTags: ['ContentOpportunity'],
+    }),
   }),
 });
 
-export const { useGetContentOpportunitiesQuery, useGenerateContentOpportunitiesMutation, useUpdateContentOpportunityStatusMutation } = contentOpportunityApi;
+export const { useGetContentOpportunitiesQuery, useGenerateContentOpportunitiesMutation, useUpdateContentOpportunityStatusMutation, useDeleteContentOpportunityMutation } = contentOpportunityApi;

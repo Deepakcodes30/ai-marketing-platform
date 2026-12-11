@@ -64,3 +64,19 @@ describe('where it shows', () => {
     assert.match(read('components/content/create/Results.js'), /id="script-review"/); assert.match(read('components/content/library/VideosPanel.js'), /video\.qualityStatus/);
   });
 });
+
+describe('dismissing and deleting ideas', () => {
+  test('the dismissed ones are those the person said no to, and they are never offered', async () => {
+    const ideasU = await import('../src/utils/ideas.js');
+    const list = [{ id: 1, status: 'suggested' }, { id: 2, status: 'dismissed' }, { id: 3, status: 'used' }, { id: 4, status: 'dismissed' }, null];
+    assert.deepEqual(ideasU.dismissedIdeas(list).map((i) => i.id), [2, 4]);
+    assert.deepEqual(ideasU.offerable(list).map((i) => i.id), [1]);
+    assert.deepEqual(ideasU.dismissedIdeas(undefined), []);
+  });
+  test('the panel can dismiss, bring back and delete (after asking), and a viewer is not offered them', () => {
+    const panel = read('components/content/create/IdeasPanel.js'); const api = read('store/api/contentOpportunityApi.js');
+    assert.match(panel, /Not for me/); assert.match(panel, /'dismissed'/); assert.match(panel, /Bring back/); assert.match(panel, /'suggested'/); assert.match(panel, /Delete for good/);
+    assert.match(panel, /canEdit/); assert.match(panel, /role/);
+    assert.match(api, /method: 'DELETE'/); assert.match(api, /content-opportunities\/\$\{opportunityId\}/);
+  });
+});
