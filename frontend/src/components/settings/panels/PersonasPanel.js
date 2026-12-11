@@ -5,6 +5,7 @@ import { useGetPersonasQuery } from '../../../store/api/personaApi';
 import PanelHeader from '../../common/PanelHeader';
 import PersonaGenerationPanel from '../../personas/PersonaGenerationPanel';
 import Spinner from '../../common/Spinner';
+import CreateForLinks from '../../common/CreateForLinks';
 
 export default function PersonasPanel() {
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
@@ -32,11 +33,8 @@ export default function PersonasPanel() {
           </p>
         )}
         {personas.map((persona) => (
-          <Link
-            key={persona.id}
-            href={`/personas/${persona.id}`}
-            className="rounded-2xl bg-white p-5 shadow-sm transition hover:border-primary-300"
-          >
+          <div key={persona.id} data-persona={persona.id} className="rounded-2xl bg-white p-5 shadow-sm transition hover:border-primary-300">
+          <Link href={`/personas/${persona.id}`} className="block">
             <div className="flex items-center justify-between">
               <p className="font-display text-sm font-semibold text-ink-900">{persona.name}</p>
               {persona.isPrimary && (
@@ -61,6 +59,8 @@ export default function PersonasPanel() {
               <p className="mt-2 text-xs text-gray-500">Goals: {persona.goals.slice(0, 2).join(', ')}</p>
             )}
           </Link>
+          <CreateForLinks personaId={persona.id} label="Write for them" className="mt-3 border-t border-gray-100 pt-2" />
+          </div>
         ))}
       </div>
     </>

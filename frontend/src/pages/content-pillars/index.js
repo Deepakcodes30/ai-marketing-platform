@@ -7,6 +7,7 @@ import ContentPillarGenerationPanel from '../../components/content-pillars/Conte
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
+import CreateForLinks from '../../components/common/CreateForLinks';
 
 export default function ContentPillarsPage() {
   const { isLoading: authLoading } = useAuthGuard();
@@ -42,11 +43,8 @@ export default function ContentPillarsPage() {
           </p>
         )}
         {pillars.map((pillar) => (
-          <Link
-            key={pillar.id}
-            href={`/content-pillars/${pillar.id}`}
-            className="rounded-2xl bg-white p-5 shadow-sm transition hover:border-primary-300"
-          >
+          <div key={pillar.id} data-pillar={pillar.id} className="rounded-2xl bg-white p-5 shadow-sm transition hover:border-primary-300">
+          <Link href={`/content-pillars/${pillar.id}`} className="block">
             <div className="flex items-center justify-between">
               <p className="font-display text-sm font-semibold text-ink-900">{pillar.name}</p>
               {pillar.source === 'ai_generated' && (
@@ -60,6 +58,8 @@ export default function ContentPillarsPage() {
               <p className="mt-2 text-xs text-gray-500">e.g. {pillar.exampleTopics.slice(0, 2).join(', ')}</p>
             )}
           </Link>
+          <CreateForLinks pillarId={pillar.id} className="mt-3 border-t border-gray-100 pt-2" />
+          </div>
         ))}
       </div>
     </AppLayout>

@@ -18,6 +18,7 @@ import { useGetSocialAccountsQuery } from '../../../store/api/socialAccountApi';
 import { defaultPlatforms, requestFor, captionsRequest, carouselCaptionRequest, ownMediaCaptionsRequest, usesOwnMedia, videoFields, subjectOf, postImagePlan, postImageFields, referenceFilesFor, effectiveUse } from '../../../utils/createContent';
 import { hookOptions, hookToSave, scriptParts, scriptToSave, carouselParts } from '../../../utils/generated';
 import { ideaToForm, takeStoredIdea } from '../../../utils/ideas';
+import { prefillFromQuery, hasPrefillQuery, withoutPrefill, startedFromList } from '../../../utils/createFrom';
 
 const BLANK = { backdrop: 'auto', useProductPhoto: true, type: '', goal: '', promo: '', personaId: '', tone: '', cta: '', hookStyle: '', pillarId: '', productId: '', opportunityId: '', direction: '', archetype: '', scriptType: 'reels', voiceover: false, platforms: [], mediaUse: 'reference', makeImage: true };
 const msg = (res, fallback) => res.error?.data?.message || fallback;
@@ -28,7 +29,8 @@ const msg = (res, fallback) => res.error?.data?.message || fallback;
 export default function CreateFlow({ type }) {
   const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const skip = { skip: !organizationId };
-  const personas = useGetPersonasQuery(organizationId, skip).data?.personas || [];
+  const personasQuery = useGetPersonasQuery(organizationId, skip);
+  const personas = personasQuery.data?.personas || [];
   const pillarsQuery = useGetContentPillarsQuery(organizationId, skip);
   const productsQuery = useGetProductsQuery(organizationId, skip);
   const pillars = pillarsQuery.data?.pillars || [];
@@ -54,6 +56,7 @@ export default function CreateFlow({ type }) {
   const [hookText, setHookText] = useState('');
   const [captions, setCaptions] = useState([]);
   const [idea, setIdea] = useState(null);
+  const [startedFrom, setStartedFrom] = useState([]); // what a product / audience / pillar link started this form with, named
   const [scriptReview, setScriptReview] = useState(null);
   const [quality, setQuality] = useState(null);
   const [notes, setNotes] = useState([]);
@@ -71,12 +74,19 @@ export default function CreateFlow({ type }) {
   // Once the connected accounts are known, a post starts with the right platforms. An idea picked on the Create content page arrives with the person
   // (kept for one trip), and fills the form in.
   useEffect(() => {
-    if (started.current || !organizationId || !settled(accountsQuery) || !settled(productsQuery) || !settled(pillarsQuery)) return; // an idea is matched to products and pillars by name, so they are known first
+    if (started.current || !router.isReady || !organizationId || !settled(accountsQuery) || !settled(productsQuery) || !settled(pillarsQuery) || !settled(personasQuery)) return; // an idea is matched to products and pillars by name, so they are known first
     started.current = true;
     const platforms = defaultPlatforms(accounts);
     const stored = takeStoredIdea(type);
-    if (stored) { setIdea(stored); setForm({ ...BLANK, ...ideaToForm(stored, { products, pillars, defaultPlatforms: platforms }), type }); } else setForm((f) => ({ ...f, platforms: type === 'post' ? platforms : [] }));
-  }, [organizationId, accountsQuery.status, productsQuery.status, pillarsQuery.status]); // eslint-disable-line react-hooks/exhaustive-deps
+    // A link from a product, an audience or a pillar ("Create a post for this product") starts the form with that choice made. An idea picked first wins.
+    const asked = !stored && hasPrefillQuery(router.query) ? prefillFromQuery(router.query, { products, personas, pillars }) : null;
+    if (hasPrefillQuery(router.query)) router.replace({ pathname: router.pathname, query: withoutPrefill(router.query) }, undefined, { shallow: true }); // so a reload does not apply it again
+    if (stored) { setIdea(stored); setForm({ ...BLANK, ...ideaToForm(stored, { products, pillars, defaultPlatforms: platforms }), type }); } else if (asked) {
+      const product = products.find((x) => String(x.id) === asked.productId); const persona = personas.find((x) => String(x.id) === asked.personaId); const pillar = pillars.find((x) => String(x.id) === asked.pillarId);
+      setStartedFrom(startedFromList({ product, persona, pillar }));
+      setForm({ ...BLANK, ...asked, ...(product ? { promo: product.name } : {}), type, platforms: type === 'post' ? platforms : [] });
+    } else setForm((f) => ({ ...f, platforms: type === 'post' ? platforms : [] }));
+  }, [router.isReady, organizationId, accountsQuery.status, productsQuery.status, pillarsQuery.status, personasQuery.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const busy = h.isLoading || sc.isLoading || k.isLoading || c.isLoading;
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -181,7 +191,7 @@ export default function CreateFlow({ type }) {
   const postMedia = effectiveUse('post', sent.media, sent.mediaUse) === 'reference' ? [] : sent.media;
   return (
     <div data-create-flow={type} className="max-w-3xl">
-      {step === 'details' && <DetailsStep form={form} set={set} idea={idea} onClearIdea={clearIdea} personas={personas} pillars={pillars} products={products} busy={busy} error={error} onBack={() => router.push('/content/create')} onSubmit={submit} media={media} setMedia={setMedia} source={source} setSource={setSource} organizationId={organizationId} music={music} setMusic={setMusic} />}
+      {step === 'details' && <DetailsStep form={form} set={set} idea={idea} startedFrom={startedFrom} onClearIdea={clearIdea} personas={personas} pillars={pillars} products={products} busy={busy} error={error} onBack={() => router.push('/content/create')} onSubmit={submit} media={media} setMedia={setMedia} source={source} setSource={setSource} organizationId={organizationId} music={music} setMusic={setMusic} />}
       {step === 'hook' && <HookStep options={hooks} notes={notes} busy={c.isLoading || sh.isLoading} error={error} onUse={useHook} onBack={() => { setError(''); setStep('details'); }} onRegenerate={loadHooks} />}
       {step === 'result' && captionResult && <PostGenerated captions={captions} hookText={hookText} defaultCta={form.cta} accounts={accounts} organizationId={organizationId} meta={meta} quality={quality} notes={notes} onHook={hooks.length > 0 && type === 'post' ? () => setStep('hook') : null} onAgain={restart} onEdit={() => setStep('details')} media={postMedia} source={sent.source} image={image} onRemakeImage={remakeImage} onRemoveImage={removeImage} />}
       {step === 'result' && !captionResult && type === 'video' && script && <VideoGenerated parts={script} setParts={setScript} notes={notes} review={scriptReview} busy={ss.isLoading || v.isLoading} error={error} onMake={makeVideo} onAgain={restart} onEdit={() => setStep('details')} />}

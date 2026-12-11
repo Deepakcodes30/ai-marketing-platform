@@ -12,6 +12,7 @@ import Notice from '../../components/common/Notice';
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
+import CreateForLinks from '../../components/common/CreateForLinks';
 
 export default function ContentPillarDetailPage() {
   const router = useRouter();
@@ -50,6 +51,7 @@ export default function ContentPillarDetailPage() {
   return (
     <AppLayout>
       <PageHeader title={pillar.name} description={pillar.source === 'ai_generated' ? 'AI generated' : 'Added manually'} secondary={[{ label: 'Delete pillar', onClick: handleDelete, disabled: deleting }]} />
+      <CreateForLinks pillarId={pillar.id} label="Create content for this pillar" className="-mt-4 mb-6" />
 
       <div className="mt-8">
         {saved && <Notice message="Content pillar updated." />}

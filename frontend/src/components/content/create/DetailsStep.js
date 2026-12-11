@@ -12,7 +12,7 @@ const field = 'mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3
 const chip = (on) => `rounded-full px-3 py-1.5 text-xs font-medium transition ${on ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}`;
 
 // Goal, what is being promoted, the audience (taken from what the app already knows), and the optional extras behind "Advanced".
-export default function DetailsStep({ form, set, idea, onClearIdea, personas, pillars, products, busy, error, onBack, onSubmit, media = [], setMedia = () => {}, source = { type: 'creative', id: '' }, setSource = () => {}, organizationId, music = null, setMusic = () => {} }) {
+export default function DetailsStep({ form, set, idea, startedFrom = [], onClearIdea, personas, pillars, products, busy, error, onBack, onSubmit, media = [], setMedia = () => {}, source = { type: 'creative', id: '' }, setSource = () => {}, organizationId, music = null, setMusic = () => {} }) {
   const type = CONTENT_TYPES.find((t) => t.key === form.type);
   const limit = TOPIC_LIMITS[form.type];
   const problem = form.promo ? promoProblem(form.type, form.promo) : null;
@@ -37,6 +37,8 @@ export default function DetailsStep({ form, set, idea, onClearIdea, personas, pi
     <form aria-label={`Create a ${type.label.toLowerCase()}`} onSubmit={(e) => { e.preventDefault(); if (canSubmit(form, media) && !busy) onSubmit(); }}>
       {onBack && <button type="button" onClick={onBack} className="text-sm text-primary-600 hover:underline">← Change what to create</button>}
       <h2 className="mt-3 font-display text-lg font-semibold text-ink-900">{type.label}</h2>
+
+      {startedFrom.length > 0 && <p id="started-from" className="mt-3 rounded-lg bg-primary-50 px-3 py-2 text-xs text-primary-800">Starting from {startedFrom.join(' · ')}. You can change any of it below.</p>}
 
       {idea && form.opportunityId && (
         <div id="idea-card" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">

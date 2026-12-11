@@ -8,6 +8,7 @@ import Notice from '../../components/common/Notice';
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
+import CreateForLinks from '../../components/common/CreateForLinks';
 
 export default function PersonaDetailPage() {
   const router = useRouter();
@@ -51,6 +52,7 @@ export default function PersonaDetailPage() {
   return (
     <AppLayout>
       <PageHeader title={persona.name} description={persona.source === 'ai_generated' ? 'AI generated' : 'Added manually'} secondary={[{ label: persona.isPrimary ? 'Stop using as main audience' : 'Make this my main audience', onClick: handlePrimary, disabled: saving }, { label: 'Delete persona', onClick: handleDelete, disabled: deleting }]} />
+      <CreateForLinks personaId={persona.id} label="Create content for this audience" className="-mt-4 mb-6" />
 
       <div className="mt-8">
         {saved && <Notice message="Persona updated." />}

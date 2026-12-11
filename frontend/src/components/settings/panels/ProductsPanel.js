@@ -6,6 +6,7 @@ import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
 import PanelHeader from '../../common/PanelHeader';
 import ProductImportPanel from '../../products/ProductImportPanel';
 import Spinner from '../../common/Spinner';
+import CreateForLinks from '../../common/CreateForLinks';
 
 export default function ProductsPanel() {
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
@@ -35,11 +36,8 @@ export default function ProductsPanel() {
           </p>
         )}
         {products.map((product) => (
-          <Link
-            key={product.id}
-            href={`/products/${product.id}/edit`}
-            className="rounded-2xl bg-white p-4 shadow-sm transition hover:border-primary-300"
-          >
+          <div key={product.id} data-product={product.id} className="rounded-2xl bg-white p-4 shadow-sm transition hover:border-primary-300">
+          <Link href={`/products/${product.id}/edit`} className="block">
             <div className="mb-3 flex h-32 w-full items-center justify-center overflow-hidden rounded-lg bg-gray-50">
               {product.images?.[0] ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -61,6 +59,8 @@ export default function ProductsPanel() {
               </p>
             )}
           </Link>
+          <CreateForLinks productId={product.id} className="mt-3 border-t border-gray-100 pt-2" />
+          </div>
         ))}
       </div>
     </>

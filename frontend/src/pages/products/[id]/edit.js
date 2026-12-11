@@ -19,6 +19,7 @@ import Spinner from '../../../components/common/Spinner';
 import { planVariantUploads } from '../../../utils/productImages';
 import { useAuthGuard } from '../../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../../hooks/useWorkspaceGuard';
+import CreateForLinks from '../../../components/common/CreateForLinks';
 
 export default function EditProductPage() {
   const router = useRouter();
@@ -91,6 +92,7 @@ export default function EditProductPage() {
   return (
     <AppLayout>
       <PageHeader title={product.name} description={product.source === 'website_import' ? 'Imported from your website' : 'Added manually'} secondary={[{ label: 'Delete product', onClick: handleDelete, disabled: deleting }]} />
+      <CreateForLinks productId={product.id} label="Create content for this product" className="-mt-4 mb-6" />
 
       <div className="mt-8 rounded-2xl bg-white p-6 shadow-sm">
         <MultiImageUploader

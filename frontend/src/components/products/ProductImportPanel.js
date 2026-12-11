@@ -6,6 +6,7 @@ import Button from '../common/Button';
 import FormError from '../common/FormError';
 import Notice from '../common/Notice';
 import CreditCost from '../common/CreditCost';
+import CreateForLinks from '../common/CreateForLinks';
 
 export default function ProductImportPanel({ organizationId, defaultUrl }) {
   const [url, setUrl] = useState(defaultUrl || '');
@@ -20,7 +21,7 @@ export default function ProductImportPanel({ organizationId, defaultUrl }) {
   const previewData = pasting ? textData : linkData;
   const previewing = previewingLink || previewingText;
   const previewError = pasting ? textError : linkError;
-  const [bulkCreate, { isLoading: creating, isSuccess: created, error: createError }] =
+  const [bulkCreate, { data: createdData, isLoading: creating, isSuccess: created, error: createError }] =
     useBulkCreateProductsMutation();
 
   const products = previewData?.products || [];
@@ -150,6 +151,10 @@ export default function ProductImportPanel({ organizationId, defaultUrl }) {
           {created && (
             <div className="mt-4">
               <Notice message="Products added to your catalogue." />
+              {(createdData?.products || []).slice(0, 3).map((p) => (
+                <div key={p.id} data-created-product={p.id} className="mt-2 text-sm text-gray-600"><span className="font-medium text-ink-900">{p.name}</span> <CreateForLinks productId={p.id} label="Create content" className="mt-0.5" /></div>
+              ))}
+              {(createdData?.products || []).length > 3 && <p className="mt-2 text-xs text-gray-500">The rest are in your catalogue below; each has its own create links.</p>}
             </div>
           )}
           <FormError message={createError?.data?.message} />
