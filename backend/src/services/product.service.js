@@ -4,11 +4,13 @@ const { Product, ProductVariant } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const AppError = require('../errors/AppError');
 const { saveFile } = require('./storage');
+const http = require('../utils/httpFetch.util');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const MAX_IMAGES = 8;
 
-const withVariants = { include: [{ model: ProductVariant, as: 'variants' }] };
+const VARIANT_ORDER = [{ model: ProductVariant, as: 'variants' }, 'id', 'ASC']; // a fixed order, so the form and the saved variants always line up
+const withVariants = { include: [{ model: ProductVariant, as: 'variants' }], order: [VARIANT_ORDER] };
 
 const createProduct = async (organizationId, userId, data) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
@@ -18,7 +20,7 @@ const createProduct = async (organizationId, userId, data) => {
 
   if (variants?.length) {
     await ProductVariant.bulkCreate(
-      variants.map((v) => ({ ...v, id: undefined, productId: product.id }))
+      variants.map((v) => ({ ...v, imageUrl: v.imageUrl || null, id: undefined, productId: product.id }))
     );
   }
 
@@ -29,8 +31,8 @@ const listProducts = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
   return Product.findAll({
     where: { organizationId },
-    order: [['createdAt', 'DESC']],
     ...withVariants,
+    order: [['createdAt', 'DESC'], VARIANT_ORDER],
   });
 };
 
@@ -65,11 +67,11 @@ const updateProduct = async (organizationId, userId, productId, data) => {
     for (const variant of variants) {
       if (variant.id) {
         await ProductVariant.update(
-          { name: variant.name, price: variant.price, inventory: variant.inventory, imageUrl: variant.imageUrl },
+          { name: variant.name, price: variant.price, inventory: variant.inventory, imageUrl: variant.imageUrl || null },
           { where: { id: variant.id, productId } }
         );
       } else {
-        await ProductVariant.create({ ...variant, productId });
+        await ProductVariant.create({ ...variant, imageUrl: variant.imageUrl || null, productId });
       }
     }
   }
@@ -119,7 +121,72 @@ const removeProductImage = async (organizationId, userId, productId, imageUrl) =
   return product;
 };
 
+// One picture for ONE variant (its own colour, size ...). Stored like a product picture; the variant keeps the address.
+const setVariantImage = async (organizationId, userId, productId, variantId, file) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const product = await Product.findOne({ where: { id: productId, organizationId } });
+  if (!product) throw new AppError('Product not found.', 404, 'NOT_FOUND');
+  const variant = await ProductVariant.findOne({ where: { id: variantId, productId } });
+  if (!variant) throw new AppError('Variant not found.', 404, 'NOT_FOUND');
+
+  const ext = path.extname(file.originalname) || '';
+  const { url } = await saveFile(file.buffer, { folder: 'products', filename: `${productId}-v${variantId}-${randomFilenameToken()}${ext}` });
+  await variant.update({ imageUrl: url });
+  return Product.findByPk(productId, withVariants);
+};
+
+const clearVariantImage = async (organizationId, userId, productId, variantId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const product = await Product.findOne({ where: { id: productId, organizationId } });
+  if (!product) throw new AppError('Product not found.', 404, 'NOT_FOUND');
+  const variant = await ProductVariant.findOne({ where: { id: variantId, productId } });
+  if (!variant) throw new AppError('Variant not found.', 404, 'NOT_FOUND');
+  await variant.update({ imageUrl: null });
+  return Product.findByPk(productId, withVariants);
+};
+
+// ---- pictures that come with an import ----
+// An imported product points at pictures on the other shop's server. Those are copied into our own storage (the shop may block or remove them later, and our
+// posts need a picture we can always serve). Anything that is not a real picture, is too big or cannot be fetched is skipped, never fails the import.
+const IMAGE_TYPES = [
+  { ext: '.jpg', test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  { ext: '.png', test: (b) => b[0] === 0x89 && b.toString('latin1', 1, 4) === 'PNG' },
+  { ext: '.gif', test: (b) => b.toString('latin1', 0, 3) === 'GIF' },
+  { ext: '.webp', test: (b) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' },
+];
+const rehostImage = async (url, name) => {
+  if (!url) return null;
+  try {
+    const buf = await http.fetchPublicImage(url);
+    const type = buf && IMAGE_TYPES.find((t) => t.test(buf));
+    if (!type) return null;
+    const { url: saved } = await saveFile(buf, { folder: 'products', filename: `${name}-${randomFilenameToken()}${type.ext}` });
+    return saved;
+  } catch (err) {
+    console.error('[productImport] could not copy a product picture:', err.message);
+    return null;
+  }
+};
+
+// createProduct for an import: pictures (product + each variant's) are copied first, then the product is saved with our own addresses.
+const createImportedProduct = async (organizationId, userId, data) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const { images = [], variants, ...rest } = data;
+  const stored = [];
+  const cache = new Map();
+  const copy = async (u, name) => { if (!cache.has(u)) cache.set(u, await rehostImage(u, name)); return cache.get(u); };
+  for (const u of images.slice(0, MAX_IMAGES)) { const s = await copy(u, 'import'); if (s && !stored.includes(s)) stored.push(s); }
+  const outVariants = [];
+  for (const v of variants || []) outVariants.push({ ...v, imageUrl: v.imageUrl ? await copy(v.imageUrl, 'import-v') : null });
+  const product = await createProduct(organizationId, userId, { ...rest, variants: outVariants });
+  if (stored.length) { product.images = stored; await product.save(); }
+  return Product.findByPk(product.id, withVariants);
+};
+
 module.exports = {
+  setVariantImage,
+  clearVariantImage,
+  createImportedProduct,
   createProduct,
   listProducts,
   getProduct,

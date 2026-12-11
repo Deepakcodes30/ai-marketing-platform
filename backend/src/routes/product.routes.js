@@ -10,6 +10,7 @@ const {
   createProductSchema,
   updateProductSchema,
   importProductsSchema,
+  importTextSchema,
   bulkCreateProductsSchema,
 } = require('../validators/product.validator');
 
@@ -27,6 +28,11 @@ router.post('/:organizationId/products/import-from-website', requireFeature('pro
   validate(importProductsSchema),
   creditGate('product_import'), productController.previewImport
 );
+router.post('/:organizationId/products/import-from-text', requireFeature('product_catalog'),
+  aiRateLimiter,
+  validate(importTextSchema),
+  creditGate('product_import'), productController.previewImportText
+);
 router.post('/:organizationId/products/bulk-create', requireFeature('product_catalog'),
   validate(bulkCreateProductsSchema),
   productController.bulkCreate
@@ -36,6 +42,8 @@ router.get('/:organizationId/products/:productId', requireFeature('product_catal
 router.patch('/:organizationId/products/:productId', requireFeature('product_catalog'), validate(updateProductSchema), productController.update);
 router.delete('/:organizationId/products/:productId', requireFeature('product_catalog'), productController.remove);
 router.post('/:organizationId/products/:productId/images', requireFeature('product_catalog'), uploadSingle('image'), productController.uploadImage);
+router.post('/:organizationId/products/:productId/variants/:variantId/image', requireFeature('product_catalog'), uploadSingle('image'), productController.uploadVariantImage);
+router.delete('/:organizationId/products/:productId/variants/:variantId/image', requireFeature('product_catalog'), productController.removeVariantImage);
 router.delete('/:organizationId/products/:productId/images', requireFeature('product_catalog'), productController.removeImage);
 
 module.exports = router;

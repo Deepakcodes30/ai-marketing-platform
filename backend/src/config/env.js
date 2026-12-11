@@ -72,6 +72,9 @@ module.exports = {
   port: process.env.PORT || 5050,
   appUrl: process.env.APP_URL || 'http://localhost:5050',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:3000',
+  // Optional page renderer for shops that build their pages with JavaScript (the product importer cannot read those from plain HTML). A Browserless-style
+  // endpoint that answers POST {url} with the rendered HTML, e.g. https://chrome.example.com/content?token=... Empty = off, and nothing is spent.
+  pageRenderUrl: (process.env.PAGE_RENDER_URL || '').trim(),
   // The plan a newly created business starts on (by name, e.g. "Pro"). Empty = no plan, which denies every plan-gated feature until someone assigns one.
   defaultPlanName: (process.env.DEFAULT_PLAN_NAME || '').trim(),
 

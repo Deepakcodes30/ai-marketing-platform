@@ -52,6 +52,21 @@ export const productApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: (result, error, { productId }) => [{ type: 'Product', id: productId }, 'BrandSetup', 'BusinessBrainVersions'],
     }),
+    uploadVariantImage: builder.mutation({
+      query: ({ organizationId, productId, variantId, formData }) => ({
+        url: `/organizations/${organizationId}/products/${productId}/variants/${variantId}/image`,
+        method: 'POST',
+        body: formData,
+      }),
+      invalidatesTags: (result, error, { productId }) => [{ type: 'Product', id: productId }, 'Product'],
+    }),
+    previewProductImportText: builder.mutation({
+      query: ({ organizationId, text }) => ({
+        url: `/organizations/${organizationId}/products/import-from-text`,
+        method: 'POST',
+        body: { text },
+      }),
+    }),
     previewProductImport: builder.mutation({
       query: ({ organizationId, websiteUrl }) => ({
         url: `/organizations/${organizationId}/products/import-from-website`,
@@ -78,6 +93,8 @@ export const {
   useDeleteProductMutation,
   useUploadProductImageMutation,
   useRemoveProductImageMutation,
+  useUploadVariantImageMutation,
+  usePreviewProductImportTextMutation,
   usePreviewProductImportMutation,
   useBulkCreateProductsMutation,
 } = productApi;

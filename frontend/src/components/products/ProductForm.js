@@ -5,6 +5,8 @@ import TagInput from '../common/TagInput';
 import Button from '../common/Button';
 import FormError from '../common/FormError';
 import VariantEditor from './VariantEditor';
+import StagedImages from './StagedImages';
+import { variantPayload, withoutFiles } from '../../utils/productImages';
 
 const emptyForm = {
   name: '',
@@ -21,8 +23,9 @@ const emptyForm = {
   variants: [],
 };
 
-export default function ProductForm({ initialValues, onSubmit, isSaving, error, submitLabel = 'Save product' }) {
+export default function ProductForm({ initialValues, onSubmit, isSaving, error, submitLabel = 'Save product', stageImages = false }) {
   const [form, setForm] = useState(emptyForm);
+  const [stagedFiles, setStagedFiles] = useState([]);
 
   useEffect(() => {
     if (initialValues) {
@@ -43,6 +46,8 @@ export default function ProductForm({ initialValues, onSubmit, isSaving, error, 
           name: v.name,
           price: v.price ?? '',
           inventory: v.inventory ?? '',
+          imageUrl: v.imageUrl || '',
+          imageFile: null,
         })),
       });
     }
@@ -58,16 +63,11 @@ export default function ProductForm({ initialValues, onSubmit, isSaving, error, 
       price: form.price === '' ? null : Number(form.price),
       cost: form.cost === '' ? null : Number(form.cost),
       inventory: form.inventory === '' ? null : Number(form.inventory),
-      variants: form.variants
-        .filter((v) => v.name.trim())
-        .map((v) => ({
-          ...(v.id ? { id: v.id } : {}),
-          name: v.name,
-          price: v.price === '' ? null : Number(v.price),
-          inventory: v.inventory === '' ? null : Number(v.inventory),
-        })),
+      variants: [],
     };
-    onSubmit(payload);
+    const sent = variantPayload(form.variants); // with each variant's chosen picture file
+    payload.variants = withoutFiles(sent);
+    onSubmit(payload, { sent, images: stagedFiles });
   };
 
   return (
@@ -134,7 +134,14 @@ export default function ProductForm({ initialValues, onSubmit, isSaving, error, 
           </div>
         </section>
 
-        <section className="rounded-2xl bg-white p-6 shadow-sm">
+        {stageImages && (
+          <section className="rounded-2xl bg-white p-6 shadow-sm lg:col-span-2">
+            <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Pictures</h2>
+            <StagedImages files={stagedFiles} onChange={setStagedFiles} />
+          </section>
+        )}
+
+        <section className="rounded-2xl bg-white p-6 shadow-sm lg:col-span-2">
           <h2 className="mb-4 font-display text-lg font-semibold text-ink-900">Variants</h2>
           <VariantEditor variants={form.variants} onChange={(v) => setField('variants', v)} />
         </section>

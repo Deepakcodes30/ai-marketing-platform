@@ -6,7 +6,7 @@ const variantSchema = Joi.object({
   name: Joi.string().min(1).max(150).required(),
   price: Joi.number().min(0).allow(null),
   inventory: Joi.number().integer().min(0).allow(null),
-  imageUrl: Joi.string().uri().allow('', null),
+  imageUrl: Joi.string().uri().max(255).allow('', null),
 });
 
 const createProductSchema = Joi.object({
@@ -49,13 +49,24 @@ const importProductsSchema = Joi.object({
   }),
 });
 
+const importTextSchema = Joi.object({
+  text: Joi.string().min(20).max(12000).required(),
+});
+
+// An import carries the pictures it found (their addresses on the other shop); the server copies them into our own storage.
+const importedProductSchema = createProductSchema.keys({
+  images: Joi.array().items(Joi.string().uri({ scheme: ['http', 'https'] }).max(2000)).max(8),
+  variants: Joi.array().items(variantSchema.keys({ imageUrl: Joi.string().uri({ scheme: ['http', 'https'] }).max(2000).allow('', null) })).max(30),
+});
+
 const bulkCreateProductsSchema = Joi.object({
-  products: Joi.array().items(createProductSchema).min(1).max(20).required(),
+  products: Joi.array().items(importedProductSchema).min(1).max(20).required(),
 });
 
 module.exports = {
   createProductSchema,
   updateProductSchema,
   importProductsSchema,
+  importTextSchema,
   bulkCreateProductsSchema,
 };
