@@ -18,7 +18,13 @@ router.post('/:organizationId/social-posts', requireFeature('social_scheduler'),
   validate(createSocialPostSchema),
   controller.create
 );
-router.post('/:organizationId/social-posts/from-calendar/:calendarEntryId', requireFeature('social_scheduler'), controller.createFromCalendar);
+// a planned entry becoming a post: the text comes from the plan; a picture or video comes from the entry, the person's own upload, or an existing creative/carousel/video
+router.post('/:organizationId/social-posts/from-calendar/:calendarEntryId', requireFeature('social_scheduler'),
+  uploadRateLimiter,
+  uploadSocialMedia('media'),
+  validate(fromCaptionSchema),
+  controller.createFromCalendar
+);
 // a caption becoming a post may carry the person's own media (or an existing creative/carousel/video); with neither it is text-only, as before
 router.post('/:organizationId/social-posts/from-caption/:captionId', requireFeature('social_scheduler'),
   uploadRateLimiter,

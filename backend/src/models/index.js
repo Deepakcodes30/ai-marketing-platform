@@ -220,6 +220,7 @@ db.SocialPost.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'or
 db.SocialPost.belongsTo(db.SocialAccount, { foreignKey: 'socialAccountId', as: 'socialAccount' });
 db.SocialAccount.hasMany(db.SocialPost, { foreignKey: 'socialAccountId', as: 'posts' });
 db.SocialPost.belongsTo(db.CalendarEntry, { foreignKey: 'calendarEntryId', as: 'calendarEntry' });
+db.CalendarEntry.hasMany(db.SocialPost, { foreignKey: 'calendarEntryId', as: 'posts' });
 
 db.Organization.hasMany(db.InboxItem, { foreignKey: 'organizationId', as: 'inboxItems' });
 db.InboxItem.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });

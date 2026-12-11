@@ -29,6 +29,17 @@ export const socialPostApi = baseApi.injectEndpoints({
       },
       invalidatesTags: ['SocialPost', 'HomeSummary'],
     }),
+    // A planned calendar entry becomes a draft post: its text comes from the plan, its picture from the entry or the person's own upload
+    createSocialPostFromCalendar: builder.mutation({
+      query: ({ organizationId, entryId, socialAccountId, scheduledAt, files }) => {
+        const body = new FormData();
+        body.append('socialAccountId', String(socialAccountId));
+        if (scheduledAt) body.append('scheduledAt', scheduledAt);
+        (files || []).forEach((f) => body.append('media', f));
+        return { url: `/organizations/${organizationId}/social-posts/from-calendar/${entryId}`, method: 'POST', body };
+      },
+      invalidatesTags: ['SocialPost', 'CalendarEntry', 'HomeSummary'],
+    }),
     updateSocialPost: builder.mutation({
       query: ({ organizationId, postId, formData }) => ({
         url: `/organizations/${organizationId}/social-posts/${postId}`,
@@ -72,6 +83,7 @@ export const {
   useGetSocialPostsQuery,
   useCreateSocialPostMutation,
   useCreateSocialPostFromCaptionMutation,
+  useCreateSocialPostFromCalendarMutation,
   useUpdateSocialPostMutation,
   useApproveSocialPostMutation,
   useRejectSocialPostMutation,

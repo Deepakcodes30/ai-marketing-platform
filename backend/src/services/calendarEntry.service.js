@@ -1,4 +1,4 @@
-const { CalendarEntry, ContentBatchItem, Hook, Caption, Creative, Video, Carousel } = require('../models');
+const { CalendarEntry, ContentBatchItem, Hook, Caption, Creative, Video, Carousel, SocialPost } = require('../models');
 const { Op } = require('sequelize');
 const { assertMembership } = require('./organizationAccess.service');
 const { isVideoMimeType, storedExtension } = require('../middlewares/upload.middleware');
@@ -87,6 +87,7 @@ const listEntries = async (organizationId, userId, { from, to } = {}) => {
       },
       { model: Creative, as: 'creative' },
       { model: Video, as: 'video' },
+      { model: SocialPost, as: 'posts', attributes: ['id', 'status', 'approvalStatus', 'platform', 'scheduledAt'], required: false }, // so the calendar can say "this one already has a post"
     ],
   });
 };

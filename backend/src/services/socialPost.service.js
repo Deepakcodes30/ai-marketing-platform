@@ -1,7 +1,7 @@
 const { logHttpError } = require('../utils/httpErrorLog.util');
 const { Op } = require('sequelize');
 const axios = require('axios');
-const { SocialPost, SocialAccount, CalendarEntry, Creative, Carousel, Video, Caption } = require('../models');
+const { SocialPost, SocialAccount, CalendarEntry, ContentBatchItem, Creative, Carousel, Video, Caption } = require('../models');
 const { isMetaRevokedTokenError } = require('../utils/metaErrors.util');
 const platforms = require('./social/platforms');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
@@ -133,20 +133,36 @@ const createPost = async (organizationId, userId, data, files) => {
 // hook + content concept + CTA - since a Calendar Entry was never meant to
 // be publish-ready text on its own, just a plan. The user reviews/edits
 // before this actually goes anywhere.
-const createFromCalendarEntry = async (organizationId, userId, calendarEntryId, socialAccountId) => {
+const createFromCalendarEntry = async (organizationId, userId, calendarEntryId, socialAccountId, scheduledAt, media = {}) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
-  const entry = await CalendarEntry.findOne({ where: { id: calendarEntryId, organizationId } });
+  const entry = await CalendarEntry.findOne({ where: { id: calendarEntryId, organizationId }, include: [{ model: ContentBatchItem, as: 'batchItem', attributes: ['id'] }] });
   if (!entry) throw new AppError('Calendar entry not found.', 404, 'NOT_FOUND');
+  // An entry made by a content batch is scheduled from the batch (it carries the captions, picture and approval); doing it here too would post it twice.
+  if (entry.batchItem) throw new AppError('This entry is part of a content batch. Approve and schedule it from the batch instead.', 409, 'BELONGS_TO_BATCH');
+  if (await SocialPost.count({ where: { organizationId, calendarEntryId: entry.id } })) {
+    throw new AppError('This entry already has a post. Open it in Posts to edit or schedule it.', 409, 'ALREADY_HAS_POST');
+  }
 
   const captionParts = [entry.hook, entry.contentConcept, entry.cta].filter(Boolean);
   if (entry.hashtags?.length) captionParts.push(entry.hashtags.join(' '));
+
+  // The person's own picture or video wins; otherwise whatever was already made for the entry.
+  let sourceType = media.sourceType || undefined;
+  let sourceId = media.sourceId || undefined;
+  const hasFiles = !!(media.files && media.files.length);
+  if (!hasFiles && !sourceType) {
+    if (entry.creativeId) { sourceType = 'creative'; sourceId = entry.creativeId; } else if (entry.videoId) { sourceType = 'video'; sourceId = entry.videoId; }
+  }
 
   const post = await createPost(organizationId, userId, {
     socialAccountId,
     calendarEntryId: entry.id,
     caption: captionParts.join('\n\n'),
-  });
+    scheduledAt,
+    sourceType,
+    sourceId,
+  }, media.files);
   // Inherit the plan's existing approval decision rather than resetting to
   // pending - if the plan was already approved, requiring a second,
   // redundant approval on the resulting post serves no one.

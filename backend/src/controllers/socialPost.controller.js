@@ -17,7 +17,9 @@ const createFromCalendar = catchAsync(async (req, res) => {
     req.params.organizationId,
     req.user.id,
     req.params.calendarEntryId,
-    req.body.socialAccountId
+    req.body.socialAccountId,
+    req.body.scheduledAt,
+    { files: req.files, sourceType: req.body.sourceType, sourceId: req.body.sourceId }
   );
   return success(res, { post }, null, 201);
 });

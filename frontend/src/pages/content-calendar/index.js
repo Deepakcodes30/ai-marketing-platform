@@ -12,6 +12,7 @@ import {
 import { useGenerateContentBatchMutation, useAutoScheduleContentBatchMutation, useGetContentBatchQuery } from '../../store/api/contentBatchApi';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
+import EntryPostPanel from '../../components/calendar/EntryPostPanel';
 import AppLayout from '../../components/layout/AppLayout';
 import PageHeader from '../../components/common/PageHeader';
 import Modal from '../../components/common/Modal';
@@ -304,6 +305,8 @@ function EntryDetailModal({ entry, onClose, organizationId }) {
         {entry.bestTime && <p className="text-sm text-gray-400">Best time: {entry.bestTime}</p>}
 
         <FormError message={regenerateError?.data?.message} />
+
+        <EntryPostPanel entry={entry} organizationId={organizationId} />
 
         <div className="mt-2 w-40">
           <SelectField
