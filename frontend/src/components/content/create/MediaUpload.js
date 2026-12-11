@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useGetCreativesQuery } from '../../../store/api/creativeApi';
 import { useGetCarouselsQuery } from '../../../store/api/carouselApi';
 import { useGetVideosQuery } from '../../../store/api/videoApi';
-import { MEDIA_ACCEPT, MEDIA_MAX, isVideoFile, mediaProblem, usesOwnMedia } from '../../../utils/createContent';
+import { MEDIA_ACCEPT, MEDIA_MAX, isVideoFile, mediaProblem, usesOwnMedia, effectiveUse } from '../../../utils/createContent';
 
 // Files chosen from the device, with ordered previews (order matters for a carousel) and move / remove. Nothing is checked here: the rules live in
 // mediaProblem() and the problem is shown under the picker, so the same words appear wherever it is used.
@@ -74,17 +74,25 @@ export function ExistingMediaPicker({ organizationId, sourceType, setSourceType,
 }
 
 const COPY = {
-  post: { title: 'Photos or video (optional)', hint: `Add your own image (up to ${MEDIA_MAX}) or one video to post with the caption. Instagram needs one.` },
-  carousel: { title: 'Your own images (optional)', hint: `Upload ${2}–${MEDIA_MAX} images to use as the slides, in this order. Leave it empty to have the AI design the slides.` },
+  post: { title: 'Product photo or your own media (optional)', hint: 'Upload a product photo and the AI makes a new finished image from it. Or post your own image (up to 10) or one video as it is. Instagram needs one.' },
+  carousel: { title: 'Product photo or your own images (optional)', hint: 'Upload a product photo and the AI designs the slides around it, or use your own 2–10 images as the slides, in this order.' },
   video: { title: 'Your own video (optional)', hint: 'Upload a video to use as it is. Leave it empty to have the AI make a slideshow video from a script.' },
 };
+const USE = {
+  post: [['reference', 'Make a new image from it', 'The AI keeps the product accurate and makes a finished image around it.'], ['asis', 'Post it as it is', 'Your upload is the image. Only the caption is written.']],
+  carousel: [['reference', 'Design the slides around it', 'The first image runs through the slides. Up to 3 can be uploaded.'], ['asis', 'Use my images as the slides', 'Your images are the slides, in this order. Only the caption is written.']],
+};
 
-// The "upload media" part of the Create form, for all three kinds. For a post it can also be something already made in the app.
-export function MediaSection({ type, media, setMedia, source, setSource, organizationId }) {
+// The "upload media" part of the Create form, for all three kinds. For a post it can also be something already made in the app. For a post or a carousel, images are
+// by default a REFERENCE (the AI makes the finished image or the slides around them); the person can switch to using them as they are.
+export function MediaSection({ type, media, setMedia, source, setSource, organizationId, mediaUse = 'reference', setMediaUse = () => {} }) {
   const [mode, setMode] = useState(source && source.id ? 'existing' : 'upload');
   const copy = COPY[type] || COPY.post;
-  const problem = mediaProblem(type, media);
-  const own = usesOwnMedia(type, media);
+  const problem = mediaProblem(type, media, mediaUse);
+  const own = usesOwnMedia(type, media, mediaUse);
+  const imagesOnly = media.length > 0 && media.every((f) => !isVideoFile(f));
+  const showUse = (type === 'post' || type === 'carousel') && imagesOnly && (type === 'carousel' || mode === 'upload');
+  const reference = effectiveUse(type, media, mediaUse) === 'reference';
   return (
     <fieldset id="media-section" data-media-type={type} className="mt-5 rounded-xl border border-gray-200 bg-white p-4">
       <legend className="px-1 text-sm font-medium text-gray-700">{copy.title}</legend>
@@ -98,8 +106,21 @@ export function MediaSection({ type, media, setMedia, source, setSource, organiz
       {mode === 'upload' || type !== 'post'
         ? <MediaPicker files={media} setFiles={setMedia} hint={copy.hint} id={`media-${type}`} />
         : <ExistingMediaPicker organizationId={organizationId} sourceType={source.type} setSourceType={(t) => setSource({ type: t, id: '' })} sourceId={source.id} setSourceId={(id) => setSource({ type: source.type, id })} />}
+      {showUse && (
+        <div className="mt-3" role="radiogroup" aria-label="How to use your images" data-media-use>
+          <p className="text-xs font-medium text-gray-500">How should these be used?</p>
+          <div className="mt-1.5 flex flex-col gap-1.5 sm:flex-row">
+            {(USE[type] || USE.post).map(([k, label, hint]) => (
+              <button key={k} type="button" role="radio" aria-checked={mediaUse === k} onClick={() => setMediaUse(k)} className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition ${mediaUse === k ? 'border-primary-300 bg-primary-50 text-primary-800' : 'border-gray-200 text-gray-600 hover:border-primary-200'}`}>
+                <span className="block font-medium">{label}</span><span className="block text-xs text-gray-500">{hint}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {problem && <p role="alert" id="media-problem" className="mt-2 text-xs text-danger-500">{problem}</p>}
       {own && !problem && <p id="media-note" className="mt-2 text-xs text-gray-500">Your {type === 'carousel' ? 'images' : 'video'} will be used as they are. The AI writes the caption for them.</p>}
+      {reference && !problem && type === 'carousel' && media.length > 1 && <p id="media-ref-note" className="mt-2 text-xs text-gray-500">The first image is used as the photo. The others are ignored.</p>}
     </fieldset>
   );
 }

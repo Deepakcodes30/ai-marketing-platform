@@ -92,7 +92,9 @@ const planStory = async ({ topic, contextText, opportunity, photoAvailable, bran
   throw new AppError('Could not build a usable carousel from the generated plan. Please try again.', 502, 'AI_PARSE_ERROR');
 };
 
-const generateCarousel = async (organizationId, userId, params) => {
+// `referenceFiles`: images the person uploaded for this carousel (multer files). The first one is the photo that runs through the slides, in place of a product's
+// photo; the AI designs the frames around it. Optional - without it the chosen product's photo is used, as before.
+const generateCarousel = async (organizationId, userId, params, referenceFiles = []) => {
   const { topic, pillarName, productName, useProductPhoto, useProductPhotoForCover, opportunityId, archetype: requestedArchetype, useGeneratedBackdrop, memoryText: givenMemory, memory: givenMemoryObject, dna: givenDna } = params;
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
@@ -125,7 +127,8 @@ const generateCarousel = async (organizationId, userId, params) => {
   const loaded = givenMemory === undefined ? await forOrg(organizationId) : null;
   const memoryText = loaded ? loaded.text : givenMemory || '';
   const memory = loaded ? loaded.memory : givenMemoryObject || null;
-  const planArgs = { topic, memoryText: [memoryText, dna && dna.text].filter(Boolean).join('\n\n'), contextText, opportunity, photoAvailable: !!product, brandColors: brandProfile?.brandColors, archetype };
+  const uploadedPhoto = (referenceFiles || []).find((f) => f && f.buffer && String(f.mimetype || '').startsWith('image/')) || null;
+  const planArgs = { topic, memoryText: [memoryText, dna && dna.text].filter(Boolean).join('\n\n'), contextText, opportunity, photoAvailable: !!product || !!uploadedPhoto, brandColors: brandProfile?.brandColors, archetype };
   let plan = await planStory(planArgs);
 
   // GENERATE -> QUALITY JUDGE -> pass? final : improve (the planner gets the editor's notes) -> plan again. The best plan seen is kept.
@@ -157,7 +160,7 @@ const generateCarousel = async (organizationId, userId, params) => {
     coverSubtext: hook.body || null,
     cta: cta.headline,
     archetype: plan.archetype,
-    sourceProductId: product ? product.id : null,
+    sourceProductId: product && !uploadedPhoto ? product.id : null,
     opportunityId: opportunity ? opportunity.id : null,
     plan,
     engineVersion: 2,
@@ -167,7 +170,9 @@ const generateCarousel = async (organizationId, userId, params) => {
   try {
     // the photo is fetched once; if it cannot be reached the carousel is still made, without photo layouts, and the plan says so
     let photoBuffer = null;
-    if (product) {
+    if (uploadedPhoto) {
+      photoBuffer = uploadedPhoto.buffer; // the person's own reference image wins over the catalogue photo
+    } else if (product) {
       try {
         ({ buffer: photoBuffer } = await fetchAsBuffer(product.images[0]));
       } catch (err) {

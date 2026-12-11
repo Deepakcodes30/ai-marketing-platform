@@ -80,6 +80,31 @@ describe('the new carousel engine', () => {
     const [r, , b] = [...(await sharp(splitFrame).extract({ left: 540, top: 100, width: 1, height: 1 }).removeAlpha().raw().toBuffer())];
     assert.ok(b > r + 40, 'the blue photo is showing in the photo half');
   });
+  test('an uploaded reference image is the photo that runs through the slides (no product needed, and it wins over a product photo)', async () => {
+    const ws = await workspace();
+    const redPng = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#CC2222' } }).png().toBuffer();
+    stubWorld(); aiSays(plan());
+    const c = await carouselGeneration.generateCarousel(ws.org, ws.owner.id, { topic: 'Why capacity is wrong' }, [{ buffer: redPng, mimetype: 'image/png', originalname: 'ref.png' }]);
+    assert.equal(c.status, 'completed'); assert.match(calls[0].prompt, /photo IS available/);
+    assert.equal(c.slides[1].layout, 'photo_split'); assert.equal(c.sourceProductId, null);
+    const [r, , b] = [...(await sharp(saved.get(c.slides[1].imageUrl)).extract({ left: 540, top: 100, width: 1, height: 1 }).removeAlpha().raw().toBuffer())];
+    assert.ok(r > b + 40, 'the red upload is showing, not the blue product photo');
+    const name = await product(ws); stubWorld(); aiSays(plan());
+    const both = await carouselGeneration.generateCarousel(ws.org, ws.owner.id, { topic: 'Why capacity is wrong', productName: name }, [{ buffer: redPng, mimetype: 'image/png', originalname: 'ref.png' }]);
+    const [r2, , b2] = [...(await sharp(saved.get(both.slides[1].imageUrl)).extract({ left: 540, top: 100, width: 1, height: 1 }).removeAlpha().raw().toBuffer())];
+    assert.ok(r2 > b2 + 40, 'the upload wins over the product photo'); assert.equal(both.sourceProductId, null);
+  });
+  test('over HTTP the generate route takes the upload as a multipart reference image and still takes plain JSON', async () => {
+    const ws = await workspace(); stubWorld(); aiSays(plan());
+    const form = new FormData(); form.append('topic', 'Why capacity is wrong'); form.append('useProductPhoto', 'true');
+    form.append('referenceImages', new Blob([photoPng], { type: 'image/png' }), 'ref.png');
+    const withFile = await srv.call('POST', `/organizations/${ws.org}/carousels/generate`, { token: ws.owner.token, raw: form });
+    assert.equal(withFile.status, 201, withFile.text.slice(0, 200));
+    assert.equal(withFile.json.data.carousel.slides[1].layout, 'photo_split');
+    aiSays(plan());
+    const plain = await srv.call('POST', `/organizations/${ws.org}/carousels/generate`, { token: ws.owner.token, body: { topic: 'Why capacity is wrong' } });
+    assert.equal(plain.status, 201, plain.text.slice(0, 200));
+  });
   test('the old flag name still works, and turning the photo off is honoured and told to the AI', async () => {
     const ws = await workspace(); const name = await product(ws);
     stubWorld(); aiSays(plan());

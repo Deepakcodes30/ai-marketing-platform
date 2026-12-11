@@ -98,6 +98,6 @@ describe('the pages', () => {
   });
   test('the library remounts when its tab changes, so one kind never shows another\'s form', () => { assert.match(read('pages/content/library.js'), /<Panel key=\{kind\.key\} \/>/); });
   test('a post is made from its caption with the files, through the same endpoint', () => {
-    assert.match(read('store/api/socialPostApi.js'), /from-caption/); assert.match(read('store/api/socialPostApi.js'), /append\('media'/); assert.match(read('components/content/create/Results.js'), /files: media/);
+    assert.match(read('store/api/socialPostApi.js'), /from-caption/); assert.match(read('store/api/socialPostApi.js'), /append\('media'/); assert.match(read('components/content/create/Results.js'), /files, sourceType/);
   });
 });

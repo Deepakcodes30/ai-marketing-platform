@@ -9,16 +9,17 @@ import { useGenerateHooksMutation, useBulkCreateHooksMutation } from '../../../s
 import { useGenerateCaptionsMutation } from '../../../store/api/captionApi';
 import { useGenerateScriptMutation, useCreateScriptMutation } from '../../../store/api/scriptApi';
 import { useGenerateCarouselMutation } from '../../../store/api/carouselApi';
+import { useGenerateCreativeMutation, useRegenerateCreativeMutation } from '../../../store/api/creativeApi';
 import { useGenerateVideoMutation } from '../../../store/api/videoApi';
 import { useGetPersonasQuery } from '../../../store/api/personaApi';
 import { useGetContentPillarsQuery } from '../../../store/api/contentPillarApi';
 import { useGetProductsQuery } from '../../../store/api/productApi';
 import { useGetSocialAccountsQuery } from '../../../store/api/socialAccountApi';
-import { defaultPlatforms, requestFor, captionsRequest, carouselCaptionRequest, ownMediaCaptionsRequest, usesOwnMedia, videoFields, subjectOf } from '../../../utils/createContent';
+import { defaultPlatforms, requestFor, captionsRequest, carouselCaptionRequest, ownMediaCaptionsRequest, usesOwnMedia, videoFields, subjectOf, postImagePlan, postImageFields, referenceFilesFor, effectiveUse } from '../../../utils/createContent';
 import { hookOptions, hookToSave, scriptParts, scriptToSave, carouselParts } from '../../../utils/generated';
 import { ideaToForm, takeStoredIdea } from '../../../utils/ideas';
 
-const BLANK = { backdrop: 'auto', useProductPhoto: true, type: '', goal: '', promo: '', personaId: '', tone: '', cta: '', hookStyle: '', pillarId: '', productId: '', opportunityId: '', direction: '', archetype: '', scriptType: 'reels', voiceover: false, platforms: [] };
+const BLANK = { backdrop: 'auto', useProductPhoto: true, type: '', goal: '', promo: '', personaId: '', tone: '', cta: '', hookStyle: '', pillarId: '', productId: '', opportunityId: '', direction: '', archetype: '', scriptType: 'reels', voiceover: false, platforms: [], mediaUse: 'reference', makeImage: true };
 const msg = (res, fallback) => res.error?.data?.message || fallback;
 
 // The Create content form for ONE kind of content (a post, a carousel or a video): what and why, the optional extras under "Advanced settings", the person's own media,
@@ -44,7 +45,11 @@ export default function CreateFlow({ type }) {
   const [media, setMedia] = useState([]);
   const [source, setSource] = useState({ type: 'creative', id: '' });
   const [music, setMusic] = useState(null);
-  const [sent, setSent] = useState({ media: [], source: null }); // what the result was made with, kept while the person keeps editing the form
+  const [image, setImage] = useState({ status: 'idle', creative: null, message: '' }); // the finished image made for a post
+  const imageRun = useRef(0); // a newer run makes an older one's answer stale
+  const [genCreative] = useGenerateCreativeMutation();
+  const [regenCreative] = useRegenerateCreativeMutation();
+  const [sent, setSent] = useState({ media: [], source: null, mediaUse: 'reference' }); // what the result was made with, kept while the person keeps editing the form
   const [hooks, setHooks] = useState([]);
   const [hookText, setHookText] = useState('');
   const [captions, setCaptions] = useState([]);
@@ -76,7 +81,7 @@ export default function CreateFlow({ type }) {
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const clearIdea = () => { setIdea(null); set({ opportunityId: '' }); };
-  const restart = () => { setIdea(null); setScriptReview(null); setForm({ ...BLANK, type, platforms: type === 'post' ? defaultPlatforms(accounts) : [] }); setMedia([]); setMusic(null); setSource({ type: 'creative', id: '' }); setHooks([]); setCaptions([]); setScript(null); setCarousel(null); setError(''); setStep('details'); };
+  const restart = () => { imageRun.current += 1; setImage({ status: 'idle', creative: null, message: '' }); setIdea(null); setScriptReview(null); setForm({ ...BLANK, type, platforms: type === 'post' ? defaultPlatforms(accounts) : [] }); setMedia([]); setMusic(null); setSource({ type: 'creative', id: '' }); setHooks([]); setCaptions([]); setScript(null); setCarousel(null); setError(''); setStep('details'); };
   const meta = { topic: subjectOf(form), pillarName: (pillars.find((p) => String(p.id) === String(form.pillarId)) || {}).name || '' };
 
   const loadHooks = async () => {
@@ -92,7 +97,7 @@ export default function CreateFlow({ type }) {
     setError('');
     const req = requestFor(form, media);
     if (!req) return;
-    setSent({ media, source: source.id ? source : null });
+    setSent({ media, source: source.id ? source : null, mediaUse: form.mediaUse });
     if (req.engine === 'hooks') { await loadHooks(); return; }
     if (req.engine === 'captions') {
       // the person's own images or video: no slides or script are generated, only the caption
@@ -105,14 +110,47 @@ export default function CreateFlow({ type }) {
       if (res.error) { setError(msg(res, 'Could not write the script. Try again in a moment.')); return; }
       setScript(scriptParts(res.data?.script)); setNotes(res.data?.notes || []); setScriptReview(res.data?.review || null); setStep('result'); return;
     }
-    const res = await genCarousel({ organizationId, ...req.args });
+    const files = referenceFilesFor(form, media); // the person's photo, when they chose to have the slides designed around it
+    const res = await genCarousel({ organizationId, ...req.args, files });
     if (res.error) { setError(msg(res, 'That did not work. Try again in a moment.')); return; }
-    setCarousel(carouselParts(res.data?.carousel));
+    const made = carouselParts(res.data?.carousel);
+    if (made.failed || made.images.length === 0) { setError(`The carousel could not be built${made.errorMessage ? `: ${made.errorMessage}` : ''}. Try again in a moment.`); return; }
+    setCarousel(made);
     const cap = await genCaptions({ organizationId, ...carouselCaptionRequest(form, accounts) });
     const first = cap.data?.captions?.[0] || null;
     setCarouselCaption({ caption: first, failed: !first, quality: cap.data?.quality || null });
     setStep('result');
   };
+
+  // The finished image for the post: made from the product's photo or the person's uploaded reference photo (same engine as Creative Studio: brief, scene, the hook printed
+  // on it, quality check). A problem here costs the image, never the caption.
+  const makeImage = async (hook) => {
+    const plan = postImagePlan({ form, product: products.find((p) => String(p.id) === String(form.productId)) || null, media, source: source.id ? source : null });
+    const run = (imageRun.current += 1);
+    if (plan.mode !== 'reference' && plan.mode !== 'product') { setImage({ status: plan.mode === 'nophoto' ? 'nophoto' : 'idle', creative: null, message: '' }); return; }
+    setImage({ status: 'making', creative: null, message: '' });
+    const product = products.find((p) => String(p.id) === String(form.productId)) || null;
+    const fd = new FormData();
+    Object.entries(postImageFields(form, { product, hookText: hook, pillarName: meta.pillarName })).forEach(([k, v]) => fd.append(k, v));
+    if (plan.mode === 'reference') plan.files.forEach((f) => fd.append('referenceImages', f));
+    const res = await genCreative({ organizationId, formData: fd });
+    if (run !== imageRun.current) return;
+    const made = (res.data?.creatives || []).find((c) => c.status === 'completed' && c.imageUrl);
+    if (made) setImage({ status: 'done', creative: made, message: '' });
+    else setImage({ status: 'failed', creative: null, message: res.error?.data?.message || 'The image could not be made this time. The caption is ready; you can try the image again.' });
+  };
+  const remakeImage = async () => {
+    const run = (imageRun.current += 1);
+    if (!image.creative) { await makeImage(hookText); return; }
+    const before = image.creative;
+    setImage({ status: 'making', creative: before, message: '' });
+    const res = await regenCreative({ organizationId, creativeId: before.id });
+    if (run !== imageRun.current) return;
+    const c = res.data?.creative;
+    if (c && c.status === 'completed' && c.imageUrl) setImage({ status: 'done', creative: c, message: '' });
+    else setImage({ status: 'failed', creative: before, message: res.error?.data?.message || 'The new image could not be made this time.' });
+  };
+  const removeImage = () => { imageRun.current += 1; setImage((i) => ({ ...i, status: 'removed' })); };
 
   const useHook = async (option, text) => {
     setError('');
@@ -122,6 +160,7 @@ export default function CreateFlow({ type }) {
     const res = await genCaptions({ organizationId, ...captionsRequest(form, hookId) });
     if (res.error) { setError(msg(res, 'Could not write the caption. Try again in a moment.')); return; }
     setHookText(text); setCaptions(res.data?.captions || []); setQuality(res.data?.quality || null); setNotes(res.data?.notes || []); setStep('result');
+    makeImage(text); // not awaited: the caption is already on screen while the image is made
   };
 
   const makeVideo = async () => {
@@ -137,12 +176,14 @@ export default function CreateFlow({ type }) {
   };
 
   // a post (or caption for the person's own media) shows the caption result; otherwise the kind's own result
-  const captionResult = type === 'post' || usesOwnMedia(type, sent.media);
+  const captionResult = type === 'post' || usesOwnMedia(type, sent.media, sent.mediaUse);
+  // uploads that were only a reference for the new image are not the post's media; uploads used as they are, are
+  const postMedia = effectiveUse('post', sent.media, sent.mediaUse) === 'reference' ? [] : sent.media;
   return (
     <div data-create-flow={type} className="max-w-3xl">
       {step === 'details' && <DetailsStep form={form} set={set} idea={idea} onClearIdea={clearIdea} personas={personas} pillars={pillars} products={products} busy={busy} error={error} onBack={() => router.push('/content/create')} onSubmit={submit} media={media} setMedia={setMedia} source={source} setSource={setSource} organizationId={organizationId} music={music} setMusic={setMusic} />}
       {step === 'hook' && <HookStep options={hooks} notes={notes} busy={c.isLoading || sh.isLoading} error={error} onUse={useHook} onBack={() => { setError(''); setStep('details'); }} onRegenerate={loadHooks} />}
-      {step === 'result' && captionResult && <PostGenerated captions={captions} hookText={hookText} defaultCta={form.cta} accounts={accounts} organizationId={organizationId} meta={meta} quality={quality} notes={notes} onHook={hooks.length > 0 && type === 'post' ? () => setStep('hook') : null} onAgain={restart} onEdit={() => setStep('details')} media={sent.media} source={sent.source} />}
+      {step === 'result' && captionResult && <PostGenerated captions={captions} hookText={hookText} defaultCta={form.cta} accounts={accounts} organizationId={organizationId} meta={meta} quality={quality} notes={notes} onHook={hooks.length > 0 && type === 'post' ? () => setStep('hook') : null} onAgain={restart} onEdit={() => setStep('details')} media={postMedia} source={sent.source} image={image} onRemakeImage={remakeImage} onRemoveImage={removeImage} />}
       {step === 'result' && !captionResult && type === 'video' && script && <VideoGenerated parts={script} setParts={setScript} notes={notes} review={scriptReview} busy={ss.isLoading || v.isLoading} error={error} onMake={makeVideo} onAgain={restart} onEdit={() => setStep('details')} />}
       {step === 'result' && !captionResult && type === 'carousel' && carousel && <CarouselGenerated parts={carousel} caption={carouselCaption.caption} captionError={carouselCaption.failed} captionQuality={carouselCaption.quality} notes={notes} organizationId={organizationId} meta={meta} onAgain={restart} onEdit={() => setStep('details')} />}
       {step === 'made' && <MadeCard type="video" onAgain={restart} onEdit={() => setStep('result')} />}

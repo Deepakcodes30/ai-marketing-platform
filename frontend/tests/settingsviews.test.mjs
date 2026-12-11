@@ -56,7 +56,8 @@ describe('every old Settings address still works and leads to its view', () => {
 
 describe('nothing was lost: each panel keeps every data hook the old page used', () => {
   for (const [from, o] of Object.entries(OLD)) {
-    test(`${o.file} has the ${o.hooks.length} hooks of ${from}`, () => { assert.deepEqual(hooksOf(read(`components/settings/panels/${o.file}.js`)), o.hooks); });
+    // every hook the old page used is still there; a panel may have gained hooks since (Brand voice now also lists and applies suggestions)
+    test(`${o.file} has the ${o.hooks.length} hooks of ${from}`, () => { const have = hooksOf(read(`components/settings/panels/${o.file}.js`)); for (const h of o.hooks) assert.ok(have.includes(h), `${o.file} lost ${h}`); if (o.file !== 'BrandVoicePanel') assert.deepEqual(have, o.hooks); });
   }
   test('panels carry only the body: no shell, no page header, no full-screen spinner, no guards of their own', () => {
     for (const o of Object.values(OLD)) { const t = read(`components/settings/panels/${o.file}.js`); assert.ok(!/AppLayout|<PageHeader|min-h-screen/.test(t), o.file); assert.ok(!/useAuthGuard\(|useWorkspaceGuard\(/.test(t), o.file); }

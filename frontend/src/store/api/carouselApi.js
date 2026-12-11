@@ -7,11 +7,16 @@ export const carouselApi = baseApi.injectEndpoints({
       providesTags: ['Carousel'],
     }),
     generateCarousel: builder.mutation({
-      query: ({ organizationId, ...body }) => ({
-        url: `/organizations/${organizationId}/carousels/generate`,
-        method: 'POST',
-        body,
-      }),
+      // `files`: the person's reference image(s). With them the request is multipart (the first image is the photo the slides are designed around); without, plain JSON.
+      query: ({ organizationId, files, ...body }) => {
+        let payload = body;
+        if (files && files.length) {
+          payload = new FormData();
+          Object.entries(body).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') payload.append(k, String(v)); });
+          files.forEach((f) => payload.append('referenceImages', f));
+        }
+        return { url: `/organizations/${organizationId}/carousels/generate`, method: 'POST', body: payload };
+      },
       invalidatesTags: ['Carousel'],
     }),
     deleteCarousel: builder.mutation({

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
 import Advanced from '../../common/Advanced';
 import { contentAdvancedChanged } from '../../../utils/disclosure';
-import { CONTENT_TYPES, GOALS, PLATFORMS, TONES, HOOK_STYLES, VIDEO_TYPES, TOPIC_LIMITS, DIRECTION_MAX, BACKDROPS, promoProblem, canSubmit, missingProductFacts, usesOwnMedia } from '../../../utils/createContent';
+import { CONTENT_TYPES, GOALS, PLATFORMS, TONES, HOOK_STYLES, VIDEO_TYPES, TOPIC_LIMITS, DIRECTION_MAX, BACKDROPS, promoProblem, canSubmit, missingProductFacts, usesOwnMedia, postImagePlan, postImageNote } from '../../../utils/createContent';
 import { MediaSection } from './MediaUpload';
 
 const ARCHETYPES = { editorial: 'Editorial', educational: 'Educational', product_led: 'Product-led', comparison: 'Comparison', storytelling: 'Storytelling', data: 'Data', contrarian: 'Contrarian', before_after: 'Before / After', list: 'List', founder_pov: 'Founder POV' };
@@ -16,7 +16,8 @@ export default function DetailsStep({ form, set, idea, onClearIdea, personas, pi
   const problem = form.promo ? promoProblem(form.type, form.promo) : null;
   const chosenProduct = products.find((p) => String(p.id) === String(form.productId)) || null;
   const missing = missingProductFacts(chosenProduct);
-  const ownMedia = usesOwnMedia(form.type, media); // a carousel or video made from the person's files is written up as a caption, so it needs a platform
+  const ownMedia = usesOwnMedia(form.type, media, form.mediaUse);
+  const imagePlan = postImagePlan({ form, product: chosenProduct, media, source }); // a carousel or video made from the person's files is written up as a caption, so it needs a platform
   const togglePlatform = (p) => set({ platforms: form.platforms.includes(p) ? form.platforms.filter((x) => x !== p) : [...form.platforms, p] });
 
   if (form.type === 'ad') {
@@ -67,7 +68,13 @@ export default function DetailsStep({ form, set, idea, onClearIdea, personas, pi
         <p className="mt-0.5">{personas.length > 0 ? `Written for ${personas.find((p) => p.isPrimary) ? `your main audience (${personas.find((p) => p.isPrimary).name})` : 'your customers'}, using your brand information and what has worked before. Pick a different audience, or a product, under Advanced settings.` : 'Written for your customers, using your brand information and what has worked before. Add an audience in Settings to sharpen this.'}</p>
       </div>
 
-      <MediaSection type={form.type} media={media} setMedia={setMedia} source={source} setSource={setSource} organizationId={organizationId} />
+      <MediaSection type={form.type} media={media} setMedia={setMedia} source={source} setSource={setSource} organizationId={organizationId} mediaUse={form.mediaUse || 'reference'} setMediaUse={(mediaUse) => set({ mediaUse })} />
+      {form.type === 'post' && (
+        <div id="post-image" className="mt-3 rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600">
+          <label className="flex items-center gap-2 font-medium text-gray-700"><input type="checkbox" id="make-image" checked={form.makeImage !== false} onChange={(e) => set({ makeImage: e.target.checked })} />Make a finished image with the post <span className="text-xs font-normal text-gray-400">(uses credits)</span></label>
+          <p id="post-image-note" className="mt-1 text-xs text-gray-500">{postImageNote(imagePlan)}</p>
+        </div>
+      )}
 
       <Advanced changed={contentAdvancedChanged(form).length}>
         <div className="mt-3 grid gap-4 rounded-xl border border-gray-200 bg-white p-4 sm:grid-cols-2">

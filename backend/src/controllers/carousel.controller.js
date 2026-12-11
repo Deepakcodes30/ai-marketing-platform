@@ -8,7 +8,7 @@ const list = catchAsync(async (req, res) => {
 });
 
 const generate = catchAsync(async (req, res) => {
-  const carousel = await carouselGeneration.generateCarousel(req.params.organizationId, req.user.id, req.body);
+  const carousel = await carouselGeneration.generateCarousel(req.params.organizationId, req.user.id, req.body, req.files);
   return success(res, { carousel }, null, 201);
 });
 

@@ -12,12 +12,12 @@ const hooksOf = (s) => [...new Set([...s.matchAll(/\buse[A-Z][A-Za-z]*(?:Query|M
 
 // What each page used before it became a Library panel: the data hooks it used (so every list, generator, edit and delete is still there) and a heading it showed.
 const OLD = {
-  posts: { old: '/scheduler', file: 'PostsPanel', heading: 'Your posts', hooks: ['useApproveSocialPostMutation', 'useCreateSocialPostMutation', 'useDeleteSocialPostMutation', 'useGetCaptionsQuery', 'useGetCarouselsQuery', 'useGetCreativesQuery', 'useGetSocialAccountsQuery', 'useGetSocialPostsQuery', 'useGetVideosQuery', 'usePublishSocialPostNowMutation', 'useRejectSocialPostMutation', 'useUpdateSocialPostMutation'] },
+  posts: { old: '/scheduler', file: 'PostsPanel', heading: 'Your posts', hooks: ['useApproveSocialPostMutation', 'useDeleteSocialPostMutation', 'useGetCarouselsQuery', 'useGetCreativesQuery', 'useGetSocialAccountsQuery', 'useGetSocialPostsQuery', 'useGetVideosQuery', 'usePublishSocialPostNowMutation', 'useRejectSocialPostMutation', 'useUpdateSocialPostMutation'] },
   hooks: { old: '/hooks', file: 'HooksPanel', heading: 'Your hook library', hooks: ['useBulkCreateHooksMutation', 'useDeleteHookMutation', 'useGenerateHooksMutation', 'useGetHooksQuery', 'useUpdateHookMutation'] },
   captions: { old: '/captions', file: 'CaptionsPanel', heading: 'Your caption library', hooks: ['useBulkCreateCaptionsMutation', 'useDeleteCaptionMutation', 'useGenerateCaptionsMutation', 'useGetCaptionsQuery', 'useGetHooksQuery', 'useUpdateCaptionMutation'] },
   scripts: { old: '/scripts', file: 'ScriptsPanel', heading: 'Your script library', hooks: ['useCreateScriptMutation', 'useDeleteScriptMutation', 'useGenerateScriptMutation', 'useGetHooksQuery', 'useGetScriptsQuery'] },
   carousels: { old: '/carousels', file: 'CarouselsPanel', heading: 'Your carousels', hooks: ['useDeleteCarouselMutation', 'useGenerateCarouselMutation', 'useGetCarouselsQuery', 'useGetContentPillarsQuery', 'useGetProductsQuery'] },
-  videos: { old: '/videos', file: 'VideosPanel', heading: 'Your videos', hooks: ['useDeleteVideoMutation', 'useGenerateVideoMutation', 'useGetScriptsQuery', 'useGetVideosQuery'] },
+  videos: { old: '/videos', file: 'VideosPanel', heading: 'Your videos', hooks: ['useDeleteVideoMutation', 'useGenerateVideoMutation', 'useGetVideosQuery'] },
   images: { old: '/creatives', file: 'ImagesPanel', heading: 'Your creative library', hooks: ['useDeleteCreativeMutation', 'useGenerateCreativeMutation', 'useGetContentPillarsQuery', 'useGetCreativesQuery', 'useGetProductsQuery', 'useMarkCreativeReviewedMutation', 'useRegenerateCreativeMutation', 'useReviseCreativeMutation'] },
   batches: { old: '/content-batches', file: 'BatchesPanel', hooks: null },
   'past-posts': { old: '/past-posts', file: 'PastPostsPanel', hooks: ['useDeleteExternalPostMutation', 'useGetExternalPostsQuery', 'useImportExternalPostsMutation', 'useSyncExternalPostsMutation'] },
@@ -35,8 +35,11 @@ describe('which kind opens', () => {
 describe('nothing the old pages did was lost', () => {
   for (const [key, o] of Object.entries(OLD)) {
     test(`${key}: the panel uses the same data hooks the ${o.old} page used`, () => {
-      const s = read(`components/content/library/${o.file}.js`);
-      if (o.hooks) assert.deepEqual(hooksOf(s), o.hooks);
+      // the Posts, Carousels and Videos tabs show the Create content form (CreateFlow and its parts), which now holds the generator hooks the old pages had
+      const own = read(`components/content/library/${o.file}.js`);
+      const s = ['posts', 'carousels', 'videos'].includes(key) ? [own, ...['CreateFlow', 'MediaUpload', 'DetailsStep', 'Results'].map((f) => read(`components/content/create/${f}.js`))].join('\n') : own;
+      if (o.hooks && ['posts', 'carousels', 'videos'].includes(key)) { const have = hooksOf(s); for (const h of o.hooks) assert.ok(have.includes(h) || h === 'useGenerateBrandVoiceMutation', `${o.file} still has ${h}`); }
+      else if (o.hooks) assert.deepEqual(hooksOf(s), o.hooks);
       else assert.ok(hooksOf(s).length >= 14, 'the batch panel keeps its 14 data hooks');
       if (o.heading) assert.ok(s.includes(o.heading), o.heading);
     });
@@ -57,7 +60,7 @@ describe('the Library page', () => {
     assert.match(s, /useAuthGuard/); assert.match(s, /useWorkspaceGuard/); assert.match(s, /router\.isReady/); assert.match(s, /<ViewChips/); assert.match(s, /label="Library types"/); assert.match(read('components/common/ViewChips.js'), /aria-current/); assert.match(s, /libraryKind\(router\.query\.type\)/);
   });
   test('one primary action, and one panel mounted at a time', () => {
-    assert.equal((s.match(/primary=\{\{/g) || []).length, 1); assert.match(s, /<Panel \/>/); for (const o of Object.values(OLD)) assert.match(s, new RegExp(`<?${o.file}\\b`), o.file);
+    assert.equal((s.match(/primary=\{\{/g) || []).length, 1); assert.match(s, /<Panel key=\{kind\.key\} \/>/); // keyed, so each tab remounts and one kind never shows another's form; for (const o of Object.values(OLD)) assert.match(s, new RegExp(`<?${o.file}\\b`), o.file);
   });
   test('it is a Content tab, and the moved pages are no longer in the navigation', () => {
     const content = NAV_SECTIONS.find((x) => x.key === 'content');

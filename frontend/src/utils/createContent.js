@@ -95,29 +95,82 @@ const VIDEO_TYPES_OK = ['video/mp4', 'video/quicktime', 'video/webm'];
 export const isVideoFile = (f) => VIDEO_TYPES_OK.includes(f && f.type);
 export const isImageFile = (f) => IMAGE_TYPES.includes(f && f.type);
 
+// How the person's images are used. 'reference' (the default): the AI makes a NEW finished image (a post) or designs the slides (a carousel) around them, so they are
+// the product photo it works from. 'asis': they are posted exactly as they are and only the caption is written. A video is always used as it is.
+export const REFERENCE_MAX = 3;
+export const effectiveUse = (type, files = [], mediaUse = 'asis') => ((type === 'post' || type === 'carousel') && mediaUse === 'reference' && files.length > 0 && files.every(isImageFile) ? 'reference' : 'asis');
+export const referenceFilesFor = (form, media = []) => (effectiveUse(form.type, media, form.mediaUse) === 'reference' ? media : []);
+
 // What is wrong with these files for this kind of content, in words the person can act on; null when they are fine (or there are none: media is optional).
-export const mediaProblem = (type, files = []) => {
+export const mediaProblem = (type, files = [], mediaUse = 'asis') => {
   if (!files.length) return null;
   if (!files.every((f) => isImageFile(f) || isVideoFile(f))) return 'Use PNG, JPG or WebP images, or an MP4, MOV or WebM video.';
   const videos = files.filter(isVideoFile).length; const images = files.length - videos;
   if (images && files.some((f) => isImageFile(f) && f.size > MEDIA_IMAGE_BYTES)) return 'Each image must be under 5 MB.';
   if (videos > 1) return 'Only one video can be used. Remove the others.';
   if (videos && images) return 'Use images or one video, not both.';
+  const reference = effectiveUse(type, files, mediaUse) === 'reference';
+  if (reference && files.length > REFERENCE_MAX) return `Use up to ${REFERENCE_MAX} reference images.`;
   if (files.length > MEDIA_MAX) return `Use up to ${MEDIA_MAX} images.`;
-  if (type === 'carousel') { if (videos) return 'A carousel is made of images. Remove the video, or create a video instead.'; if (images < 2) return 'Add at least 2 images for a carousel.'; }
+  if (type === 'carousel') { if (videos) return 'A carousel is made of images. Remove the video, or create a video instead.'; if (!reference && images < 2) return 'Add at least 2 images to use as the slides, or let the AI design them around one image.'; }
   if (type === 'video' && images) return 'Add one video file, or remove these to have the AI make a video.';
   return null;
 };
 
-// With files attached, a carousel or a video is made from them (no slides or script are generated); a post always keeps them as its media.
-export const usesOwnMedia = (type, files = []) => (type === 'carousel' || type === 'video') && files.length > 0;
+// With files attached AS THEY ARE, a carousel or a video is made from them (no slides or script are generated); a post always keeps them as its media.
+export const usesOwnMedia = (type, files = [], mediaUse = 'asis') => (type === 'carousel' || type === 'video') && files.length > 0 && effectiveUse(type, files, mediaUse) !== 'reference';
+
+// ---- A finished image for a social post. The caption is only half of a post: unless switched off, the AI also makes a new image from the product's photo or from the
+// reference image(s) the person uploaded (the same Creative Studio engine as ads). Without any photo it writes the caption only and says why.
+export const postImagePlan = ({ form, product = null, media = [], source = null }) => {
+  if (form.type !== 'post') return { mode: 'none' };
+  if (form.makeImage === false) return { mode: 'off' };
+  if (source && source.id) return { mode: 'existing' };
+  const refs = referenceFilesFor(form, media);
+  if (refs.length) return { mode: 'reference', files: refs };
+  if (media.length) return { mode: 'asis' };
+  if (product && Array.isArray(product.images) && product.images.length) return { mode: 'product', product };
+  return { mode: 'nophoto' };
+};
+
+// One line under the form saying what the image will be made from (shown for a post).
+export const postImageNote = (plan) => ({
+  reference: 'A new image will be made from your uploaded photo.',
+  product: plan.product ? `A new image will be made from the photo of ${plan.product.name}.` : '',
+  nophoto: 'To get an image with the post, pick a product that has photos, or upload a product photo. Without one, only the caption is written.',
+  asis: 'Your upload will be posted as it is.',
+  existing: 'The content you picked will be used as the post\'s media.',
+  off: 'Only the caption will be written.',
+}[plan.mode] || '');
+
+// The text printed on the picture: the hook, when it is short enough to read on an image (the first sentence, up to 120 characters); otherwise none.
+export const headlineFrom = (hook) => {
+  const text = clean(hook); if (!text) return '';
+  const first = text.split(/(?<=[.!?])\s+/)[0];
+  return first.length <= 120 ? first : '';
+};
+
+// The fields of the image request (sent as multipart form-data: the reference images are files).
+export const postImageFields = (form, { product = null, hookText = '', pillarName = '' } = {}) => {
+  const topic = subjectOf({ ...form, type: 'post' });
+  const goal = (GOALS.find((g) => g.key === form.goal) || {}).phrase;
+  const direction = clean(form.direction);
+  const prompt = [topic, goal ? `Goal: ${goal}.` : '', direction ? `Direction: ${direction}` : ''].filter(Boolean).join(' ').slice(0, 1000);
+  const headline = headlineFrom(hookText);
+  return {
+    creativeType: 'social_post', aspectRatio: '1:1', prompt,
+    ...(product && product.name ? { productName: product.name } : {}),
+    ...(pillarName ? { pillarName } : {}),
+    includeLogo: 'true', useBriefPipeline: 'true', ...(headline ? { headline } : {}),
+  };
+};
 
 // Can the form be submitted? goal and promo are required; everything else is optional.
-export const canSubmit = ({ type, goal, promo, platforms }, media = []) => {
+export const canSubmit = ({ type, goal, promo, platforms, mediaUse }, media = []) => {
   if (type === 'ad') return false;
   if (!GOALS.some((g) => g.key === goal)) return false;
   if (promoProblem(type, promo)) return false;
-  if (mediaProblem(type, media)) return false;
+  if (mediaProblem(type, media, mediaUse)) return false;
   if (type === 'post' && !(platforms && platforms.length)) return false;
   return true;
 };
@@ -136,7 +189,7 @@ export const requestFor = (form, media = []) => {
   const topic = subjectOf(form);
   const fields = choices(form);
   // the person's own images or video: the caption is the only thing left to write
-  if (usesOwnMedia(form.type, media)) return { engine: 'captions', args: ownMediaCaptionsRequest(form) };
+  if (usesOwnMedia(form.type, media, form.mediaUse)) return { engine: 'captions', args: ownMediaCaptionsRequest(form) };
   if (form.type === 'post') return { engine: 'hooks', args: { topic, ...fields } };
   if (form.type === 'carousel') return { engine: 'carousels', args: { topic, ...fields, archetype: form.archetype || undefined, ...carouselVisuals(form) } };
   if (form.type === 'video') return { engine: 'scripts', args: { topic, ...fields, scriptType: form.scriptType || 'reels' } };

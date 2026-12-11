@@ -4,6 +4,7 @@ const authenticate = require('../middlewares/authenticate.middleware');
 const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
+const { uploadMultiple } = require('../middlewares/upload.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
 const { generateCarouselSchema } = require('../validators/carousel.validator');
 
@@ -14,6 +15,7 @@ router.use(authenticate); // every route below this line is a protected route
 router.get('/:organizationId/carousels', requireFeature('carousel_generator'), controller.list);
 router.post('/:organizationId/carousels/generate', requireFeature('carousel_generator'),
   aiRateLimiter,
+  uploadMultiple('referenceImages', 3), // optional: the person's own photos (a plain JSON request passes straight through)
   validate(generateCarouselSchema),
   creditGate('carousel_generate'), controller.generate
 );
