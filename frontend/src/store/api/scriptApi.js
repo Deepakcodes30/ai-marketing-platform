@@ -14,6 +14,10 @@ export const scriptApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['Script'],
     }),
+    updateScript: builder.mutation({
+      query: ({ organizationId, scriptId, ...body }) => ({ url: `/organizations/${organizationId}/scripts/${scriptId}`, method: 'PATCH', body }),
+      invalidatesTags: ['Script'],
+    }),
     deleteScript: builder.mutation({
       query: ({ organizationId, scriptId }) => ({
         url: `/organizations/${organizationId}/scripts/${scriptId}`,
@@ -34,6 +38,7 @@ export const scriptApi = baseApi.injectEndpoints({
 export const {
   useGetScriptsQuery,
   useCreateScriptMutation,
+  useUpdateScriptMutation,
   useDeleteScriptMutation,
   useGenerateScriptMutation,
 } = scriptApi;

@@ -49,6 +49,20 @@ export const scriptToSave = (parts, { scriptType, topic, pillarName, opportunity
   pillarName: clean(pillarName).trim() || undefined,
 });
 
+// Editing a script that is already saved. The parts are the same as for a new one, plus its topic; the payload has the server's limits, and a part may be cleared.
+export const scriptEditParts = (script) => ({ ...scriptParts(script), topic: clean(script && script.topic) });
+export const scriptUpdate = (parts) => ({
+  topic: cut(parts.topic, 200),
+  hook: cut(parts.hook, 500),
+  scenes: (parts.scenes || []).slice(0, 20).map((s) => ({ visual: cut(s.visual, 500), voiceover: cut(s.voiceover, 500), duration: cut(s.duration, 50) })),
+  cta: cut(parts.cta, 200),
+  estimatedLength: cut(parts.estimatedLength, 50),
+});
+// Saving is offered only when something changed.
+export const scriptEdited = (script, parts) => JSON.stringify(scriptUpdate(parts)) !== JSON.stringify(scriptUpdate(scriptEditParts(script)));
+export const MAX_SCENES = 20;
+export const addScene = (scenes) => (scenes.length >= MAX_SCENES ? scenes : [...scenes, { visual: '', voiceover: '', duration: '' }]);
+
 // A script needs something to say: at least a hook or one scene with a spoken line or a visual.
 export const scriptReady = (parts) => !!(clean(parts.hook).trim() || parts.scenes.some((s) => clean(s.visual).trim() || clean(s.voiceover).trim()));
 

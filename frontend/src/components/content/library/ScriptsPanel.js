@@ -10,6 +10,8 @@ import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
 import CreditCost from '../../common/CreditCost';
+import ScriptEditor from './ScriptEditor';
+import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
 
 const SCRIPT_TYPES = [
   { value: 'reels', label: 'Reels' },
@@ -25,6 +27,10 @@ const TYPE_LABELS = Object.fromEntries(SCRIPT_TYPES.map((t) => [t.value, t.label
 
 function ScriptCard({ script, organizationId }) {
   const [deleteScript, { isLoading: deleting }] = useDeleteScriptMutation();
+  const [editing, setEditing] = useState(false);
+  const [savedNote, setSavedNote] = useState(false);
+  const org = useGetOrganizationQuery(organizationId, { skip: !organizationId }).data?.organization;
+  const canEdit = !org || String(org.role).toLowerCase() !== 'viewer'; // a viewer reads scripts but cannot change them
 
   return (
     <div className="rounded-2xl bg-white p-5 shadow-sm">
@@ -32,17 +38,27 @@ function ScriptCard({ script, organizationId }) {
         <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium text-primary-600">
           {TYPE_LABELS[script.scriptType]}
         </span>
-        {script.id && (
-          <button
-            type="button"
-            onClick={() => deleteScript({ organizationId, scriptId: script.id })}
-            disabled={deleting}
-            className="text-xs text-gray-400 hover:text-danger-500"
-          >
-            Delete
-          </button>
+        {script.id && canEdit && (
+          <div className="flex items-center gap-3">
+            {!editing && (
+              <button type="button" onClick={() => { setSavedNote(false); setEditing(true); }} aria-label="Edit this script" className="text-xs text-gray-400 hover:text-primary-600">
+                Edit
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => deleteScript({ organizationId, scriptId: script.id })}
+              disabled={deleting}
+              className="text-xs text-gray-400 hover:text-danger-500"
+            >
+              Delete
+            </button>
+          </div>
         )}
       </div>
+      {editing && <ScriptEditor script={script} organizationId={organizationId} onDone={(saved) => { setEditing(false); setSavedNote(saved); }} />}
+      {savedNote && !editing && <p role="status" data-script-saved className="mt-2 text-xs text-emerald-700">Script updated.</p>}
+      {!editing && <>
       {script.topic && <p className="mt-2 text-xs text-gray-400">{script.topic}</p>}
       {script.hook && (
         <p className="mt-2 text-sm font-medium text-ink-900">&ldquo;{script.hook}&rdquo;</p>
@@ -65,6 +81,7 @@ function ScriptCard({ script, organizationId }) {
       )}
       {script.cta && <p className="mt-3 text-sm font-medium text-primary-600">CTA: {script.cta}</p>}
       {script.estimatedLength && <p className="mt-1 text-xs text-gray-400">~{script.estimatedLength}</p>}
+      </>}
     </div>
   );
 }

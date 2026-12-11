@@ -100,7 +100,7 @@ with sync_playwright() as p:
     patch = [c for c in api.calls if c[0] == 'PATCH'][0]; body = json.loads(patch[2]); v = body['variants']
     check([x.get('id') for x in v] == [71, 72, None] and v[0]['imageUrl'] == '' and v[1]['imageUrl'] == '' and v[2]['imageUrl'] == '', f'Red cleared, Blue and Green wait for upload: {[x.get("imageUrl") for x in v]}')
     ups = sorted(c[1] for c in api.calls if c[0] == 'POST' and '/variants/' in c[1])
-    check(ups == ['/organizations/1/products/7/variants/202/image', '/organizations/1/products/7/variants/72/image'], f'Blue -> its own id, Green -> the new variant: {ups}')
+    check(sorted(ups) == sorted(['/organizations/1/products/7/variants/202/image', '/organizations/1/products/7/variants/72/image']), f'Blue -> its own id, Green -> the new variant: {ups}')
     check(not errs, f'no page errors {errs[:2]}')
 
     print('the importer panel')

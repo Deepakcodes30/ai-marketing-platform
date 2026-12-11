@@ -33,9 +33,11 @@ const createScriptSchema = Joi.object({
 });
 
 const updateScriptSchema = Joi.object({
+  topic: Joi.string().max(200).allow('', null),
   hook: Joi.string().max(500).allow('', null),
   scenes: Joi.array().items(sceneSchema).max(20),
   cta: Joi.string().max(200).allow('', null),
+  estimatedLength: Joi.string().max(50).allow('', null),
 }).min(1);
 
 const generateScriptSchema = Joi.object({

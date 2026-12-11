@@ -79,3 +79,33 @@ describe('the screens', () => {
     const p = read('components/content/create/CreateFlow.js'); assert.doesNotMatch(p, /fetch\(|axios/); for (const page of ['hooks', 'captions', 'scripts', 'carousels', 'videos']) assert.ok(read(`components/content/library/${page[0].toUpperCase()}${page.slice(1)}Panel.js`).length > 500, page);
   });
 });
+
+describe('editing a saved script', () => {
+  const saved = { id: 4, scriptType: 'reels', topic: 'Rain test', hook: 'Old hook', scenes: [{ visual: 'a', voiceover: 'b', duration: '3s' }], cta: 'Shop now', estimatedLength: '30 seconds' };
+  test('the parts start as the script, topic included', () => {
+    const p = g.scriptEditParts(saved);
+    assert.equal(p.topic, 'Rain test'); assert.equal(p.hook, 'Old hook'); assert.equal(p.scenes.length, 1); assert.equal(p.estimatedLength, '30 seconds');
+    assert.deepEqual(g.scriptEditParts(null).scenes, []);
+  });
+  test('saving is offered only when something changed', () => {
+    const p = g.scriptEditParts(saved);
+    assert.equal(g.scriptEdited(saved, p), false);
+    assert.equal(g.scriptEdited(saved, { ...p, hook: 'New hook' }), true);
+    assert.equal(g.scriptEdited(saved, { ...p, scenes: g.editScene(p.scenes, 0, { duration: '4s' }) }), true);
+    assert.equal(g.scriptEdited(saved, { ...p, scenes: [] }), true);
+  });
+  test('the payload keeps to the server\'s limits and lets a part be cleared', () => {
+    const u = g.scriptUpdate({ topic: 't'.repeat(300), hook: 'h'.repeat(600), scenes: Array.from({ length: 25 }, () => ({ visual: 'v'.repeat(700), voiceover: '', duration: 'd'.repeat(80) })), cta: '', estimatedLength: 'e'.repeat(70) });
+    assert.equal(u.topic.length, 200); assert.equal(u.hook.length, 500); assert.equal(u.scenes.length, 20); assert.equal(u.scenes[0].visual.length, 500); assert.equal(u.scenes[0].duration.length, 50); assert.equal(u.cta, ''); assert.equal(u.estimatedLength.length, 50);
+  });
+  test('scenes can be added up to twenty', () => {
+    let scenes = [];
+    for (let i = 0; i < 25; i += 1) scenes = g.addScene(scenes);
+    assert.equal(scenes.length, 20); assert.deepEqual(g.addScene([])[0], { visual: '', voiceover: '', duration: '' });
+  });
+  test('the library cards offer it, the server route is the existing one, and a viewer is not offered it', () => {
+    const read = (p) => readFileSync(join(import.meta.dirname, '..', 'src', p), 'utf8');
+    const panel = read('components/content/library/ScriptsPanel.js'); const api = read('store/api/scriptApi.js');
+    assert.match(panel, /Edit this script/); assert.match(panel, /<ScriptEditor/); assert.match(panel, /canEdit/); assert.match(api, /method: 'PATCH'/); assert.match(api, /scripts\/\$\{scriptId\}/);
+  });
+});
