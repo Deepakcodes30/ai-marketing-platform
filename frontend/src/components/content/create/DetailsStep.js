@@ -2,8 +2,10 @@ import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
 import Advanced from '../../common/Advanced';
 import { contentAdvancedChanged } from '../../../utils/disclosure';
-import { CONTENT_TYPES, GOALS, PLATFORMS, TONES, HOOK_STYLES, VIDEO_TYPES, TOPIC_LIMITS, DIRECTION_MAX, BACKDROPS, promoProblem, canSubmit, missingProductFacts, usesOwnMedia, postImagePlan, postImageNote } from '../../../utils/createContent';
+import { CONTENT_TYPES, GOALS, PLATFORMS, TONES, HOOK_STYLES, VIDEO_TYPES, TOPIC_LIMITS, DIRECTION_MAX, BACKDROPS, promoProblem, canSubmit, missingProductFacts, usesOwnMedia, postImagePlan, postImageNote, requestFor } from '../../../utils/createContent';
 import { MediaSection } from './MediaUpload';
+import CreditCost from '../../common/CreditCost';
+import { createSteps } from '../../../utils/creditCost';
 
 const ARCHETYPES = { editorial: 'Editorial', educational: 'Educational', product_led: 'Product-led', comparison: 'Comparison', storytelling: 'Storytelling', data: 'Data', contrarian: 'Contrarian', before_after: 'Before / After', list: 'List', founder_pov: 'Founder POV' };
 const field = 'mt-1 block w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-ink-900 outline-none focus:ring-2 focus:ring-primary-400';
@@ -71,7 +73,7 @@ export default function DetailsStep({ form, set, idea, onClearIdea, personas, pi
       <MediaSection type={form.type} media={media} setMedia={setMedia} source={source} setSource={setSource} organizationId={organizationId} mediaUse={form.mediaUse || 'reference'} setMediaUse={(mediaUse) => set({ mediaUse })} />
       {form.type === 'post' && (
         <div id="post-image" className="mt-3 rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600">
-          <label className="flex items-center gap-2 font-medium text-gray-700"><input type="checkbox" id="make-image" checked={form.makeImage !== false} onChange={(e) => set({ makeImage: e.target.checked })} />Make a finished image with the post <span className="text-xs font-normal text-gray-400">(uses credits)</span></label>
+          <label className="flex items-center gap-2 font-medium text-gray-700"><input type="checkbox" id="make-image" checked={form.makeImage !== false} onChange={(e) => set({ makeImage: e.target.checked })} />Make a finished image with the post <CreditCost action="creative_generate" className="font-normal" /></label>
           <p id="post-image-note" className="mt-1 text-xs text-gray-500">{postImageNote(imagePlan)}</p>
         </div>
       )}
@@ -138,6 +140,7 @@ export default function DetailsStep({ form, set, idea, onClearIdea, personas, pi
       {error && <p role="alert" className="mt-4 text-sm text-danger-500">{error}</p>}
       <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
         <button type="submit" disabled={!canSubmit(form, media) || busy} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary-500 px-4 py-2 text-sm font-medium text-white hover:bg-primary-600 disabled:opacity-50"><Sparkles size={15} />{busy ? 'Creating…' : ownMedia ? 'Write the caption' : `Create ${type.label.toLowerCase()}`}</button>
+        <CreditCost steps={createSteps({ engine: (requestFor(form, media) || {}).engine, imageMode: imagePlan.mode })} showBreakdown />
         {form.type === 'video' && !ownMedia && <span className="text-xs text-gray-400">Videos are slideshow-style, not photorealistic footage.</span>}
       </div>
     </form>

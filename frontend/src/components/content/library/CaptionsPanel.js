@@ -15,6 +15,7 @@ import Button from '../../common/Button';
 import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
+import CreditCost from '../../common/CreditCost';
 
 const PLATFORMS = [
   { value: 'instagram', label: 'Instagram' },
@@ -203,9 +204,12 @@ export default function CaptionsPanel() {
             </div>
           </div>
 
-          <Button type="submit" isLoading={generating} disabled={selectedPlatforms.length === 0} className="w-fit">
-            Generate captions
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" isLoading={generating} disabled={selectedPlatforms.length === 0} className="w-fit">
+              Generate captions
+            </Button>
+            <CreditCost action="caption_generate" />
+          </div>
         </form>
         <FormError message={generateError?.data?.message} />
 

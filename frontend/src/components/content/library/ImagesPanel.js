@@ -19,6 +19,7 @@ import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
 import AdUseControl from '../AdUseControl';
+import CreditCost from '../../common/CreditCost';
 
 const CREATIVE_TYPES = [
   { value: 'image', label: 'Image' },
@@ -119,6 +120,7 @@ function ReviewCard({ creative, organizationId }) {
             <Button type="submit" isLoading={revisingLoading} className="text-xs">
               Apply change
             </Button>
+            <CreditCost action="creative_revise" />
             <button type="button" onClick={() => setRevising(false)} className="text-xs text-gray-400 hover:text-gray-600">
               Cancel
             </button>
@@ -150,6 +152,7 @@ function ReviewCard({ creative, organizationId }) {
           >
             Regenerate
           </Button>
+          <CreditCost action="creative_regenerate" />
           <button
             type="button"
             onClick={() => setRevising(true)}
@@ -424,9 +427,12 @@ export default function ImagesPanel() {
 
           <FormError message={generateError?.data?.message} />
           <p className="text-xs text-gray-400">Generates 3 independent attempts — uses 3x the quota of a single image.</p>
-          <Button type="submit" isLoading={generating} disabled={!canGenerate} className="w-fit">
-            Generate 3 options
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" isLoading={generating} disabled={!canGenerate} className="w-fit">
+              Generate 3 options
+            </Button>
+            <CreditCost action="creative_generate" />
+          </div>
         </form>
       </div>
 

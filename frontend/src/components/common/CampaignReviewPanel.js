@@ -3,9 +3,10 @@ import { useGetGoogleCampaignReviewQuery, useRunGoogleCampaignAiReviewMutation }
 import { isInsufficientCredits } from '../../utils/credits';
 import {
   verdictInfo, levelInfo, byArea, countsLine, canApprove as scorecardAllowsApproval, blockers as blockersOf,
-  AI_REVIEW_CREDITS, aiReviewStale, aiReviewSummary, concerns, planUseNote, changeLine,
+  aiReviewStale, aiReviewSummary, concerns, planUseNote, changeLine,
 } from '../../utils/campaignReview';
 import Spinner from './Spinner';
+import CreditCost from './CreditCost';
 
 const TONE = {
   ready: 'bg-emerald-50 text-emerald-700',
@@ -47,8 +48,9 @@ function AiReview({ review, draft, onRun, running, error }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">AI review (optional)</p>
         <button type="button" onClick={onRun} disabled={running} className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50">
-          {running ? 'Reviewing…' : review ? `Review again (${AI_REVIEW_CREDITS} credits)` : `Ask the AI to review this (${AI_REVIEW_CREDITS} credits)`}
+          {running ? 'Reviewing…' : review ? 'Review again' : 'Ask the AI to review this'}
         </button>
+        <CreditCost action="campaign_review" />
       </div>
       {!review && !error && <p className="mt-1 text-xs text-gray-500">A second opinion on fit with your business, audience logic, message and overall coherence. It never predicts results.</p>}
       {error && <p role="alert" className="mt-2 text-xs text-danger-600">{noCredits ? (error.data?.message || 'You are out of credits for this.') : (error.data?.message || 'Could not run the review right now. Try again in a moment.')}</p>}

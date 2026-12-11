@@ -25,6 +25,7 @@ import Notice from '../../components/common/Notice';
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
+import CreditCost from '../../components/common/CreditCost';
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const STATUS_OPTIONS = ['planned', 'published', 'skipped'];
@@ -337,6 +338,7 @@ function EntryDetailModal({ entry, onClose, organizationId }) {
           <Button type="button" onClick={handleRegenerate} isLoading={regenerating} className="text-xs">
             Regenerate
           </Button>
+          <CreditCost action="calendar_regenerate" className="self-center" />
         </div>
 
         <button
@@ -500,6 +502,7 @@ function AutoGenerateModal({ organizationId, onClose }) {
           <FormError message={generateError?.data?.message} />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+            <CreditCost action="content_batch_item" units={dayCount} className="self-center" />
             <Button type="button" onClick={handleGenerate} isLoading={generating}>Generate {dayCount} day{dayCount === 1 ? '' : 's'}</Button>
           </div>
         </div>

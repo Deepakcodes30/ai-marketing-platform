@@ -5,6 +5,7 @@ import TextArea from '../common/TextArea';
 import Button from '../common/Button';
 import FormError from '../common/FormError';
 import Notice from '../common/Notice';
+import CreditCost from '../common/CreditCost';
 
 export default function ProductImportPanel({ organizationId, defaultUrl }) {
   const [url, setUrl] = useState(defaultUrl || '');
@@ -100,6 +101,7 @@ export default function ProductImportPanel({ organizationId, defaultUrl }) {
         <Button type="submit" isLoading={previewing} className="mb-0.5">
           {pasting ? 'Read details' : 'Find products'}
         </Button>
+        <CreditCost action="product_import" className="mb-3" />
       </form>
       <button type="button" onClick={() => switchMode(!pasting)} className="mt-2 text-xs font-medium text-primary-600 hover:text-primary-700">
         {pasting ? 'Use a link instead' : "Link not working? Paste product details instead"}

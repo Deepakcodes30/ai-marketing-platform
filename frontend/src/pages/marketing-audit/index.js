@@ -134,7 +134,7 @@ export default function MarketingAuditPage() {
 
   return (
     <AppLayout>
-      <PageHeader title="Marketing audit" description="Only categories with real data get scored — the rest show honestly as not available yet." primary={{ label: latest ? 'Re-run audit' : 'Run audit', onClick: handleGenerate, loading: generating }} />
+      <PageHeader title="Marketing audit" description="Only categories with real data get scored — the rest show honestly as not available yet." primary={{ label: latest ? 'Re-run audit' : 'Run audit', onClick: handleGenerate, loading: generating, cost: { action: 'marketing_audit' } }} />
       <FormError message={generateError?.data?.message} />
 
       <div className="mt-8">

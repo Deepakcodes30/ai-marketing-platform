@@ -53,7 +53,7 @@ describe('the idea travels with the request', () => {
 describe('where it shows', () => {
   test('the ideas panel sits under the first question, is hidden until asked for, and uses the engine\'s own endpoints', () => {
     const panel = read('components/content/create/IdeasPanel.js'); const api = read('store/api/contentOpportunityApi.js'); const page = read('pages/content/create.js');
-    assert.match(panel, /useState\(false\)/); assert.match(panel, /Use this idea/); assert.match(panel, /Finding new ideas uses credits/);
+    assert.match(panel, /useState\(false\)/); assert.match(panel, /Use this idea/); assert.match(panel, /<CreditCost action="opportunity_generate"/);
     assert.match(api, /content-opportunities\/generate/); assert.match(api, /content-opportunities`/);
     assert.match(page, /<IdeasPanel/); assert.match(page, /<TypeStep onPick=\{pick\} \/>\s*<IdeasPanel/); assert.match(page, /storeIdea\(idea\)/);
   });

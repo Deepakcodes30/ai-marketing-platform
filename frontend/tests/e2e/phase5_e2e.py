@@ -119,14 +119,19 @@ with sync_playwright() as p:
         state['review'] = {**state['review'], 'aiReview': review}   # the server stores it, so the next read of the review returns it
         return send(200, {'success': True, 'data': {'aiReview': review}})
     ctx = new(b); page = ctx.new_page(); bodies, state = install(ctx, generate=lambda send, n: send(200, {'success': True, 'data': {'draft': draft()}}), review=READY, ai=ai_ok)
+    def charged(route):  # the business is charged, so the live price is shown next to the button
+        u = route.request.url.split('?')[0]
+        body = {'prices': [{'action': 'campaign_review', 'label': 'AI campaign review', 'credits': 2}]} if u.endswith('/credits/prices') else {'mode': 'enforce', 'enabled': True, 'balance': 100, 'pending': 0, 'plan': {'name': 'Starter', 'monthlyCredits': 300, 'billingPeriod': 'monthly'}, 'lots': []}
+        route.fulfill(status=200, content_type='application/json', body=json.dumps({'success': True, 'data': body}), headers=CORS)
+    ctx.route('**/api/v1/organizations/*/credits', charged); ctx.route('**/api/v1/organizations/*/credits/prices', charged)
     to_recommendation(page); page.click('button:has-text("Approve & build")'); page.wait_for_selector('[data-testid=ai-review]')
-    check('Ask the AI to review this (2 credits)' in text(page, '[data-testid=ai-review]'), 'the button says what it costs')
+    page.wait_for_selector('[data-testid=ai-review] [data-credit-cost]'); check('Ask the AI to review this' in text(page, '[data-testid=ai-review]') and 'Uses 2 credits' in text(page, '[data-testid=ai-review]'), 'the button says what it costs')
     check(not any(p_.endswith('ai-review') for p_, _ in bodies), 'nothing is spent until it is asked for')
     page.click('[data-testid=ai-review] button'); page.wait_for_function("document.querySelector('[data-testid=ai-review]').innerText.includes('raised 1 concern')", timeout=8000)
     t = text(page, '[data-testid=ai-review]')
     check('Fit with your business' in t and 'The headline does not name the product.' in t and 'Name the backpack in the headline.' in t, f'the review is shown: {t[:200]!r}')
     check(any(p_ == 'campaign-drafts/11/ai-review' for p_, _ in bodies), 'one request was made')
-    check('Review again (2 credits)' in t, 'it can be run again')
+    check('Review again' in t and 'Uses 2 credits' in t, 'it can be run again')
 
     print('out of credits is explained')
     def ai_402(send, state): return send(402, {'success': False, 'error': {'code': 'INSUFFICIENT_CREDITS', 'message': 'You do not have enough credits for this.', 'details': {'required': 2, 'available': 0}}})

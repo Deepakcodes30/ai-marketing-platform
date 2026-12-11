@@ -21,6 +21,7 @@ import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
 import RecommendationCard from '../../common/RecommendationCard';
 import SelectField from '../../common/SelectField';
+import CreditCost from '../../common/CreditCost';
 
 function formatCurrency(value, currency) {
   if (value == null) return '—';
@@ -275,6 +276,9 @@ function AnomaliesPanel({ organizationId }) {
               {generatingMissing ? 'Generating…' : `Get recommendations (${missingCount})`}
             </button>
           )}
+          {missingCount > 0 && (
+            <CreditCost action="anomaly_recommend_all" />
+          )}
           <button
             type="button"
             onClick={() => detect(organizationId)}
@@ -342,6 +346,7 @@ function AnomaliesPanel({ organizationId }) {
                   <p className="mt-1 text-xs text-gray-500">The signal is kept. It is looked at again automatically, and a recommendation is made then if it still holds.</p>
                 </div>
               ) : (
+                <>
                 <button
                   type="button"
                   onClick={() => generateOne({ organizationId, anomalyId: a.id })}
@@ -350,6 +355,8 @@ function AnomaliesPanel({ organizationId }) {
                 >
                   Get AI recommendation
                 </button>
+                <CreditCost action="anomaly_recommend_one" className="ml-2" />
+                </>
               )}
             </div>
           ))}

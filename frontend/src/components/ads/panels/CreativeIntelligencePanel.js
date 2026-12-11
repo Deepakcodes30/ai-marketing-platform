@@ -44,7 +44,7 @@ export default function CreativeIntelligencePanel() {
 
   return (
     <>
-      <PanelHeader title="Creative Intelligence" description="Every launched ad, tagged and connected to its real performance." primary={{ label: 'Analyze new ads', onClick: () => analyzeAll(activeOrganizationId), loading: analyzing }} />
+      <PanelHeader title="Creative Intelligence" description="Every launched ad, tagged and connected to its real performance." primary={{ label: 'Analyze new ads', onClick: () => analyzeAll(activeOrganizationId), loading: analyzing, cost: { action: 'creative_analyze_all' } }} />
 
       <Notice message="Analyzes ads that have actually been created on Meta and have real performance data - not raw Creative Studio assets sitting unused. Run Campaign Builder first, then come back here once campaigns have some delivery." />
       {analyzeResult && (

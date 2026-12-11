@@ -17,6 +17,7 @@ import Button from '../../common/Button';
 import Notice from '../../common/Notice';
 import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
+import CreditCost from '../../common/CreditCost';
 
 const TABS = [['overview', 'Overview'], ['proposals', 'What to do'], ['terms', 'Search terms'], ['ads', 'Ads & headlines']];
 const CLASS_STYLE = { WINNER: 'bg-emerald-50 text-emerald-700', PROMISING: 'bg-primary-50 text-primary-700', WASTE: 'bg-danger-50 text-danger-600', NEUTRAL: 'bg-gray-100 text-gray-600' };
@@ -180,7 +181,7 @@ export default function GoogleSearchIntelligencePanel() {
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" isLoading={syncing} onClick={() => run(sync, { organizationId, adAccountId })}>Refresh data from Google</Button>
-              <Button type="button" isLoading={generating} disabled={!overview.hasData} onClick={async () => { const r = await run(generate, { organizationId, adAccountId }); if (r.data) { setGenerated(r.data); setTab('proposals'); } }}>Find opportunities</Button>
+              <Button type="button" isLoading={generating} disabled={!overview.hasData} onClick={async () => { const r = await run(generate, { organizationId, adAccountId }); if (r.data) { setGenerated(r.data); setTab('proposals'); } }}>Find opportunities</Button> <CreditCost action="google_proposals" />
               <span className="text-xs text-gray-500">{overview.lastSyncedAt ? `Data from ${new Date(overview.lastSyncedAt).toLocaleString()}` : 'Not synced yet'}</span>
             </div>
             {!overview.hasData ? <Notice message="No search-term data yet. It appears after a Search campaign has been running and collecting clicks - use Refresh data from Google." /> : (
@@ -205,7 +206,7 @@ export default function GoogleSearchIntelligencePanel() {
 
         {tab === 'proposals' && (
           <div className="flex flex-col gap-3">
-            <Button type="button" isLoading={generating} onClick={async () => { const r = await run(generate, { organizationId, adAccountId }); if (r.data) setGenerated(r.data); }}>Find opportunities</Button>
+            <Button type="button" isLoading={generating} onClick={async () => { const r = await run(generate, { organizationId, adAccountId }); if (r.data) setGenerated(r.data); }}>Find opportunities</Button> <CreditCost action="google_proposals" />
             {generated && (
               <div className="rounded-lg bg-gray-50 p-3 text-xs text-gray-600">
                 <p>Found {generated.created} new and refreshed {generated.updated}{generated.stale ? `; ${generated.stale} no longer supported by the data` : ''}.</p>

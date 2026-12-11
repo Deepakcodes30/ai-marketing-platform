@@ -5,6 +5,7 @@ import { useGetContentOpportunitiesQuery, useGenerateContentOpportunitiesMutatio
 import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
 import { offerable, dismissedIdeas, EMOTION_LABEL, FORMAT_LABEL, DISMISS_NOTE, DELETE_NOTE } from '../../../utils/ideas';
 import { isInsufficientCredits } from '../../../utils/credits';
+import CreditCost from '../../common/CreditCost';
 
 const errText = (e) => (e && e.status === 403 ? (e.data?.message || 'Content ideas are not part of your plan.') : isInsufficientCredits(e) ? (e.data?.message || 'You are out of credits for this.') : e?.data?.message || 'Could not find ideas right now. Try again in a moment.');
 
@@ -89,7 +90,7 @@ export default function IdeasPanel({ organizationId, onUse }) {
           )}
           {findError && <p role="alert" className="mt-3 text-sm text-danger-500">{errText(findError)}{findError.status === 403 && <>{' '}<Link href="/settings/billing" className="font-medium underline">See plans</Link></>}</p>}
           <button type="button" disabled={finding} onClick={() => find({ organizationId, count: 5 })} className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-primary-200 px-3.5 py-2 text-sm font-medium text-primary-600 hover:bg-primary-50 disabled:opacity-50"><Sparkles size={14} />{finding ? 'Finding ideas…' : 'Find new ideas'}</button>
-          <p className="mt-1.5 text-xs text-gray-400">Finding new ideas uses credits.</p>
+          <p className="mt-1.5"><CreditCost action="opportunity_generate" /></p>
         </div>
       )}
     </section>

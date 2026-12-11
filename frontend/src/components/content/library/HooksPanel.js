@@ -13,6 +13,7 @@ import Button from '../../common/Button';
 import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
+import CreditCost from '../../common/CreditCost';
 
 const HOOK_TYPE_LABELS = {
   curiosity: 'Curiosity',
@@ -138,6 +139,7 @@ export default function HooksPanel() {
           <Button type="submit" isLoading={generating} className="mb-0.5">
             Generate hooks
           </Button>
+          <CreditCost action="hook_generate" className="mb-3" />
         </form>
         <FormError message={generateError?.data?.message} />
 

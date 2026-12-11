@@ -72,7 +72,7 @@ export default function CreativeDnaPanel() {
 
   return (
     <>
-      <PanelHeader title="Creative DNA" description="What makes your winning creatives actually win — from real computed numbers, not guesses." primary={{ label: 'Regenerate report', onClick: () => generate(activeOrganizationId), loading: generating }} />
+      <PanelHeader title="Creative DNA" description="What makes your winning creatives actually win — from real computed numbers, not guesses." primary={{ label: 'Regenerate report', onClick: () => generate(activeOrganizationId), loading: generating, cost: { action: 'creative_dna' } }} />
 
       <Notice message="Every value here is derived from your real, analyzed ads and their actual Meta performance — the AI only explains the numbers, it never invents the pattern. An attribute shows 'No clear pattern yet' when the data genuinely doesn't support a confident answer, rather than guessing." />
       <FormError message={generateError?.data?.message} />

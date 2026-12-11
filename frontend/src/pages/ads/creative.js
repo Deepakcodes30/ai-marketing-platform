@@ -19,6 +19,7 @@ import { useGetGoogleAdDnaReportsQuery, useGenerateGoogleAdDnaMutation, useGetGo
 import { useGetOptimizationActionsQuery } from '../../store/api/optimizationApi';
 import { creativeCards, platformLabel } from '../../utils/ads';
 import { findings, reportLine, topAds, adMetrics, createMoreHref, proposedActions, emptyState } from '../../utils/creativeInsights';
+import CreditCost from '../../components/common/CreditCost';
 
 const msg = (r) => (r && r.error && ((r.error.data && r.error.data.message) || 'Something went wrong. Please try again.')) || null;
 
@@ -65,6 +66,7 @@ function CreativeSummary({ platform }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p id="report-line" className="text-sm text-gray-500">{!dna.isLoading && reportLine(report)}</p>
           <button type="button" onClick={refresh} disabled={refreshing || !organizationId} className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50">{refreshing ? 'Updating…' : 'Update what is working'}</button>
+          <CreditCost steps={google ? [{ action: 'google_creative_analyze_all', label: 'Analyse ads' }, { action: 'google_ad_dna', label: 'Find the pattern' }] : [{ action: 'creative_analyze_all', label: 'Analyse ads' }, { action: 'creative_dna', label: 'Find the pattern' }]} showBreakdown />
         </div>
         {problem && <p id="refresh-problem" role="alert" className="mt-3 text-sm text-danger-600">{problem}</p>}
 

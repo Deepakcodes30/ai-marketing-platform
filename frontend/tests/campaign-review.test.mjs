@@ -75,7 +75,7 @@ describe('the scorecard on the page', () => {
 
 describe('the optional AI review', () => {
   const review = { areas: [{ area: 'a', verdict: 'good' }, { area: 'b', verdict: 'concern' }], recommendations: [], reviewedAt: '2026-11-22T10:00:00Z', draftUpdatedAt: '2026-11-22T09:59:00Z' };
-  test('costs two credits, said on the button', () => assert.equal(r.AI_REVIEW_CREDITS, 2));
+  test('its price is the server\'s live price, not a number written into the page', () => { assert.equal(r.AI_REVIEW_CREDITS, undefined); assert.match(readFileSync(join(import.meta.dirname, '..', 'src/components/common/CampaignReviewPanel.js'), 'utf8'), /<CreditCost action="campaign_review"/); });
   test('a review is out of date once the draft was changed after it ran', () => {
     assert.equal(r.aiReviewStale(review, { updatedAt: '2026-11-22T09:59:00.500Z' }), false);
     assert.equal(r.aiReviewStale(review, { updatedAt: '2026-11-22T10:05:00Z' }), true);

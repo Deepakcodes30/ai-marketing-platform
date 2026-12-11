@@ -18,6 +18,7 @@ import Notice from '../../components/common/Notice';
 import Spinner from '../../components/common/Spinner';
 import { useAuthGuard } from '../../hooks/useAuthGuard';
 import { useWorkspaceGuard } from '../../hooks/useWorkspaceGuard';
+import CreditCost from '../../components/common/CreditCost';
 
 const TYPE_LABELS = { comment: 'Comment', message: 'Message', mention: 'Mention' };
 const CLASSIFICATION_STYLES = {
@@ -134,6 +135,7 @@ function InboxRow({ item, organizationId }) {
           >
             {item.suggestedReply ? 'Review reply' : 'Suggest a reply'}
           </button>
+          {!item.suggestedReply && <CreditCost action="inbox_suggest_reply" />}
           {item.status !== 'read' && (
             <button
               type="button"

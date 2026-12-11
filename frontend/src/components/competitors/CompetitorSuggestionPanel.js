@@ -3,6 +3,7 @@ import { useSuggestCompetitorsMutation, useBulkCreateCompetitorsMutation } from 
 import Button from '../common/Button';
 import FormError from '../common/FormError';
 import Notice from '../common/Notice';
+import CreditCost from '../common/CreditCost';
 
 export default function CompetitorSuggestionPanel({ organizationId }) {
   const [selectedIndexes, setSelectedIndexes] = useState([]);
@@ -37,9 +38,12 @@ export default function CompetitorSuggestionPanel({ organizationId }) {
         starting point to verify, not confirmed facts.
       </p>
 
-      <Button type="button" onClick={handleSuggest} isLoading={suggesting} className="w-fit">
-        Suggest competitors
-      </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" onClick={handleSuggest} isLoading={suggesting} className="w-fit">
+          Suggest competitors
+        </Button>
+        <CreditCost action="competitor_suggest" />
+      </div>
       <FormError message={suggestError?.data?.message} />
 
       {suggestions.length > 0 && (

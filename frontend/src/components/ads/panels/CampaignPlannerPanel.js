@@ -25,6 +25,7 @@ import Button from '../../common/Button';
 import Notice from '../../common/Notice';
 import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
+import CreditCost from '../../common/CreditCost';
 
 // App Promotion removed - the planner backend no longer recommends it
 // (this platform collects no app ID, app store URL, or SDK event data),
@@ -292,9 +293,12 @@ export default function CampaignPlannerPanel({ platform: fixedPlatform } = {}) {
           )}
         </div>
         <FormError message={generateError?.data?.message} />
-        <Button type="submit" isLoading={generating} className="w-fit">
-          Generate plan
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" isLoading={generating} className="w-fit">
+            Generate plan
+          </Button>
+          <CreditCost action="campaign_plan" />
+        </div>
       </form>
 
       <div className="mt-8 flex flex-col gap-4">

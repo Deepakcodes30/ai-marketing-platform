@@ -9,6 +9,7 @@ import Button from '../../common/Button';
 import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
+import CreditCost from '../../common/CreditCost';
 
 const SCRIPT_TYPES = [
   { value: 'reels', label: 'Reels' },
@@ -167,9 +168,12 @@ export default function ScriptsPanel() {
             </div>
           )}
 
-          <Button type="submit" isLoading={generating} className="w-fit">
-            Generate script
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" isLoading={generating} className="w-fit">
+              Generate script
+            </Button>
+            <CreditCost action="script_generate" />
+          </div>
         </form>
         <FormError message={generateError?.data?.message} />
 

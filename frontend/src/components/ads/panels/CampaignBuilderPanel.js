@@ -58,6 +58,7 @@ import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
 import { selectionNote, adChip } from '../../../utils/adAssets';
 import DecisionRecordPanel, { VersionChips } from '../../common/DecisionRecordPanel';
+import CreditCost from '../../common/CreditCost';
 import CampaignReviewPanel, { PlanOutOfDate, PlanUse, BlockedNote, useCampaignReview } from '../../common/CampaignReviewPanel';
 import { outOfDate, withReuse } from '../../../utils/campaignReview';
 
@@ -200,6 +201,7 @@ function TestMatrixPanel({ adSetId, organizationId, onClose }) {
             <Button type="button" onClick={handleGenerate} isLoading={generating} disabled={!topic || totalCombinations === 0} className="text-xs">
               Generate matrix
             </Button>
+            <CreditCost action="creative_test_matrix" />
           </div>
         </div>
       ) : (
@@ -904,6 +906,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
         <Button type="submit" isLoading={generating} disabled={!adAccountId || !pageId} className="w-fit">
           Generate draft
         </Button>
+        <CreditCost action="campaign_draft" />
       </form>
 
       <div className="mt-8 flex flex-col gap-4">
@@ -2840,6 +2843,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
         <Button type="submit" isLoading={generating} disabled={!adAccountId || !euDeclaration || !businessGoal || !conversionReady || !locationReady(location) || (effectiveType === 'PERFORMANCE_MAX' && (landscapeIds.length === 0 || squareIds.length === 0))} className="w-fit">
           Generate draft
         </Button>
+        <CreditCost action="campaign_draft" />
       </form>
 
       <div className="mt-8 flex flex-col gap-4">

@@ -15,6 +15,7 @@ import Advanced from '../../common/Advanced';
 import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
+import CreditCost from '../../common/CreditCost';
 
 const emptyForm = formFromProfile(null);
 
@@ -64,6 +65,7 @@ export default function BrandVoicePanel() {
           <h3 className="font-display text-base font-semibold text-ink-900">Let the AI write your brand voice</h3>
           <p className="mx-auto mt-1.5 max-w-md text-sm text-gray-500">We use what you have told us about your business. It takes a few seconds, and you can change anything afterwards.</p>
           <Button id="create-voice" type="button" onClick={() => handleGenerate(false)} isLoading={generating} className="mt-4">Create my brand voice</Button>
+          <p className="mt-1.5"><CreditCost action="brand_voice" /></p>
         </div>
       </>
     );
@@ -129,6 +131,7 @@ export default function BrandVoicePanel() {
             <button type="button" id="learn-style" disabled={!samplesReady(form.voiceSamples) || busy} onClick={() => handleGenerate(true)} className="inline-flex items-center rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:border-gray-300 disabled:opacity-50">
               {generating ? 'Learning…' : 'Learn my style from these'}
             </button>
+            <CreditCost action="brand_voice" />
             <p className="text-xs text-gray-400">Rewrites the AI-written parts. Your tones and never-say list stay.</p>
           </div>
         </div>

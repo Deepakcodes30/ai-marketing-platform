@@ -54,7 +54,6 @@ export const countsLine = (scorecard) => {
 };
 
 // -- the optional AI review ----------------------------------------------------------------------------------------------------------------------------------------
-export const AI_REVIEW_CREDITS = 2;
 // An AI review describes the draft as it was when it ran; after the draft changed, it is shown as out of date.
 export const aiReviewStale = (review, draft) => !!(review && draft && review.draftUpdatedAt && draft.updatedAt && new Date(draft.updatedAt).getTime() > new Date(review.draftUpdatedAt).getTime() + 1000);
 export const concerns = (review) => (review?.areas || []).filter((a) => a.verdict === 'concern');

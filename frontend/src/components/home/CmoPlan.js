@@ -4,6 +4,7 @@ import { useGetCmoPlanQuery, useRefreshCmoPlanMutation } from '../../store/api/c
 import { planView } from '../../utils/home';
 import FormError from '../common/FormError';
 import Section from './Section';
+import CreditCost from '../common/CreditCost';
 
 const AREA_LABELS = { strategy: 'Strategy', creative: 'Creative', media: 'Media', experiments: 'Experiments' };
 const PRIORITY_STYLES = { high: 'text-danger-600', medium: 'text-amber-700', low: 'text-gray-500' };
@@ -43,8 +44,9 @@ export default function CmoPlan({ organizationId }) {
       <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} aria-hidden="true" />{refreshing ? 'Checking…' : 'Refresh plan'}
     </button>
   );
+  const withCost = <span className="flex items-center gap-2"><CreditCost action="cmo_refresh" />{action}</span>;
   return (
-    <Section id="plan" title="AI CMO plan" action={action} state={plan} lines={4}>
+    <Section id="plan" title="AI CMO plan" action={withCost} state={plan} lines={4}>
       <p className="mb-3 text-xs text-gray-500">What matters next across strategy, creative, media and experiments - and what is deliberately being left alone. The CMO recommends; it never changes anything itself. Actions still go through your approval levels, and the optimizer's observation window and running experiments are respected.</p>
       <FormError message={error ? errText(error) : null} />
       {!view ? <p className="text-sm text-gray-500">No plan yet. Use Refresh plan to check your marketing and get one.</p> : (

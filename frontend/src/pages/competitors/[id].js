@@ -140,7 +140,7 @@ export default function CompetitorDetailPage() {
 
   return (
     <AppLayout>
-      <PageHeader title={competitor.name} description={competitor.website || undefined} primary={{ label: latestReport ? 'Re-analyze' : 'Analyze', onClick: handleAnalyze, loading: analyzing, disabled: !competitor.website }} secondary={[{ label: 'Remove', onClick: handleDelete, disabled: deleting }]} />
+      <PageHeader title={competitor.name} description={competitor.website || undefined} primary={{ label: latestReport ? 'Re-analyze' : 'Analyze', onClick: handleAnalyze, loading: analyzing, disabled: !competitor.website, cost: { action: 'competitor_analyze' } }} secondary={[{ label: 'Remove', onClick: handleDelete, disabled: deleting }]} />
       {!competitor.website && (
         <p className="mt-2 text-xs text-amber-600">Add a website to this competitor before analyzing.</p>
       )}

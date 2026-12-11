@@ -4,6 +4,7 @@ import TextField from '../common/TextField';
 import Button from '../common/Button';
 import FormError from '../common/FormError';
 import Notice from '../common/Notice';
+import CreditCost from '../common/CreditCost';
 
 const FIELD_LABELS = {
   aboutSummary: 'About / description',
@@ -85,6 +86,7 @@ export default function WebsiteImportPanel({ organizationId, defaultUrl }) {
         <Button type="submit" isLoading={importing} className="mb-0.5">
           Import
         </Button>
+        <CreditCost action="website_import" className="mb-3" />
       </form>
       <FormError message={importError?.data?.message} />
       {importing && (

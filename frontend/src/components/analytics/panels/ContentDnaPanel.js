@@ -7,6 +7,7 @@ import Button from '../../common/Button';
 import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
+import CreditCost from '../../common/CreditCost';
 
 const LABELS = {
   hookAngle: 'Hook style', visualFraming: 'Visual framing', layout: 'Carousel style', slideBand: 'Carousel length', format: 'Format', ctaCategory: 'Call to action',
@@ -108,6 +109,7 @@ export default function ContentDnaPanel() {
             <p className="mt-1 text-sm text-gray-600">{data?.generatorSees?.summary || 'Nothing yet. A pattern has to show up in at least 3 posts, then be seen again in a later 30-day window, before it steers anything.'}</p>
           </div>
           <Button type="button" onClick={handleRefresh} isLoading={refreshing}>Read results and learn</Button>
+          <CreditCost action="content_dna_refresh" className="ml-3" />
         </div>
         <div className="mt-2"><FormError message={refreshError?.data?.message || error?.data?.message} /></div>
         <Notice message={notice} />

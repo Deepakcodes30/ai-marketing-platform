@@ -3,6 +3,7 @@ import { useGeneratePersonasMutation, useBulkCreatePersonasMutation } from '../.
 import Button from '../common/Button';
 import FormError from '../common/FormError';
 import Notice from '../common/Notice';
+import CreditCost from '../common/CreditCost';
 
 export default function PersonaGenerationPanel({ organizationId }) {
   const [selectedIndexes, setSelectedIndexes] = useState([]);
@@ -37,9 +38,12 @@ export default function PersonaGenerationPanel({ organizationId }) {
         generates a batch of 3.
       </p>
 
-      <Button type="button" onClick={handleGenerate} isLoading={generating} className="w-fit">
-        Generate personas
-      </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" onClick={handleGenerate} isLoading={generating} className="w-fit">
+          Generate personas
+        </Button>
+        <CreditCost action="persona_generate" />
+      </div>
       <FormError message={generateError?.data?.message} />
 
       {personas.length > 0 && (

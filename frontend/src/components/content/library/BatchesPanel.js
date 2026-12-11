@@ -22,6 +22,7 @@ import Button from '../../common/Button';
 import Notice from '../../common/Notice';
 import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
+import CreditCost, { useCostLookup } from '../../common/CreditCost';
 
 const PLATFORM_OPTIONS = ['instagram', 'facebook', 'linkedin', 'tiktok'];
 
@@ -106,6 +107,7 @@ function GenerateForm({ organizationId, onGenerated }) {
         <Button type="button" onClick={handleSubmit} isLoading={isLoading} className="flex items-center gap-1.5">
           <Sparkles size={15} /> Generate
         </Button>
+        <CreditCost action="content_batch_item" units={Math.min(Math.max(Number(count) || 1, 1), 20)} />
       </div>
       <FormError message={error?.data?.message} />
     </div>
@@ -119,6 +121,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
   const [regenVideo, { isLoading: rVideo, error: videoError }] = useRegenerateBatchItemVideoMutation();
   const [regenCarousel, { isLoading: rCarousel, error: carouselError }] = useRegenerateBatchItemCarouselMutation();
   const [switchType, { isLoading: switching, error: switchError }] = useSwitchBatchItemContentTypeMutation();
+  const costOf = useCostLookup();
   const [regenAudio, { isLoading: rAudio }] = useRegenerateBatchItemAudioMutation();
   const [approve, { isLoading: approving, error: approveError }] = useApproveBatchItemMutation();
   const [accountsByPlatform, setAccountsByPlatform] = useState({});
@@ -144,7 +147,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
         <div>
           <div className="mb-1 flex items-center justify-between">
             <p className="text-xs font-medium text-gray-500">Hook</p>
-            <button type="button" onClick={() => regenHook({ organizationId, itemId: item.id })} disabled={rHook} className="text-gray-400 hover:text-primary-600">
+            <button type="button" onClick={() => regenHook({ organizationId, itemId: item.id })} disabled={rHook} title={['Regenerate the hook', costOf('content_item_hook')].filter(Boolean).join('. ')} aria-label={['Regenerate the hook', costOf('content_item_hook')].filter(Boolean).join('. ')} className="text-gray-400 hover:text-primary-600">
               <RefreshCw size={13} className={rHook ? 'animate-spin' : ''} />
             </button>
           </div>
@@ -152,7 +155,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
 
           <div className="mb-1 mt-3 flex items-center justify-between">
             <p className="text-xs font-medium text-gray-500">Captions</p>
-            <button type="button" onClick={() => regenCaptions({ organizationId, itemId: item.id })} disabled={rCaptions} className="text-gray-400 hover:text-primary-600">
+            <button type="button" onClick={() => regenCaptions({ organizationId, itemId: item.id })} disabled={rCaptions} title={['Regenerate the captions', costOf('content_item_captions')].filter(Boolean).join('. ')} aria-label={['Regenerate the captions', costOf('content_item_captions')].filter(Boolean).join('. ')} className="text-gray-400 hover:text-primary-600">
               <RefreshCw size={13} className={rCaptions ? 'animate-spin' : ''} />
             </button>
           </div>
@@ -166,7 +169,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
 
           <div className="mb-1 mt-3 flex items-center justify-between">
             <p className="flex items-center gap-1 text-xs font-medium text-gray-500"><Music size={12} /> Audio suggestion</p>
-            <button type="button" onClick={() => regenAudio({ organizationId, itemId: item.id })} disabled={rAudio} className="text-gray-400 hover:text-primary-600">
+            <button type="button" onClick={() => regenAudio({ organizationId, itemId: item.id })} disabled={rAudio} title={['Regenerate the audio suggestion', costOf('content_item_audio')].filter(Boolean).join('. ')} aria-label={['Regenerate the audio suggestion', costOf('content_item_audio')].filter(Boolean).join('. ')} className="text-gray-400 hover:text-primary-600">
               <RefreshCw size={13} className={rAudio ? 'animate-spin' : ''} />
             </button>
           </div>
@@ -179,15 +182,15 @@ function ItemCard({ item, organizationId, socialAccounts }) {
               {item.video ? `Video (${item.video.videoStyle})` : item.carousel ? 'Carousel' : 'Creative'}
             </p>
             {item.video ? (
-              <button type="button" onClick={() => regenVideo({ organizationId, itemId: item.id })} disabled={rVideo} className="text-gray-400 hover:text-primary-600">
+              <button type="button" onClick={() => regenVideo({ organizationId, itemId: item.id })} disabled={rVideo} title={['Regenerate the video', costOf('content_item_video')].filter(Boolean).join('. ')} aria-label={['Regenerate the video', costOf('content_item_video')].filter(Boolean).join('. ')} className="text-gray-400 hover:text-primary-600">
                 <RefreshCw size={13} className={rVideo ? 'animate-spin' : ''} />
               </button>
             ) : item.carousel ? (
-              <button type="button" onClick={() => regenCarousel({ organizationId, itemId: item.id })} disabled={rCarousel} className="text-gray-400 hover:text-primary-600">
+              <button type="button" onClick={() => regenCarousel({ organizationId, itemId: item.id })} disabled={rCarousel} title={['Regenerate the carousel', costOf('content_item_carousel')].filter(Boolean).join('. ')} aria-label={['Regenerate the carousel', costOf('content_item_carousel')].filter(Boolean).join('. ')} className="text-gray-400 hover:text-primary-600">
                 <RefreshCw size={13} className={rCarousel ? 'animate-spin' : ''} />
               </button>
             ) : (
-              <button type="button" onClick={() => regenCreative({ organizationId, itemId: item.id })} disabled={rCreative} className="text-gray-400 hover:text-primary-600">
+              <button type="button" onClick={() => regenCreative({ organizationId, itemId: item.id })} disabled={rCreative} title={['Regenerate the image', costOf('content_item_creative')].filter(Boolean).join('. ')} aria-label={['Regenerate the image', costOf('content_item_creative')].filter(Boolean).join('. ')} className="text-gray-400 hover:text-primary-600">
                 <RefreshCw size={13} className={rCreative ? 'animate-spin' : ''} />
               </button>
             )}
@@ -249,6 +252,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
             </button>
           )}
           {switching && <RefreshCw size={13} className="animate-spin text-gray-400" />}
+          <CreditCost action="content_item_switch" />
         </div>
       )}
       <FormError message={switchError?.data?.message} />

@@ -18,6 +18,7 @@ import {
   useRemoveStrategyVersionMutation,
 } from '../../store/api/strategyApi';
 import { sectionStates, describeVersion, removableVersionId, strategyHeadline } from '../../utils/strategy';
+import CreditCost from '../../components/common/CreditCost';
 
 const CARD = 'rounded-lg border border-gray-200 bg-white p-5';
 
@@ -91,6 +92,7 @@ export default function StrategyPage() {
                 <TextArea id="goal" label="Your goal" rows={2} placeholder="e.g. Generate ₹50 lakh revenue in six months." value={goal} onChange={(e) => setGoal(e.target.value)} required />
                 <div className="flex items-center gap-3">
                   <Button type="submit" isLoading={makingMarketing} className="w-fit">Make marketing strategy</Button>
+                  <CreditCost action="strategy_generate" />
                   {states.marketing.state === 'set' && <button type="button" onClick={() => setAskGoal(false)} className="text-sm text-gray-500 hover:underline">Cancel</button>}
                 </div>
               </form>
@@ -105,7 +107,7 @@ export default function StrategyPage() {
             title="Content strategy"
             made={states.content.made}
             version={states.content.version ? `v${states.content.version}` : null}
-            action={<Button type="button" onClick={handleContent} isLoading={makingContent} className="w-fit">{states.content.state === 'set' ? 'Make a new one' : 'Make content strategy'}</Button>}
+            action={<span className="flex items-center gap-3"><CreditCost action="content_strategy" /><Button type="button" onClick={handleContent} isLoading={makingContent} className="w-fit">{states.content.state === 'set' ? 'Make a new one' : 'Make content strategy'}</Button></span>}
           >
             <FormError message={contentError?.data?.message} />
             {states.content.state === 'set'

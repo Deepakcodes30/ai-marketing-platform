@@ -6,6 +6,7 @@ import {
 import Button from '../common/Button';
 import FormError from '../common/FormError';
 import Notice from '../common/Notice';
+import CreditCost from '../common/CreditCost';
 
 export default function ContentPillarGenerationPanel({ organizationId }) {
   const [selectedIndexes, setSelectedIndexes] = useState([]);
@@ -40,9 +41,12 @@ export default function ContentPillarGenerationPanel({ organizationId }) {
         generates a batch of 6-8.
       </p>
 
-      <Button type="button" onClick={handleGenerate} isLoading={generating} className="w-fit">
-        Generate pillars
-      </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" onClick={handleGenerate} isLoading={generating} className="w-fit">
+          Generate pillars
+        </Button>
+        <CreditCost action="pillar_generate" />
+      </div>
       <FormError message={generateError?.data?.message} />
 
       {pillars.length > 0 && (

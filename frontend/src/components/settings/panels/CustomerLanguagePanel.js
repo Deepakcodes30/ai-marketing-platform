@@ -17,6 +17,7 @@ import Button from '../../common/Button';
 import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
+import CreditCost from '../../common/CreditCost';
 
 const SOURCE_TYPES = [
   { value: 'review', label: 'Review' },
@@ -198,6 +199,7 @@ export default function CustomerLanguagePanel() {
           >
             Analyze
           </Button>
+          <CreditCost action="customer_language" className="ml-3" />
         </section>
       </div>
 

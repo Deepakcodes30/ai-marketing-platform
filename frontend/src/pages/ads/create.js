@@ -21,6 +21,7 @@ import {
   STEPS, stepIndex, goalError, planPayload, connectedAccounts, accountLabel, recommendationRows, recommendationHeadline, defaultPage, SPECIAL_CATEGORIES,
   buildError, draftPayload, googleBuildHref, defaultEndDate, minEndDate, draftSummary,
 } from '../../utils/createCampaign';
+import CreditCost from '../../components/common/CreditCost';
 
 const FIELD = 'w-full rounded-lg border border-gray-300 bg-white px-3.5 py-2.5 text-sm text-ink-900 outline-none focus:ring-2 focus:ring-primary-400 disabled:bg-gray-100';
 const PRIMARY = 'rounded-lg bg-primary-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50';
@@ -162,7 +163,7 @@ export default function CreateCampaignPage() {
             )}
             {touched && problem && <p id="goal-problem" role="alert" className="text-sm text-danger-600">{problem}</p>}
             <ErrorLine message={message} />
-            <button type="submit" disabled={planningMeta || planningGoogle || noAccount} className={`${PRIMARY} w-fit`}>{planningMeta || planningGoogle ? 'Working out a plan…' : 'Get my recommendation'}</button>
+            <div className="flex flex-wrap items-center gap-3"><button type="submit" disabled={planningMeta || planningGoogle || noAccount} className={`${PRIMARY} w-fit`}>{planningMeta || planningGoogle ? 'Working out a plan…' : 'Get my recommendation'}</button><CreditCost action="campaign_plan" /></div>
           </form>
         )}
 
@@ -207,7 +208,7 @@ export default function CreateCampaignPage() {
             <PlanOutOfDate details={stale} busy={building} onReuse={() => approveAndBuild(true)} onNewPlan={restart} />
             <div className="mt-5 flex flex-wrap gap-2">
               {planFor === 'meta'
-                ? <button type="button" onClick={() => approveAndBuild()} disabled={building || !pageId} className={PRIMARY}>{building ? 'Building your campaign…' : 'Approve & build'}</button>
+                ? <><button type="button" onClick={() => approveAndBuild()} disabled={building || !pageId} className={PRIMARY}>{building ? 'Building your campaign…' : 'Approve & build'}</button><CreditCost action="campaign_draft" className="self-center" /></>
                 : <Link href={googleBuildHref({ plan, goal, budgetAmount, adAccountId: accountId })} className={PRIMARY}>Approve & build</Link>}
               <button type="button" onClick={restart} className={SECONDARY}>Change my goal</button>
             </div>

@@ -72,7 +72,7 @@ export default function AiInsightsPage() {
 
   return (
     <AppLayout>
-      <PageHeader title="AI Insights" description="What the AI has learned from your real posts and campaigns, and what to do next." primary={{ label: 'Update insights', loadingLabel: 'Updating…', loading: updating || !organizationId, onClick: update }} />
+      <PageHeader title="AI Insights" description="What the AI has learned from your real posts and campaigns, and what to do next." primary={{ label: 'Update insights', loadingLabel: 'Updating…', loading: updating || !organizationId, onClick: update, cost: { action: 'content_dna_refresh' } }} />
       {problem && <p id="update-problem" role="alert" className="mb-4 text-sm text-danger-600">{problem}</p>}
 
       <div className="mt-6 max-w-5xl">

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useGetWeeklyReportsQuery, useGenerateWeeklyReportMutation } from '../../store/api/weeklyReportApi';
 import Section from '../home/Section';
 import { weeklyReports } from '../../utils/analytics';
+import CreditCost from '../common/CreditCost';
 
 const Parts = ({ parts }) => (
   <div className="mt-3 flex flex-col gap-3">
@@ -45,6 +46,7 @@ export function GenerateReport({ organizationId }) {
   return (
     <div className="flex items-center gap-3">
       <button type="button" id="weekly-generate" disabled={isLoading || !organizationId} onClick={() => generate(organizationId)} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-ink-900 hover:bg-gray-50 disabled:opacity-50">{isLoading ? 'Generating…' : 'Generate report now'}</button>
+      <CreditCost action="weekly_report" />
       {isError && <span className="text-xs text-danger-500">Could not generate a report. Try again.</span>}
     </div>
   );
