@@ -1,4 +1,8 @@
+import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import BusinessDetailsForm from '../../components/settings/BusinessDetailsForm';
+import Notice from '../../components/common/Notice';
+import { canEditDetails } from '../../utils/businessDetails';
 import SettingsPage from '../../components/settings/SettingsPage';
 import Section from '../../components/home/Section';
 import { useGetOrganizationQuery, useGetOrganizationsQuery } from '../../store/api/organizationApi';
@@ -18,6 +22,9 @@ export default function WorkspaceSettingsPage() {
   const organization = org.data && org.data.organization;
   const w = workspaceOverview(organization, undefined);
   const list = all.data ? all.data.organizations || [] : null;
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const mayEdit = !!organization && canEditDetails(organization.role);
 
   return (
     <SettingsPage title="Workspace" intro="The business you are working in, and all the businesses you belong to." primary={{ label: '+ Create new business', href: '/workspace/new' }}>
@@ -27,9 +34,15 @@ export default function WorkspaceSettingsPage() {
             <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-3">
               <div><dt className="text-xs text-gray-400">Name</dt><dd id="org-name" className="text-sm font-medium text-ink-900">{w.name}</dd></div>
               <div><dt className="text-xs text-gray-400">Industry and country</dt><dd className="text-sm text-ink-900">{[w.industry, w.country].filter(Boolean).join(' · ') || 'Not set'}</dd></div>
+              {organization.website && <div><dt className="text-xs text-gray-400">Website</dt><dd id="org-website" className="truncate text-sm text-ink-900">{organization.website}</dd></div>}
+              {organization.currency && <div><dt className="text-xs text-gray-400">Currency</dt><dd id="org-currency" className="text-sm text-ink-900">{organization.currency}</dd></div>}
               <div><dt className="text-xs text-gray-400">Your role</dt><dd id="org-role" className="text-sm text-ink-900">{w.role || 'Not available'}</dd></div>
             </dl>
           )}
+          {saved && <div id="details-saved" className="mt-3"><Notice message="Business details saved." /></div>}
+          {mayEdit && !editing && <button type="button" id="edit-details" onClick={() => { setSaved(false); setEditing(true); }} className="mt-3 text-sm font-medium text-primary-600 hover:underline">Edit details</button>}
+          {mayEdit && editing && <BusinessDetailsForm key={organization.id} organization={organization} onDone={(didSave) => { setEditing(false); setSaved(!!didSave); }} />}
+          {!mayEdit && organization && <p id="edit-note" className="mt-3 text-xs text-gray-400">Only an owner or admin can change these details.</p>}
           <p className="mt-3 text-xs text-gray-400">Inviting teammates and setting permissions is not available yet.</p>
         </Section>
 
