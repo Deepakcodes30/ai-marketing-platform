@@ -42,7 +42,7 @@ with sync_playwright() as p:
     for name, vp in (('phone', {'width': 390, 'height': 760}), ('desktop', {'width': 1280, 'height': 900})):
         print(name)
         ctx = b.new_context(viewport=vp, bypass_csp=True, has_touch=vp['width'] < 700); mock(ctx, DATA); st = fake_voice(ctx); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
-        page.goto(BASE + '/settings?view=voice'); page.wait_for_selector('#voice-empty', timeout=20000)
+        page.goto(BASE + '/settings?view=voice'); page.wait_for_selector('#voice-empty', timeout=20000); page.wait_for_selector('#create-voice', timeout=20000)
         check(page.locator('#voice-tones').count() == 0 and page.locator('#create-voice').is_visible(), f'{name}: with no voice there is one button, not a form')
         check(noscroll(page), f'{name}: empty state has no sideways scroll')
         page.click('#create-voice'); page.wait_for_selector('#voice-draft', timeout=10000)

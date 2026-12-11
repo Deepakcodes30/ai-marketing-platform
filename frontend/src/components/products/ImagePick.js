@@ -1,10 +1,15 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { imageProblem, IMAGE_TYPES } from '../../utils/productImages';
 
 // One small picture slot: shows the current picture (saved address or a file just chosen), lets the person choose or remove it. Used for each variant.
 export default function ImagePick({ url, file, onPick, onClear, onError, disabled, label = 'Picture', size = 'h-10 w-10' }) {
-  const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  const [preview, setPreview] = useState(null);
+  useEffect(() => {
+    if (!file) { setPreview(null); return undefined; }
+    const u = URL.createObjectURL(file);
+    setPreview(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
   const shown = preview || url || '';
 
   const choose = (e) => {

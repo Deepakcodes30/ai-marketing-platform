@@ -88,6 +88,14 @@ describe('the address decides what is imported', () => {
     assert.deepEqual(out.map((p) => p.name).sort(), ['Crate One', 'Crate Two']);
   });
 
+  test('/shop/<name> that is really a category page (no product data, many product links) imports its products', async () => {
+    const cards = [1, 2, 3, 4].map((n) => `<a href="/products/m${n}"><img></a>`).join('');
+    pages['https://shop.test/shop/mens'] = `<html><body>${cards}${'filler text '.repeat(20)}</body></html>`;
+    for (let n = 1; n <= 4; n += 1) pages[`https://shop.test/products/m${n}`] = ld(product(`Mens ${n}`, 5, '/i.jpg'));
+    const out = await importer.previewProductsFromWebsite(org(), 'https://shop.test/shop/mens');
+    assert.deepEqual(out.map((p) => p.name).sort(), ['Mens 1', 'Mens 2', 'Mens 3', 'Mens 4']);
+  });
+
   test('an address that says nothing about itself is read and the page decides', async () => {
     pages['https://shop.test/blue-backpack'] = ld(product('Blue Backpack', 1200, '/b.jpg'));
     const out = await importer.previewProductsFromWebsite(org(), 'https://shop.test/blue-backpack');

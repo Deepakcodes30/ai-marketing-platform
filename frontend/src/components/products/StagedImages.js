@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { imageProblem, IMAGE_TYPES, MAX_PRODUCT_IMAGES } from '../../utils/productImages';
 
 // Pictures chosen while ADDING a product: shown right away, uploaded when the product is created.
 export default function StagedImages({ files, onChange, max = MAX_PRODUCT_IMAGES }) {
   const [problem, setProblem] = useState('');
-  const previews = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
-  useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews]);
+  const [previews, setPreviews] = useState([]);
+  useEffect(() => {
+    const urls = files.map((f) => URL.createObjectURL(f));
+    setPreviews(urls);
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+  }, [files]);
 
   const choose = (e) => {
     const picked = Array.from(e.target.files || []);

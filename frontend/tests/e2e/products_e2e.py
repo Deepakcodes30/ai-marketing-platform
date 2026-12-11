@@ -69,7 +69,7 @@ with sync_playwright() as p:
         page.fill('input#name', 'Canvas tee')
         page.set_input_files('input[aria-label="Add product pictures"]', [f1, f2]); page.wait_for_selector('[data-testid="staged-image"]')
         check(page.locator('[data-testid="staged-image"]').count() == 2, 'two chosen pictures are shown at once')
-        page.click('[data-testid="staged-image"] >> nth=1 >> button'); check(page.locator('[data-testid="staged-image"]').count() == 1, 'a chosen picture can be removed before saving')
+        page.click('[data-testid="staged-image"] >> nth=1 >> button'); page.wait_for_function('document.querySelectorAll(\'[data-testid="staged-image"]\').length === 1'); check(page.locator('[data-testid="staged-image"]').count() == 1, 'a chosen picture can be removed before saving')
         page.click('text=+ Add variant'); page.click('text=+ Add variant')
         rows = page.locator('[data-testid="variant-row"]'); check(rows.count() == 2, 'two variant rows')
         check(rows.nth(0).locator('text=+ Photo').count() == 1, 'each variant row has its own picture slot')

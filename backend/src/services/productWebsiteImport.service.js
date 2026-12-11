@@ -63,6 +63,7 @@ const getPage = async (url) => {
 };
 
 const toNumberOrNull = (v) => { const n = Number(v); return v === null || v === undefined || v === '' || !Number.isFinite(n) || n < 0 ? null : n; };
+const shortUrl = (u) => typeof u === 'string' && u.length <= 2000; // the save step accepts addresses up to this long
 const list = (v) => (Array.isArray(v) ? v.map((x) => String(x).trim().slice(0, 200)).filter(Boolean).slice(0, 20) : []); // within what the product form accepts
 
 // What the AI makes of the page text: the marketing-side fields (features, benefits, USP, audience) plus a category and variants when the page has no structured data.
@@ -94,7 +95,7 @@ const combine = (structured, ai, url) => {
   const name = s.name || String(a.name || '').trim();
   if (!name) return null;
   const aiVariants = (Array.isArray(a.variants) ? a.variants : []).filter((v) => v && String(v.name || '').trim()).map((v) => ({ name: String(v.name).trim(), price: toNumberOrNull(v.price), imageUrl: null }));
-  const variants = (s.variants.length ? s.variants : aiVariants).slice(0, 30).map((v) => ({ name: v.name.slice(0, 150), price: v.price ?? null, imageUrl: v.imageUrl || null }));
+  const variants = (s.variants.length ? s.variants : aiVariants).slice(0, 30).map((v) => ({ name: v.name.slice(0, 150), price: v.price ?? null, imageUrl: shortUrl(v.imageUrl) ? v.imageUrl : null }));
   return {
     name: name.slice(0, 200),
     description: String(s.description || a.description || '').trim().slice(0, 2000),
@@ -102,7 +103,7 @@ const combine = (structured, ai, url) => {
     category: String(s.category || a.category || '').trim().slice(0, 100),
     features: list(a.features), benefits: list(a.benefits),
     usp: String(a.usp || '').trim().slice(0, 1000), targetAudience: String(a.targetAudience || '').trim().slice(0, 500),
-    images: (s.images || []).slice(0, MAX_IMAGES),
+    images: (s.images || []).filter(shortUrl).slice(0, MAX_IMAGES),
     variants,
     sourceUrl: url,
   };
@@ -130,9 +131,11 @@ const buildProduct = async (url, prefetchedHtml) => {
 const EMPTY_SHELL_MESSAGE = 'This page builds its products with JavaScript, so the importer cannot read them from the address alone. Add the product manually, or use "Paste product details" instead.';
 
 // ---- one product link ----
-const importSingle = async (url) => {
+const importSingle = async (url, limit) => {
   const html = await getPage(url);
   if (!html) throw new ImportError('Could not open that address. Check the link works in your browser and the site is public.');
+  // an address that looked like a product (/shop/mens) but states no product and links to many: it is a category page
+  if (limit && !readProduct(html, url) && productLinks(html, url).strict.length >= 4) return importMany(url, { isSite: false, limit });
   const product = await buildProduct(url, html);
   if (!product) throw new ImportError(looksEmpty(html, url) ? EMPTY_SHELL_MESSAGE : 'Opened the page but could not find product details on it. Use "Paste product details" or add the product manually.');
   return [product];
@@ -210,7 +213,7 @@ const previewProductsFromWebsite = async (organizationId, websiteUrl) => {
   const url = normalizeUrl(parsed.toString());
   const limit = await getProductImportLimit(organizationId);
 
-  if (isProductUrl(url)) return importSingle(url);
+  if (isProductUrl(url)) return importSingle(url, limit);
   if (isRootUrl(url)) return importMany(url, { isSite: true, limit });
   if (isListingUrl(url)) return importMany(url, { isSite: false, limit });
 

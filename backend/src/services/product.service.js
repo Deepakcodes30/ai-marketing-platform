@@ -172,12 +172,17 @@ const rehostImage = async (url, name) => {
 const createImportedProduct = async (organizationId, userId, data) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const { images = [], variants, ...rest } = data;
+  // every distinct picture is copied once, a few at a time (a slow shop must not make the whole save wait for them one after another)
+  const wanted = [...new Set([...images.slice(0, MAX_IMAGES), ...(variants || []).map((v) => v.imageUrl)].filter(Boolean))];
+  const copies = new Map();
+  for (let i = 0; i < wanted.length; i += 4) {
+    const chunk = wanted.slice(i, i + 4);
+    const done = await Promise.all(chunk.map((u) => rehostImage(u, 'import')));
+    chunk.forEach((u, j) => copies.set(u, done[j]));
+  }
   const stored = [];
-  const cache = new Map();
-  const copy = async (u, name) => { if (!cache.has(u)) cache.set(u, await rehostImage(u, name)); return cache.get(u); };
-  for (const u of images.slice(0, MAX_IMAGES)) { const s = await copy(u, 'import'); if (s && !stored.includes(s)) stored.push(s); }
-  const outVariants = [];
-  for (const v of variants || []) outVariants.push({ ...v, imageUrl: v.imageUrl ? await copy(v.imageUrl, 'import-v') : null });
+  for (const u of images.slice(0, MAX_IMAGES)) { const s = copies.get(u); if (s && !stored.includes(s)) stored.push(s); }
+  const outVariants = (variants || []).map((v) => ({ ...v, imageUrl: (v.imageUrl && copies.get(v.imageUrl)) || null }));
   const product = await createProduct(organizationId, userId, { ...rest, variants: outVariants });
   if (stored.length) { product.images = stored; await product.save(); }
   return Product.findByPk(product.id, withVariants);

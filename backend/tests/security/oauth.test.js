@@ -59,13 +59,15 @@ describe('OAuth state: forgery, tampering, expiry, replay', () => {
 });
 
 describe('OAuth: who may start or finish a connection', () => {
-  let srv; let A; let B; let viewer; let editor;
+  let srv; let A; let B; let viewer; let editor; let savedAppId;
   before(async () => {
+    savedAppId = env.meta.appId;
+    env.meta.appId = env.meta.appId || 'test-meta-app-id'; // the connect link needs the app's public id; a machine without a real .env has none
     srv = await start();
     A = await h.makeWorkspace(); B = await h.makeWorkspace();
     viewer = await A.withRole('viewer'); editor = await A.withRole('editor');
   });
-  after(() => srv.close());
+  after(async () => { env.meta.appId = savedAppId; await srv.close(); });
 
   for (const provider of ['meta-ads', 'google-ads', 'social-accounts']) {
     test(`${provider}: a stranger cannot get a connect link for someone else's organization`, async () => {

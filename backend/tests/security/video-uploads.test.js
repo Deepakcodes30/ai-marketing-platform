@@ -208,16 +208,21 @@ describe('uploads end to end (real ffmpeg-made files)', { skip: !hasFfmpeg && 'f
   });
   test('a video mixed with images is still caught later by the service (verified types are what it reads)', async () => {
     const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#f00' } }).png().toBuffer();
-    await send([[files['ok.mp4'], 'image/png', 'a.png'], [png, 'video/mp4', 'b.mp4']]);
+    // Both claim to be images, so the claimed-type check at the door lets them through: what the files REALLY are must then be what the service sees.
+    // (Claiming one of each is refused at the door as a mix, which is the other half of the same rule.)
+    const r = await send([[files['ok.mp4'], 'image/png', 'a.png'], [png, 'image/png', 'b.png']]);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(received.map((f) => f.mimetype), ['video/mp4', 'image/png'], 'claimed types must not survive');
+    assert.deepEqual(received.map((f) => f.verified.kind), ['video', 'image']);
+    assert.equal((await send([[files['ok.mp4'], 'image/png', 'a.png'], [png, 'video/mp4', 'b.mp4']])).status, 400, 'claiming one of each is refused at the door');
   });
   test('a file that is too large is refused before any probing', async () => {
     const big = Buffer.concat([files['ok.mp4'], Buffer.alloc(101 * 1024 * 1024)]);
-    assert.equal((await send([[big, 'video/mp4', 'a.mp4']])).status, 400);
+    assert.equal((await send([[big, 'video/mp4', 'a.mp4']])).status, 413); // 413 "payload too large" is the honest status for this
   });
   test('an image over 5MB is refused', async () => {
     const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#f00' } }).png().toBuffer();
-    assert.equal((await send([[Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024 + 1)]), 'image/png', 'a.png']])).status, 400);
+    assert.equal((await send([[Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024 + 1)]), 'image/png', 'a.png']])).status, 413);
   });
   test('no temp files are left behind', async () => {
     const before = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('video-check-')).length;
