@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import BusinessDetailsForm from '../../components/settings/BusinessDetailsForm';
 import Notice from '../../components/common/Notice';
+import TeamSection from '../../components/settings/TeamSection';
 import { canEditDetails } from '../../utils/businessDetails';
 import SettingsPage from '../../components/settings/SettingsPage';
 import Section from '../../components/home/Section';
@@ -43,8 +44,9 @@ export default function WorkspaceSettingsPage() {
           {mayEdit && !editing && <button type="button" id="edit-details" onClick={() => { setSaved(false); setEditing(true); }} className="mt-3 text-sm font-medium text-primary-600 hover:underline">Edit details</button>}
           {mayEdit && editing && <BusinessDetailsForm key={organization.id} organization={organization} onDone={(didSave) => { setEditing(false); setSaved(!!didSave); }} />}
           {!mayEdit && organization && <p id="edit-note" className="mt-3 text-xs text-gray-400">Only an owner or admin can change these details.</p>}
-          <p className="mt-3 text-xs text-gray-400">Inviting teammates and setting permissions is not available yet.</p>
         </Section>
+
+        {organization && <TeamSection organizationId={organizationId} myRole={organization.role} />}
 
         <Section id="businesses" title={list && list.length > 1 ? `Your businesses (${list.length})` : 'Your businesses'} state={all} lines={3}
           empty={list && list.length === 0 ? 'You have no businesses yet. Create one to get started.' : undefined}>

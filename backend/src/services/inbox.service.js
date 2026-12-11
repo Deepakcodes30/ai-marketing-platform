@@ -14,6 +14,7 @@ const aiProvider = require('./ai');
 const { wrapUntrusted, withUntrustedRule } = require('./ai/untrusted');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
+const EDITOR_ROLES = ['owner', 'admin', 'editor']; // a viewer can read the inbox but not answer, sort or escalate it
 const AppError = require('../errors/AppError');
 const { bulkCreateEntries } = require('./customerLanguage.service');
 const env = require('../config/env');
@@ -277,7 +278,7 @@ const listItems = async (organizationId, userId, filters = {}) => {
 };
 
 const updateStatus = async (organizationId, userId, itemId, status) => {
-  await assertMembership(organizationId, userId);
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
   const item = await InboxItem.findOne({ where: { id: itemId, organizationId } });
   if (!item) throw new AppError('Inbox item not found.', 404, 'NOT_FOUND');
   await item.update({ status });
@@ -285,7 +286,7 @@ const updateStatus = async (organizationId, userId, itemId, status) => {
 };
 
 const escalateItem = async (organizationId, userId, itemId) => {
-  await assertMembership(organizationId, userId);
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
   const item = await InboxItem.findOne({ where: { id: itemId, organizationId } });
   if (!item) throw new AppError('Inbox item not found.', 404, 'NOT_FOUND');
   await item.update({ escalated: true });
@@ -304,7 +305,7 @@ Respond with ONLY a JSON object: {"reply": "<the drafted reply text>"}`;
 // inbox items are never replied to, so generating this for all of them
 // up front would waste real AI calls on items that just get archived.
 const generateSuggestedReply = async (organizationId, userId, itemId) => {
-  await assertMembership(organizationId, userId);
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
   const item = await InboxItem.findOne({ where: { id: itemId, organizationId } });
   if (!item) throw new AppError('Inbox item not found.', 404, 'NOT_FOUND');
   if (!item.content) throw new AppError('This item has no content to reply to.', 400, 'VALIDATION_ERROR');
@@ -339,7 +340,7 @@ const generateSuggestedReply = async (organizationId, userId, itemId) => {
 // message older than 24 hours will be rejected by Meta regardless of
 // this code being correct.
 const sendReplyInternal = async (organizationId, userId, itemId, replyText) => {
-  await assertMembership(organizationId, userId);
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
   const item = await InboxItem.findOne({ where: { id: itemId, organizationId } });
   if (!item) throw new AppError('Inbox item not found.', 404, 'NOT_FOUND');
 
@@ -433,7 +434,7 @@ const importToLanguageIntelligence = async (organizationId, userId) => {
 // claim, and the key is organization-scoped, so a replay can never be
 // served to someone who isn't allowed to see it.
 const sendReply = async (organizationId, userId, itemId, replyText) => {
-  await assertMembership(organizationId, userId);
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
   const textHash = crypto.createHash('sha256').update(String(replyText)).digest('hex').slice(0, 16);
   return runIdempotent(`inbox-reply-${organizationId}-${itemId}-${textHash}`, async () => {
     const item = await sendReplyInternal(organizationId, userId, itemId, replyText);

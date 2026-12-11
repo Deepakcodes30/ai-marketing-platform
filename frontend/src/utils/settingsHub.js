@@ -1,6 +1,6 @@
 // The Settings areas that are not Brand & Business, as plain functions of data the app already has. Settings holds configuration, not marketing work: every row says
-// what is set and opens the page where it is changed. Nothing is invented - team invites, permissions, usage, credits, invoices and notification preferences do not
-// exist in the product yet, so nothing here pretends they do.
+// what is set and opens the page where it is changed. Nothing is invented - notification preferences do not exist in the product yet, so nothing here pretends they do.
+// (The team and its invitations live on Settings > Workspace.)
 import { connection, connectionText } from './ads';
 
 const PLATFORM_NAMES = { facebook: 'Facebook', instagram: 'Instagram', linkedin: 'LinkedIn', twitter: 'X', x: 'X', tiktok: 'TikTok', youtube: 'YouTube' };

@@ -12,6 +12,7 @@ import SectionNav from './SectionNav';
 import CreateMenu from './CreateMenu';
 import CreditsMeter from './CreditsMeter';
 import CreditsNotice from './CreditsNotice';
+import ViewerNotice from './ViewerNotice';
 import AttentionBell from './AttentionBell';
 import BrandMark from './BrandMark';
 import { showQuickCreate } from '../../utils/quickCreate';
@@ -154,6 +155,7 @@ export default function AppLayout({ children, user }) {
 
         <main className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-5xl px-4 py-6 md:px-6 md:py-10">
+            <ViewerNotice />
             <CreditsNotice />
             <SectionNav />
             {children}

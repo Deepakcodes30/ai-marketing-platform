@@ -63,7 +63,7 @@ with sync_playwright() as p:
     check(page.locator('#plan').count() == 0, 'the plan is no longer repeated on Workspace')
     page.goto(BASE + '/settings/billing'); page.wait_for_selector('#plan-detail'); pd = text(page, '#plan-detail'); check('Growth' in pd, f'plan: {pd!r}'); check('Nothing is on sale yet' in text(page, '#buy') and page.locator('#buy-block[data-block=closed]').count() == 1, 'honest that payment is not open'); check('Usage, credits and invoices are not available yet' not in page.content(), 'old note is gone')
     page.goto(BASE + '/settings/workspace'); page.wait_for_selector('#org-name')
-    check('not available yet' in text(page, '#business'), 'honest about teammates and permissions'); check(page.locator('a[href="/workspace/new"]').count() >= 1, 'a way to create a business')
+    check(page.locator('#team').count() == 1, 'the team is on this page now'); check(page.locator('a[href="/workspace/new"]').count() >= 1, 'a way to create a business')
     print('workspace: the businesses are listed and switched on this page')
     page.wait_for_selector('#businesses li[data-business]')
     rows = page.locator('#businesses li[data-business]'); check(rows.count() == 2, f'both businesses are listed: {rows.count()}')

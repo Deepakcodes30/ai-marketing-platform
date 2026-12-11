@@ -10,6 +10,7 @@
 // It never predicts ROAS, sales or any result. Where something cannot be checked (the landing page's content, Meta's minimum budget) it says so instead of passing it.
 const { normText } = require('./planFreshness.service');
 const { checkClaims } = require('./qualityJudge/claims');
+const { assertMembership } = require('./organizationAccess.service');
 const AppError = require('../errors/AppError');
 const { Organization, BrandProfile, Product, ProductVariant, MetaAdAccount } = require('../models');
 const brainVersions = require('./businessBrainVersion.service');
@@ -388,6 +389,7 @@ const summariseGoogle = (d) => [
 
 // -> the stored review: { areas[], recommendations[], reviewedAt, draftUpdatedAt }. Throws a clean 502 when the provider fails.
 const runAiReview = async (platform, organizationId, userId, draftId) => {
+  await assertMembership(organizationId, userId, ['owner', 'admin', 'editor']); // it spends AI credits and saves the review on the draft
   const builder = require(platform === 'google' ? './googleCampaignBuilder.service' : './campaignBuilder.service');
   const draft = plain(await builder.getDraft(organizationId, userId, draftId));
   if (draft.status !== 'draft') throw new AppError('Only a draft that has not been approved can be reviewed.', 400, 'VALIDATION_ERROR');

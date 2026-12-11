@@ -16,7 +16,7 @@ const all = NAV_SECTIONS.flatMap((s) => s.items.map((i) => ({ ...i, section: s.k
 const section = (k) => NAV_SECTIONS.find((s) => s.key === k);
 const tabs = (k) => section(k).items.filter((i) => !i.more);
 const labelOf = (href) => all.find((i) => i.href === href)?.label;
-const AUTH_AND_PUBLIC = ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/privacy-policy'];
+const AUTH_AND_PUBLIC = ['/', '/login', '/signup', '/forgot-password', '/reset-password', '/verify-email', '/accept-invite', '/privacy-policy'];
 
 // UX quality checklist (Step 29 of the plan), as tests. Each describe is one heading of the checklist.
 describe('Navigation', () => {

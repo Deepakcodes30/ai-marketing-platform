@@ -13,6 +13,7 @@ db.RefreshToken = require('./refreshToken.model')(sequelize, DataTypes);
 db.OAuthState = require('./oAuthState.model')(sequelize, DataTypes);
 db.Organization = require('./organization.model')(sequelize, DataTypes);
 db.OrganizationMember = require('./organizationMember.model')(sequelize, DataTypes);
+db.OrganizationInvitation = require('./organizationInvitation.model')(sequelize, DataTypes);
 db.BrandProfile = require('./brandProfile.model')(sequelize, DataTypes);
 db.WebsiteImport = require('./websiteImport.model')(sequelize, DataTypes);
 db.Product = require('./product.model')(sequelize, DataTypes);
@@ -133,6 +134,8 @@ db.RefreshToken.belongsTo(db.User, { foreignKey: 'userId', as: 'user' });
 // organization can have multiple users — membership carries a role.
 db.OrganizationMember.belongsTo(db.User, { foreignKey: 'userId', as: 'user' });
 db.OrganizationMember.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.OrganizationInvitation.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.OrganizationInvitation.belongsTo(db.User, { foreignKey: 'invitedBy', as: 'inviter' });
 db.User.hasMany(db.OrganizationMember, { foreignKey: 'userId', as: 'organizationMemberships' });
 db.Organization.hasMany(db.OrganizationMember, { foreignKey: 'organizationId', as: 'memberships' });
 

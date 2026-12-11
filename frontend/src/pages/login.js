@@ -9,6 +9,7 @@ import TextField from '../components/common/TextField';
 import Button from '../components/common/Button';
 import FormError from '../components/common/FormError';
 import Notice from '../components/common/Notice';
+import { afterLoginPath } from '../utils/team';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -36,7 +37,7 @@ export default function LoginPage() {
     try {
       const data = await login(form).unwrap();
       beginSession(dispatch, data);
-      router.push('/dashboard');
+      router.push(afterLoginPath()); // an invitation waiting in this browser opens first
     } catch {
       // surfaced via `error` below
     }

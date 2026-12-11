@@ -109,6 +109,7 @@ module.exports = {
   tokens: {
     resetPasswordExpiryMin: Number(process.env.RESET_PASSWORD_TOKEN_EXPIRY_MIN || 30),
     emailVerificationExpiryHours: Number(process.env.EMAIL_VERIFICATION_TOKEN_EXPIRY_HOURS || 24),
+    invitationExpiryDays: Number(process.env.INVITATION_EXPIRY_DAYS || 7),
   },
 
   storage: {

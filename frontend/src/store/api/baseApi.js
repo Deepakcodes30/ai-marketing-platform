@@ -99,6 +99,7 @@ export const baseApi = createApi({
     'GoogleConversionSetup',
     'User',
     'Organization',
+    'Team',
     'BrandProfile',
     'BusinessBrainVersions',
     'Experiment',

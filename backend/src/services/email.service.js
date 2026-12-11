@@ -139,4 +139,14 @@ const sendPasswordResetEmail = async (user, rawToken) => {
   });
 };
 
-module.exports = { sendEmail, assertPlainRecipient, sendVerificationEmail, sendPasswordResetEmail, assertEmailReady, describeEmail, createSmtpProvider, createResendProvider, providers };
+// An invitation to join a business. The link is a credential: it is in the message only, never logged.
+const sendInvitationEmail = async ({ to, organizationName, inviterName, role, rawToken }) => {
+  const url = `${env.clientUrl}/accept-invite?token=${rawToken}`;
+  return sendEmail({
+    to,
+    subject: `${inviterName} invited you to ${organizationName}`,
+    text: `${inviterName} invited you to join ${organizationName} as ${{ admin: 'an admin', editor: 'an editor', viewer: 'a viewer' }[role] || 'a team member'}.\n\nAccept the invitation:\n${url}\n\nUse the email address this message was sent to (${to}). If you do not have an account yet, create one with that address first. The link expires in ${env.tokens.invitationExpiryDays} days. If you were not expecting this, you can ignore it.`,
+  });
+};
+
+module.exports = { sendEmail, sendInvitationEmail, assertPlainRecipient, sendVerificationEmail, sendPasswordResetEmail, assertEmailReady, describeEmail, createSmtpProvider, createResendProvider, providers };
