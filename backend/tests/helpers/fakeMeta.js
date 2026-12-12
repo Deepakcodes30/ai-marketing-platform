@@ -12,8 +12,9 @@ const refuseActive = (url, body, params) => {
 };
 
 // `firedEvents`: null means every pixel event has fired; an array lists the only events that have. `eventCheckFails` makes the event lookup itself error.
-const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, eventCheckFails = false } = {}) => {
-  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages, firedEvents, eventCheckFails };
+// `pixelHosts`: { 'shop.com': 120 } is what a Pixel's host report (GET /{pixel}/stats?aggregation=host) returns, split over two hourly buckets; null returns no rows. `statsFails` makes it error.
+const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, eventCheckFails = false, pixelHosts = null, statsFails = false } = {}) => {
+  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages, firedEvents, eventCheckFails, pixelHosts, statsFails };
   const origGet = axios.get;
   const origPost = axios.post;
   const origDelete = axios.delete;
@@ -34,6 +35,11 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
       if (state.eventCheckFails) { const err = new Error('Meta unavailable'); err.response = { data: { error: { message: 'Meta unavailable' } } }; throw err; }
       const fired = state.firedEvents === null || state.firedEvents.includes(opts.params?.event);
       return { data: { data: fired ? [{ event: opts.params?.event, last_fired_time: new Date().toISOString() }] : [] } };
+    }
+    if (url.endsWith('/stats')) {
+      if (state.statsFails) { const err = new Error('Meta unavailable'); err.response = { data: { error: { message: 'Meta unavailable' } } }; throw err; }
+      const rows = Object.entries(state.pixelHosts || {}).map(([value, count]) => ({ value, count: String(Math.ceil(count / 2)) }));
+      return { data: { data: rows.length ? [{ aggregation: 'host', start_time: '2026-12-10T10:00:00+0000', data: rows }, { aggregation: 'host', start_time: '2026-12-10T11:00:00+0000', data: rows }] : [] } };
     }
     if (url.endsWith('/promote_pages')) return { data: { data: (state.eligiblePages || []).map((id) => ({ id })) } };
     // A campaign's children read back without a name filter (the live sandbox check).

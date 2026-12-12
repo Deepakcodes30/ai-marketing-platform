@@ -20,6 +20,8 @@ const schemas = require('./ai/schemas');
 const { buildContext, formatContextAsText } = require('./businessBrain.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiLog = require('../utils/aiLog.util');
+const trackingSites = require('./trackingSites.service');
+const { registrableDomain, isOnKnownSite } = require('../utils/siteMatch.util');
 
 const AREAS = [
   ['plan', 'Plan and business context'],
@@ -91,8 +93,46 @@ const dayMs = 24 * 60 * 60 * 1000;
 const asArray = (v) => (Array.isArray(v) ? v : []);
 const json = (v) => JSON.stringify(v || {});
 
+// ---- is the tracking where the ads send people? ---------------------------------------------------------------------------------------------------------------------
+// links: [{ name, url }]. tracking: { known, domains, source, days } from trackingSites.service, or undefined (not looked up: say nothing).
+// Conversions on a site that does not have the tracking code are never counted, so an ad whose link is on another site can spend and never learn.
+const listSome = (names, max = 3) => `${names.slice(0, max).map((n) => `"${n}"`).join(', ')}${names.length > max ? ` and ${names.length - max} more` : ''}`;
+const sitesLine = (domains) => domains.slice(0, 4).join(', ') + (domains.length > 4 ? ` and ${domains.length - 4} more` : '');
+
+const trackingChecks = (o, { links, tracking, platform }) => {
+  if (!tracking) return;
+  const usable = links.filter((l) => l.url && registrableDomain(l.url));
+  if (!usable.length) return;
+  const thing = platform === 'meta' ? 'Pixel' : 'conversion tag';
+  if (!tracking.known) {
+    if (platform === 'meta' && tracking.reason === 'unavailable') o.info('conversion', 'Which website your Pixel is installed on could not be checked just now.', 'Make sure the Pixel is on the page the ads send people to; purchases or sign-ups on a page without it are not counted.');
+    else if (platform === 'google' && tracking.reason !== 'no_store' && tracking.reason !== 'no_orders') return;
+    else if (platform === 'google') o.info('conversion', 'Google does not say which website your conversion tag is on, so this review cannot check it.', 'Make sure the tag is on the page the ads send people to; conversions on a page without it are not counted. Connecting your online store (Settings → Connected accounts) lets this review compare with where your sales happen.');
+    return;
+  }
+  if (platform === 'meta' && !tracking.domains.length) {
+    o.warn('conversion', `Your Pixel has not recorded any visits in the last ${tracking.days || 7} days.`, 'So it is not on any live page, or not working. The campaign would have no way to count purchases or sign-ups.', 'Open Meta Events Manager, check the Pixel is installed on your website, then come back.');
+    return;
+  }
+  const off = usable.filter((l) => !isOnKnownSite(l.url, tracking.domains));
+  const source = platform === 'meta'
+    ? `In the last ${tracking.days || 7} days your Pixel recorded visits on ${sitesLine(tracking.domains)}.`
+    : `Your connected store's recent orders came from ${sitesLine(tracking.domains)}. Google does not say where a conversion tag is installed, so this is judged from your store.`;
+  if (!off.length) {
+    o.pass('conversion', platform === 'meta' ? 'Every ad sends people to a site where your Pixel was recently active.' : 'Every ad sends people to a site your store\'s sales come from.', source);
+    return;
+  }
+  const offSites = [...new Set(off.map((l) => registrableDomain(l.url)))];
+  o.warn(
+    'conversion',
+    `${off.length === 1 ? 'An ad sends' : `${off.length} ads send`} people to ${offSites.length === 1 ? 'a site' : 'sites'} where your ${thing} was not seen: ${sitesLine(offSites)}.`,
+    `${source} Purchases or sign-ups on ${offSites.length === 1 ? 'that site' : 'those sites'} are not counted unless the ${thing} is installed there (${listSome(off.map((l) => l.name))}).`,
+    `Install the same ${thing} on ${sitesLine(offSites)}, or send these ads to a page on ${tracking.domains[0]}.`
+  );
+};
+
 // ---- Meta -----------------------------------------------------------------------------------------------------------------------------------------------------------
-// input: { draft, organization, adAccount, pageConnected, standings: {[adId]: {code, reason, blocked, warning}}, placementProblems: {[adSetId]: string[]}, claimFacts, currentBrainVersion, allocationProblem, now }
+// input: { draft, organization, adAccount, tracking, pageConnected, standings: {[adId]: {code, reason, blocked, warning}}, placementProblems: {[adSetId]: string[]}, claimFacts, currentBrainVersion, allocationProblem, now }
 const evaluateMeta = (input) => {
   const { draft, organization, adAccount, standings = {}, placementProblems = {}, claimFacts = {}, now = new Date() } = input;
   const o = makeItems();
@@ -139,6 +179,7 @@ const evaluateMeta = (input) => {
   } else {
     o.info('conversion', 'This objective does not track purchases or sign-ups.', 'You will see clicks, reach or engagement, not sales. Choose a Sales or Leads objective if you need those counted.');
   }
+  if (NEEDS_PIXEL.includes(draft.objective) && adAccount && adAccount.primaryPixelId) trackingChecks(o, { links: ads.map((a) => ({ name: a.name, url: a.destinationUrl || (organization && organization.website) || null })), tracking: input.tracking, platform: 'meta' });
 
   // budget
   if (input.allocationProblem) o.block('budget', 'The ad sets add up to more than the budget.', input.allocationProblem);
@@ -211,7 +252,7 @@ const evaluateMeta = (input) => {
 };
 
 // ---- Google ---------------------------------------------------------------------------------------------------------------------------------------------------------
-// input: { draft, claimFacts, currentBrainVersion, now }
+// input: { draft, tracking, claimFacts, currentBrainVersion, now }
 const evaluateGoogle = (input) => {
   const { draft, claimFacts = {}, now = new Date() } = input;
   const o = makeItems();
@@ -251,6 +292,10 @@ const evaluateGoogle = (input) => {
   if (smart && bidding.signals && bidding.signals.trackingSetUp === false) o.block('conversion', 'The bidding strategy needs conversion tracking, and none is set up on this account.', null, 'Set up conversion tracking in Google Ads, or choose a click-based goal.');
   else if (smart) o.pass('conversion', 'The bidding strategy optimises for conversions, and tracking is available.');
   else if (bidding.strategy) o.info('conversion', 'The campaign bids for clicks, not conversions.', 'You will see visits, not sales or enquiries, unless conversion tracking is set up.');
+  if (smart && !(bidding.signals && bidding.signals.trackingSetUp === false)) {
+    const links = [...asArray(draft.ads).map((a) => ({ name: a.name || a.headline || 'ad', url: a.finalUrl })), ...adGroups.flatMap((g) => asArray(g.ads).map((a) => ({ name: g.name || a.name || 'ad group', url: a.finalUrl }))), ...assetGroups.map((g) => ({ name: g.name || 'asset group', url: g.finalUrl }))];
+    trackingChecks(o, { links, tracking: input.tracking, platform: 'google' });
+  }
 
   // landing page
   const urls = [...asArray(draft.ads).map((a) => a.finalUrl), ...adGroups.flatMap((g) => asArray(g.ads).map((a) => a.finalUrl)), ...assetGroups.map((g) => g.finalUrl)].filter(Boolean);
@@ -340,11 +385,12 @@ const scoreMeta = async (organizationId, userId, draftId) => {
   const builder = require('./campaignBuilder.service'); // required here: the builder requires this module to gate approval
   const draft = plain(await builder.getDraft(organizationId, userId, draftId));
   const adSets = draft.adSets || [];
-  const [organization, adAccount, claimFacts, stamp] = await Promise.all([
+  const [organization, adAccount, claimFacts, stamp, tracking] = await Promise.all([
     Organization.findByPk(organizationId, { attributes: ['id', 'website'] }),
     MetaAdAccount.findOne({ where: { id: draft.adAccountId, organizationId }, attributes: ['id', 'primaryPixelId', 'currency'] }),
     claimFactsFor(organizationId, draft.goalDescription),
     brainVersions.stampFor(organizationId, 'meta').catch(() => ({})),
+    NEEDS_PIXEL.includes(draft.objective) ? trackingSites.forMeta(organizationId, draft.adAccountId) : Promise.resolve(undefined),
   ]);
   const standings = {};
   const placementProblems = {};
@@ -357,14 +403,19 @@ const scoreMeta = async (organizationId, userId, draftId) => {
     placementProblems[s.id] = builder.checkPlacementCompatibility(s.placement, await builder.resolveAdAssets(organizationId, (s.ads || []).filter((a) => a.creativeSourceType && a.creativeSourceId)));
   }
   const allocationProblem = builder.findAllocationProblem({ budgetStrategy: draft.budgetStrategy, budgetAmount: draft.budgetAmount, adSets, currency: draft.currency });
-  return evaluateMeta({ draft, organization, adAccount, standings, placementProblems, claimFacts, currentBrainVersion: stamp.businessBrainVersion, allocationProblem });
+  return evaluateMeta({ draft, organization, adAccount, tracking, standings, placementProblems, claimFacts, currentBrainVersion: stamp.businessBrainVersion, allocationProblem });
 };
 
 const scoreGoogle = async (organizationId, userId, draftId) => {
   const builder = require('./googleCampaignBuilder.service');
   const draft = plain(await builder.getDraft(organizationId, userId, draftId));
-  const [claimFacts, stamp] = await Promise.all([claimFactsFor(organizationId, draft.goalDescription), brainVersions.stampFor(organizationId, 'google').catch(() => ({}))]);
-  return evaluateGoogle({ draft, claimFacts, currentBrainVersion: stamp.businessBrainVersion });
+  const conversionBased = ['MAXIMIZE_CONVERSIONS', 'MAXIMIZE_CONVERSION_VALUE', 'TARGET_CPA', 'TARGET_ROAS'].includes(draft.bidding && draft.bidding.strategy);
+  const [claimFacts, stamp, tracking] = await Promise.all([
+    claimFactsFor(organizationId, draft.goalDescription),
+    brainVersions.stampFor(organizationId, 'google').catch(() => ({})),
+    conversionBased ? trackingSites.forGoogle(organizationId) : Promise.resolve(undefined),
+  ]);
+  return evaluateGoogle({ draft, tracking, claimFacts, currentBrainVersion: stamp.businessBrainVersion });
 };
 
 const scoreDraft = (platform, organizationId, userId, draftId) => (platform === 'google' ? scoreGoogle : scoreMeta)(organizationId, userId, draftId);
