@@ -46,6 +46,8 @@ const { countryNameToIsoCode } = require('../utils/countryIsoCode.util');
 const { BASELINE_NEGATIVE_ENGINE, businessSelfText, urlText, fetchSearchTerms } = require('./googleNegativeKeywords.service');
 const { resolveKeywordGroups, isSmartBidding, applyKeywordEdits, fetchKeywordMetrics, LIMITS: KEYWORD_LIMITS } = require('./googleKeywords.service');
 const { buildIntentContext, buildLandingPageCandidates, chooseLandingPage, intentGuidance, stripCompetitorMentions } = require('./googleIntent.service');
+const googleSitelinks = require('./googleSitelinks.service');
+const { pageKey: sitelinkPageKey } = googleSitelinks;
 const aiMaxArch = require('./googleAiMax.service');
 const pmaxExtras = require('./googlePmaxExtras.service');
 const learningLoop = require('./learning.service');
@@ -416,6 +418,14 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   if (leftOut.length) keywordReport.warnings.push(`These keyword groups were left out because no ad copy was written for them: ${leftOut.join(', ')}.`);
   keywordReport.leftOutGroups = leftOut;
 
+  // Sitelinks: proposed from pages and products the business really has (no AI, no invented address). A failure here only means none are proposed.
+  try {
+    assets.sitelinks = googleSitelinks.propose({ context: businessContext, siteUrl: finalUrl, exclude: adGroupSpecs.map((g) => g.finalUrl), goal: data.goalDescription });
+  } catch (err) {
+    console.error('[googleCampaignBuilder] proposing sitelinks failed, continuing without them:', err.message);
+    assets.sitelinks = [];
+  }
+
   const draft = await GoogleCampaignDraft.create({
     organizationId,
     adAccountId: adAccount.id,
@@ -540,8 +550,8 @@ const aiNegativeCandidates = (parsed) => [
 ];
 
 // The words the campaign itself uses - the keywords, the ads, the callouts, the landing page and the goal - everything a negative must not contradict.
-const campaignTextOf = ({ headlines = [], descriptions = [], callouts = [], snippetValues = [], finalUrl, goal }) =>
-  [...headlines, ...descriptions, ...callouts, ...snippetValues, urlText(finalUrl), goal || ''].filter(Boolean).join(' . ');
+const campaignTextOf = ({ headlines = [], descriptions = [], callouts = [], snippetValues = [], sitelinkTexts = [], finalUrl, goal }) =>
+  [...headlines, ...descriptions, ...callouts, ...snippetValues, ...sitelinkTexts, urlText(finalUrl), goal || ''].filter(Boolean).join(' . ');
 
 // Where a draft already holds its keywords and copy (a saved draft, not the raw AI output).
 const draftCampaignInputs = (draft) => {
@@ -553,6 +563,7 @@ const draftCampaignInputs = (draft) => {
       headlines: groups.flatMap((g) => (g.ads || []).flatMap((a) => a.headlines || [])),
       descriptions: groups.flatMap((g) => (g.ads || []).flatMap((a) => a.descriptions || [])),
       callouts: draft.assets?.callouts || [],
+      sitelinkTexts: (draft.assets?.sitelinks || []).map((x) => x.linkText),
       snippetValues: draft.assets?.structuredSnippet?.values || [],
       finalUrl: groups.map((g) => g.ads?.[0]?.finalUrl).find(Boolean),
     }),
@@ -1429,6 +1440,39 @@ const updateNegativeKeywords = async (organizationId, userId, draftId, { apply =
   return getDraft(organizationId, userId, draft.id);
 };
 
+// A person's edits to a Search draft's SITELINKS: the whole list is saved at once (add, change, remove), checked against Google's limits first. Only while the draft is
+// waiting for approval, and only on Search - nothing is sent to Google here. Fewer than two is allowed (they can be added later) but Google shows none until there are two.
+const KNOWN_KINDS = new Set(['collection', 'services', 'pricing', 'product', 'reviews', 'about', 'shipping', 'faq', 'contact', 'blog', 'page']);
+const updateDraftSitelinks = async (organizationId, userId, draftId, { sitelinks }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const draft = await GoogleCampaignDraft.findOne({ where: { id: draftId, organizationId } });
+  if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
+  if (draft.status !== 'draft') throw new AppError('This draft has already been processed, so its sitelinks can no longer be changed here.', 400, 'VALIDATION_ERROR');
+  if (draft.advertisingChannelType !== 'SEARCH') throw new AppError('Sitelinks are added to Search campaigns. This is a Performance Max campaign.', 400, 'VALIDATION_ERROR');
+  const before = new Map(((draft.assets && draft.assets.sitelinks) || []).map((x) => [sitelinkPageKey(x.finalUrl), x]));
+  const cleaned = googleSitelinks.cleanList((sitelinks || []).map((x) => ({ ...x, kind: KNOWN_KINDS.has(x && x.kind) ? x.kind : 'custom' })));
+  const next = cleaned.map((x) => {
+    const old = before.get(sitelinkPageKey(x.finalUrl));
+    const same = old && old.linkText === x.linkText && (old.description1 || null) === x.description1 && (old.description2 || null) === x.description2;
+    return { ...x, kind: old ? old.kind : x.kind, edited: old ? (same ? !!old.edited : true) : true };
+  });
+  await draft.update({ assets: { ...(draft.assets || {}), sitelinks: next } });
+  return getDraft(organizationId, userId, draftId);
+};
+
+// Pages of the business that are not yet a sitelink on this draft (nor an ad's own page), best first - what the person picks from when adding one.
+const getSitelinkSuggestions = async (organizationId, userId, draftId) => {
+  await assertMembership(organizationId, userId);
+  const draft = await GoogleCampaignDraft.findOne({ where: { id: draftId, organizationId }, include: [{ model: GoogleCampaignDraftAdGroup, as: 'adGroups', include: [{ model: GoogleCampaignDraftAd, as: 'ads' }] }] });
+  if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
+  if (draft.advertisingChannelType !== 'SEARCH') return [];
+  const adUrls = (draft.adGroups || []).flatMap((g) => (g.ads || []).map((a) => a.finalUrl)).filter(Boolean);
+  const siteUrl = adUrls[0] || (await BrandProfile.findOne({ where: { organizationId } }))?.website;
+  if (!siteUrl) return [];
+  const context = await buildContext(organizationId);
+  return googleSitelinks.suggestions({ context, siteUrl, used: (draft.assets && draft.assets.sitelinks) || [], exclude: adUrls, goal: draft.goalDescription });
+};
+
 const listDrafts = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
   const drafts = await GoogleCampaignDraft.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']], ...withFullDraft });
@@ -1871,7 +1915,9 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     const q = googleLookup(headers, customerId);
     const mutate = gadsMutate(headers, customerId);
     // What this creation has already applied; saved as it goes, so a retry never re-applies what the person has since edited or removed on Google.
-    const record = { assets: {}, negatives: [], locations: false, rebuild: { campaign: false, adGroups: [] }, ...(draft.googleCreationRecord || {}) };
+    // A copy of what was saved, never the saved object itself: saving compares the new record with the old one, and if they were the same object a change made during a
+    // resumed attempt (an item adopted or created this time) would look like "nothing changed" and never be written.
+    const record = { assets: {}, negatives: [], locations: false, rebuild: { campaign: false, adGroups: [] }, ...JSON.parse(JSON.stringify(draft.googleCreationRecord || {})) };
     // A draft started by the previous build has no record. If it already got as far as an ad group, the places, negative keywords and assets steps are long
     // finished, and whatever the person has since changed on Google must not be re-applied - so those steps are skipped for it.
     if (!draft.googleCreationRecord && draft.adGroups.some((g) => g.googleAdGroupId)) record.legacy = true;
@@ -1981,10 +2027,33 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     // No language criterion on Search campaigns: Google removed manual language targeting from Search and AI Max for Search in September 2026
     // (adding CampaignCriterion.language fails with OPERATION_NOT_PERMITTED_FOR_CONTEXT). Performance Max is unaffected.
 
-    // Real ad assets (callouts, structured snippet): create the asset, then link it to the campaign. Non-critical by design. Assets cannot be edited in
+    // Real ad assets (callouts, structured snippet, sitelinks): create the asset, then link it to the campaign. Non-critical by design. Assets cannot be edited in
     // Google Ads (an edit is a NEW asset), so text cannot identify them later; instead the platform records the asset and the link it made for each item.
     // An item with a recorded link is finished for good: edited on Google, removed on Google, it is left exactly as the person has it. An item with no
     // record is first looked for by its text (a crash can leave one that was never recorded), and only then created.
+    // Sitelinks run as their own step, so a problem with one kind of asset can never cost the campaign the others.
+    const applyAssetItems = async (items, { columns, fieldTypes }) => {
+      const pending = record.legacy ? [] : items.filter((it) => !record.assets[it.key]?.link);
+      if (pending.length === 0) return;
+      const linked = await q(`SELECT campaign_asset.resource_name, campaign_asset.field_type, asset.resource_name, ${columns} FROM campaign_asset WHERE campaign.resource_name = '${gaqlText(campaignResourceName)}' AND campaign_asset.field_type IN (${fieldTypes.map((f) => `'${f}'`).join(', ')})`);
+      const toCreate = [];
+      for (const it of pending) {
+        const existing = linked.find((r) => it.match(r));
+        if (existing) { record.assets[it.key] = { asset: existing.asset?.resourceName || null, link: existing.campaignAsset.resourceName }; continue; }
+        toCreate.push(it);
+      }
+      if (toCreate.length > 0) {
+        const needAsset = toCreate.filter((it) => !record.assets[it.key]?.asset);
+        if (needAsset.length > 0) {
+          const made = await mutate('assets', needAsset.map((it) => ({ create: it.body })));
+          needAsset.forEach((it, i) => { record.assets[it.key] = { asset: made.results[i].resourceName, link: null }; });
+          await saveRecord();
+        }
+        const links = await mutate('campaignAssets', toCreate.map((it) => ({ create: { campaign: campaignResourceName, asset: record.assets[it.key].asset, fieldType: it.fieldType } })));
+        toCreate.forEach((it, i) => { record.assets[it.key] = { asset: record.assets[it.key].asset, link: links.results[i].resourceName }; });
+      }
+      await saveRecord();
+    };
     try {
       const wantedCallouts = draft.assets?.callouts?.length >= 2 ? draft.assets.callouts : [];
       const wantedSnippet = draft.assets?.structuredSnippet || null;
@@ -1992,29 +2061,31 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
         ...wantedCallouts.map((text) => ({ key: `callout:${String(text).trim().toLowerCase()}`, fieldType: 'CALLOUT', body: { calloutAsset: { calloutText: text } }, match: (r) => String(r.asset?.calloutAsset?.calloutText || '').trim().toLowerCase() === String(text).trim().toLowerCase() })),
         ...(wantedSnippet ? [{ key: 'snippet', fieldType: 'STRUCTURED_SNIPPET', body: { structuredSnippetAsset: { header: wantedSnippet.header, values: wantedSnippet.values } }, match: (r) => r.campaignAsset?.fieldType === 'STRUCTURED_SNIPPET' }] : []),
       ];
-      const pending = record.legacy ? [] : items.filter((it) => !record.assets[it.key]?.link);
-      if (pending.length > 0) {
-        const linked = await q(`SELECT campaign_asset.resource_name, campaign_asset.field_type, asset.resource_name, asset.callout_asset.callout_text, asset.structured_snippet_asset.header FROM campaign_asset WHERE campaign.resource_name = '${gaqlText(campaignResourceName)}' AND campaign_asset.field_type IN ('CALLOUT', 'STRUCTURED_SNIPPET')`);
-        const toCreate = [];
-        for (const it of pending) {
-          const existing = linked.find((r) => it.match(r));
-          if (existing) { record.assets[it.key] = { asset: existing.asset?.resourceName || null, link: existing.campaignAsset.resourceName }; continue; }
-          toCreate.push(it);
-        }
-        if (toCreate.length > 0) {
-          const needAsset = toCreate.filter((it) => !record.assets[it.key]?.asset);
-          if (needAsset.length > 0) {
-            const made = await mutate('assets', needAsset.map((it) => ({ create: it.body })));
-            needAsset.forEach((it, i) => { record.assets[it.key] = { asset: made.results[i].resourceName, link: null }; });
-            await saveRecord();
-          }
-          const links = await mutate('campaignAssets', toCreate.map((it) => ({ create: { campaign: campaignResourceName, asset: record.assets[it.key].asset, fieldType: it.fieldType } })));
-          toCreate.forEach((it, i) => { record.assets[it.key] = { asset: record.assets[it.key].asset, link: links.results[i].resourceName }; });
-        }
-        await saveRecord();
-      }
+      await applyAssetItems(items, { columns: 'asset.callout_asset.callout_text, asset.structured_snippet_asset.header', fieldTypes: ['CALLOUT', 'STRUCTURED_SNIPPET'] });
     } catch (err) {
       console.error(`[googleCampaignBuilder] applying ad assets failed, continuing without them:`, extractGoogleAdsErrorMessage(err));
+    }
+    // Sitelinks: only when there are at least two (Google shows none otherwise). The outcome is written on the draft so the person can see it.
+    if (draft.advertisingChannelType === 'SEARCH' && (draft.assets?.sitelinks || []).length > 0) {
+      const wanted = draft.assets.sitelinks.length >= googleSitelinks.LIMITS.MIN ? draft.assets.sitelinks : [];
+      let sitelinkOutcome;
+      try {
+        const sameLink = (r, x) => String(r.asset?.sitelinkAsset?.linkText || '').trim().toLowerCase() === x.linkText.toLowerCase() && sitelinkPageKey((r.asset?.finalUrls || [])[0] || '') === sitelinkPageKey(x.finalUrl);
+        const items = wanted.map((x) => ({
+          key: `sitelink:${sitelinkPageKey(x.finalUrl)}|${x.linkText.toLowerCase()}`,
+          fieldType: 'SITELINK',
+          body: { sitelinkAsset: { linkText: x.linkText, ...(x.description1 && x.description2 ? { description1: x.description1, description2: x.description2 } : {}) }, finalUrls: [x.finalUrl] },
+          match: (r) => sameLink(r, x),
+        }));
+        await applyAssetItems(items, { columns: 'asset.sitelink_asset.link_text, asset.final_urls', fieldTypes: ['SITELINK'] });
+        const made = items.filter((it) => record.assets[it.key]?.link).length;
+        sitelinkOutcome = { wanted: draft.assets.sitelinks.length, created: made, error: wanted.length === 0 ? 'Fewer than two sitelinks were set, and Google shows none unless there are at least two.' : made < items.length ? 'Some sitelinks could not be added.' : null };
+      } catch (err) {
+        const message = extractGoogleAdsErrorMessage(err);
+        console.error(`[googleCampaignBuilder] applying sitelinks failed, continuing without them:`, message);
+        sitelinkOutcome = { wanted: draft.assets.sitelinks.length, created: Object.keys(record.assets || {}).filter((k) => k.startsWith('sitelink:') && record.assets[k]?.link).length, error: `Google did not accept the sitelinks: ${message}` };
+      }
+      try { await draft.update({ assets: { ...(draft.assets || {}), sitelinkOutcome } }); } catch (err) { console.error('[googleCampaignBuilder] could not record the sitelink outcome:', err.message); }
     }
 
     // 3-5. Ad group, keywords, and ads - per ad group. Each object is saved as soon as it exists; whatever already exists is adopted on a retry.
@@ -2240,6 +2311,6 @@ const generateDraft = async (organizationId, userId, data) => {
 module.exports = { updateAdFinalUrl,
   settleStatus,
   rebuildRemoved,
-  findExistingPerformanceMax, getDecisionRecord, RSA_LIMITS, cleanRsaText, cleanSearchExtensions, resolveLanguageConstant, generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, pickAssetGroupCreatives, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, updateNegativeKeywords, updateDraftKeywords, retryAiMax, retryAssetAutomation, listAudiencesForAccount, checkVideosForPerson, createConversionActionForAccount, getConversionActionTag };
+  findExistingPerformanceMax, getDecisionRecord, RSA_LIMITS, cleanRsaText, cleanSearchExtensions, resolveLanguageConstant, generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateDraftSitelinks, getSitelinkSuggestions, updateAssetGroup, pickAssetGroupCreatives, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, updateNegativeKeywords, updateDraftKeywords, retryAiMax, retryAssetAutomation, listAudiencesForAccount, checkVideosForPerson, createConversionActionForAccount, getConversionActionTag };
 
 

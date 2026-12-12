@@ -152,4 +152,10 @@ const updateNegativeKeywordsSchema = Joi.object({
   acknowledgeRisks: Joi.boolean(),
 }).min(1);
 
-module.exports = { updateAdFinalUrlSchema, updateDraftKeywordsSchema, updateNegativeKeywordsSchema, generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema };
+// A Search draft's whole sitelink list. Lengths and rules are checked by the service (services/googleSitelinks), which says what is wrong in words; this only bounds the shape.
+const text = Joi.string().trim().max(500).allow('', null);
+const updateSitelinksSchema = Joi.object({
+  sitelinks: Joi.array().items(Joi.object({ linkText: text, description1: text, description2: text, finalUrl: Joi.string().trim().max(2100).allow('', null), kind: Joi.string().max(20).allow('', null) })).max(30).required(),
+});
+
+module.exports = { updateSitelinksSchema, updateAdFinalUrlSchema, updateDraftKeywordsSchema, updateNegativeKeywordsSchema, generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema };

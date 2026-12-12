@@ -20,6 +20,7 @@ import { useGetProductsQuery } from '../../../store/api/productApi';
 import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
 import { useGetBrandProfileQuery } from '../../../store/api/brandProfileApi';
 import { DestinationLinkField, AdLinkEditor } from '../DestinationLink';
+import SitelinksPanel from '../Sitelinks';
 import { checkLink } from '../../../utils/destinationLink';
 import { useGetMetaAdAccountsQuery } from '../../../store/api/metaAdsApi';
 import { useGetCampaignPlansQuery } from '../../../store/api/campaignPlannerApi';
@@ -2313,6 +2314,7 @@ function GoogleDraftCard({ draft, organizationId }) {
             : `This daily budget meets Google's guidance of at least 3x your cost per conversion (${draft.budgetAdvisory.averageCpa} ${draft.budgetAdvisory.currency} average over the last 30 days).`}
         </p>
       )}
+      <SitelinksPanel draft={draft} organizationId={organizationId} canChange={canChangeLinks} />
       {(draft.negativeKeywords?.length > 0 || draft.assets?.callouts?.length > 0 || draft.assets?.structuredSnippet) && (
         <div className="mb-3 flex flex-col gap-1 rounded-lg bg-gray-50 p-3 text-xs text-gray-500">
           {draft.assets?.callouts?.length > 0 && <p>Callouts: {draft.assets.callouts.join(', ')}</p>}

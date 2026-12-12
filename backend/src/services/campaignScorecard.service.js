@@ -21,7 +21,7 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiLog = require('../utils/aiLog.util');
 const trackingSites = require('./trackingSites.service');
-const { registrableDomain, isOnKnownSite } = require('../utils/siteMatch.util');
+const { registrableDomain, isOnKnownSite, sameSite } = require('../utils/siteMatch.util');
 
 const AREAS = [
   ['plan', 'Plan and business context'],
@@ -303,6 +303,21 @@ const evaluateGoogle = (input) => {
   else if (urls.some((u) => /^http:\/\//i.test(u))) o.warn('landing', 'A landing page address is not secure (http).');
   else o.pass('landing', 'Every ad sends people to a landing page.');
   o.info('landing', 'The landing page itself is not opened or read here.', 'Check that it matches the keywords and offer in the ads.');
+
+  // sitelinks (Search): the extra links under the ad
+  if (!isPmax) {
+    const sl = asArray(draft.assets && draft.assets.sitelinks);
+    if (!sl.length) o.info('creative', 'No sitelinks are set.', 'Sitelinks add extra links under the ad, such as About us or a category page. Google shows them only when there are at least two.', 'Add two or more from the pages of your site on this draft.');
+    else if (sl.length < 2) o.warn('creative', 'Only one sitelink is set, and Google shows none unless there are at least two.', 'It will not be created as it is.', 'Add another sitelink, or remove this one.');
+    else {
+      const off = sl.filter((x) => urls.length && !urls.some((u) => sameSite(u, x.finalUrl)));
+      const plain = sl.filter((x) => /^http:\/\//i.test(x.finalUrl));
+      if (off.length) o.warn('creative', `${off.length === 1 ? 'A sitelink leads' : `${off.length} sitelinks lead`} to a different site from the ads: ${off.slice(0, 3).map((x) => `"${x.linkText}"`).join(', ')}.`, 'People who tap it leave the site the ad promised, and conversion tracking on your own site will not see them.', 'Point it at a page of the same site, or remove it.');
+      else if (plain.length) o.warn('creative', `${plain.length === 1 ? 'A sitelink uses' : `${plain.length} sitelinks use`} an address that is not secure (http).`, 'Browsers warn people before opening it, which loses visitors.', 'Use the https address of the page.');
+      else o.pass('creative', `${sl.length} sitelinks will be added under the ads.`, `People can go straight to ${sl.slice(0, 4).map((x) => x.linkText).join(', ')}${sl.length > 4 ? ' and more' : ''}.`);
+      o.info('landing', 'The sitelink pages are not opened here.', 'Check that each one loads and matches its words before approving.');
+    }
+  }
 
   // keywords (Search)
   if (!isPmax) {

@@ -138,6 +138,20 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
+    // The Sitelinks on a Search draft: the whole list is saved at once; the suggestions are pages of the business not yet used.
+    updateGoogleSitelinks: builder.mutation({
+      query: ({ organizationId, draftId, sitelinks }) => ({
+        url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/sitelinks`,
+        method: 'PATCH',
+        body: { sitelinks },
+      }),
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary'],
+    }),
+    getGoogleSitelinkSuggestions: builder.query({
+      query: ({ organizationId, draftId }) => `/organizations/${organizationId}/google-campaign-drafts/${draftId}/sitelink-suggestions`,
+      transformResponse: (res) => res?.suggestions || [],
+      providesTags: ['GoogleCampaignDraft'],
+    }),
     approveGoogleCampaignDraft: builder.mutation({
       query: ({ organizationId, draftId }) => ({
         url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/approve`,
@@ -151,6 +165,8 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
 export const {
   useRebuildRemovedGoogleCampaignPartsMutation,
   useGetGoogleCampaignDraftsQuery,
+  useUpdateGoogleSitelinksMutation,
+  useGetGoogleSitelinkSuggestionsQuery,
   useGenerateGoogleCampaignDraftMutation,
   useGetGoogleCampaignReviewQuery,
   useRunGoogleCampaignAiReviewMutation,
