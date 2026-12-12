@@ -5,7 +5,7 @@ const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
-const { generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema, updateNegativeKeywordsSchema, updateDraftKeywordsSchema } = require('../validators/googleCampaignBuilder.validator');
+const { generateDraftSchema, updateAssetGroupSchema, updateAdFinalUrlSchema, createConversionActionSchema, updateNegativeKeywordsSchema, updateDraftKeywordsSchema } = require('../validators/googleCampaignBuilder.validator');
 
 const router = express.Router();
 
@@ -36,6 +36,12 @@ router.patch(
   requireFeature('google_campaign_builder'),
   validate(updateAssetGroupSchema),
   controller.updateAssetGroup
+);
+router.patch(
+  '/:organizationId/google-campaign-drafts/ads/:adId/final-url',
+  requireFeature('google_campaign_builder'),
+  validate(updateAdFinalUrlSchema),
+  controller.updateAdFinalUrl
 );
 router.get('/:organizationId/google-campaign-drafts/:draftId/review', requireFeature('google_campaign_builder'), controller.getReview);
 router.post('/:organizationId/google-campaign-drafts/:draftId/ai-review', requireFeature('google_campaign_builder'), aiRateLimiter, creditGate('campaign_review'), controller.runAiReview);

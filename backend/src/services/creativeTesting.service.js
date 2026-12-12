@@ -146,6 +146,8 @@ const addSelectedVariations = async (organizationId, userId, data) => {
     throw new AppError('No variations selected.', 400, 'VALIDATION_ERROR');
   }
 
+  // New test ads go to the same page as the ad set's existing ads (a test of wording or picture is about one product), not back to the business website.
+  const sibling = await CampaignDraftAd.findOne({ where: { campaignDraftAdSetId: adSet.id }, order: [['id', 'ASC']], attributes: ['destinationUrl'] });
   const created = [];
   for (const v of data.variations) {
     const ad = await CampaignDraftAd.create({
@@ -155,6 +157,7 @@ const addSelectedVariations = async (organizationId, userId, data) => {
       primaryText: v.primaryText,
       description: v.description,
       ctaType: v.ctaType,
+      destinationUrl: (sibling && sibling.destinationUrl) || null,
       creativeSourceType: v.creativeSourceType,
       creativeSourceId: v.creativeSourceId,
       testBatchId: v.testBatchId,

@@ -10,7 +10,8 @@ const generateDraftSchema = Joi.object({
   reuseOutdatedPlan: Joi.boolean().default(false),
   goalDescription: Joi.string().min(5).max(1000).required(),
   budgetAmount: Joi.number().positive().required(),
-  finalUrl: Joi.string().uri().allow(null, ''),
+  // Typed by a person, with or without https://. Cleaned and checked by the service (utils/destinationUrl.util), which says what is wrong in words.
+  finalUrl: Joi.string().trim().max(2000).allow(null, ''),
   // A real, enforced stop date - without this, a campaign runs
   // indefinitely once approved and unpaused, exactly the same gap
   // already closed for Meta. At least 2 days out gives real buffer for
@@ -115,7 +116,12 @@ const updateAssetGroupSchema = Joi.object({
   // Replaces the asset group's videos / audience signals. An empty list clears them. Both are re-checked server-side.
   youtubeVideos: Joi.array().items(Joi.string().trim().max(300)).max(5),
   audienceSignalIds: Joi.array().items(Joi.alternatives().try(Joi.string().pattern(/^\d+$/), Joi.number().integer().positive())).max(10),
+  // Where this asset group sends people. Blank puts it back on the business website.
+  finalUrl: Joi.string().trim().max(2000).allow(null, ''),
 }).min(1);
+
+// Where one Search ad sends people. Blank puts it back on the business website.
+const updateAdFinalUrlSchema = Joi.object({ finalUrl: Joi.string().trim().max(2000).allow(null, '').required() });
 
 // Creating a conversion action changes the person's Google Ads ACCOUNT (not just a draft), so the request must carry an explicit
 // confirmation. Only goal types that are a page on the website can be created here.
@@ -146,4 +152,4 @@ const updateNegativeKeywordsSchema = Joi.object({
   acknowledgeRisks: Joi.boolean(),
 }).min(1);
 
-module.exports = { updateDraftKeywordsSchema, updateNegativeKeywordsSchema, generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema };
+module.exports = { updateAdFinalUrlSchema, updateDraftKeywordsSchema, updateNegativeKeywordsSchema, generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema };

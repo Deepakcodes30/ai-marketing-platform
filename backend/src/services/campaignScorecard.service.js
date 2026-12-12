@@ -153,10 +153,15 @@ const evaluateMeta = (input) => {
   o.info('budget', 'Meta\'s minimum budget is checked when you approve.', 'It depends on your account\'s currency and billing event, and is asked of Meta at that moment.');
 
   // landing page
+  // Each ad goes to its own link when it has one, otherwise to the business website.
   const site = organization && organization.website;
-  if (!site) o.block('landing', 'There is no website to send people to.', 'Approving would create real ads with no destination.', 'Add your website under Brand Setup.');
-  else if (/^http:\/\//i.test(site)) o.warn('landing', 'Your website address is not secure (http).', 'Browsers warn people before opening it, which loses visitors.');
-  else o.pass('landing', 'Ads will send people to your website.');
+  const links = ads.map((a) => ({ name: a.name, url: a.destinationUrl || site || null }));
+  const missing = links.filter((l) => !l.url);
+  const insecure = links.filter((l) => l.url && /^http:\/\//i.test(l.url));
+  const distinct = new Set(links.filter((l) => l.url).map((l) => l.url)).size;
+  if (missing.length) o.block('landing', missing.length === links.length && !site ? 'There is no website to send people to.' : `${missing.length === 1 ? 'An ad has' : `${missing.length} ads have`} no destination link: ${missing.slice(0, 3).map((l) => `"${l.name}"`).join(', ')}.`, 'Approving would create real ads with no destination.', 'Enter a link for the ad, or add your website under Brand Setup.');
+  else if (insecure.length) o.warn('landing', insecure.length === links.length && !ads.some((a) => a.destinationUrl) ? 'Your website address is not secure (http).' : `${insecure.length === 1 ? 'An ad sends' : `${insecure.length} ads send`} people to an address that is not secure (http).`, 'Browsers warn people before opening it, which loses visitors.');
+  else o.pass('landing', distinct > 1 ? `Ads send people to ${distinct} different pages.` : ads.some((a) => a.destinationUrl) ? 'Ads will send people to the link you entered.' : 'Ads will send people to your website.');
   o.info('landing', 'The landing page itself is not opened or read here.', 'Check that the page matches what the ads promise (offer, product, price).');
 
   // creative and asset match

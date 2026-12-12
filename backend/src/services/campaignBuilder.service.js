@@ -18,6 +18,7 @@ const { assertMembership } = require('./organizationAccess.service');
 const { runIdempotent } = require('./idempotency.service');
 const { ensureCreated } = require('./metaResumableCreate.service');
 const { countryNameToIsoCode } = require('../utils/countryIsoCode.util');
+const { cleanDestinationUrl } = require('../utils/destinationUrl.util');
 const { hasEventFiredOnPixel } = require('./metaAds.service');
 const { chooseOptimization } = require('./metaStrategy');
 const { resolveConversionEvent } = require('./conversionEvent');
@@ -1121,6 +1122,9 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     throw new AppError(`specialAdCategory must be one of: ${VALID_SPECIAL_AD_CATEGORIES.join(', ')}.`, 400, 'VALIDATION_ERROR');
   }
 
+  // The link every ad in this campaign starts with (blank = the business website). Checked now, so a typo is caught before any AI work is paid for.
+  const campaignDestination = cleanLinkOrThrow(data.destinationUrl);
+
   // How many ads to build per ad set. Defaults to 1 when a caller doesn't
   // say - an API client that predates this field must not suddenly get a
   // different structure (more ads split an ad set's budget). The UI sets
@@ -1559,6 +1563,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
         primaryText: variant.primaryText,
         description: variant.description,
         ctaType: variant.ctaType,
+        destinationUrl: campaignDestination,
         creativeSourceType: variant.creativeSourceType,
         creativeSourceId: variant.creativeSourceId,
         creativeSelection: adAssets.selectionRecord(poolByKey.get(`${variant.creativeSourceType}:${variant.creativeSourceId}`), 'ai', { aiReason: parsed.decisionReasoning && parsed.decisionReasoning.creativeWhy }),
@@ -1760,6 +1765,19 @@ const updateAdSet = async (organizationId, userId, adSetId, data) => {
 // locking rule, and only ever pointing at a real, validated asset the
 // organization actually owns - never trusting a client-supplied ID blindly.
 const VALID_SOURCE_TYPES = ['creative', 'carousel', 'video'];
+// Changes where one ad of a draft sends people. Blank puts it back on the business website. Only a draft that has not been approved can change.
+const updateDraftAdDestination = async (organizationId, userId, adId, { destinationUrl }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const ad = await CampaignDraftAd.findOne({
+    where: { id: adId },
+    include: [{ model: CampaignDraftAdSet, as: 'adSet', required: true, include: [{ model: CampaignDraft, as: 'campaignDraft', required: true, where: { organizationId } }] }],
+  });
+  if (!ad) throw new AppError('Ad not found.', 404, 'NOT_FOUND');
+  if (ad.adSet.campaignDraft.status !== 'draft') throw new AppError('This campaign has already been approved and can no longer be edited.', 400, 'VALIDATION_ERROR');
+  await ad.update({ destinationUrl: cleanLinkOrThrow(destinationUrl) });
+  return ad.toJSON();
+};
+
 const updateDraftAdCreative = async (organizationId, userId, adId, { creativeSourceType, creativeSourceId }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   if (!VALID_SOURCE_TYPES.includes(creativeSourceType)) {
@@ -1768,7 +1786,7 @@ const updateDraftAdCreative = async (organizationId, userId, adId, { creativeSou
 
   const ad = await CampaignDraftAd.findOne({
     where: { id: adId },
-    include: [{ model: CampaignDraftAdSet, as: 'adSet', include: [{ model: CampaignDraft, as: 'campaignDraft', where: { organizationId } }] }],
+    include: [{ model: CampaignDraftAdSet, as: 'adSet', required: true, include: [{ model: CampaignDraft, as: 'campaignDraft', required: true, where: { organizationId } }] }],
   });
   if (!ad) throw new AppError('Ad not found.', 404, 'NOT_FOUND');
   if (ad.adSet.campaignDraft.status !== 'draft') {
@@ -1828,6 +1846,15 @@ const getSourceImageUrl = async (organizationId, sourceType, sourceId) => {
   return null;
 };
 
+// The link an ad is sent to Meta with: the ad's own destination if the person gave one, otherwise the business website. The one place this is decided, so the check
+// before anything is created and the real call can never disagree.
+const destinationFor = (ad, organization) => (ad && ad.destinationUrl) || (organization && organization.website) || null;
+
+// A destination link typed by a person, cleaned and checked, or a clear 400 saying what is wrong with it. Blank = null = use the business website.
+const cleanLinkOrThrow = (input) => {
+  try { return cleanDestinationUrl(input); } catch (err) { throw new AppError(err.message, 400, 'VALIDATION_ERROR'); }
+};
+
 // Builds the real object_story_spec payload for an ad, branching on what
 // kind of asset it's actually built from - each is its own genuine Meta
 // structure, not a flattened approximation:
@@ -1841,7 +1868,7 @@ const getSourceImageUrl = async (organizationId, sourceType, sourceId) => {
 // Returns the field(s) to spread into object_story_spec, or null when the
 // asset can't be turned into a valid ad (a carousel with under 2 cards, a
 // missing image, a video that wasn't prepared).
-const buildCreativeStoryFields = async (organizationId, sourceType, sourceId, { website, headline, primaryText, ctaType, metaVideo }) => {
+const buildCreativeStoryFields = async (organizationId, sourceType, sourceId, { website, headline, description, primaryText, ctaType, metaVideo }) => {
   if (sourceType === 'video') {
     if (!metaVideo?.videoId || !metaVideo?.thumbnailUrl) return null;
     return {
@@ -1885,6 +1912,9 @@ const buildCreativeStoryFields = async (organizationId, sourceType, sourceId, { 
       message: primaryText,
       link: website,
       picture: imageUrl,
+      // The headline and description shown in review were never sent for an image ad, so the ad went out without them. `name` is the headline, `description` the line under it.
+      ...(headline ? { name: headline } : {}),
+      ...(description ? { description } : {}),
       call_to_action: { type: ctaType },
     },
   };
@@ -1992,12 +2022,17 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     console.error('[campaignBuilder] live Instagram linkage check failed, continuing without Instagram identity:', err.message);
   }
   const organization = await Organization.findByPk(organizationId);
-  if (!organization.website) {
-    throw new AppError(
-      'This organization has no website set - approving would create real ads with no real destination to send traffic to. Add a website under Brand Setup first.',
-      400,
-      'VALIDATION_ERROR'
-    );
+  // Every ad needs somewhere to send people: its own link, or else the business website. Only an ad with neither stops approval, and the message names it.
+  for (const adSet of draft.adSets) {
+    for (const ad of adSet.ads) {
+      if (!destinationFor(ad, organization)) {
+        throw new AppError(
+          `Ad "${ad.name}" has no destination link, and this business has no website to fall back on - approving would create a real ad with nowhere to send people. Enter a link for the ad, or add a website under Brand Setup first. Nothing was created on Meta.`,
+          400,
+          'VALIDATION_ERROR'
+        );
+      }
+    }
   }
 
   // Re-validated here, not just at draft generation time - a draft can
@@ -2143,8 +2178,9 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   for (const adSet of draft.adSets) {
     for (const ad of adSet.ads) {
       const dryRun = await buildCreativeStoryFields(organizationId, ad.creativeSourceType, ad.creativeSourceId, {
-        website: organization.website,
+        website: destinationFor(ad, organization),
         headline: ad.headline,
+        description: ad.description,
         primaryText: ad.primaryText,
         ctaType: ad.ctaType,
         metaVideo: preparedVideos[ad.id],
@@ -2359,8 +2395,9 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       for (const ad of adSet.ads) {
         if (ad.metaAdId) continue; // already fully created by an earlier attempt
         const storyFields = await buildCreativeStoryFields(organizationId, ad.creativeSourceType, ad.creativeSourceId, {
-          website: organization.website,
+          website: destinationFor(ad, organization),
           headline: ad.headline,
+          description: ad.description,
           primaryText: ad.primaryText,
           ctaType: ad.ctaType,
           metaVideo: preparedVideos[ad.id],
@@ -2529,6 +2566,8 @@ module.exports = {
   updateBudget,
   campaignBudgetAmount,
   updateDraftAdCreative,
+  updateDraftAdDestination,
+  destinationFor,
   listAvailableCreatives,
   listEligiblePages,
   rejectDraft,

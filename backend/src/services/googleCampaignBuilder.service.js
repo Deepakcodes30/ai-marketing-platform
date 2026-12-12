@@ -70,6 +70,11 @@ const {
 } = require('./googlePerformanceMax.service');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
+const { cleanDestinationUrl } = require('../utils/destinationUrl.util');
+// A link a person typed, cleaned and checked - or a 400 saying what is wrong with it. Blank = null.
+const cleanLinkOrThrow = (input) => {
+  try { return cleanDestinationUrl(input); } catch (err) { throw new AppError(err.message, 400, 'VALIDATION_ERROR'); }
+};
 const OWNER_ROLE = ['owner']; // approving real spend requires the highest role, same bar as Meta's Step 33
 const GOOGLE_ADS_BASE = `https://googleads.googleapis.com/${env.google.adsApiVersion}`;
 const MICROS_PER_UNIT = 1_000_000;
@@ -245,7 +250,10 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     throw new AppError('Declare whether this campaign contains political advertising targeted at the European Union - Google requires an answer for every campaign.', 400, 'VALIDATION_ERROR');
   }
 
-  const finalUrl = data.finalUrl || (await BrandProfile.findOne({ where: { organizationId } }))?.website;
+  // A link the person typed is their decision and is used as it is for every ad. Left blank, the business website is the starting point and each ad group may be sent
+  // to a better-matching page of that site.
+  const chosenUrl = cleanLinkOrThrow(data.finalUrl);
+  const finalUrl = chosenUrl || (await BrandProfile.findOne({ where: { organizationId } }))?.website;
   if (!finalUrl) {
     throw new AppError('A landing page URL is required for a real Google ad - provide one, or add a website to your Brand Profile first.', 400, 'VALIDATION_ERROR');
   }
@@ -395,7 +403,9 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
         .map((k) => k.trim())
     )].slice(0, 3);
     // Ad group -> intent -> keywords -> LANDING PAGE: chosen from pages that really exist on the business's site (never a URL the AI wrote).
-    const landing = chooseLandingPage({ group: matchingKeywordGroup, candidates: landingCandidates, defaultUrl: finalUrl });
+    const landing = chosenUrl
+      ? { url: chosenUrl, reason: 'You chose this link for the campaign.', matched: false }
+      : chooseLandingPage({ group: matchingKeywordGroup, candidates: landingCandidates, defaultUrl: finalUrl });
     adGroupSpecs.push({ name: matchingKeywordGroup.adGroupName, intent: matchingKeywordGroup.intent, keywords: matchingKeywordGroup.keywords, headlines, descriptions, path1, audienceKeywords, finalUrl: landing.url, landingPageReason: landing.reason });
   }
   const leftOut = keywordGroups.filter((g) => !usedKeywordGroups.has(g.adGroupName)).map((g) => g.adGroupName);
@@ -1001,6 +1011,26 @@ const withResolvedAssetGroupImages = async (draft) => {
 // themes. Everything goes through the same validation as generation, so an edit can
 // never produce something Google would refuse. The business name and logo are not
 // editable here: they come from the brand profile.
+// A link a person typed, or - when they cleared it - the business website. Google needs a link on every ad, so blank with no website is refused.
+const linkOrBusinessSite = async (organizationId, input) => {
+  const typed = cleanLinkOrThrow(input);
+  if (typed) return typed;
+  const site = (await BrandProfile.findOne({ where: { organizationId } }))?.website;
+  if (!site) throw new AppError('Enter a link for this ad. There is no business website to fall back on - add one under Brand Setup, or type the page you want people sent to.', 400, 'VALIDATION_ERROR');
+  return site;
+};
+
+// Changes where one Search ad of a draft sends people. Only a draft that has not been approved can change.
+const updateAdFinalUrl = async (organizationId, userId, adId, { finalUrl }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const ad = await GoogleCampaignDraftAd.findByPk(adId, { include: [{ model: GoogleCampaignDraftAdGroup, as: 'adGroup', include: [{ model: GoogleCampaignDraft, as: 'campaignDraft' }] }] });
+  const draft = ad && ad.adGroup && ad.adGroup.campaignDraft;
+  if (!draft || draft.organizationId !== organizationId) throw new AppError('Ad not found.', 404, 'NOT_FOUND');
+  if (draft.status !== 'draft') throw new AppError('Only a draft that has not been approved can be edited.', 400, 'VALIDATION_ERROR');
+  await ad.update({ finalUrl: await linkOrBusinessSite(organizationId, finalUrl) });
+  return getDraft(organizationId, userId, draft.id);
+};
+
 const updateAssetGroup = async (organizationId, userId, assetGroupId, data) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const group = await GoogleCampaignDraftAssetGroup.findByPk(assetGroupId, { include: [{ model: GoogleCampaignDraft, as: 'campaignDraft' }] });
@@ -1036,6 +1066,7 @@ const updateAssetGroup = async (organizationId, userId, assetGroupId, data) => {
     }
   }
   if (data.searchThemes) updates.searchThemes = cleanSearchThemes(data.searchThemes);
+  if (data.finalUrl !== undefined) updates.finalUrl = (await linkOrBusinessSite(organizationId, data.finalUrl));
   if (data.youtubeVideos) updates.youtubeVideos = (await prepareVideos(data.youtubeVideos)).videos;
   if (data.audienceSignalIds) updates.audienceSignals = await prepareAudiences({ adAccountId: group.campaignDraft.adAccountId, ids: data.audienceSignalIds });
 
@@ -2206,7 +2237,7 @@ const generateDraft = async (organizationId, userId, data) => {
   return { ...(typeof draft.toJSON === 'function' ? draft.toJSON() : draft), learningProvenance };
 };
 
-module.exports = {
+module.exports = { updateAdFinalUrl,
   settleStatus,
   rebuildRemoved,
   findExistingPerformanceMax, getDecisionRecord, RSA_LIMITS, cleanRsaText, cleanSearchExtensions, resolveLanguageConstant, generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateAssetGroup, pickAssetGroupCreatives, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, updateNegativeKeywords, updateDraftKeywords, retryAiMax, retryAssetAutomation, listAudiencesForAccount, checkVideosForPerson, createConversionActionForAccount, getConversionActionTag };

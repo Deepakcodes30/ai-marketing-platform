@@ -5,7 +5,7 @@ const creditGate = require('../middlewares/creditGate.middleware');
 const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
-const { generateDraftSchema, updateAdSetSchema, updateBudgetSchema, updateAdCreativeSchema } = require('../validators/campaignBuilder.validator');
+const { generateDraftSchema, updateAdSetSchema, updateBudgetSchema, updateAdCreativeSchema, updateAdDestinationSchema } = require('../validators/campaignBuilder.validator');
 
 const router = express.Router();
 
@@ -42,6 +42,12 @@ router.patch(
   requireFeature('ai_campaign_builder'),
   validate(updateAdCreativeSchema),
   controller.updateAdCreative
+);
+router.patch(
+  '/:organizationId/campaign-drafts/ads/:adId/destination',
+  requireFeature('ai_campaign_builder'),
+  validate(updateAdDestinationSchema),
+  controller.updateAdDestination
 );
 router.post('/:organizationId/campaign-drafts/:draftId/reject', requireFeature('ai_campaign_builder'), controller.reject);
 router.post('/:organizationId/campaign-drafts/:draftId/approve', requireFeature('ai_campaign_builder'), controller.approve);

@@ -75,6 +75,8 @@ const generateDraftSchema = Joi.object({
   // predates this field gets exactly the structure it always did.
   adsPerAdSet: Joi.number().integer().min(1).max(4).default(1),
   productName: Joi.string().allow(null, ''),
+  // Where this campaign's ads send people, for every ad in it. Blank = the business website. Each ad can be given its own link afterwards.
+  destinationUrl: Joi.string().trim().max(2000).allow(null, ''),
 });
 
 const updateAdSetSchema = Joi.object({
@@ -96,4 +98,6 @@ const updateBudgetSchema = Joi.object({
   budgetAmount: Joi.number().positive().precision(2),
 }).min(1);
 
-module.exports = { generateDraftSchema, updateAdSetSchema, updateBudgetSchema, updateAdCreativeSchema, SPECIAL_AD_CATEGORIES };
+const updateAdDestinationSchema = Joi.object({ destinationUrl: Joi.string().trim().max(2000).allow(null, '').required() });
+
+module.exports = { updateAdDestinationSchema, generateDraftSchema, updateAdSetSchema, updateBudgetSchema, updateAdCreativeSchema, SPECIAL_AD_CATEGORIES };

@@ -9,6 +9,8 @@ module.exports = (sequelize, DataTypes) => {
       primaryText: { type: DataTypes.TEXT, allowNull: true, field: 'primary_text' },
       description: { type: DataTypes.TEXT, allowNull: true },
       ctaType: { type: DataTypes.STRING, allowNull: true, field: 'cta_type' },
+      // The page this ad sends people to. NULL = the business website (the old, single destination).
+      destinationUrl: { type: DataTypes.TEXT, allowNull: true, field: 'destination_url' },
       creativeSourceType: { type: DataTypes.ENUM('creative', 'carousel', 'video'), allowNull: true, field: 'creative_source_type' },
       creativeSourceId: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_source_id' },
       // who chose this asset (ai | person | automatic) and why - see adAssetSelection.selectionRecord

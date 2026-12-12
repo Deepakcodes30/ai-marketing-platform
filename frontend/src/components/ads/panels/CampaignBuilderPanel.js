@@ -12,10 +12,15 @@ import {
   useApproveCampaignDraftMutation,
   useGetAvailableCreativesQuery,
   useUpdateDraftAdCreativeMutation,
+  useUpdateDraftAdDestinationMutation,
   useGetEligiblePagesQuery,
 } from '../../../store/api/campaignBuilderApi';
 import { prefillFromQuery } from '../../../utils/createCampaign';
 import { useGetProductsQuery } from '../../../store/api/productApi';
+import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
+import { useGetBrandProfileQuery } from '../../../store/api/brandProfileApi';
+import { DestinationLinkField, AdLinkEditor } from '../DestinationLink';
+import { checkLink } from '../../../utils/destinationLink';
 import { useGetMetaAdAccountsQuery } from '../../../store/api/metaAdsApi';
 import { useGetCampaignPlansQuery } from '../../../store/api/campaignPlannerApi';
 import { useGenerateTestMatrixMutation, useAddSelectedTestVariationsMutation } from '../../../store/api/creativeTestingApi';
@@ -29,6 +34,7 @@ import { useGetGoogleAdDnaReportsQuery } from '../../../store/api/googleCreative
 import {
   useGetGoogleCampaignDraftsQuery,
   useGenerateGoogleCampaignDraftMutation,
+  useUpdateGoogleAdFinalUrlMutation,
   useRejectGoogleCampaignDraftMutation,
   useApproveGoogleCampaignDraftMutation,
   useRebuildRemovedGoogleCampaignPartsMutation,
@@ -241,7 +247,7 @@ function TestMatrixPanel({ adSetId, organizationId, onClose }) {
   );
 }
 
-function AdSetEditor({ adSet, draft, organizationId, editable }) {
+function AdSetEditor({ adSet, draft, organizationId, editable, canChangeLinks = true, website, products }) {
   const [updateAdSet, { isLoading, error }] = useUpdateDraftAdSetMutation();
   const [share, setShare] = useState(adSet.allocationPercent != null ? String(Number(adSet.allocationPercent)) : '');
   const [targetingText, setTargetingText] = useState(JSON.stringify(adSet.targeting, null, 2));
@@ -347,6 +353,7 @@ function AdSetEditor({ adSet, draft, organizationId, editable }) {
                 {ad.metaAdId && <p className="mt-1 text-xs text-emerald-600">Real Meta ad ID: {ad.metaAdId}</p>}
               </div>
             </div>
+            <MetaAdLink ad={ad} organizationId={organizationId} editable={editable && canChangeLinks} website={website} products={products} />
             {editable && <CreativePicker ad={ad} organizationId={organizationId} />}
           </div>
         ))}
@@ -364,6 +371,18 @@ function CreativeWhy({ selection }) {
       <p className="text-[11px] font-medium text-gray-600">{note.who}</p>
       {note.lines.map((line, i) => <p key={i} className="text-[11px] text-gray-500">{line}</p>)}
     </div>
+  );
+}
+
+// One Meta ad's destination: its own link, or the business website when it has none.
+function MetaAdLink({ ad, organizationId, editable, website, products }) {
+  const [save, { isLoading, error }] = useUpdateDraftAdDestinationMutation();
+  return (
+    <AdLinkEditor
+      testId={`meta-${ad.id}`} current={ad.destinationUrl} fallback={website} editable={editable} saving={isLoading} products={products}
+      error={error?.data?.error?.message || error?.data?.message}
+      onSave={(link) => save({ organizationId, adId: ad.id, destinationUrl: link })}
+    />
   );
 }
 
@@ -468,6 +487,10 @@ function DraftCard({ draft, organizationId }) {
   const [confirming, setConfirming] = useState(false);
   const review = useCampaignReview('meta', organizationId, draft);
   const canApprove = review.canApprove;
+  const orgData = useGetOrganizationQuery(organizationId, { skip: !organizationId }).data?.organization;
+  const website = orgData?.website || null;
+  const canChangeLinks = orgData?.role !== 'viewer'; // a viewer reads; the server would refuse the change anyway
+  const products = useGetProductsQuery(organizationId, { skip: !organizationId }).data?.products;
 
   const isEditable = draft.status === 'draft';
   const totalBudget = draft.budgetAmount != null ? Number(draft.budgetAmount) : draft.adSets.reduce((sum, as) => sum + Number(as.budgetAmount), 0);
@@ -534,7 +557,7 @@ function DraftCard({ draft, organizationId }) {
 
       <div className="mt-3 flex flex-col gap-3">
         {draft.adSets.map((adSet) => (
-          <AdSetEditor key={adSet.id} adSet={adSet} draft={draft} organizationId={organizationId} editable={isEditable} />
+          <AdSetEditor key={adSet.id} adSet={adSet} draft={draft} organizationId={organizationId} editable={isEditable} canChangeLinks={canChangeLinks} website={website} products={products} />
         ))}
       </div>
 
@@ -602,6 +625,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const [budgetAmount, setBudgetAmount] = useState('');
   const [generateFreshCreatives, setGenerateFreshCreatives] = useState(false);
   const [productName, setProductName] = useState('');
+  const [destinationUrl, setDestinationUrl] = useState(''); // where every ad starts out sending people; blank = the business website
   // Both default to false - generating a draft is meant to be a cheap,
   // local preview, and must never have the side effect of creating a
   // real external Meta audience on its own. Without an explicit choice
@@ -627,6 +651,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const { data: plansData } = useGetCampaignPlansQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: dnaData } = useGetCreativeDnaReportsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: productsData } = useGetProductsQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const orgWebsite = useGetOrganizationQuery(activeOrganizationId, { skip: !activeOrganizationId }).data?.organization?.website || null;
   // Re-queried every time adAccountId changes - these are only the Pages
   // Meta itself confirms THIS specific ad account can actually use, never
   // a flat list of every Page the organization happens to have connected
@@ -702,6 +727,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
       specialAdCategory,
       generateFreshCreatives,
       productName: generateFreshCreatives ? productName : undefined,
+      destinationUrl: destinationUrl.trim() || undefined,
       includeRetargeting,
       includeLookalike,
       adsPerAdSet: Number(adsPerAdSet),
@@ -831,6 +857,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
           onChange={(e) => setGoalDescription(e.target.value)}
           required
         />
+        <DestinationLinkField id="metaDestinationUrl" value={destinationUrl} onChange={setDestinationUrl} products={productsData?.products} fallbackSite={orgWebsite} />
         <div className="rounded-xl bg-gray-50 p-3">
           <label className="flex items-center gap-2 text-sm font-medium text-ink-900">
             <input type="checkbox" checked={generateFreshCreatives} onChange={(e) => setGenerateFreshCreatives(e.target.checked)} />
@@ -847,7 +874,13 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
                 label="Product"
                 options={['Auto-select the best product', ...products.map((p) => p.name)]}
                 value={productName || 'Auto-select the best product'}
-                onChange={(e) => setProductName(e.target.value === 'Auto-select the best product' ? '' : e.target.value)}
+                onChange={(e) => {
+                  const name = e.target.value === 'Auto-select the best product' ? '' : e.target.value;
+                  setProductName(name);
+                  // A chosen product's own page is the natural destination - offered only while the box is still empty, never over what the person typed.
+                  const page = (productsData?.products || []).find((p) => p.name === name)?.url;
+                  if (page && !destinationUrl.trim()) setDestinationUrl(page);
+                }}
               />
               {products.length === 0 && (
                 <p className="mt-1 text-xs text-danger-500">No products with photos yet — add one first, or this will fail.</p>
@@ -903,7 +936,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
           onReuse={() => submitMeta(withReuse(lastRequest.current))}
           onNewPlan={() => { setStale(null); setCampaignPlanId(''); router.push('/ads/campaigns?view=plans'); }}
         />
-        <Button type="submit" isLoading={generating} disabled={!adAccountId || !pageId} className="w-fit">
+        <Button type="submit" isLoading={generating} disabled={!adAccountId || !pageId || !checkLink(destinationUrl).ok} className="w-fit">
           Generate draft
         </Button>
         <CreditCost action="campaign_draft" />
@@ -2054,6 +2087,33 @@ function PmaxAutomationPanel({ draft, organizationId }) {
   );
 }
 
+// One Google Search ad's landing page. Changing it affects only this ad group's ad.
+function GoogleAdLink({ ad, organizationId, editable, website, products, reason }) {
+  const [save, { isLoading, error }] = useUpdateGoogleAdFinalUrlMutation();
+  return (
+    <>
+      <AdLinkEditor
+        testId={`google-${ad.id}`} current={ad.finalUrl} fallback={website} editable={editable} saving={isLoading} products={products}
+        error={error?.data?.error?.message || error?.data?.message} resetLabel="Use my business website"
+        onSave={(link) => save({ organizationId, adId: ad.id, finalUrl: link })}
+      />
+      {reason && <p className="mt-0.5 text-[11px] text-gray-400">{reason}</p>}
+    </>
+  );
+}
+
+// A Performance Max asset group's landing page, saved through the same edit as its text and pictures.
+function PmaxAssetLink({ group, organizationId, editable, website, products }) {
+  const [save, { isLoading, error }] = useUpdateGoogleAssetGroupMutation();
+  return (
+    <AdLinkEditor
+      testId={`pmax-${group.id}`} current={group.finalUrl} fallback={website} editable={editable} saving={isLoading} products={products}
+      error={error?.data?.error?.message || error?.data?.message} resetLabel="Use my business website"
+      onSave={(link) => save({ organizationId, assetGroupId: group.id, finalUrl: link })}
+    />
+  );
+}
+
 function PmaxAssetEditor({ group, organizationId, adAccountId, onDone }) {
   const { data } = useGetEligibleGoogleCreativesQuery(organizationId, { skip: !organizationId });
   const [save, { isLoading, error }] = useUpdateGoogleAssetGroupMutation();
@@ -2184,6 +2244,10 @@ function GoogleDraftCard({ draft, organizationId }) {
   const [rebuild, { isLoading: rebuilding, error: rebuildError }] = useRebuildRemovedGoogleCampaignPartsMutation();
   const [rebuildPreview, setRebuildPreview] = useState(null);
   const review = useCampaignReview('google', organizationId, draft);
+  // Google falls back to the Brand Profile's website (Meta uses the business details' website), so that is the one to show here.
+  const website = useGetBrandProfileQuery(organizationId, { skip: !organizationId }).data?.brandProfile?.website || null;
+  const canChangeLinks = useGetOrganizationQuery(organizationId, { skip: !organizationId }).data?.organization?.role !== 'viewer';
+  const products = useGetProductsQuery(organizationId, { skip: !organizationId }).data?.products;
   const removedOnGoogle = draft.status === 'draft' && /removed on Google/i.test(draft.errorMessage || '');
   const showRebuild = async () => {
     const r = await rebuild({ organizationId, draftId: draft.id, confirm: false });
@@ -2263,7 +2327,8 @@ function GoogleDraftCard({ draft, organizationId }) {
       {draft.assetGroups?.map((group) => (
         <div key={group.id} className="mt-3 rounded-lg bg-gray-50 p-3">
           <p className="text-sm font-medium text-ink-900">{group.name}</p>
-          <p className="mt-1 text-xs text-gray-500">Business name: {group.businessName} · Landing page: {group.finalUrl}</p>
+          <p className="mt-1 text-xs text-gray-500">Business name: {group.businessName}</p>
+          <PmaxAssetLink group={group} organizationId={organizationId} editable={draft.status === 'draft' && canChangeLinks} website={website} products={products} />
           <div className="mt-2 rounded-lg bg-white p-2">
             <p className="text-xs font-medium text-gray-500">Headlines ({group.headlines.length})</p>
             <p className="text-sm text-ink-900">{group.headlines.join(' / ')}</p>
@@ -2305,6 +2370,7 @@ function GoogleDraftCard({ draft, organizationId }) {
               <p className="mt-1 text-xs font-medium text-gray-500">Descriptions</p>
               <p className="text-sm text-gray-700">{ad.descriptions.join(' / ')}</p>
               {ad.path1 && <p className="mt-1 text-xs text-gray-400">Display URL path: /{ad.path1}</p>}
+              <GoogleAdLink ad={ad} organizationId={organizationId} editable={draft.status === 'draft' && canChangeLinks} website={website} products={products} reason={adGroup.landingPageReason} />
               {ad.googleAdId && <p className="mt-1 text-xs text-emerald-600">Real Google ad ID: {ad.googleAdId}</p>}
             </div>
           ))}
@@ -2378,6 +2444,8 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   const [goalDescription, setGoalDescription] = useState('');
   const [budgetAmount, setBudgetAmount] = useState('');
   const [finalUrl, setFinalUrl] = useState('');
+  const googleProductsData = useGetProductsQuery(activeOrganizationId, { skip: !activeOrganizationId }).data;
+  const googleSite = useGetBrandProfileQuery(activeOrganizationId, { skip: !activeOrganizationId }).data?.brandProfile?.website || null;
   const defaultEndDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const minEndDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const [endDate, setEndDate] = useState(defaultEndDate);
@@ -2647,15 +2715,11 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
               onChange={(e) => setCampaignType(e.target.value === 'Performance Max' ? 'PERFORMANCE_MAX' : 'SEARCH')}
             />
           </div>
-          <div className="w-64">
-            <TextField
-              id="finalUrl"
-              label="Landing page URL (optional)"
-              placeholder="Defaults to your Brand Profile website"
-              value={finalUrl}
-              onChange={(e) => setFinalUrl(e.target.value)}
-            />
-          </div>
+          <DestinationLinkField
+            id="finalUrl" value={finalUrl} onChange={setFinalUrl} products={googleProductsData?.products} fallbackSite={googleSite}
+            label="Where should these ads send people?"
+            help="Used for every ad in this campaign. Leave it empty and each ad group is matched to the best page of your website for what people search. You can change the link of any ad group after the draft is made."
+          />
         </div>
         <TextArea
           id="googleGoalDescription"
@@ -2840,7 +2904,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
           onReuse={() => submitGoogle(withReuse(lastRequest.current))}
           onNewPlan={() => { setStale(null); setCampaignPlanId(''); router.push('/ads/campaigns?view=plans&platform=google'); }}
         />
-        <Button type="submit" isLoading={generating} disabled={!adAccountId || !euDeclaration || !businessGoal || !conversionReady || !locationReady(location) || (effectiveType === 'PERFORMANCE_MAX' && (landscapeIds.length === 0 || squareIds.length === 0))} className="w-fit">
+        <Button type="submit" isLoading={generating} disabled={!checkLink(finalUrl).ok || !adAccountId || !euDeclaration || !businessGoal || !conversionReady || !locationReady(location) || (effectiveType === 'PERFORMANCE_MAX' && (landscapeIds.length === 0 || squareIds.length === 0))} className="w-fit">
           Generate draft
         </Button>
         <CreditCost action="campaign_draft" />

@@ -37,6 +37,11 @@ const updateAdCreative = catchAsync(async (req, res) => {
   return success(res, { ad });
 });
 
+const updateAdDestination = catchAsync(async (req, res) => {
+  const ad = await campaignBuilderService.updateDraftAdDestination(req.params.organizationId, req.user.id, req.params.adId, req.body);
+  return success(res, { ad });
+});
+
 const listAvailableCreatives = catchAsync(async (req, res) => {
   const assets = await campaignBuilderService.listAvailableCreatives(req.params.organizationId, req.user.id);
   return success(res, assets);
@@ -67,6 +72,6 @@ const runAiReview = catchAsync(async (req, res) => {
   return success(res, { aiReview });
 });
 
-module.exports = {
+module.exports = { updateAdDestination,
   getReview,
   runAiReview, generate, list, getOne, getDecisionRecord, updateAdSet, updateBudget, updateAdCreative, listAvailableCreatives, listEligiblePages, reject, approve };

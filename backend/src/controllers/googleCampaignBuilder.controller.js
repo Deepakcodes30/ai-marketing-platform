@@ -32,6 +32,11 @@ const approve = catchAsync(async (req, res) => {
   return success(res, { draft });
 });
 
+const updateAdFinalUrl = catchAsync(async (req, res) => {
+  const draft = await service.updateAdFinalUrl(req.params.organizationId, req.user.id, req.params.adId, req.body);
+  return success(res, { draft });
+});
+
 const updateAssetGroup = catchAsync(async (req, res) => {
   const draft = await service.updateAssetGroup(req.params.organizationId, req.user.id, req.params.assetGroupId, req.body);
   return success(res, { draft });
@@ -121,6 +126,6 @@ const runAiReview = catchAsync(async (req, res) => {
   return success(res, { aiReview });
 });
 
-module.exports = {
+module.exports = { updateAdFinalUrl,
   getReview,
   runAiReview, rebuildRemoved, getDecisionRecord, audiences, checkVideos, retryAssetAutomation, retryAiMax, updateDraftKeywords, updateNegativeKeywords, locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };

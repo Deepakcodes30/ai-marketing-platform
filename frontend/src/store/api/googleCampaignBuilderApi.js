@@ -44,6 +44,15 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
+    // Where one Search ad of a draft sends people. A blank link puts it back on the business website.
+    updateGoogleAdFinalUrl: builder.mutation({
+      query: ({ organizationId, adId, finalUrl }) => ({
+        url: `/organizations/${organizationId}/google-campaign-drafts/ads/${adId}/final-url`,
+        method: 'PATCH',
+        body: { finalUrl },
+      }),
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
+    }),
     // Performance Max: the account's own audiences (to attach as signals), a check of pasted YouTube videos, and a retry of the asset automation check.
     getGoogleAudiences: builder.query({
       query: ({ organizationId, adAccountId }) => ({ url: `/organizations/${organizationId}/google-campaign-drafts/audiences`, params: { adAccountId } }),
@@ -149,6 +158,7 @@ export const {
   useApproveGoogleCampaignDraftMutation,
   useGetEligibleGoogleCreativesQuery,
   useUpdateGoogleAssetGroupMutation,
+  useUpdateGoogleAdFinalUrlMutation,
   useLazyGetGoogleLocationSearchQuery,
   useUpdateGoogleNegativeKeywordsMutation,
   useUpdateGoogleDraftKeywordsMutation,

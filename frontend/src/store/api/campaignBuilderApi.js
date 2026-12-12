@@ -79,6 +79,15 @@ export const campaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['CampaignDraft', 'HomeSummary'],
     }),
+    // Where one ad of a draft sends people. A blank link puts it back on the business website.
+    updateDraftAdDestination: builder.mutation({
+      query: ({ organizationId, adId, destinationUrl }) => ({
+        url: `/organizations/${organizationId}/campaign-drafts/ads/${adId}/destination`,
+        method: 'PATCH',
+        body: { destinationUrl },
+      }),
+      invalidatesTags: ['CampaignDraft', 'HomeSummary'],
+    }),
   }),
 });
 
@@ -94,5 +103,6 @@ export const {
   useApproveCampaignDraftMutation,
   useGetAvailableCreativesQuery,
   useUpdateDraftAdCreativeMutation,
+  useUpdateDraftAdDestinationMutation,
   useGetEligiblePagesQuery,
 } = campaignBuilderApi;
