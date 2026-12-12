@@ -359,6 +359,8 @@ const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMi
         status: 'PAUSED', // never enabled automatically; the only entity whose status is set, per Google's own sample
         advertisingChannelType: 'PERFORMANCE_MAX',
         campaignBudget: BUDGET,
+        // Retail: the Merchant Center whose products this campaign advertises (Google's ShoppingSetting). The feed label picks one feed of it when it has several.
+        ...(draft.merchantId ? { shoppingSetting: { merchantId: String(draft.merchantId), ...(draft.feedLabel ? { feedLabel: draft.feedLabel } : {}) } } : {}),
         // Performance Max supports exactly two strategies and no manual bidding. No target CPA/ROAS is set:
         // constraining bids before there is conversion history makes a campaign under-deliver.
         // The reviewed decision (goal-driven; see googleBidding.service). Drafts from before it fall back to the old toggle.
@@ -430,6 +432,10 @@ const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMi
   operations.push({
     assetGroupOperation: { create: { resourceName: GROUP, name: assetGroup.name, campaign: CAMPAIGN, finalUrls: [assetGroup.finalUrl] } },
   });
+  // Retail needs the asset group to say which products it covers: one root listing group that includes every product in the feed.
+  if (draft.merchantId) {
+    operations.push({ assetGroupListingGroupFilterOperation: { create: { assetGroup: GROUP, type: 'UNIT_INCLUDED', vertical: 'SHOPPING' } } });
+  }
   for (const link of links) {
     operations.push({ assetGroupAssetOperation: { create: { assetGroup: GROUP, asset: link.asset, fieldType: link.fieldType } } });
   }

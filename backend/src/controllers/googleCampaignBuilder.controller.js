@@ -136,6 +136,16 @@ const runAiReview = catchAsync(async (req, res) => {
   return success(res, { aiReview });
 });
 
-module.exports = { updateAdFinalUrl, updateSitelinks, sitelinkSuggestions,
+const updateRetail = catchAsync(async (req, res) => {
+  const draft = await service.updateDraftRetail(req.params.organizationId, req.user.id, req.params.draftId, req.body);
+  return success(res, { draft });
+});
+
+const listMerchants = catchAsync(async (req, res) => {
+  const merchants = await service.listMerchantCenters(req.params.organizationId, req.user.id, req.query.adAccountId);
+  return success(res, { merchants });
+});
+
+module.exports = { updateRetail, listMerchants, updateAdFinalUrl, updateSitelinks, sitelinkSuggestions,
   getReview,
   runAiReview, rebuildRemoved, getDecisionRecord, audiences, checkVideos, retryAssetAutomation, retryAiMax, updateDraftKeywords, updateNegativeKeywords, locationSearch, generate, list, getOne, reject, approve, updateAssetGroup, eligibleCreatives, conversionSetup, retryConversionGoal, createConversionAction, conversionActionTag };

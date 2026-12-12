@@ -32,6 +32,7 @@ const businessWebsite = require('./businessWebsite.service');
 const metaBidding = require('./metaBidding');
 const metaBiddingSignals = require('./metaBiddingSignals.service');
 const metaLanguages = require('./metaLanguages.service');
+const metaCatalog = require('./metaCatalog.service');
 const cardLinks = require('./carouselCardLinks.service');
 const audienceEvidence = require('./audienceEvidence.service');
 const recEvidence = require('./recommendationEvidence.service');
@@ -1449,6 +1450,24 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     }
   }
   const biddingReason = { source: bidding.source, lines: [...bidding.lines, ...languageLines], aiWhy: typeof (parsed.bidding && parsed.bidding.why) === 'string' ? parsed.bidding.why.trim().slice(0, 300) : null };
+  // Catalog sales: a sales campaign promotes the products of a catalog the business already has in Meta, unless the person turned that off. Chosen from what Meta
+  // itself lists for this ad account; the AI only picks between real product sets. Asked for outright (useCatalog / a catalog id) and not possible, it says so;
+  // left to the platform and not possible, it is an ordinary sales campaign.
+  let catalogChoice = null;
+  const askedForCatalog = data.useCatalog === true || Boolean(data.catalogId);
+  if (parsed.objective === 'OUTCOME_SALES' && data.useCatalog !== false) {
+    if (data.specialAdCategory !== 'NONE') {
+      if (askedForCatalog) throw new AppError('Catalog ads cannot be used for ads in a Special Ad Category.', 400, 'VALIDATION_ERROR');
+    } else {
+      try {
+        catalogChoice = await metaCatalog.choose(await metaCatalog.list(adAccount, decrypt(adAccount.accessToken)), data.goalDescription, { catalogId: data.catalogId, productSetId: data.productSetId });
+      } catch (err) {
+        if (askedForCatalog) throw err;
+        console.error('[campaignBuilder] catalogs unavailable, building an ordinary sales campaign:', err.message);
+      }
+      if (!catalogChoice && askedForCatalog) throw new AppError('No product catalog with products in it was found for this ad account. Connect your store to Meta (for Shopify: the Facebook & Instagram app) or turn catalog ads off.', 400, 'VALIDATION_ERROR');
+    }
+  }
   const metaConfig = { ...baseConfig, optimizationGoal: bidding.optimizationGoal, billingEvent: optimization.billingEvent };
 
   for (const [adSetIndex, adSet] of parsed.adSets.entries()) {
@@ -1539,6 +1558,11 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     attributionWindow: bidding.attributionWindow,
     languages: languages.length ? languages : null,
     biddingReason,
+    catalogId: catalogChoice ? catalogChoice.catalog.id : null,
+    catalogName: catalogChoice ? catalogChoice.catalog.name : null,
+    productSetId: catalogChoice ? catalogChoice.productSet.id : null,
+    productSetName: catalogChoice ? catalogChoice.productSet.name : null,
+    catalogReason: catalogChoice ? catalogChoice.reason : null,
     businessBrainVersion: decisionInputs.brain.version,
     creativeDnaVersion: decisionInputs.dna?.version ?? null,
     strategyVersion: decisionInputs.strategy?.version ?? null,
@@ -1919,6 +1943,38 @@ const updateDraftAdCreative = async (organizationId, userId, adId, { creativeSou
 };
 
 // The person changes how the campaign bids, its conversion window and the languages it is for. One campaign, one choice for every ad set. Only a draft that is not approved.
+// The catalogs (and their product sets) this ad account can promote - what the draft's catalog choice is picked from.
+const listCatalogs = async (organizationId, userId, adAccountId) => {
+  await assertMembership(organizationId, userId);
+  const account = await MetaAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
+  if (!account) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
+  return metaCatalog.list(account, decrypt(account.accessToken));
+};
+
+// A person's catalog choice on a draft: turn catalog ads off, or pick a catalog / product set. Only a sales campaign, and only while it is still a draft.
+const updateDraftCatalog = async (organizationId, userId, draftId, body) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const draft = await CampaignDraft.findOne({ where: { id: draftId, organizationId } });
+  if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
+  if (draft.status !== 'draft') throw new AppError('This campaign has already been approved and can no longer be edited.', 400, 'VALIDATION_ERROR');
+  if (body.useCatalog === false) {
+    await draft.update({ catalogId: null, catalogName: null, productSetId: null, productSetName: null, catalogReason: null });
+    return getDraft(organizationId, userId, draftId);
+  }
+  if (draft.objective !== 'OUTCOME_SALES') throw new AppError('Catalog ads are for sales campaigns.', 400, 'VALIDATION_ERROR');
+  if (draft.specialAdCategory !== 'NONE') throw new AppError('Catalog ads cannot be used for ads in a Special Ad Category.', 400, 'VALIDATION_ERROR');
+  const account = await MetaAdAccount.unscoped().findOne({ where: { id: draft.adAccountId, organizationId, status: 'connected' } });
+  if (!account) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
+  const catalogs = await metaCatalog.list(account, decrypt(account.accessToken));
+  const keepCatalog = body.catalogId === undefined && draft.catalogId && catalogs.some((c) => c.id === draft.catalogId);
+  const choice = await metaCatalog.choose(catalogs, draft.goalDescription || draft.name, { catalogId: body.catalogId || (keepCatalog ? draft.catalogId : undefined), productSetId: body.productSetId });
+  if (!choice) throw new AppError('No product catalog with products in it was found for this ad account. Connect your store to Meta (for Shopify: the Facebook & Instagram app) first.', 400, 'VALIDATION_ERROR');
+  // whatever the person chose is theirs: the reason says so even when they only picked the catalog and the platform filled in the set
+  const reason = body.productSetId || body.catalogId ? { ...choice.reason, source: 'person', lines: [...choice.reason.lines] } : choice.reason;
+  await draft.update({ catalogId: choice.catalog.id, catalogName: choice.catalog.name, productSetId: choice.productSet.id, productSetName: choice.productSet.name, catalogReason: reason });
+  return getDraft(organizationId, userId, draftId);
+};
+
 const updateDraftBidding = async (organizationId, userId, draftId, body) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const draft = await CampaignDraft.findOne({ where: { id: draftId, organizationId }, include: [{ model: CampaignDraftAdSet, as: 'adSets' }] });
@@ -2337,6 +2393,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   // created, turns that into a clean failure with nothing to clean up.
   for (const adSet of draft.adSets) {
     for (const ad of adSet.ads) {
+      if (draft.catalogId) continue; // a catalog ad's picture comes from the product, so there is no creative to prepare
       const dryRun = await buildCreativeStoryFields(organizationId, ad.creativeSourceType, ad.creativeSourceId, {
         website: destinationFor(ad, organization),
         headline: ad.headline,
@@ -2361,6 +2418,16 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     if (biddingProblem) throw new AppError(`${biddingProblem} Nothing was created on Meta. Change the bidding on the draft and approve again.`, 400, 'VALIDATION_ERROR');
   }
 
+  // A catalog campaign promotes a product set that must still exist and still hold products - checked now, before anything is created.
+  if (draft.catalogId) {
+    const usable = await metaCatalog.stillUsable(account, accessToken, draft.productSetId);
+    if (!usable.ok) {
+      throw new AppError(usable.reason === 'empty'
+        ? `The product set "${draft.productSetName}" has no products in it now. Nothing was created on Meta. Pick another product set or turn catalog ads off on the draft, then approve again.`
+        : `The product set "${draft.productSetName}" could not be found on Meta. Nothing was created on Meta. Pick another product set or turn catalog ads off on the draft, then approve again.`, 400, 'VALIDATION_ERROR');
+    }
+  }
+
   try {
     // 1. Campaign - PAUSED
     const isCbo = draft.budgetStrategy === 'CBO';
@@ -2378,6 +2445,8 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
         objective: draft.objective,
         status: 'PAUSED',
         special_ad_categories: JSON.stringify(draft.specialAdCategory === 'NONE' ? [] : [draft.specialAdCategory]),
+        // Advantage+ catalog ads: the campaign names the catalog (Meta's documented place for it); the ad set names the product set.
+        ...(draft.catalogId ? { promoted_object: JSON.stringify({ product_catalog_id: draft.catalogId }) } : {}),
         ...(specialAdCategoryCountryCode ? { special_ad_category_country: JSON.stringify([specialAdCategoryCountryCode]) } : {}),
         ...(isCbo
           ? {
@@ -2500,6 +2569,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       // about to be sent are genuinely within Meta's documented rules -
       // catching a bug in that picker here, not as a Meta API error after
       // the fact.
+      if (draft.catalogId) promotedObject = { ...promotedObject, product_set_id: draft.productSetId };
       validateMetaCampaignConfig(draft.objective, adSet.optimizationGoal, adSet.billingEvent, promotedObject);
 
       // The same backstop for Special Ad Category targeting: generateDraft
@@ -2562,15 +2632,17 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
 
       for (const ad of adSet.ads) {
         if (ad.metaAdId) continue; // already fully created by an earlier attempt
-        const storyFields = await buildCreativeStoryFields(organizationId, ad.creativeSourceType, ad.creativeSourceId, {
-          website: destinationFor(ad, organization),
-          headline: ad.headline,
-          description: ad.description,
-          primaryText: ad.primaryText,
-          ctaType: ad.ctaType,
-          metaVideo: preparedVideos[ad.id],
-          cardLinks: ad.cardLinks,
-        });
+        const storyFields = draft.catalogId
+          ? { template_data: metaCatalog.templateData({ message: ad.primaryText, link: destinationFor(ad, organization), ctaType: ad.ctaType }) }
+          : await buildCreativeStoryFields(organizationId, ad.creativeSourceType, ad.creativeSourceId, {
+            website: destinationFor(ad, organization),
+            headline: ad.headline,
+            description: ad.description,
+            primaryText: ad.primaryText,
+            ctaType: ad.ctaType,
+            metaVideo: preparedVideos[ad.id],
+            cardLinks: ad.cardLinks,
+          });
         if (!storyFields) {
           throw new AppError(
             `Ad "${ad.name}" can't be turned into a real ad - its image is missing, or it's a carousel with fewer than 2 usable slides. Pick a different creative.`,
@@ -2582,6 +2654,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
         // 3. Ad creative - references the existing, already-hosted image(s)
         const buildCreativeParams = (includeInstagramIdentity) => ({
           name: `${ad.name} - creative`,
+          ...(draft.catalogId ? { product_set_id: draft.productSetId } : {}),
           object_story_spec: JSON.stringify({
             page_id: page.platformAccountId,
             ...(includeInstagramIdentity && instagramUserId ? { instagram_user_id: instagramUserId } : {}),
@@ -2738,6 +2811,8 @@ module.exports = {
   updateDraftAdDestination,
   updateDraftAdCardLinks,
   updateDraftBidding,
+  updateDraftCatalog,
+  listCatalogs,
   destinationFor,
   listAvailableCreatives,
   listEligiblePages,

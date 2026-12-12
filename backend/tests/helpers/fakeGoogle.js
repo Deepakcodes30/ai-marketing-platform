@@ -116,6 +116,12 @@ const makeAccount = () => {
     const campaign = (body.mutateOperations || []).find((o) => o.campaignOperation)?.campaignOperation.create;
     if (campaign && String(campaign.status || '').toUpperCase() !== 'PAUSED') throw new Error(`SPEND BLOCKED in tests: a Performance Max campaign was created with status "${campaign.status}". This platform must create campaigns PAUSED.`);
     if (campaign && live('campaigns').some((x) => x.body.name === campaign.name)) throw err('DUPLICATE_CAMPAIGN_NAME');
+    // What Google requires of a retail Performance Max campaign: a Merchant Center id on the campaign, and a listing group on the asset group (and none without a Merchant Center).
+    const listing = (body.mutateOperations || []).filter((o) => o.assetGroupListingGroupFilterOperation).map((o) => o.assetGroupListingGroupFilterOperation.create);
+    if (campaign && campaign.shoppingSetting && !/^\d+$/.test(String(campaign.shoppingSetting.merchantId || ''))) throw err('shopping_setting.merchant_id is required and must be a number');
+    if (campaign && campaign.shoppingSetting && !listing.length) throw err('A retail Performance Max asset group needs a listing group filter');
+    if (campaign && !campaign.shoppingSetting && listing.length) throw err('A listing group filter needs a Merchant Center on the campaign');
+    if (listing.some((l) => l.vertical !== 'SHOPPING' || l.type !== 'UNIT_INCLUDED' || !l.assetGroup)) throw err('Unsupported listing group filter');
     const b = add('campaignBudgets', budget); out.push({ campaignBudgetResult: { resourceName: b.resourceName } });
     const c = add('campaigns', { ...campaign, campaignBudget: b.resourceName }); campaignRn = c.resourceName; out.push({ campaignResult: { resourceName: c.resourceName } });
     const g = add('assetGroups', {}, { campaign: campaignRn }); out.push({ assetGroupResult: { resourceName: g.resourceName } });
@@ -140,7 +146,7 @@ const makeAccount = () => {
 
 const create = () => {
   const account = makeAccount();
-  const state = { queries: [], ads: {}, failFor: new Set(), campaignDaily: [], failDaily: false, existingActions: [], actionUpdates: [], usedNames: new Set(), uploads: [], uploadPlan: [], seenOrders: new Set(), trackingStatus: null, conversionCustomer: null, conversionMutateFails: false };
+  const state = { queries: [], ads: {}, failFor: new Set(), campaignDaily: [], failDaily: false, existingActions: [], actionUpdates: [], usedNames: new Set(), uploads: [], uploadPlan: [], seenOrders: new Set(), trackingStatus: null, conversionCustomer: null, conversionMutateFails: false, merchantLinks: [], merchantFails: false };
   const origPost = axios.post;
   const sandbox = { testAccount: true };
   axios.post = async (url, body, opts = {}) => {
@@ -152,6 +158,11 @@ const create = () => {
       if (issues.length) throw new Error(`GOOGLE SCHEMA: this request does not match Google's ${googleSchema.version} Ads API definitions:\n  - ${issues.join('\n  - ')}`);
     }
     // The live sandbox check asks Google whether this is a test account, removes the campaign it made, and reads campaign + ads back by campaign.
+    // The Merchant Center accounts linked to the Google Ads account: state.merchantLinks = [{ id: '5551234' }] (a link names no Merchant Center, only its id); state.merchantFails makes the read error.
+    if (String(url).endsWith('googleAds:search') && /FROM product_link/.test(body?.query || '')) {
+      if (state.merchantFails) { const err = new Error('Google is down'); err.response = { data: { error: { message: 'Google is down' } } }; throw err; }
+      return { data: { results: (state.merchantLinks || []).map((l) => ({ productLink: { merchantCenter: { merchantCenterId: l.id } } })) } };
+    }
     if (String(url).endsWith('googleAds:search') && /FROM customer LIMIT 1/.test(body?.query || '')) return { data: { results: [{ customer: { id: '1234567890', descriptiveName: 'Fake test client', currencyCode: 'INR', testAccount: sandbox.testAccount } }] } };
     if (/campaigns:mutate$/.test(String(url)) && (body?.operations || []).some((o) => o.remove)) { for (const o of body.operations) if (o.remove) { account.mutations.push({ path: 'campaigns:remove', ops: [o] }); account.remove(o.remove); } return { data: { results: body.operations.map((o) => ({ resourceName: o.remove })) } }; }
     if (String(url).endsWith('googleAds:search') && /FROM ad_group_ad WHERE campaign\.resource_name/.test(body?.query || '')) {

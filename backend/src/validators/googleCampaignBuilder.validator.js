@@ -41,6 +41,10 @@ const generateDraftSchema = Joi.object({
   // Performance Max only: allow Google to send traffic to pages other than
   // the final URL. Defaults to false - spend goes to the reviewed page.
   allowUrlExpansion: Joi.boolean().default(false),
+  // Retail: left out = a Merchant Center linked to the Google Ads account is used when there is one; false = never; an id = the person's own choice.
+  useMerchant: Joi.boolean(),
+  merchantId: Joi.string().trim().pattern(/^\d{1,20}$/).messages({ 'string.pattern.base': 'A Merchant Center id is a number.' }),
+  feedLabel: Joi.string().trim().max(20).allow(''),
   // What this campaign is trying to achieve. REQUIRED with no default: the bidding strategy is chosen from it,
   // and guessing a goal means guessing what the money is for.
   businessGoal: Joi.string().valid(...Object.keys(GOALS)).required(),
@@ -158,4 +162,10 @@ const updateSitelinksSchema = Joi.object({
   sitelinks: Joi.array().items(Joi.object({ linkText: text, description1: text, description2: text, finalUrl: Joi.string().trim().max(2100).allow('', null), kind: Joi.string().max(20).allow('', null) })).max(30).required(),
 });
 
-module.exports = { updateSitelinksSchema, updateAdFinalUrlSchema, updateDraftKeywordsSchema, updateNegativeKeywordsSchema, generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema };
+const updateRetailSchema = Joi.object({
+  useMerchant: Joi.boolean().valid(false),
+  merchantId: Joi.string().trim().pattern(/^\d{1,20}$/).messages({ 'string.pattern.base': 'A Merchant Center id is a number.' }),
+  feedLabel: Joi.string().trim().max(20).allow('', null),
+}).min(1);
+
+module.exports = { updateRetailSchema, updateSitelinksSchema, updateAdFinalUrlSchema, updateDraftKeywordsSchema, updateNegativeKeywordsSchema, generateDraftSchema, updateAssetGroupSchema, createConversionActionSchema };

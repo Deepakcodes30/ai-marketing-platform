@@ -46,6 +46,12 @@ module.exports = (sequelize, DataTypes) => {
       attributionWindow: { type: DataTypes.STRING(40), allowNull: true, field: 'attribution_window' }, // null = Meta's own default window
       languages: { type: DataTypes.JSON, allowNull: true }, // [{ name, ids: [Meta locale ids] }]; empty = no language limit
       biddingReason: { type: DataTypes.JSON, allowNull: true, field: 'bidding_reason' }, // { source: 'ai'|'rules'|'person', lines: [...] }
+      // Catalog sales (Advantage+ catalog ads): the catalog and product set this campaign promotes, and why. All null = an ordinary campaign.
+      catalogId: { type: DataTypes.STRING(64), allowNull: true, field: 'catalog_id' },
+      catalogName: { type: DataTypes.STRING(255), allowNull: true, field: 'catalog_name' },
+      productSetId: { type: DataTypes.STRING(64), allowNull: true, field: 'product_set_id' },
+      productSetName: { type: DataTypes.STRING(255), allowNull: true, field: 'product_set_name' },
+      catalogReason: { type: DataTypes.JSON, allowNull: true, field: 'catalog_reason' }, // { source: 'ai'|'rules'|'person', lines: [...], aiWhy }
       status: { type: DataTypes.ENUM('draft', 'approved', 'created', 'rejected', 'failed'), allowNull: false, defaultValue: 'draft' },
       approvedByUserId: { type: DataTypes.INTEGER, allowNull: true, field: 'approved_by_user_id' },
       approvedAt: { type: DataTypes.DATE, allowNull: true, field: 'approved_at' },

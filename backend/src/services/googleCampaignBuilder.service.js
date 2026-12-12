@@ -47,6 +47,7 @@ const { BASELINE_NEGATIVE_ENGINE, businessSelfText, urlText, fetchSearchTerms } 
 const { resolveKeywordGroups, isSmartBidding, applyKeywordEdits, fetchKeywordMetrics, LIMITS: KEYWORD_LIMITS } = require('./googleKeywords.service');
 const { buildIntentContext, buildLandingPageCandidates, chooseLandingPage, intentGuidance, stripCompetitorMentions } = require('./googleIntent.service');
 const googleSitelinks = require('./googleSitelinks.service');
+const googleMerchant = require('./googleMerchant.service');
 const businessWebsite = require('./businessWebsite.service');
 const { pageKey: sitelinkPageKey } = googleSitelinks;
 const aiMaxArch = require('./googleAiMax.service');
@@ -891,6 +892,20 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
     );
   }
 
+  // Retail: when a Merchant Center is linked to this Google Ads account the campaign advertises its products, unless the person turned that off. Chosen from what Google
+  // itself lists; one the person asks for that is not linked is refused, and a read that fails only stops a campaign the person explicitly asked to be retail.
+  let retail = null;
+  const askedForRetail = data.useMerchant === true || Boolean(data.merchantId);
+  if (data.useMerchant !== false) {
+    try {
+      retail = googleMerchant.choose(await loadMerchantCenters(adAccount), { merchantId: data.merchantId, feedLabel: data.feedLabel }, businessName);
+    } catch (err) {
+      if (askedForRetail || err.statusCode === 400) throw err;
+      console.error('[googleCampaignBuilder] Merchant Center unavailable, building an ordinary Performance Max campaign:', err.message);
+    }
+    if (!retail && askedForRetail) throw new AppError('No Merchant Center is linked to this Google Ads account. Link one in Google Ads (Tools > Linked accounts) or turn the product feed off.', 400, 'VALIDATION_ERROR');
+  } else googleMerchant.cleanFeedLabel(data.feedLabel);
+
   const promptParts = [
     `Business context:\n${formatContextAsText(businessContext)}\n`,
     `Budget: ${data.budgetAmount} ${adAccount.currencyCode || 'USD'}`,
@@ -936,6 +951,10 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
     // Opted OUT of final URL expansion unless explicitly allowed: ad spend
     // goes to the page that was reviewed, not wherever Google decides.
     urlExpansionOptOut: !data.allowUrlExpansion,
+    merchantId: retail ? retail.merchant.id : null,
+    merchantName: retail ? retail.merchant.name || null : null,
+    feedLabel: retail ? retail.feedLabel : null,
+    retailReason: retail ? retail.reason : null,
     biddingFocus,
     businessGoal: data.businessGoal,
     bidding,
@@ -1830,6 +1849,44 @@ const keywordKey = (text, matchType) => `${String(text || '').trim().toLowerCase
 // Something this draft created was removed on Google by the person. Creation never brings back what a person deliberately deleted, so it stops and says so.
 const removedOnGoogle = (what) => new AppError(`${what} was removed on Google Ads, so this campaign will not be re-created. Reject this draft and generate a new one if you want it back. Nothing was changed on Google.`, 409, 'REMOVED_ON_GOOGLE');
 
+// The Merchant Centers linked to a Google Ads account (read from Google), for retail Performance Max.
+const loadMerchantCenters = async (adAccount) => {
+  try {
+    const account = await GoogleAdAccount.unscoped().findByPk(adAccount.id);
+    const headers = googleHeaders(await getAccessToken(decrypt(account.refreshToken)), account.loginCustomerId);
+    return await googleMerchant.list(googleLookup(headers, account.googleCustomerId));
+  } catch (err) {
+    console.error('[googleCampaignBuilder] could not read the linked Merchant Centers:', extractGoogleAdsErrorMessage(err));
+    const e = new AppError('Could not read the Merchant Center accounts linked to your Google Ads account right now. Try again in a moment.', 502, 'GOOGLE_API_ERROR');
+    throw e;
+  }
+};
+
+const listMerchantCenters = async (organizationId, userId, adAccountId) => {
+  await assertMembership(organizationId, userId);
+  const account = await GoogleAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
+  if (!account) throw new AppError('Google Ads account not found or not connected.', 404, 'NOT_FOUND');
+  return loadMerchantCenters(account);
+};
+
+// A person's choice on a Performance Max draft: turn retail off, or pick the Merchant Center / feed label. Only while it is still a draft.
+const updateDraftRetail = async (organizationId, userId, draftId, body) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const draft = await GoogleCampaignDraft.findOne({ where: { id: draftId, organizationId } });
+  if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
+  if (draft.status !== 'draft') throw new AppError('Only a draft that has not been approved can be edited.', 400, 'VALIDATION_ERROR');
+  if (draft.advertisingChannelType !== 'PERFORMANCE_MAX') throw new AppError('A product feed is used by Performance Max campaigns.', 400, 'VALIDATION_ERROR');
+  if (body.useMerchant === false) {
+    await draft.update({ merchantId: null, merchantName: null, feedLabel: null, retailReason: null });
+    return getDraft(organizationId, userId, draftId);
+  }
+  const links = await loadMerchantCenters({ id: draft.adAccountId });
+  const choice = googleMerchant.choose(links, { merchantId: body.merchantId || draft.merchantId || undefined, feedLabel: body.feedLabel !== undefined ? body.feedLabel : draft.feedLabel }, '');
+  if (!choice) throw new AppError('No Merchant Center is linked to this Google Ads account. Link one in Google Ads (Tools > Linked accounts) first.', 400, 'VALIDATION_ERROR');
+  await draft.update({ merchantId: choice.merchant.id, merchantName: choice.merchant.name || null, feedLabel: choice.feedLabel, retailReason: body.merchantId || body.feedLabel !== undefined ? { ...choice.reason, source: 'person' } : choice.reason });
+  return getDraft(organizationId, userId, draftId);
+};
+
 const AD_MARKER_KEY = 'mkt_ad';
 const adMarker = (draftId, adId) => `${draftId}-${adId}`;
 const hasAnyMarker = (e) => (e.ad?.urlCustomParameters || []).some((p) => p.key === AD_MARKER_KEY);
@@ -2309,7 +2366,7 @@ const generateDraft = async (organizationId, userId, data) => {
   return { ...(typeof draft.toJSON === 'function' ? draft.toJSON() : draft), learningProvenance };
 };
 
-module.exports = { updateAdFinalUrl,
+module.exports = { listMerchantCenters, updateDraftRetail, updateAdFinalUrl,
   settleStatus,
   rebuildRemoved,
   findExistingPerformanceMax, getDecisionRecord, RSA_LIMITS, cleanRsaText, cleanSearchExtensions, resolveLanguageConstant, generateDraft, listDrafts, getDraft, rejectDraft, approveDraft, updateDraftSitelinks, getSitelinkSuggestions, updateAssetGroup, pickAssetGroupCreatives, listEligibleCreatives, getConversionSetupView, retryConversionGoal, searchLocationsForAccount, updateNegativeKeywords, updateDraftKeywords, retryAiMax, retryAssetAutomation, listAudiencesForAccount, checkVideosForPerson, createConversionActionForAccount, getConversionActionTag };

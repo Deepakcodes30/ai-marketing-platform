@@ -82,6 +82,16 @@ const updateBidding = catchAsync(async (req, res) => {
   return success(res, { draft });
 });
 
-module.exports = { updateAdCardLinks, updateBidding, updateAdDestination,
+const updateCatalog = catchAsync(async (req, res) => {
+  const draft = await campaignBuilderService.updateDraftCatalog(req.params.organizationId, req.user.id, req.params.draftId, req.body);
+  return success(res, { draft });
+});
+
+const listCatalogs = catchAsync(async (req, res) => {
+  const catalogs = await campaignBuilderService.listCatalogs(req.params.organizationId, req.user.id, req.query.adAccountId);
+  return success(res, { catalogs });
+});
+
+module.exports = { updateCatalog, listCatalogs, updateAdCardLinks, updateBidding, updateAdDestination,
   getReview,
   runAiReview, generate, list, getOne, getDecisionRecord, updateAdSet, updateBudget, updateAdCreative, listAvailableCreatives, listEligiblePages, reject, approve };

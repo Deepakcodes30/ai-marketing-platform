@@ -13,6 +13,8 @@ const refuseActive = (url, body, params) => {
 
 // `firedEvents`: null means every pixel event has fired; an array lists the only events that have. `eventCheckFails` makes the event lookup itself error.
 // `pixelHosts`: { 'shop.com': 120 } is what a Pixel's host report (GET /{pixel}/stats?aggregation=host) returns, split over two hourly buckets; null returns no rows. `statsFails` makes it error.
+// `catalogs`: [{ id: 'cat1', name: 'Shop', vertical: 'commerce', sets: [{ id: 'set1', name: 'All products', count: 40 }] }] is what the ad account's business holds (reads: the ad account's business,
+// /{business}/owned_product_catalogs, /{catalog}/product_sets, /{set}); null = the business has no catalogs. `catalogFails` makes those reads error.
 // `localeFails` makes the language lookup (GET /search?type=adlocale) error. `locales` overrides what it knows: { Hindi: [{ key: 46, name: 'Hindi' }] }.
 const LOCALES = {
   English: [{ key: 6, name: 'English (US)' }, { key: 24, name: 'English (UK)' }, { key: 1001, name: 'English Pidgin' }],
@@ -38,8 +40,8 @@ const checkBiddingRules = (params) => {
   if (params.targeting) { const t = JSON.parse(params.targeting); if (t.locales && !(Array.isArray(t.locales) && t.locales.every(Number.isInteger))) refuse('targeting.locales must be a list of numbers'); }
 };
 
-const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, eventCheckFails = false, pixelHosts = null, statsFails = false, localeFails = false, locales = null } = {}) => {
-  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages, firedEvents, eventCheckFails, pixelHosts, statsFails, localeFails, locales };
+const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, eventCheckFails = false, pixelHosts = null, statsFails = false, localeFails = false, locales = null, catalogs = null, catalogFails = false } = {}) => {
+  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages, firedEvents, eventCheckFails, pixelHosts, statsFails, localeFails, locales, catalogs, catalogFails };
   const origGet = axios.get;
   const origPost = axios.post;
   const origDelete = axios.delete;
@@ -80,6 +82,18 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
       const wanted = opts.params?.filtering ? JSON.parse(opts.params.filtering)[0].value : null;
       return { data: { data: state.objects.filter((o) => o.kind === kind && (!wanted || o.name === wanted) && (kind === 'adcreatives' || kind === 'campaigns' || o.parent === m[1])).map((o) => ({ id: o.id, name: o.name, created_time: o.created_time })) } };
     }
+    if (/\/(act_\w+|biz1|cat[\w-]*|set[\w-]*)(\/(owned_product_catalogs|client_product_catalogs|product_sets))?$/.test(url) && (opts.params?.fields || '').match(/business|product_count/)) {
+      if (state.catalogFails) { const err = new Error('Meta unavailable'); err.response = { data: { error: { message: 'Meta unavailable' } } }; throw err; }
+      const cats = state.catalogs || [];
+      if (/\/act_\w+$/.test(url)) return { data: { id: "act", business: cats.length ? { id: 'biz1' } : undefined } };
+      if (/\/owned_product_catalogs$/.test(url)) return { data: { data: cats.map((c) => ({ id: c.id, name: c.name, vertical: c.vertical, product_count: c.sets.reduce((n, x) => Math.max(n, x.count), 0) })) } };
+      if (/\/client_product_catalogs$/.test(url)) return { data: { data: [] } };
+      const setsOf = url.match(/\/([\w-]+)\/product_sets$/);
+      if (setsOf) return { data: { data: (cats.find((c) => c.id === setsOf[1])?.sets || []).map((x) => ({ id: x.id, name: x.name, product_count: x.count })) } };
+      const one = url.match(/\/([\w-]+)$/)[1];
+      for (const c of cats) { const x = c.sets.find((y) => y.id === one); if (x) return { data: { id: x.id, name: x.name, product_count: x.count } }; }
+      const e = new Error('Object does not exist'); e.response = { data: { error: { message: 'Unsupported get request' } } }; throw e;
+    }
     const acctRead = url.match(/\/(act_\d+)$/);
     if (acctRead) return { data: { id: acctRead[1], name: 'Fake sandbox account', currency: 'INR', timezone_name: 'Asia/Kolkata', account_status: 1 } };
     // The live sandbox check reads things back: one object by id (`/campaigns-1`), or a campaign's children (`/campaigns-1/adsets`, `/campaigns-1/ads`) without a name filter.
@@ -104,6 +118,15 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
       return { data: { success: true, id: 'misc' } };
     }
     const kind = m[2];
+    // What Meta requires of catalog ads: the campaign names the catalog, the ad set names a product set (of a catalog campaign), the creative names the same product set and uses a template.
+    if (kind === 'adsets' && params.promoted_object && JSON.parse(params.promoted_object).product_set_id) {
+      const camp = state.objects.find((o) => o.id === String(params.campaign_id));
+      if (!camp || !camp.params.promoted_object || !JSON.parse(camp.params.promoted_object).product_catalog_id) { const e = new Error('product_set_id needs a campaign promoting a product catalog'); e.response = { status: 400, data: { error: { message: 'product_set_id needs a campaign promoting a product catalog' } } }; throw e; }
+    }
+    if (kind === 'adcreatives' && params.product_set_id) {
+      const spec = JSON.parse(params.object_story_spec || '{}'); const t = spec.template_data;
+      if (!t || !t.link || !t.call_to_action || t.multi_share_end_card === undefined) { const e = new Error('template_data needs link, call_to_action and multi_share_end_card'); e.response = { status: 400, data: { error: { message: 'template_data needs link, call_to_action and multi_share_end_card' } } }; throw e; }
+    }
     if (kind === 'adsets') checkBiddingRules(params);
     if (kind === 'campaigns' && params.bid_strategy) checkBiddingRules({ ...params, __campaignLevel: true });
     const n = state.posts.length + 1;

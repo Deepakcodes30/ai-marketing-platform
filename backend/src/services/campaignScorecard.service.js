@@ -256,6 +256,11 @@ const evaluateMeta = (input) => {
     else o.pass('budget', 'The run length is long enough.');
   }
   biddingChecks(o, draft, adSets);
+  if (draft.catalogId) {
+    o.info('creative', `The ads promote products from your catalog "${draft.catalogName}" (product set "${draft.productSetName}").`, `${draft.catalogReason && Array.isArray(draft.catalogReason.lines) ? `${draft.catalogReason.lines.join(' ')} ` : ''}Meta shows each person the products from this set that suit them, with the picture and name taken from the catalog, so the ads here carry only your message and the link.`);
+  } else if (draft.objective === 'OUTCOME_SALES') {
+    o.info('creative', 'This sales campaign uses your own pictures, not a product catalog.', 'If your store is connected to Meta with a product catalog (for Shopify, the Facebook & Instagram app), catalog ads can show each person the products they looked at.');
+  }
   o.info('budget', 'Meta\'s minimum budget is checked when you approve.', 'It depends on your account\'s currency and billing event, and is asked of Meta at that moment.');
 
   // landing page
@@ -339,6 +344,11 @@ const evaluateGoogle = (input) => {
   } else if (draft.businessBrainVersion != null) o.pass('plan', `Built from business information version ${draft.businessBrainVersion}, which is still current.`);
 
   o[draft.goalDescription ? 'pass' : 'info']('goal', draft.goalDescription ? `Built for your goal: "${String(draft.goalDescription).slice(0, 120)}".` : 'The goal was not recorded for this draft.');
+  if (isPmax && draft.merchantId) {
+    o.info('creative', `The campaign advertises the products of your Merchant Center${draft.merchantName ? ` "${draft.merchantName}"` : ''} (account ${draft.merchantId}).`, `${draft.retailReason && Array.isArray(draft.retailReason.lines) ? `${draft.retailReason.lines.join(' ')} ` : ''}Google builds product ads from your product feed, so prices, stock and pictures come from the feed. Products that are not approved in Merchant Center will not show.`);
+  } else if (isPmax) {
+    o.info('creative', 'This Performance Max campaign is not connected to a product feed.', 'If you sell products online, linking your Merchant Center to this Google Ads account lets Google show your products with their prices.');
+  }
 
   // budget
   if (draft.endDate) {

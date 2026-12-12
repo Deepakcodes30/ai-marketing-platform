@@ -138,6 +138,15 @@ export const googleCampaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary', 'GoogleCampaign'],
     }),
+    // Retail Performance Max: the Merchant Centers linked to a Google Ads account, and a person's choice on a draft.
+    getMerchantCenters: builder.query({
+      query: ({ organizationId, adAccountId }) => `/organizations/${organizationId}/google-campaign-drafts-merchants?adAccountId=${adAccountId}`,
+      transformResponse: (data) => data?.merchants || [],
+    }),
+    updateGoogleRetail: builder.mutation({
+      query: ({ organizationId, draftId, ...body }) => ({ url: `/organizations/${organizationId}/google-campaign-drafts/${draftId}/retail`, method: 'PATCH', body }),
+      invalidatesTags: ['GoogleCampaignDraft', 'HomeSummary'],
+    }),
     // The Sitelinks on a Search draft: the whole list is saved at once; the suggestions are pages of the business not yet used.
     updateGoogleSitelinks: builder.mutation({
       query: ({ organizationId, draftId, sitelinks }) => ({
@@ -166,6 +175,8 @@ export const {
   useRebuildRemovedGoogleCampaignPartsMutation,
   useGetGoogleCampaignDraftsQuery,
   useUpdateGoogleSitelinksMutation,
+  useLazyGetMerchantCentersQuery,
+  useUpdateGoogleRetailMutation,
   useGetGoogleSitelinkSuggestionsQuery,
   useGenerateGoogleCampaignDraftMutation,
   useGetGoogleCampaignReviewQuery,

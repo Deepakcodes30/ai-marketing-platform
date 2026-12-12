@@ -22,6 +22,7 @@ import { useGetBrandProfileQuery } from '../../../store/api/brandProfileApi';
 import { DestinationLinkField, AdLinkEditor } from '../DestinationLink';
 import SitelinksPanel from '../Sitelinks';
 import { MetaBiddingPanel, CardLinks } from '../MetaBidding';
+import { CatalogPanel, RetailPanel } from '../CatalogSales';
 import { checkLink } from '../../../utils/destinationLink';
 import { useGetMetaAdAccountsQuery } from '../../../store/api/metaAdsApi';
 import { useGetCampaignPlansQuery } from '../../../store/api/campaignPlannerApi';
@@ -557,6 +558,7 @@ function DraftCard({ draft, organizationId }) {
       )}
 
       {isEditable && <DraftBudgetEditor draft={draft} organizationId={organizationId} totalBudget={totalBudget} />}
+      <CatalogPanel draft={draft} organizationId={organizationId} canChange={canChangeLinks} />
       <MetaBiddingPanel draft={draft} organizationId={organizationId} canChange={canChangeLinks} />
 
       <div className="mt-3 flex flex-col gap-3">
@@ -2319,6 +2321,7 @@ function GoogleDraftCard({ draft, organizationId }) {
         </p>
       )}
       <SitelinksPanel draft={draft} organizationId={organizationId} canChange={canChangeLinks} />
+      <RetailPanel draft={draft} organizationId={organizationId} canChange={canChangeLinks} />
       {(draft.negativeKeywords?.length > 0 || draft.assets?.callouts?.length > 0 || draft.assets?.structuredSnippet) && (
         <div className="mb-3 flex flex-col gap-1 rounded-lg bg-gray-50 p-3 text-xs text-gray-500">
           {draft.assets?.callouts?.length > 0 && <p>Callouts: {draft.assets.callouts.join(', ')}</p>}

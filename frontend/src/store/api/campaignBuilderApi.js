@@ -71,6 +71,15 @@ export const campaignBuilderApi = baseApi.injectEndpoints({
       query: ({ organizationId, adAccountId }) => `/organizations/${organizationId}/campaign-drafts/eligible-pages?adAccountId=${adAccountId}`,
       providesTags: ['CampaignDraft'],
     }),
+    // Catalog sales: the catalogs (and product sets) this ad account can promote, and a person's choice on a draft.
+    getCatalogs: builder.query({
+      query: ({ organizationId, adAccountId }) => `/organizations/${organizationId}/campaign-drafts-catalogs?adAccountId=${adAccountId}`,
+      transformResponse: (data) => data?.catalogs || [],
+    }),
+    updateDraftCatalog: builder.mutation({
+      query: ({ organizationId, draftId, ...body }) => ({ url: `/organizations/${organizationId}/campaign-drafts/${draftId}/catalog`, method: 'PATCH', body }),
+      invalidatesTags: ['CampaignDraft', 'HomeSummary'],
+    }),
     updateDraftAdCreative: builder.mutation({
       query: ({ organizationId, adId, ...body }) => ({
         url: `/organizations/${organizationId}/campaign-drafts/ads/${adId}/creative`,
@@ -117,4 +126,6 @@ export const {
   useUpdateDraftBiddingMutation,
   useUpdateDraftCardLinksMutation,
   useGetEligiblePagesQuery,
+  useLazyGetCatalogsQuery,
+  useUpdateDraftCatalogMutation,
 } = campaignBuilderApi;

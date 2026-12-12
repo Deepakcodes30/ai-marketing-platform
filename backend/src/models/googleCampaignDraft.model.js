@@ -27,6 +27,11 @@ module.exports = (sequelize, DataTypes) => {
       conversionSetup: { type: DataTypes.JSON, allowNull: true, field: 'conversion_setup' },
       businessGoal: { type: DataTypes.STRING(20), allowNull: true, field: 'business_goal' },
       bidding: { type: DataTypes.JSON, allowNull: true },
+      // Retail Performance Max: the linked Merchant Center whose products this campaign advertises. Null = an ordinary campaign.
+      merchantId: { type: DataTypes.STRING(32), allowNull: true, field: 'merchant_id' },
+      merchantName: { type: DataTypes.STRING(255), allowNull: true, field: 'merchant_name' },
+      feedLabel: { type: DataTypes.STRING(20), allowNull: true, field: 'feed_label' },
+      retailReason: { type: DataTypes.JSON, allowNull: true, field: 'retail_reason' },
       biddingFocus: { type: DataTypes.STRING(30), allowNull: false, defaultValue: 'CONVERSIONS', field: 'bidding_focus' },
       budgetAdvisory: { type: DataTypes.JSON, allowNull: true, field: 'budget_advisory' },
       urlExpansionOptOut: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true, field: 'url_expansion_opt_out' },

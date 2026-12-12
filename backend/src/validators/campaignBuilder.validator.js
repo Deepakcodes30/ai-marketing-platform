@@ -64,6 +64,10 @@ const generateDraftSchema = Joi.object({
     })
     .messages({ 'date.min': 'The end date must be at least 2 days from now.' }),
   generateFreshCreatives: Joi.boolean(),
+  // Catalog sales: left out = the platform uses a catalog when the business has one; false = never; a catalog / product set = the person's own choice.
+  useCatalog: Joi.boolean(),
+  catalogId: Joi.string().trim().max(64),
+  productSetId: Joi.string().trim().max(64),
   // Explicit opt-in, defaulting to false: generating a draft is a cheap,
   // local preview and must never have the side effect of creating a real
   // external Meta asset on its own. Without these, someone could
@@ -109,4 +113,10 @@ const updateBiddingSchema = Joi.object({
   languages: Joi.array().items(Joi.string().trim().max(40)).max(10),
 }).min(1);
 
-module.exports = { updateAdCardLinksSchema, updateBiddingSchema, updateAdDestinationSchema, generateDraftSchema, updateAdSetSchema, updateBudgetSchema, updateAdCreativeSchema, SPECIAL_AD_CATEGORIES };
+const updateCatalogSchema = Joi.object({
+  useCatalog: Joi.boolean().valid(false),
+  catalogId: Joi.string().trim().max(64),
+  productSetId: Joi.string().trim().max(64),
+}).min(1);
+
+module.exports = { updateCatalogSchema, updateAdCardLinksSchema, updateBiddingSchema, updateAdDestinationSchema, generateDraftSchema, updateAdSetSchema, updateBudgetSchema, updateAdCreativeSchema, SPECIAL_AD_CATEGORIES };
