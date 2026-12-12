@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import FormError from '../common/FormError';
 import { useUpdateDraftBiddingMutation, useUpdateDraftCardLinksMutation } from '../../store/api/campaignBuilderApi';
-import { checkLink, shownLink, productLinks } from '../../utils/destinationLink';
+import { checkLink, shownLink, productLinks, safeHref } from '../../utils/destinationLink';
 import {
   STRATEGIES, WINDOWS, WINDOW_ORDER, LANGUAGES, MAX_LANGUAGES, strategiesFor, hasConversionGoal, checkBidding, summaryLine, SOURCE_LABELS, checkCardLinks, CARD_SOURCE_LABELS,
 } from '../../utils/metaBidding';
@@ -152,7 +152,7 @@ export function CardLinks({ ad, organizationId, editable, website, products }) {
               <span className="font-medium text-ink-900">{i + 1}. {c.heading || `Card ${i + 1}`}</span>
               <span>→</span>
               {c.link
-                ? <a href={c.link} target="_blank" rel="noreferrer noopener" className="break-all underline decoration-gray-300" data-card-link-url>{shownLink(c.link)}</a>
+                ? <a href={safeHref(c.link)} target="_blank" rel="noreferrer noopener" className="break-all underline decoration-gray-300" data-card-link-url>{shownLink(c.link)}</a>
                 : <span data-card-link-default className="text-gray-400">{adLink ? `the ad's link (${shownLink(adLink)})` : 'the ad\'s link'}</span>}
               {c.source && <span data-card-link-source className="rounded-full bg-primary-50 px-2 py-0.5 text-[11px] text-primary-700">{CARD_SOURCE_LABELS[c.source] || c.source}</span>}
             </li>

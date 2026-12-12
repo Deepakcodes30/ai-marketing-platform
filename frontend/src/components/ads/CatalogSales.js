@@ -33,7 +33,7 @@ export function CatalogPanel({ draft, organizationId, canChange }) {
 
   const start = async () => {
     setCatalogId(draft.catalogId || ''); setSetId(draft.productSetId || ''); setEditing(true);
-    loadCatalogs({ organizationId, adAccountId: draft.adAccountId || draft.adAccount?.id }, true);
+    loadCatalogs({ organizationId, adAccountId: draft.adAccountId || draft.adAccount?.id }, false);
   };
   const pickCatalog = (id) => { setCatalogId(id); const c = catalogs.find((x) => x.id === id); setSetId(c && c.productSets[0] ? c.productSets[0].id : ''); };
   const submit = async () => {
@@ -114,7 +114,7 @@ export function RetailPanel({ draft, organizationId, canChange }) {
 
   const start = () => {
     setChoice(draft.merchantId || ''); setLabel(draft.feedLabel || ''); setEditing(true);
-    loadMerchants({ organizationId, adAccountId: draft.adAccountId || draft.adAccount?.id }, true);
+    loadMerchants({ organizationId, adAccountId: draft.adAccountId || draft.adAccount?.id }, false);
   };
   const submit = async () => {
     const body = choice === 'none' ? { useMerchant: false } : { merchantId: choice, feedLabel: label.trim() };

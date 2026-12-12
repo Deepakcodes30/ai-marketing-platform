@@ -18,7 +18,9 @@ const callback = catchAsync(async (req, res) => {
     await svc.handleCallback(req.params.provider, req.query);
     return res.redirect(`${back}&connected=1`);
   } catch (err) {
-    return res.redirect(`${back}&error=${encodeURIComponent(err.message)}`);
+    // only a message we wrote is shown; an unexpected failure (a database or network error) must not put its internals in a web address
+    const shown = err && err.statusCode && err.statusCode < 500 ? err.message : (err && err.code === 'STORE_PROVIDER_ERROR' ? err.message : 'Something went wrong connecting the store. Please try again.');
+    return res.redirect(`${back}&error=${encodeURIComponent(shown)}`);
   }
 });
 

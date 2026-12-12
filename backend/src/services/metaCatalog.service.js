@@ -20,10 +20,11 @@ const get = async (path, params, accessToken) => (await axios.get(`${MARKETING_B
 
 // The catalogs this ad account's business owns or has been given, each with its product sets. Only catalogs for products that can be sold online, and with something in them.
 // Throws a plain error when Meta cannot be reached - callers decide whether that stops them.
-const list = async (adAccount, accessToken) => {
+// `fresh` skips the remembered answer (a person who has just connected a catalog and asks again must see it, not a stale "none").
+const list = async (adAccount, accessToken, { fresh = false } = {}) => {
   const key = String(adAccount.id || adAccount.metaAdAccountId);
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+  if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   let value;
   try {
     const business = (await get(adAccount.metaAdAccountId, { fields: 'business' }, accessToken)).business;
@@ -49,7 +50,7 @@ const list = async (adAccount, accessToken) => {
     logHttpError('[metaCatalog] could not read the catalogs', err);
     throw new AppError('Could not read your product catalogs from Meta right now. Try again in a moment.', 502, 'META_API_ERROR');
   }
-  cache.set(key, { at: Date.now(), value });
+  if (value.length) cache.set(key, { at: Date.now(), value }); else cache.delete(key); // "none found" is never remembered
   return value;
 };
 

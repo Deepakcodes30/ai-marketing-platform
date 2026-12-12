@@ -51,7 +51,15 @@ const handleCallback = async (providerName, query) => {
     lastError: null,
   };
   let connection;
-  if (existing) { await existing.update(values); connection = existing; }
+  if (existing) {
+    const moved = Number(existing.organizationId) !== Number(payload.organizationId);
+    // a store that moves to another workspace brings nothing of the previous one: not its orders, not its choices, not its link to that workspace's Google Ads account
+    if (moved) await StoreOrder.destroy({ where: { storeConnectionId: existing.id } });
+    await existing.update(moved
+      ? { ...values, sendToMeta: true, sendToGoogle: true, googleAdAccountId: null, googleConversionAction: null, googleActionName: null, googleActionPrimary: null, lastOrderAt: null }
+      : values);
+    connection = existing;
+  }
   else connection = await StoreConnection.unscoped().create({ provider: provider.name, shopDomain: grant.shopDomain, shopName: grant.shopName || grant.shopDomain, ...values });
 
   try {
@@ -131,6 +139,7 @@ const disconnect = async (organizationId, userId, connectionId) => {
   const c = await StoreConnection.unscoped().findOne({ where: { id: connectionId, organizationId } });
   await c.update({ status: 'revoked', accessToken: encrypt('revoked'), refreshToken: null, tokenExpiresAt: null });
   await orders.holdBackWaiting(c.id);
+  await orders.scrubSignals({ storeConnectionId: c.id }); // nothing more will ever be reported for it, so its customers' details are not kept
   return present(c);
 };
 
@@ -151,6 +160,7 @@ const handleWebhook = async (providerName, rawBody, headers) => {
   if (event.kind === 'uninstalled') {
     await StoreConnection.update({ status: 'revoked', lastError: 'The app was removed from the store.' }, { where: { id: connection.id } });
     await orders.holdBackWaiting(connection.id);
+    await orders.scrubSignals({ storeConnectionId: connection.id });
     return { handled: true };
   }
   return { handled: false, reason: 'ignored' };

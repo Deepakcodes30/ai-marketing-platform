@@ -2,7 +2,7 @@ import { useState } from 'react';
 import FormError from '../common/FormError';
 import { useUpdateGoogleSitelinksMutation, useGetGoogleSitelinkSuggestionsQuery } from '../../store/api/googleCampaignBuilderApi';
 import { LIMITS, checkSitelink, listProblem, toPayload, summaryLine, kindLabel, outcomeNote, blankRow } from '../../utils/sitelinks';
-import { shownLink, isOtherSite } from '../../utils/destinationLink';
+import { shownLink, isOtherSite, safeHref } from '../../utils/destinationLink';
 
 let seq = 0;
 const keyed = (row) => ({ ...row, _k: (seq += 1) });
@@ -88,7 +88,7 @@ export default function SitelinksPanel({ draft, organizationId, canChange }) {
                 <li key={`${x.finalUrl}|${x.linkText}`} data-sitelink-item className="rounded-lg bg-white p-2">
                   <p className="text-sm text-ink-900"><span className="font-medium">{x.linkText}</span> <span className="ml-1 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">{kindLabel(x.kind)}</span>{x.edited && <span className="ml-1 text-[10px] text-gray-400">edited</span>}</p>
                   {x.description1 && <p className="text-gray-500">{x.description1} · {x.description2}</p>}
-                  <p className="text-gray-500">Goes to <a href={x.finalUrl} target="_blank" rel="noreferrer noopener" className="break-all font-medium text-ink-900 underline decoration-gray-300">{shownLink(x.finalUrl)}</a>
+                  <p className="text-gray-500">Goes to <a href={safeHref(x.finalUrl)} target="_blank" rel="noreferrer noopener" className="break-all font-medium text-ink-900 underline decoration-gray-300">{shownLink(x.finalUrl)}</a>
                     {site && isOtherSite(x.finalUrl, site) && <span className="text-danger-500"> (a different site from the ad)</span>}</p>
                 </li>
               ))}

@@ -1,6 +1,6 @@
 // Turns an order that arrived from a store (already in the common shape - see services/stores/index.js) into a stored record holding only what a purchase
 // report needs. Readable personal details are hashed here and never stored.
-const { StoreOrder, StoreConnection } = require('../models');
+const { StoreOrder, StoreConnection, sequelize } = require('../models');
 const { hashedUserData, fbcFromUrl, googleUserData, googleClickFromUrl } = require('../utils/conversionHash.util');
 
 const eventIdFor = (externalOrderId) => `order_${externalOrderId}`;
@@ -67,4 +67,20 @@ const holdBackWaiting = async (storeConnectionId, why = 'The store was disconnec
   await StoreOrder.update({ googleStatus: 'skipped', googleNote: why }, { where: { storeConnectionId, googleStatus: ['pending', 'waiting'] } });
 };
 
-module.exports = { ingest, markCancelled, holdBackWaiting, eventIdFor, buildSignals };
+// The personal details an order carried (IP address, browser, the hashed customer details, ad-click ids, the products) exist only so the purchase can be reported. Once an order is no
+// longer waiting to be reported to either platform, and has aged (or its store was disconnected), they are erased. The order itself (number, total, date, report status) stays for the
+// history, and so does the shop address it came from (not personal; the campaign review uses it to see where tracking runs).
+const SCRUB_AFTER_DAYS = 30;
+const PERSONAL = ['$.ip', '$.userAgent', '$.userData', '$.fbc', '$.googleClick', '$.googleUser', '$.items'];
+const scrubSignals = async ({ olderThanDays = SCRUB_AFTER_DAYS, storeConnectionId = null } = {}) => {
+  const where = ["meta_status NOT IN ('pending', 'waiting')", "google_status NOT IN ('pending', 'waiting')", `JSON_CONTAINS_PATH(signals, 'one', ${PERSONAL.map(() => '?').join(', ')})`];
+  const rep = [...PERSONAL];
+  if (storeConnectionId) { where.push('store_connection_id = ?'); rep.push(storeConnectionId); } else { where.push('placed_at < ?'); rep.push(new Date(Date.now() - olderThanDays * 86400000)); }
+  const [result] = await sequelize.query(
+    `UPDATE store_orders SET signals = IF(JSON_CONTAINS_PATH(signals, 'one', '$.pageUrl'), JSON_OBJECT('pageUrl', JSON_UNQUOTE(JSON_EXTRACT(signals, '$.pageUrl'))), JSON_OBJECT()) WHERE ${where.join(' AND ')}`,
+    { replacements: rep }
+  );
+  return (result && (result.affectedRows ?? result.changedRows)) || 0;
+};
+
+module.exports = { ingest, markCancelled, holdBackWaiting, scrubSignals, eventIdFor, buildSignals };

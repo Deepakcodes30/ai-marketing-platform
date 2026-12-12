@@ -4,12 +4,20 @@ const { startScheduler } = require('./schedulerRunner.service');
 
 const INTERVAL_MS = 60 * 1000; // a purchase reaches Meta within about a minute
 
+const orders = require('./storeOrders.service');
+let lastScrub = 0;
+
 const run = async () => {
   try {
     const t = await processDue();
     if (t.processed > 0) console.log(`[storeOrders.scheduler] Meta purchases: ${t.sent} sent, ${t.waiting} waiting, ${t.failed} failed, ${t.skipped} skipped`);
   } catch (err) {
     console.error('[storeOrders.scheduler] Meta run failed:', err.message);
+  }
+  // at most once an hour: erase the personal details of orders that have been reported (or can no longer be) and have aged
+  if (Date.now() - lastScrub > 60 * 60 * 1000) {
+    lastScrub = Date.now();
+    try { const n = await orders.scrubSignals(); if (n > 0) console.log(`[storeOrders.scheduler] erased the customer details of ${n} old orders`); } catch (err) { console.error('[storeOrders.scheduler] erase failed:', err.message); }
   }
   try {
     const g = await googleConversions.processDue();

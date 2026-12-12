@@ -1869,7 +1869,12 @@ const proposeCardLinksFor = async (organizationId, ad) => {
     const products = await Product.findAll({ where: { organizationId }, attributes: ['name', 'url'] });
     const organization = await businessWebsite.fillBlank(await Organization.findByPk(organizationId, { attributes: ['id', 'website'] }));
     const proposed = cardLinks.propose(slides, products, destinationFor(ad, organization));
-    const value = proposed.some(Boolean) ? proposed.map((p) => (p ? { url: p.url, source: p.source } : null)) : null;
+    // A product page comes from imported website data, so it passes the same link rules as one a person types: anything that would not make a working ad link is left blank.
+    const safe = proposed.map((p) => {
+      if (!p) return null;
+      try { const url = cleanDestinationUrl(p.url); return url ? { url, source: p.source } : null; } catch { return null; }
+    });
+    const value = safe.some(Boolean) ? safe : null;
     await ad.update({ cardLinks: value });
     return value;
   } catch (err) {
@@ -1948,7 +1953,7 @@ const listCatalogs = async (organizationId, userId, adAccountId) => {
   await assertMembership(organizationId, userId);
   const account = await MetaAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
   if (!account) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
-  return metaCatalog.list(account, decrypt(account.accessToken));
+  return metaCatalog.list(account, decrypt(account.accessToken), { fresh: true });
 };
 
 // A person's catalog choice on a draft: turn catalog ads off, or pick a catalog / product set. Only a sales campaign, and only while it is still a draft.
@@ -1965,7 +1970,7 @@ const updateDraftCatalog = async (organizationId, userId, draftId, body) => {
   if (draft.specialAdCategory !== 'NONE') throw new AppError('Catalog ads cannot be used for ads in a Special Ad Category.', 400, 'VALIDATION_ERROR');
   const account = await MetaAdAccount.unscoped().findOne({ where: { id: draft.adAccountId, organizationId, status: 'connected' } });
   if (!account) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
-  const catalogs = await metaCatalog.list(account, decrypt(account.accessToken));
+  const catalogs = await metaCatalog.list(account, decrypt(account.accessToken), { fresh: true });
   const keepCatalog = body.catalogId === undefined && draft.catalogId && catalogs.some((c) => c.id === draft.catalogId);
   const choice = await metaCatalog.choose(catalogs, draft.goalDescription || draft.name, { catalogId: body.catalogId || (keepCatalog ? draft.catalogId : undefined), productSetId: body.productSetId });
   if (!choice) throw new AppError('No product catalog with products in it was found for this ad account. Connect your store to Meta (for Shopify: the Facebook & Instagram app) first.', 400, 'VALIDATION_ERROR');
@@ -2350,6 +2355,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   // an asset that only needs review is respected; a failed or rejected one is never sent to Meta.)
   for (const adSet of draft.adSets) {
     for (const ad of adSet.ads) {
+      if (draft.catalogId) continue; // the picture of a catalog ad is the product's, not this creative
       const standing = await adAssets.assessOne(organizationId, ad.creativeSourceType, ad.creativeSourceId, {});
       if (standing && standing.blocked) {
         throw new AppError(`Ad "${ad.name}" uses a creative that can't be used: ${standing.blocked} Nothing was created on Meta. Pick a different creative for this ad and approve again.`, 400, 'ASSET_NOT_ELIGIBLE');
@@ -2369,7 +2375,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   const videoAds = [];
   for (const adSet of draft.adSets) {
     for (const ad of adSet.ads) {
-      if (ad.creativeSourceType === 'video') videoAds.push(ad);
+      if (ad.creativeSourceType === 'video' && !draft.catalogId) videoAds.push(ad); // a catalog ad shows the product, so no video is uploaded for it
     }
   }
   const uniqueVideoIds = [...new Set(videoAds.map((ad) => ad.creativeSourceId))];

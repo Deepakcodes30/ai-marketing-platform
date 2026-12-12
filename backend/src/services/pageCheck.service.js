@@ -17,6 +17,7 @@ const { sameSite } = require('../utils/siteMatch.util');
 const CACHE_MS = 10 * 60 * 1000;
 const MAX_URLS = 12;
 const CONCURRENCY = 4;
+const MAX_CACHED = 500;
 const cache = new Map();
 const clearCache = () => cache.clear();
 
@@ -48,7 +49,10 @@ const visit = async (url) => {
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   let value;
   try { value = judge(url, await probe(url)); } catch { value = { verdict: 'unsure' }; }
-  if (value.verdict !== 'slow' && value.verdict !== 'unsure') cache.set(url, { value, at: Date.now() });
+  if (value.verdict !== 'slow' && value.verdict !== 'unsure') {
+    if (cache.size >= MAX_CACHED) cache.delete(cache.keys().next().value); // oldest first: the addresses come from users, so the memory it can use is bounded
+    cache.set(url, { value, at: Date.now() });
+  }
   return value;
 };
 

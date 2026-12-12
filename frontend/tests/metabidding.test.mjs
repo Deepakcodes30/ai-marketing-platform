@@ -65,3 +65,14 @@ describe('the screens', () => {
     assert.match(c, /draft\.status === 'draft' && canChange/); assert.match(c, /special\s*\?/); assert.match(c, /ad\.creativeSourceType !== 'carousel'/);
   });
 });
+
+describe('a link is only clickable when it is a web address', () => {
+  test('http and https are; anything else stays plain text', async () => {
+    const { safeHref } = await import('../src/utils/destinationLink.js');
+    assert.equal(safeHref('https://shop.example.com/p/1'), 'https://shop.example.com/p/1'); assert.equal(safeHref('HTTP://shop.example.com'), 'HTTP://shop.example.com');
+    for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'ftp://x', '//evil.example', '', null, undefined]) assert.equal(safeHref(bad), undefined, String(bad));
+  });
+  test('every link shown on the draft screens goes through it', () => {
+    for (const f of ['DestinationLink', 'Sitelinks', 'MetaBidding']) assert.match(read(`../src/components/ads/${f}.js`), /href=\{safeHref\(/, f);
+  });
+});

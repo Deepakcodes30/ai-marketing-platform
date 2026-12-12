@@ -22,6 +22,8 @@ export const checkLink = (input) => {
 };
 
 // "https://shop.com/p/1" -> "shop.com/p/1" (for reading, not for sending)
+// A link is only ever made clickable when it is a web address; anything else (a javascript: or data: address that got into saved data) stays plain text.
+export const safeHref = (url) => (/^https?:\/\//i.test(String(url || '')) ? String(url) : undefined);
 export const shownLink = (url) => String(url || '').replace(/^https?:\/\//i, '').replace(/\/$/, '');
 
 // Where an ad goes, in words: its own link, else the fallback (the business website), else nothing yet.

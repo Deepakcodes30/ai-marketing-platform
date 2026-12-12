@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import FormError from '../common/FormError';
-import { checkLink, shownLink, whereItGoes, productLinks, isOtherSite } from '../../utils/destinationLink';
+import { checkLink, shownLink, whereItGoes, productLinks, isOtherSite, safeHref } from '../../utils/destinationLink';
 
 const input = 'w-full rounded-lg border border-gray-200 px-3 py-2 text-sm';
 
@@ -34,7 +34,7 @@ export function AdLinkEditor({ current, fallback, fallbackLabel = 'your business
       <p className="text-gray-500">
         Sends people to{' '}
         {where.url
-          ? <a href={where.url} target="_blank" rel="noreferrer noopener" className="break-all font-medium text-ink-900 underline decoration-gray-300" data-ad-link-url>{where.text}</a>
+          ? <a href={safeHref(where.url)} target="_blank" rel="noreferrer noopener" className="break-all font-medium text-ink-900 underline decoration-gray-300" data-ad-link-url>{where.text}</a>
           : <span data-ad-link-missing className="font-medium text-danger-500">nowhere yet - add a link</span>}
         {where.url && !where.own && <span className="text-gray-400"> ({fallbackLabel})</span>}
         {where.own && isOtherSite(where.url, fallback) && <span className="text-gray-400"> (a different site from your website)</span>}
