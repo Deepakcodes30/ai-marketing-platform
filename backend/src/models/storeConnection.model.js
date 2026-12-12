@@ -1,0 +1,29 @@
+module.exports = (sequelize, DataTypes) => {
+  const StoreConnection = sequelize.define(
+    'StoreConnection',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      organizationId: { type: DataTypes.INTEGER, allowNull: false, field: 'organization_id' },
+      provider: { type: DataTypes.STRING, allowNull: false },
+      shopDomain: { type: DataTypes.STRING, allowNull: false, field: 'shop_domain' },
+      shopName: { type: DataTypes.STRING, allowNull: true, field: 'shop_name' },
+      accessToken: { type: DataTypes.TEXT, allowNull: false, field: 'access_token' },
+      refreshToken: { type: DataTypes.TEXT, allowNull: true, field: 'refresh_token' },
+      tokenExpiresAt: { type: DataTypes.DATE, allowNull: true, field: 'token_expires_at' },
+      scopes: { type: DataTypes.TEXT, allowNull: true },
+      status: { type: DataTypes.ENUM('connected', 'revoked'), allowNull: false, defaultValue: 'connected' },
+      sendToMeta: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true, field: 'send_to_meta' },
+      connectedByUserId: { type: DataTypes.INTEGER, allowNull: false, field: 'connected_by_user_id' },
+      lastOrderAt: { type: DataTypes.DATE, allowNull: true, field: 'last_order_at' },
+      lastError: { type: DataTypes.STRING, allowNull: true, field: 'last_error' },
+    },
+    {
+      tableName: 'store_connections',
+      underscored: true,
+      timestamps: true,
+      // the store's tokens never leave through a generic query; code that needs them asks with unscoped()
+      defaultScope: { attributes: { exclude: ['accessToken', 'refreshToken'] } },
+    }
+  );
+  return StoreConnection;
+};

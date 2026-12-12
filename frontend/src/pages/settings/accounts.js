@@ -6,10 +6,12 @@ import Section from '../../components/home/Section';
 import ViewChips from '../../components/common/ViewChips';
 import Spinner from '../../components/common/Spinner';
 import SocialAccountsPanel from '../../components/settings/panels/SocialAccountsPanel';
+import StoresPanel from '../../components/settings/panels/StoresPanel';
 import { ACCOUNT_VIEWS, ACCOUNTS_BASE, settingsView, viewHref } from '../../utils/settingsViews';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
 import { useGetMetaAdAccountsQuery } from '../../store/api/metaAdsApi';
 import { useGetGoogleAdAccountsQuery } from '../../store/api/googleAdsApi';
+import { useGetStoresQuery } from '../../store/api/storesApi';
 import { accountsOverview, needsReconnect } from '../../utils/settingsHub';
 
 const DOT = { connected: 'bg-emerald-500', partial: 'bg-amber-500', reconnect: 'bg-danger-500', paused: 'bg-gray-300', none: 'bg-gray-300', unknown: 'bg-gray-200' };
@@ -37,8 +39,9 @@ function ConnectedAccountsOverview() {
   const social = useGetSocialAccountsQuery(organizationId, skip);
   const meta = useGetMetaAdAccountsQuery(organizationId, skip);
   const google = useGetGoogleAdAccountsQuery(organizationId, skip);
-  const rows = accountsOverview({ social: social.data ? social.data.accounts || [] : null, meta: meta.data ? meta.data.adAccounts || [] : null, google: google.data ? google.data.adAccounts || [] : null });
-  const ads = rows.filter((r) => r.group === 'ads'); const soc = rows.filter((r) => r.group === 'social'); const bad = needsReconnect(rows);
+  const stores = useGetStoresQuery(organizationId, skip);
+  const rows = accountsOverview({ stores: stores.data ? stores.data.connections || [] : null, social: social.data ? social.data.accounts || [] : null, meta: meta.data ? meta.data.adAccounts || [] : null, google: google.data ? google.data.adAccounts || [] : null });
+  const ads = rows.filter((r) => r.group === 'ads'); const soc = rows.filter((r) => r.group === 'social'); const shops = rows.filter((r) => r.group === 'store'); const bad = needsReconnect(rows);
   const adsState = { isLoading: meta.isLoading || google.isLoading, isError: (meta.isError || google.isError) && !(meta.isLoading || google.isLoading), refetch: () => { meta.refetch(); google.refetch(); } };
   return (
     <>
@@ -46,6 +49,7 @@ function ConnectedAccountsOverview() {
         {bad > 0 && <p id="reconnect-note" className="text-sm text-danger-600">{bad === 1 ? '1 connection needs reconnecting.' : `${bad} connections need reconnecting.`}</p>}
         <Section id="ads-accounts" title="Ad accounts" state={adsState} lines={2}><Rows rows={ads} /></Section>
         <Section id="social-accounts" title="Social accounts" state={social} lines={2}><Rows rows={soc} /></Section>
+        <Section id="store-accounts" title="Online store" state={stores} lines={2}><Rows rows={shops} /></Section>
       </div>
     </>
   );
@@ -54,9 +58,9 @@ function ConnectedAccountsOverview() {
 export default function ConnectedAccountsPage() {
   const router = useRouter();
   const view = settingsView(ACCOUNT_VIEWS, router.query.view);
-  const body = !router.isReady ? <div className="flex justify-center py-12"><Spinner /></div> : { overview: <ConnectedAccountsOverview />, social: <SocialAccountsPanel /> }[view.key];
+  const body = !router.isReady ? <div className="flex justify-center py-12"><Spinner /></div> : { overview: <ConnectedAccountsOverview />, social: <SocialAccountsPanel />, stores: <StoresPanel /> }[view.key];
   return (
-    <SettingsPage title="Connected accounts" intro="The Meta, Google and social accounts your marketing runs on.">
+    <SettingsPage title="Connected accounts" intro="The Meta, Google, social and store accounts your marketing runs on.">
       <ViewChips label="Account views" items={ACCOUNT_VIEWS} current={view.key} hrefFor={(v) => viewHref(ACCOUNTS_BASE, v.key)} />
       <div id="accounts-view" data-view={view.key}>{body}</div>
     </SettingsPage>

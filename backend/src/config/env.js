@@ -238,6 +238,17 @@ module.exports = {
   // own AI provider keys. Must be a 64-char hex string (32 bytes).
   encryptionKey: process.env.ENCRYPTION_KEY,
 
+  // Online stores a business can connect so real orders can be reported to the ad platforms. Leave a provider's keys unset to hide its "Connect" option.
+  stores: {
+    shopify: {
+      // From the app in the Shopify Dev Dashboard / Partner Dashboard (Client ID and Client secret). The secret also signs every webhook Shopify sends.
+      clientId: process.env.SHOPIFY_CLIENT_ID,
+      clientSecret: process.env.SHOPIFY_CLIENT_SECRET,
+      // Orders are all that is needed. Customer name/email/phone/address arrive only when the app has "protected customer data" access in the Dashboard.
+      scopes: process.env.SHOPIFY_SCOPES || 'read_orders',
+      apiVersion: process.env.SHOPIFY_API_VERSION || '2026-10',
+    },
+  },
   meta: {
     appId: process.env.META_APP_ID,
     appSecret: process.env.META_APP_SECRET,
@@ -253,6 +264,8 @@ module.exports = {
     // graphApiVersion since the two are on different clocks and Step 30
     // shouldn't risk destabilizing Steps 26-29's already-working version.
     marketingApiVersion: process.env.META_MARKETING_API_VERSION || 'v25.0',
+    // Optional. Paste the code from Events Manager > Test events to see purchases arrive there without counting them as real ones. Leave empty in normal use.
+    conversionsTestEventCode: (process.env.META_CAPI_TEST_EVENT_CODE || '').trim(),
     adsRedirectUri: process.env.META_ADS_REDIRECT_URI || 'http://localhost:5050/api/v1/meta-ads/callback',
     // "Instagram API with Instagram Login": connects an Instagram Business/Creator account directly, with no Facebook Page.
     // It is a separate login with its own App ID and secret (Meta app dashboard -> Instagram -> API setup with Instagram login),

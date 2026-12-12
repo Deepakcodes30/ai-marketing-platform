@@ -55,6 +55,8 @@ db.Feature = require('./feature.model')(sequelize, DataTypes);
 db.Plan = require('./plan.model')(sequelize, DataTypes);
 db.PlanFeature = require('./planFeature.model')(sequelize, DataTypes);
 db.MetaAdAccount = require('./metaAdAccount.model')(sequelize, DataTypes);
+db.StoreConnection = require('./storeConnection.model')(sequelize, DataTypes);
+db.StoreOrder = require('./storeOrder.model')(sequelize, DataTypes);
 db.MetaCampaign = require('./metaCampaign.model')(sequelize, DataTypes);
 db.MetaAdSet = require('./metaAdSet.model')(sequelize, DataTypes);
 db.MetaAdCreative = require('./metaAdCreative.model')(sequelize, DataTypes);
@@ -237,6 +239,10 @@ db.PlanFeature.belongsTo(db.Feature, { foreignKey: 'featureId', as: 'feature' })
 db.Organization.belongsTo(db.Plan, { foreignKey: 'planId', as: 'plan' });
 db.Plan.hasMany(db.Organization, { foreignKey: 'planId', as: 'organizations' });
 
+db.Organization.hasMany(db.StoreConnection, { foreignKey: 'organizationId', as: 'storeConnections' });
+db.StoreConnection.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
+db.StoreConnection.hasMany(db.StoreOrder, { foreignKey: 'storeConnectionId', as: 'orders' });
+db.StoreOrder.belongsTo(db.StoreConnection, { foreignKey: 'storeConnectionId', as: 'storeConnection' });
 db.Organization.hasMany(db.MetaAdAccount, { foreignKey: 'organizationId', as: 'metaAdAccounts' });
 db.MetaAdAccount.belongsTo(db.Organization, { foreignKey: 'organizationId', as: 'organization' });
 

@@ -61,9 +61,11 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
     const m = url.match(/\/([^/]+)\/(campaigns|adsets|ads|adcreatives)$/);
     if (!m) {
       const n0 = state.posts.length + 1;
-      state.posts.push({ kind: 'other', n: n0, url, params });
+      state.posts.push({ kind: 'other', n: n0, url, params, body });
       const plan0 = state.plan && state.plan.at === n0 ? state.plan : null;
-      if (plan0?.mode === 'rejected') { const err = new Error('Meta rejected'); err.response = { data: { error: { message: 'Meta rejected' } } }; throw err; }
+      if (plan0?.mode === 'rejected') { const err = new Error('Meta rejected'); err.response = { status: plan0.status, data: { error: { message: 'Meta rejected', code: plan0.code } } }; throw err; }
+      if (plan0?.mode === 'never-landed') throw new Error('socket hang up');
+      if (url.endsWith('/events')) return { data: { events_received: Array.isArray(body?.data) ? body.data.length : 1, fbtrace_id: 'fake' } };
       return { data: { success: true, id: 'misc' } };
     }
     const kind = m[2];

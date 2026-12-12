@@ -62,6 +62,7 @@ const usageRoutes = require('./usage.routes');
 const creditRoutes = require('./credit.routes');
 const billingRoutes = require('./billing.routes');
 const teamRoutes = require('./team.routes');
+const storeRoutes = require('./storeConnection.routes');
 
 const router = express.Router();
 
@@ -128,6 +129,8 @@ router.use('/organizations', marketingHealthScoreRoutes);
 router.use('/organizations', usageRoutes);
 router.use('/organizations', creditRoutes);
 router.use('/', billingRoutes);
+router.use('/', storeRoutes.publicRouter);
+router.use('/organizations', storeRoutes.inBusiness);
 router.use('/brand-profile', brandProfileRoutes);
 
 module.exports = router;

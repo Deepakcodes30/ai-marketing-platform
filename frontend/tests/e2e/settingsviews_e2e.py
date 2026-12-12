@@ -53,7 +53,7 @@ with sync_playwright() as p:
 
     print('connected accounts: two views')
     page.goto(BASE + '/settings/accounts'); page.wait_for_selector('#accounts-view[data-view="overview"]')
-    check(chips(page, 'Account views') == ['Overview', 'Social accounts'] and current(page, 'Account views') == 'Overview', 'two chips, Overview open')
+    check(chips(page, 'Account views') == ['Overview', 'Social accounts', 'Online store'] and current(page, 'Account views') == 'Overview', 'three chips, Overview open')
     page.click('nav[aria-label="Account views"] a:has-text("Social accounts")'); page.wait_for_selector('#accounts-view[data-view="social"]:has-text("brandig")', timeout=15000)
     check(current(page, 'Account views') == 'Social accounts' and 'view=social' in page.url and tab(page) == 'Connected accounts', 'Social accounts opens and is marked'); check(noscroll(page), 'Social accounts: no horizontal scroll')
 

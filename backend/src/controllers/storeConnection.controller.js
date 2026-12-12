@@ -1,0 +1,34 @@
+const catchAsync = require('../utils/catchAsync.util');
+const { success } = require('../utils/apiResponse.util');
+const svc = require('../services/storeConnections.service');
+const env = require('../config/env');
+
+const list = catchAsync(async (req, res) => success(res, await svc.list(req.params.organizationId, req.user.id)));
+
+const connectUrl = catchAsync(async (req, res) => {
+  const url = await svc.buildConnectUrl(req.params.organizationId, req.user.id, req.query.provider, req.query.shop);
+  return success(res, { url });
+});
+
+// Public - the store sends the person's browser here, so there is no login header to check; the signed one-use state is the credential.
+const callback = catchAsync(async (req, res) => {
+  const back = `${env.clientUrl}/settings/accounts?view=stores`;
+  if (req.query.error) return res.redirect(`${back}&error=${encodeURIComponent('The store did not approve the connection.')}`);
+  try {
+    await svc.handleCallback(req.params.provider, req.query);
+    return res.redirect(`${back}&connected=1`);
+  } catch (err) {
+    return res.redirect(`${back}&error=${encodeURIComponent(err.message)}`);
+  }
+});
+
+const setSending = catchAsync(async (req, res) => success(res, { connection: await svc.setSendToMeta(req.params.organizationId, req.user.id, req.params.connectionId, req.body.sendToMeta) }));
+const disconnect = catchAsync(async (req, res) => success(res, { connection: await svc.disconnect(req.params.organizationId, req.user.id, req.params.connectionId) }));
+
+// Not authenticated by a user: the store's signature on the exact bytes it sent is the credential. Answers 200 fast; 401 only for a bad signature.
+const webhook = catchAsync(async (req, res) => {
+  await svc.handleWebhook(req.params.provider, req.body, req.headers);
+  return res.status(200).json({ success: true });
+});
+
+module.exports = { list, connectUrl, callback, setSending, disconnect, webhook };

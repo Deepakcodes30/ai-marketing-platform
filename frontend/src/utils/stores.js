@@ -1,0 +1,61 @@
+// What the Online store screen says, as plain functions of the data the server sends. Nothing here talks to the network.
+
+// What a stored order's Meta status means to the owner, in their words.
+export const ORDER_STATUS = {
+  sent: { label: 'Sent to Meta', tone: 'good' },
+  pending: { label: 'Sending soon', tone: 'info' },
+  waiting: { label: 'Waiting', tone: 'warn' },
+  failed: { label: 'Needs attention', tone: 'bad' },
+  skipped: { label: 'Not sent', tone: 'muted' },
+};
+export const orderStatus = (s) => ORDER_STATUS[s] || { label: 'Unknown', tone: 'muted' };
+
+// "mystore", "mystore.myshopify.com", a pasted https link or an admin link -> the shop address we will use, or the plain-words reason it cannot be one.
+// (The server checks it again; this only saves a round trip for an obvious typo.)
+export const checkShop = (input) => {
+  let s = String(input || '').trim().toLowerCase().replace(/^https?:\/\//, '');
+  if (!s) return { ok: false, message: 'Enter your store address.' };
+  const admin = s.match(/^admin\.shopify\.com\/store\/([a-z0-9][a-z0-9-]*)/);
+  if (admin) s = admin[1];
+  s = s.split(/[/?#]/)[0];
+  if (s && !s.includes('.')) s = `${s}.myshopify.com`;
+  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(s)) return { ok: false, message: 'Use your store\'s Shopify address, like mystore.myshopify.com (not your own web address).' };
+  return { ok: true, shop: s };
+};
+
+// What still has to happen before purchases can reach Meta. Empty = ready.
+export const metaSteps = (meta) => {
+  const m = meta || {};
+  if (!m.hasAdAccount) return [{ key: 'ad-account', text: 'Connect your Meta ad account', href: '/ads/campaigns?view=manage&platform=meta' }];
+  if (!m.hasPixel) return [{ key: 'pixel', text: 'Choose the Pixel for your Meta ad account', href: '/ads/campaigns?view=manage&platform=meta' }];
+  return [];
+};
+
+// One short line per store: how its orders are doing.
+export const countsLine = (counts) => {
+  const c = counts || {};
+  const parts = [];
+  if (c.sent) parts.push(`${c.sent} sent to Meta`);
+  const waiting = (c.pending || 0) + (c.waiting || 0);
+  if (waiting) parts.push(`${waiting} on the way`);
+  if (c.failed) parts.push(`${c.failed} need attention`);
+  if (c.skipped) parts.push(`${c.skipped} not sent`);
+  return parts.length ? parts.join(' · ') : 'No orders yet';
+};
+
+export const money = (amount, currency) => {
+  try { return new Intl.NumberFormat('en', { style: 'currency', currency, maximumFractionDigits: 2 }).format(amount); } catch { return `${amount} ${currency || ''}`.trim(); }
+};
+
+export const lastOrderText = (iso, now = Date.now()) => {
+  if (!iso) return 'No orders received yet';
+  const mins = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000));
+  if (mins < 2) return 'Last order just now';
+  if (mins < 60) return `Last order ${mins} minutes ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 48) return `Last order ${hrs} hour${hrs === 1 ? '' : 's'} ago`;
+  return `Last order ${Math.round(hrs / 24)} days ago`;
+};
+
+export const DUPLICATE_WARNING = 'If your Shopify store already sends purchases to Meta itself (through the Facebook & Instagram sales channel\'s data sharing, also called the Conversions API), turn that sharing off in Shopify. Otherwise Meta may count some sales twice. We label every sale with its order number, which lets Meta recognise the same sale, but running only one sender is the safest.';
+export const PRIVACY_LINE = 'Customer details are scrambled (hashed) before they are stored or sent, so no readable name, email or phone number is kept here. Meta only receives the scrambled version.';

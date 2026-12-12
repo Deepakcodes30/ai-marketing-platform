@@ -27,7 +27,7 @@ const VIEWS_FOR = (path) => (path === '/settings' ? v.BRAND_VIEWS : path === '/s
 describe('which view opens', () => {
   test('Brand & Business and Accounts hold the expected views; Preferences no longer exists', () => {
     assert.deepEqual(v.BRAND_VIEWS.map((x) => x.key), ['overview', 'brand', 'voice', 'products', 'personas', 'competitors', 'language']);
-    assert.deepEqual(v.ACCOUNT_VIEWS.map((x) => x.key), ['overview', 'social']); assert.equal(v.PREFERENCE_VIEWS, undefined); assert.equal(v.PREFERENCES_BASE, undefined);
+    assert.deepEqual(v.ACCOUNT_VIEWS.map((x) => x.key), ['overview', 'social', 'stores']); assert.equal(v.PREFERENCE_VIEWS, undefined); assert.equal(v.PREFERENCES_BASE, undefined);
   });
   test('an unknown or missing view opens the first one; a list value uses its first entry', () => {
     assert.equal(v.settingsView(v.BRAND_VIEWS, 'voice').key, 'voice'); assert.equal(v.settingsView(v.BRAND_VIEWS, 'brain').key, 'overview', 'the Business Brain has no view any more'); assert.equal(v.settingsView(v.BRAND_VIEWS, 'nope').key, 'overview'); assert.equal(v.settingsView(v.BRAND_VIEWS, undefined).key, 'overview');

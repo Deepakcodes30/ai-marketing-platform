@@ -1,0 +1,21 @@
+const express = require('express');
+const controller = require('../controllers/storeConnection.controller');
+const authenticate = require('../middlewares/authenticate.middleware');
+const requireFeature = require('../middlewares/requireFeature.middleware');
+const validate = require('../middlewares/validate.middleware');
+const { webhookRateLimiter } = require('../middlewares/rateLimiter.middleware');
+const { connectQuerySchema, sendingSchema } = require('../validators/storeConnection.validator');
+
+// Public: signed by the store (webhook, with the raw body kept - see app.js) or carrying our own signed one-use state (callback).
+const publicRouter = express.Router();
+publicRouter.post('/stores/webhooks/:provider', webhookRateLimiter, controller.webhook);
+publicRouter.get('/stores/callback/:provider', controller.callback);
+
+const inBusiness = express.Router();
+inBusiness.use(authenticate);
+inBusiness.get('/:organizationId/stores', requireFeature('meta_ads'), controller.list);
+inBusiness.get('/:organizationId/stores/connect-url', requireFeature('meta_ads'), validate(connectQuerySchema, 'query'), controller.connectUrl);
+inBusiness.patch('/:organizationId/stores/:connectionId/sending', requireFeature('meta_ads'), validate(sendingSchema), controller.setSending);
+inBusiness.delete('/:organizationId/stores/:connectionId', requireFeature('meta_ads'), controller.disconnect);
+
+module.exports = { publicRouter, inBusiness };

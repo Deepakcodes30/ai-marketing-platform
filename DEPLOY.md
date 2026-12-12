@@ -91,6 +91,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # run
 | `META_APP_ID`, `META_APP_SECRET` | from your Meta app |
 | `META_REDIRECT_URI` | `https://api.yourdomain.com/api/v1/social-accounts/callback/meta` |
 | `META_ADS_REDIRECT_URI` | `https://api.yourdomain.com/api/v1/meta-ads/callback` |
+| `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET` | optional: from your Shopify app (see "Shopify store connection" below); lets people connect a store so sales are reported to Meta |
 | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` | optional: from the Meta app's **Instagram** product (see section 5); lets people connect an Instagram account with no Facebook Page |
 | `INSTAGRAM_REDIRECT_URI` | `https://api.yourdomain.com/api/v1/social-accounts/callback/instagram` |
 | `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET` | from your Google Cloud OAuth client |
@@ -182,3 +183,17 @@ Push to GitHub; both Vercel and Railway redeploy by themselves. New database mig
 - Google Ads campaign creation has only been checked offline against Google's published definitions, not against a live account. Create the first campaign as a trial and check it in Google Ads (everything the platform creates starts PAUSED).
 - Meta's creative and ad step needs the Meta app in **Live** mode (section 5).
 - Back up the database: Railway MySQL → **Backups** (turn on a schedule).
+
+## Shopify store connection (optional)
+
+Lets a business connect a Shopify store; each new order is reported to Meta (Conversions API) with scrambled customer details.
+
+1. In the Shopify **Dev Dashboard** (dev.shopify.com) create an app. Under its configuration set:
+   - **App URL**: your frontend address.
+   - **Allowed redirection URL**: `https://<your-backend>/api/v1/stores/callback/shopify` (must match `APP_URL` exactly).
+   - **Scopes**: `read_orders`.
+2. Copy the **Client ID** and **Client secret** into `SHOPIFY_CLIENT_ID` / `SHOPIFY_CLIENT_SECRET` on Railway and redeploy. The "Connect Shopify" box appears under Settings → Connected accounts → Online store.
+3. **Customer details.** Orders only carry the customer's name, email, phone and address once Shopify has approved *protected customer data* for the app (Dev Dashboard → API access requests). A custom app used on stores you control has it automatically; a public app needs Shopify's review. Without it, sales are still reported (amount, currency, order id, browser details), just with weaker matching.
+4. The app registers its own webhooks (`orders/create`, `orders/cancelled`, `app/uninstalled`) at `https://<your-backend>/api/v1/stores/webhooks/shopify` when a store is connected. If you later list the app in the Shopify App Store, also point the three mandatory compliance webhooks at that same address.
+5. Run the database migration (`npm run migrate`) before deploying: it adds the `store_connections` and `store_orders` tables.
+6. Check it worked: place a test order, then in Meta Events Manager → Test events (set `META_CAPI_TEST_EVENT_CODE`) the Purchase should appear. Remove the code afterwards.

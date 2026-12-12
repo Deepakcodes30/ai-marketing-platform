@@ -12,6 +12,7 @@ export const BRAND_VIEWS = [
 export const ACCOUNT_VIEWS = [
   { key: 'overview', label: 'Overview', note: 'Every connected account and its state' },
   { key: 'social', label: 'Social accounts', note: 'Connect, reconnect and remove social accounts' },
+  { key: 'stores', label: 'Online store', note: 'Connect your store so real sales are reported to Meta' },
 ];
 
 const first = (v) => (Array.isArray(v) ? v[0] : v);

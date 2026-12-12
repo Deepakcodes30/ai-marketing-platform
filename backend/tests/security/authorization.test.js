@@ -26,6 +26,7 @@ const PUBLIC = [
   /^GET \/health$/,
   /^POST \/api\/v1\/auth\/(signup|login|logout|refresh-token|verify-email|resend-verification|forgot-password|reset-password)$/,
   /^POST \/api\/v1\/billing\/webhooks\/:provider$/, // the payment provider's signature over the raw body is the credential (tested in billing.test.js)
+  /^POST \/api\/v1\/stores\/webhooks\/:provider$/, // the store's signature over the raw body is the credential (tested in store-connections.test.js)
   /^GET \/api\/v1\/invitations\/preview$/, // the emailed token is the credential; it shows only the business name, inviter, role and a masked address
   /^GET \/api\/v1\/organizations\/:organizationId\/private-assets\/:key$/, // protected by a signed, expiring link instead of a login
 ];

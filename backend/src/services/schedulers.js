@@ -11,6 +11,7 @@ const { startLearningScheduler } = require('./learning.scheduler');
 const { startCreditScheduler } = require('./credit.scheduler');
 const { startBillingScheduler } = require('./billing.scheduler');
 const { startBillingAuditScheduler } = require('./billingAudit.scheduler');
+const { startStoreOrdersScheduler } = require('./storeOrders.scheduler');
 
 const startAllSchedulers = () => {
   startAutoPublishScheduler();
@@ -25,6 +26,7 @@ const startAllSchedulers = () => {
   startCreditScheduler();
   startBillingScheduler();
   startBillingAuditScheduler();
+  startStoreOrdersScheduler();
 };
 
 module.exports = { startAllSchedulers };

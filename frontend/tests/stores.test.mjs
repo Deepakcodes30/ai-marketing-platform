@@ -1,0 +1,73 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const u = await import('../src/utils/stores.js');
+const hub = await import('../src/utils/settingsHub.js');
+const views = await import('../src/utils/settingsViews.js');
+const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+
+describe('the store address as it is typed', () => {
+  test('a short name, the Shopify address, a link and an admin link all become the Shopify address', () => {
+    for (const [i, o] of Object.entries({ mystore: 'mystore.myshopify.com', ' MyStore.myshopify.com ': 'mystore.myshopify.com', 'https://my-store.myshopify.com/admin/orders': 'my-store.myshopify.com', 'https://admin.shopify.com/store/cool-shop/orders': 'cool-shop.myshopify.com' })) assert.deepEqual(u.checkShop(i), { ok: true, shop: o }, i);
+  });
+  test('blank and the shop\'s own web address are refused in words', () => {
+    assert.match(u.checkShop('').message, /Enter your store address/);
+    for (const bad of ['www.mybrand.com', 'mystore.myshopify.com.evil.com', 'my store', 'https://evil.com/?x=.myshopify.com']) { const r = u.checkShop(bad); assert.equal(r.ok, false, bad); assert.match(r.message, /mystore\.myshopify\.com/); }
+  });
+});
+
+describe('what the owner is told', () => {
+  test('each order status has a plain label', () => {
+    assert.equal(u.orderStatus('sent').label, 'Sent to Meta'); assert.equal(u.orderStatus('failed').label, 'Needs attention'); assert.equal(u.orderStatus('waiting').tone, 'warn');
+    assert.equal(u.orderStatus('nonsense').label, 'Unknown'); assert.equal(u.orderStatus(undefined).tone, 'muted');
+  });
+  test('what is missing before Meta can receive sales', () => {
+    assert.deepEqual(u.metaSteps({ hasAdAccount: true, hasPixel: true }), []);
+    assert.equal(u.metaSteps({ hasAdAccount: false, hasPixel: false })[0].key, 'ad-account');
+    assert.equal(u.metaSteps({ hasAdAccount: true, hasPixel: false })[0].key, 'pixel');
+    assert.equal(u.metaSteps(undefined)[0].key, 'ad-account');
+    assert.ok(u.metaSteps(undefined)[0].href.startsWith('/ads/'));
+  });
+  test('the counts line and the last-order line', () => {
+    assert.equal(u.countsLine({ sent: 4, pending: 1, waiting: 1, failed: 2, skipped: 3 }), '4 sent to Meta · 2 on the way · 2 need attention · 3 not sent');
+    assert.equal(u.countsLine({}), 'No orders yet'); assert.equal(u.countsLine(null), 'No orders yet');
+    const now = Date.parse('2026-12-12T12:00:00Z');
+    assert.equal(u.lastOrderText(null), 'No orders received yet'); assert.equal(u.lastOrderText('2026-12-12T11:59:30Z', now), 'Last order just now');
+    assert.equal(u.lastOrderText('2026-12-12T11:30:00Z', now), 'Last order 30 minutes ago'); assert.equal(u.lastOrderText('2026-12-12T10:00:00Z', now), 'Last order 2 hours ago'); assert.equal(u.lastOrderText('2026-12-08T12:00:00Z', now), 'Last order 4 days ago');
+  });
+  test('money survives a currency code it does not know', () => { assert.match(u.money(1499, 'INR'), /1,499/); assert.equal(u.money(5, 'ZZZZ'), '5 ZZZZ'); });
+  test('the duplicate warning names the thing to turn off, and the privacy line says nothing readable is kept', () => {
+    assert.match(u.DUPLICATE_WARNING, /turn that sharing off in Shopify/); assert.match(u.DUPLICATE_WARNING, /order number/);
+    assert.match(u.PRIVACY_LINE, /no readable name, email or phone/);
+  });
+});
+
+describe('Connected accounts overview', () => {
+  const base = { meta: [], google: [], social: [] };
+  test('without the stores input the overview is unchanged', () => { assert.ok(!hub.accountsOverview(base).some((r) => r.group === 'store')); });
+  test('no store offers Connect; a connected one shows what it does; a disconnected one offers Reconnect; loading is not a failure', () => {
+    const none = hub.accountsOverview({ ...base, stores: [] }).find((r) => r.group === 'store');
+    assert.equal(none.state, 'none'); assert.equal(none.action, 'Connect'); assert.equal(none.href, '/settings/accounts?view=stores');
+    const rows = hub.accountsOverview({ ...base, stores: [{ id: 1, shopDomain: 'a.myshopify.com', status: 'connected', sendToMeta: true }, { id: 2, shopDomain: 'b.myshopify.com', status: 'revoked', sendToMeta: true }, { id: 3, shopDomain: 'c.myshopify.com', status: 'connected', sendToMeta: false }] }).filter((r) => r.group === 'store');
+    assert.deepEqual(rows.map((r) => r.state), ['connected', 'reconnect', 'connected']); assert.equal(rows[0].detail, 'Sending purchases to Meta'); assert.match(rows[2].detail, /not being sent/); assert.equal(rows[1].action, 'Reconnect');
+    assert.equal(hub.needsReconnect(hub.accountsOverview({ ...base, stores: [{ id: 2, status: 'revoked' }] })), 1);
+    assert.equal(hub.accountsOverview({ ...base, stores: null }).find((r) => r.group === 'store').state, 'unknown');
+  });
+  test('"Online store" is a view of Connected accounts', () => { assert.ok(views.ACCOUNT_VIEWS.some((v) => v.key === 'stores' && v.label === 'Online store')); assert.equal(views.settingsView(views.ACCOUNT_VIEWS, 'stores').key, 'stores'); });
+});
+
+describe('the screen is wired to everything the server offers', () => {
+  const api = read('../src/store/api/storesApi.js'); const panel = read('../src/components/settings/panels/StoresPanel.js'); const page = read('../src/pages/settings/accounts.js');
+  test('every change refreshes the list', () => {
+    assert.match(api, /setStoreSending[\s\S]*?invalidatesTags: \['Stores'\]/); assert.match(api, /disconnectStore[\s\S]*?invalidatesTags: \['Stores'\]/);
+    assert.match(read('../src/store/api/baseApi.js'), /'Stores'/);
+  });
+  test('the panel uses all four endpoints, hides changes from viewers, and shows both notices', () => {
+    for (const h of ['useGetStoresQuery', 'useGetStoreConnectUrlMutation', 'useSetStoreSendingMutation', 'useDisconnectStoreMutation']) assert.ok(panel.includes(h), h);
+    assert.match(panel, /role !== 'viewer'/); assert.match(panel, /canEdit && provider/); assert.match(panel, /DUPLICATE_WARNING/); assert.match(panel, /PRIVACY_LINE/);
+    assert.ok(!/AppLayout|<PageHeader|min-h-screen/.test(panel), 'a panel carries only the body');
+  });
+  test('the page opens the panel for ?view=stores and the overview lists stores', () => { assert.match(page, /stores: <StoresPanel \/>/); assert.match(page, /useGetStoresQuery/); });
+  test('the page the store sends people back to is this view', () => { assert.match(read('../../backend/src/controllers/storeConnection.controller.js'), /\/settings\/accounts\?view=stores/); });
+});

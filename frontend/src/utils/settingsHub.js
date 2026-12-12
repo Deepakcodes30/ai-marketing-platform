@@ -14,7 +14,7 @@ const adRow = (key, label, list, href) => {
 const socialState = (a) => (a.status === 'connected' ? 'connected' : a.status === 'paused' ? 'paused' : 'reconnect');
 
 // Connected Accounts: Meta ads, Google ads, and each social account, with a way to connect, reconnect or manage it on the page that already does that.
-export const accountsOverview = ({ social, meta, google }) => {
+export const accountsOverview = ({ social, meta, google, stores }) => {
   const soc = Array.isArray(social) ? social.filter(Boolean) : null;
   const rows = [
     { ...adRow('meta', 'Meta ads', meta, '/ads/campaigns?view=manage&platform=meta'), manageIn: 'Ads' },
@@ -23,6 +23,12 @@ export const accountsOverview = ({ social, meta, google }) => {
   if (soc === null) rows.push({ key: 'social', label: 'Social accounts', group: 'social', state: 'unknown', detail: '', href: '/settings/accounts?view=social', action: 'Manage' });
   else if (soc.length === 0) rows.push({ key: 'social', label: 'Social accounts', group: 'social', state: 'none', detail: 'No social account is connected', href: '/settings/accounts?view=social', action: 'Connect' });
   else for (const a of soc) rows.push({ key: `social:${a.id || a.platform}`, label: pname(a.platform), group: 'social', state: socialState(a), detail: `${a.accountName || 'Account'}${a.status === 'paused' ? ' - paused' : a.status !== 'connected' ? ' - needs reconnecting' : ''}`, href: '/settings/accounts?view=social', action: socialState(a) === 'reconnect' ? 'Reconnect' : 'Manage' });
+  // Online stores (optional: the caller passes the connections, null while loading, or leaves it out)
+  if (stores === null) rows.push({ key: 'store', label: 'Online store', group: 'store', state: 'unknown', detail: '', href: '/settings/accounts?view=stores', action: 'Manage' });
+  else if (Array.isArray(stores)) {
+    if (stores.length === 0) rows.push({ key: 'store', label: 'Online store', group: 'store', state: 'none', detail: 'No store is connected. Connect one so real sales are reported to Meta.', href: '/settings/accounts?view=stores', action: 'Connect' });
+    else for (const c of stores) rows.push({ key: `store:${c.id}`, label: c.shopDomain, group: 'store', state: c.status === 'connected' ? 'connected' : 'reconnect', detail: c.status === 'connected' ? (c.sendToMeta ? 'Sending purchases to Meta' : 'Purchases are not being sent to Meta') : 'Disconnected', href: '/settings/accounts?view=stores', action: c.status === 'connected' ? 'Manage' : 'Reconnect' });
+  }
   return rows;
 };
 export const needsReconnect = (rows) => rows.filter((r) => r.state === 'reconnect' || r.state === 'partial').length;
