@@ -23,6 +23,8 @@ const callback = catchAsync(async (req, res) => {
 });
 
 const setSending = catchAsync(async (req, res) => success(res, { connection: await svc.setSendToMeta(req.params.organizationId, req.user.id, req.params.connectionId, req.body.sendToMeta) }));
+const setGoogleSending = catchAsync(async (req, res) => success(res, { connection: await svc.setSendToGoogle(req.params.organizationId, req.user.id, req.params.connectionId, req.body.sendToGoogle) }));
+const setupGoogle = catchAsync(async (req, res) => success(res, await svc.setupGoogle(req.params.organizationId, req.user.id, req.params.connectionId, req.body)));
 const disconnect = catchAsync(async (req, res) => success(res, { connection: await svc.disconnect(req.params.organizationId, req.user.id, req.params.connectionId) }));
 
 // Not authenticated by a user: the store's signature on the exact bytes it sent is the credential. Answers 200 fast; 401 only for a bad signature.
@@ -31,4 +33,4 @@ const webhook = catchAsync(async (req, res) => {
   return res.status(200).json({ success: true });
 });
 
-module.exports = { list, connectUrl, callback, setSending, disconnect, webhook };
+module.exports = { list, connectUrl, callback, setSending, setGoogleSending, setupGoogle, disconnect, webhook };

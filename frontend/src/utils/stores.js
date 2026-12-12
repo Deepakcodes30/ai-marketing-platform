@@ -8,7 +8,7 @@ export const ORDER_STATUS = {
   failed: { label: 'Needs attention', tone: 'bad' },
   skipped: { label: 'Not sent', tone: 'muted' },
 };
-export const orderStatus = (s) => ORDER_STATUS[s] || { label: 'Unknown', tone: 'muted' };
+export const orderStatus = (s, where = 'Meta') => { const o = ORDER_STATUS[s] || { label: 'Unknown', tone: 'muted' }; return s === 'sent' ? { ...o, label: `Sent to ${where}` } : o; };
 
 // "mystore", "mystore.myshopify.com", a pasted https link or an admin link -> the shop address we will use, or the plain-words reason it cannot be one.
 // (The server checks it again; this only saves a round trip for an obvious typo.)
@@ -32,10 +32,10 @@ export const metaSteps = (meta) => {
 };
 
 // One short line per store: how its orders are doing.
-export const countsLine = (counts) => {
+export const countsLine = (counts, where = 'Meta') => {
   const c = counts || {};
   const parts = [];
-  if (c.sent) parts.push(`${c.sent} sent to Meta`);
+  if (c.sent) parts.push(`${c.sent} sent to ${where}`);
   const waiting = (c.pending || 0) + (c.waiting || 0);
   if (waiting) parts.push(`${waiting} on the way`);
   if (c.failed) parts.push(`${c.failed} need attention`);
@@ -59,3 +59,24 @@ export const lastOrderText = (iso, now = Date.now()) => {
 
 export const DUPLICATE_WARNING = 'If your Shopify store already sends purchases to Meta itself (through the Facebook & Instagram sales channel\'s data sharing, also called the Conversions API), turn that sharing off in Shopify. Otherwise Meta may count some sales twice. We label every sale with its order number, which lets Meta recognise the same sale, but running only one sender is the safest.';
 export const PRIVACY_LINE = 'Customer details are scrambled (hashed) before they are stored or sent, so no readable name, email or phone number is kept here. Meta only receives the scrambled version.';
+
+// Google: what is missing before sales can reach it. { key, text, href? , action? } - an item with `action: 'setup'` is done with a button, not a link.
+export const googleSteps = (accounts, connection) => {
+  if (!Array.isArray(accounts) || accounts.length === 0) return [{ key: 'google-account', text: 'Connect your Google Ads account', href: '/ads/campaigns?view=manage&platform=google' }];
+  if (!connection || !connection.google || !connection.google.ready) return [{ key: 'google-setup', text: 'Set up Google reporting for this store', action: 'setup' }];
+  return [];
+};
+
+// The line under a store that says where its sales are going.
+export const destinationsLine = (c) => {
+  const meta = c.sendToMeta;
+  const google = c.sendToGoogle && c.google && c.google.ready;
+  if (meta && google) return 'Sending purchases to Meta and Google';
+  if (meta) return 'Sending purchases to Meta';
+  if (google) return 'Sending purchases to Google';
+  return 'Purchases are not being sent';
+};
+
+export const GOOGLE_EXPLAINER = 'Google can only credit a sale to an ad when the order came from a Google ad click. Orders without one are shown as "Not sent". Customer details are scrambled the same way before they go to Google.';
+export const GOOGLE_SECONDARY_NOTE = 'Sales are reported to Google as a separate "secondary" conversion, so they do not change how your existing campaigns bid or double-count with your Google tag. Campaigns made here can use it as their goal.';
+export const GOOGLE_PRIMARY_WARNING = 'Only turn this on if your website does not already report purchases to Google with its own tag. Otherwise Google counts each sale twice.';

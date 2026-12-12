@@ -197,3 +197,13 @@ Lets a business connect a Shopify store; each new order is reported to Meta (Con
 4. The app registers its own webhooks (`orders/create`, `orders/cancelled`, `app/uninstalled`) at `https://<your-backend>/api/v1/stores/webhooks/shopify` when a store is connected. If you later list the app in the Shopify App Store, also point the three mandatory compliance webhooks at that same address.
 5. Run the database migration (`npm run migrate`) before deploying: it adds the `store_connections` and `store_orders` tables.
 6. Check it worked: place a test order, then in Meta Events Manager → Test events (set `META_CAPI_TEST_EVENT_CODE`) the Purchase should appear. Remove the code afterwards.
+
+### Reporting the same sales to Google Ads
+
+No extra keys: it uses the Google Ads account already connected under Ads → Manage.
+
+1. Run the database migration (`npm run migrate`): it adds the Google columns to `store_connections` and `store_orders`.
+2. In Settings → Connected accounts → Online store, the workspace **owner** presses **Set up Google reporting** on the store. This creates one conversion action named "AI Marketing - Store purchases" (type: import from clicks, category: purchase) in the Google Ads account and links the store to it. It is created as a **secondary** conversion, so it cannot double-count with the shop's own Google tag; tick "Let Google bid on these sales" only if the website does not already report purchases to Google.
+3. Only orders that carry a Google ad click (a `gclid`, `wbraid` or `gbraid` in the page the shopper landed on) can be credited to an ad, so only those are uploaded. Google accepts clicks up to 90 days old.
+4. If the Google Ads account's conversion tracking is owned by a manager account, setup is refused with an explanation (the conversion action must be created in the owning account).
+5. Customer details (hashed email/phone) are attached when the account has enhanced conversions turned on; if not, the sale is still counted without them.

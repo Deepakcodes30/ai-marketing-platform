@@ -140,7 +140,7 @@ const makeAccount = () => {
 
 const create = () => {
   const account = makeAccount();
-  const state = { queries: [], ads: {}, failFor: new Set(), campaignDaily: [], failDaily: false };
+  const state = { queries: [], ads: {}, failFor: new Set(), campaignDaily: [], failDaily: false, existingActions: [], actionUpdates: [], usedNames: new Set(), uploads: [], uploadPlan: [], seenOrders: new Set(), trackingStatus: null, conversionCustomer: null, conversionMutateFails: false };
   const origPost = axios.post;
   const sandbox = { testAccount: true };
   axios.post = async (url, body, opts = {}) => {
@@ -162,6 +162,45 @@ const create = () => {
     if (String(url).endsWith('googleAds:search') && /SELECT campaign\.id, campaign\.name, campaign\.status FROM campaign WHERE campaign\.resource_name/.test(body?.query || '')) {
       const rnv = (body.query.match(/campaign\.resource_name = '([^']*)'/) || [])[1];
       return { data: { results: account.objects.filter((o) => o.path === 'campaigns' && o.resourceName === rnv).map((o) => ({ campaign: { name: o.body.name, status: o.removed ? 'REMOVED' : o.body.status } })) } };
+    }
+    // ---- conversion tracking: what the account reports, the conversion actions it holds, and imported (offline) conversions
+    if (String(url).endsWith('googleAds:search') && /FROM customer$/.test((body?.query || '').trim()) && /conversion_tracking_status/.test(body?.query || '')) {
+      return { data: { results: [{ customer: { conversionTrackingSetting: { conversionTrackingStatus: state.trackingStatus || 'CONVERSION_TRACKING_MANAGED_BY_SINGLE_ACCOUNT', googleAdsConversionCustomer: state.conversionCustomer || 'customers/1234567890' } } }] } };
+    }
+    if (String(url).endsWith('googleAds:search') && /FROM conversion_action/.test(body?.query || '') && !/tag_snippets/.test(body?.query || '')) {
+      const rows = [...state.existingActions, ...account.objects.filter((o) => o.path === 'conversionActions' && !o.removed).map((o) => ({ resourceName: o.resourceName, id: o.resourceName.split('/').pop(), ...o.body }))];
+      return { data: { results: rows.map((a) => ({ conversionAction: { id: a.id, resourceName: a.resourceName, name: a.name, category: a.category, type: a.type, origin: a.origin || 'UPLOAD', primaryForGoal: a.primaryForGoal !== false, status: 'ENABLED', valueSettings: a.valueSettings || {} } })) } };
+    }
+    if (String(url).endsWith('googleAds:search') && /FROM customer WHERE segments\.date/.test(body?.query || '') && /conversion_action/.test(body?.query || '')) return { data: { results: [] } };
+    if (/\/customers\/[^/]+\/conversionActions:mutate$/.test(String(url))) {
+      if (state.conversionMutateFails) { const e = new Error('Google rejected the conversion action'); e.response = { status: 400, data: { error: { message: 'Google rejected the conversion action' } } }; throw e; }
+      const results = [];
+      for (const o of body.operations || []) {
+        if (o.create) {
+          if (account.objects.some((x) => x.path === 'conversionActions' && !x.removed && x.body.name === o.create.name) || state.existingActions.some((x) => x.name === o.create.name) || state.usedNames.has(o.create.name)) {
+            const e = new Error('DUPLICATE_NAME'); e.response = { status: 400, data: { error: { message: 'duplicate', details: [{ errors: [{ errorCode: { conversionActionError: 'DUPLICATE_NAME' } }] }] } } }; throw e;
+          }
+          const obj = { path: 'conversionActions', body: { ...o.create }, resourceName: `customers/1234567890/conversionActions/${++account.seq + 5000}` };
+          account.objects.push(obj); account.mutations.push({ path: 'conversionActions', ops: [o.create] }); results.push({ resourceName: obj.resourceName });
+        } else if (o.update) {
+          const found = account.objects.find((x) => x.resourceName === o.update.resourceName) || state.existingActions.find((x) => x.resourceName === o.update.resourceName);
+          if (found) { if (found.body) Object.assign(found.body, o.update); else Object.assign(found, o.update); }
+          state.actionUpdates.push(o.update); results.push({ resourceName: o.update.resourceName });
+        }
+      }
+      return { data: { results } };
+    }
+    if (/\/customers\/([^/]+):uploadClickConversions$/.test(String(url))) {
+      state.uploads.push({ url: String(url), customerId: String(url).match(/customers\/([^/:]+):/)[1], body, headers: opts.headers });
+      const planned = state.uploadPlan.shift();
+      if (planned === 'network') throw new Error('socket hang up');
+      if (planned && planned.http) { const e = new Error('HTTP ' + planned.http.status); e.response = { status: planned.http.status, data: planned.http.data }; throw e; }
+      const conv = body.conversions[0];
+      const key = `${conv.conversionAction}|${conv.orderId}`;
+      const codes = planned && planned.codes ? planned.codes : (state.seenOrders.has(key) ? ['DUPLICATE_ORDER_ID'] : []);
+      if (codes.length) return { data: { partialFailureError: { code: 3, message: planned?.message || 'Request contains an invalid argument.', details: [{ errors: codes.map((c) => ({ errorCode: { conversionUploadError: c }, message: planned?.message || `conversion upload error ${c}` })) }] }, results: [{}] } };
+      state.seenOrders.add(key);
+      return { data: { results: [{ conversionAction: conv.conversionAction, conversionDateTime: conv.conversionDateTime }] } };
     }
     const mm = String(url).match(/\/customers\/[^/]+\/(\w+):mutate$/);
     if (mm && mm[1] === 'googleAds') return { data: account.mutateAll(body) };

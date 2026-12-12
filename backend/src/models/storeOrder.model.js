@@ -17,6 +17,11 @@ module.exports = (sequelize, DataTypes) => {
       metaNextAttemptAt: { type: DataTypes.DATE, allowNull: true, field: 'meta_next_attempt_at' },
       metaSentAt: { type: DataTypes.DATE, allowNull: true, field: 'meta_sent_at' },
       metaNote: { type: DataTypes.STRING, allowNull: true, field: 'meta_note' },
+      googleStatus: { type: DataTypes.ENUM('pending', 'waiting', 'sent', 'failed', 'skipped'), allowNull: false, defaultValue: 'pending', field: 'google_status' },
+      googleAttempts: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0, field: 'google_attempts' },
+      googleNextAttemptAt: { type: DataTypes.DATE, allowNull: true, field: 'google_next_attempt_at' },
+      googleSentAt: { type: DataTypes.DATE, allowNull: true, field: 'google_sent_at' },
+      googleNote: { type: DataTypes.STRING, allowNull: true, field: 'google_note' },
     },
     { tableName: 'store_orders', underscored: true, timestamps: true }
   );

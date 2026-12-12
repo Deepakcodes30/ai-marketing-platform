@@ -1,7 +1,7 @@
 // Turns an order that arrived from a store (already in the common shape - see services/stores/index.js) into a stored record holding only what a purchase
 // report needs. Readable personal details are hashed here and never stored.
 const { StoreOrder, StoreConnection } = require('../models');
-const { hashedUserData, fbcFromUrl } = require('../utils/conversionHash.util');
+const { hashedUserData, fbcFromUrl, googleUserData, googleClickFromUrl } = require('../utils/conversionHash.util');
 
 const eventIdFor = (externalOrderId) => `order_${externalOrderId}`;
 
@@ -12,6 +12,9 @@ const buildSignals = (order) => {
     ip: order.ip || null,
     userAgent: order.userAgent || null,
     fbc,
+    // Google: the ad click this sale came from (if any) and the customer's details tidied and hashed Google's way
+    googleClick: googleClickFromUrl(order.landingUrl),
+    googleUser: googleUserData(order.customer),
     pageUrl: order.pageUrl || null,
     items: order.items || [],
   };
@@ -25,6 +28,11 @@ const ingest = async (connection, order) => {
     return { stored: false, reason: 'unusable' };
   }
   const sending = connection.sendToMeta;
+  const signals = buildSignals(order);
+  // Google can only credit an ad when the order carries that ad's click id
+  let google = { googleStatus: 'pending', googleNote: null };
+  if (!signals.googleClick) google = { googleStatus: 'skipped', googleNote: 'No Google ad click came with this order, so Google cannot credit an ad for it.' };
+  else if (!connection.sendToGoogle) google = { googleStatus: 'skipped', googleNote: 'Sending to Google was switched off when this order came in.' };
   const [row, created] = await StoreOrder.findOrCreate({
     where: { storeConnectionId: connection.id, externalOrderId: String(order.externalId) },
     defaults: {
@@ -33,7 +41,8 @@ const ingest = async (connection, order) => {
       total: order.total,
       currency: order.currency,
       placedAt: order.placedAt,
-      signals: buildSignals(order),
+      signals,
+      ...google,
       metaStatus: sending ? 'pending' : 'skipped',
       metaNote: sending ? null : 'Sending to Meta was switched off when this order came in.',
       metaEventId: eventIdFor(order.externalId),
@@ -45,11 +54,17 @@ const ingest = async (connection, order) => {
 
 // the store told us the order was cancelled: if we have not reported it yet, never will
 const markCancelled = async (connection, externalOrderId) => {
-  const [n] = await StoreOrder.update(
-    { metaStatus: 'skipped', metaNote: 'The order was cancelled in the store before it was sent.' },
-    { where: { storeConnectionId: connection.id, externalOrderId: String(externalOrderId), metaStatus: ['pending', 'waiting'] } }
-  );
-  return n;
+  const where = { storeConnectionId: connection.id, externalOrderId: String(externalOrderId) };
+  const note = 'The order was cancelled in the store before it was sent.';
+  const [n] = await StoreOrder.update({ metaStatus: 'skipped', metaNote: note }, { where: { ...where, metaStatus: ['pending', 'waiting'] } });
+  const [g] = await StoreOrder.update({ googleStatus: 'skipped', googleNote: note }, { where: { ...where, googleStatus: ['pending', 'waiting'] } });
+  return n + g;
 };
 
-module.exports = { ingest, markCancelled, eventIdFor, buildSignals };
+// everything still waiting to be reported for a store is held back (the store was disconnected or removed the app)
+const holdBackWaiting = async (storeConnectionId, why = 'The store was disconnected before this order was sent.') => {
+  await StoreOrder.update({ metaStatus: 'skipped', metaNote: why }, { where: { storeConnectionId, metaStatus: ['pending', 'waiting'] } });
+  await StoreOrder.update({ googleStatus: 'skipped', googleNote: why }, { where: { storeConnectionId, googleStatus: ['pending', 'waiting'] } });
+};
+
+module.exports = { ingest, markCancelled, holdBackWaiting, eventIdFor, buildSignals };

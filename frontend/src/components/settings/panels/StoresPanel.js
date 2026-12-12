@@ -7,8 +7,8 @@ import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Section from '../../home/Section';
 import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
-import { useGetStoresQuery, useGetStoreConnectUrlMutation, useSetStoreSendingMutation, useDisconnectStoreMutation } from '../../../store/api/storesApi';
-import { orderStatus, checkShop, metaSteps, countsLine, money, lastOrderText, DUPLICATE_WARNING, PRIVACY_LINE } from '../../../utils/stores';
+import { useGetStoresQuery, useGetStoreConnectUrlMutation, useSetStoreSendingMutation, useSetStoreGoogleSendingMutation, useSetupStoreGoogleMutation, useDisconnectStoreMutation } from '../../../store/api/storesApi';
+import { orderStatus, checkShop, metaSteps, googleSteps, countsLine, money, lastOrderText, DUPLICATE_WARNING, PRIVACY_LINE, GOOGLE_EXPLAINER, GOOGLE_SECONDARY_NOTE, GOOGLE_PRIMARY_WARNING } from '../../../utils/stores';
 
 const TONE = { good: 'bg-emerald-50 text-emerald-700', info: 'bg-primary-50 text-primary-700', warn: 'bg-amber-50 text-amber-700', bad: 'bg-danger-50 text-danger-600', muted: 'bg-gray-100 text-gray-600' };
 const msgOf = (e) => e?.data?.error?.message || e?.data?.message;
@@ -39,7 +39,60 @@ function ConnectBox({ organizationId, provider }) {
   );
 }
 
-function StoreCard({ c, canEdit, organizationId }) {
+// The Google half of a store card: the switch, the one-click setup (owner only), and what the sales count as.
+function GoogleBlock({ c, accounts, canEdit, isOwner, organizationId }) {
+  const [setSending, { isLoading: toggling, error: toggleError }] = useSetStoreGoogleSendingMutation();
+  const [setup, { isLoading: settingUp, error: setupError }] = useSetupStoreGoogleMutation();
+  const [pick, setPick] = useState('');
+  const steps = googleSteps(accounts, c);
+  const g = c.google || {};
+  const ready = g.ready;
+  const run = (makePrimary) => setup({ organizationId, connectionId: c.id, adAccountId: pick ? Number(pick) : undefined, makePrimary });
+  return (
+    <div data-google={c.id} className="mt-4 border-t border-gray-100 pt-3">
+      <p className="text-sm font-medium text-ink-900">Google Ads</p>
+      <p data-google-counts className="mt-0.5 text-xs text-gray-500">{countsLine(c.googleCounts, 'Google')}</p>
+      {steps.map((st) => (
+        <div key={st.key} data-google-step={st.key} className="mt-2 text-sm text-amber-800">
+          {st.href ? <Link href={st.href} className="font-medium underline">{st.text}</Link> : (
+            isOwner ? (
+              <span className="flex flex-wrap items-center gap-2">
+                {accounts.length > 1 && (
+                  <select aria-label="Google Ads account" value={pick} onChange={(e) => setPick(e.target.value)} className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm">
+                    <option value="">First account</option>
+                    {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select>
+                )}
+                <Button type="button" isLoading={settingUp} onClick={() => run(false)}>{st.text}</Button>
+              </span>
+            ) : <span>Ask the workspace owner to set up Google reporting for this store.</span>
+          )}
+        </div>
+      ))}
+      <FormError message={msgOf(setupError) || msgOf(toggleError)} />
+      {ready && (
+        <div className="mt-2 flex flex-col gap-2">
+          <p data-google-action className="text-xs text-gray-600">Reporting into “{g.actionName}”{g.primary ? ' (Google bids on it)' : ' (secondary)'}.</p>
+          {canEdit && (
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input type="checkbox" checked={c.sendToGoogle} disabled={toggling} onChange={(e) => setSending({ organizationId, connectionId: c.id, sendToGoogle: e.target.checked })} />
+              Send purchases to Google Ads
+            </label>
+          )}
+          <p className="text-xs text-gray-500">{g.primary ? GOOGLE_PRIMARY_WARNING : GOOGLE_SECONDARY_NOTE}</p>
+          {isOwner && (
+            <label className="flex items-start gap-2 text-xs text-gray-600">
+              <input type="checkbox" data-google-primary checked={Boolean(g.primary)} disabled={settingUp} onChange={(e) => run(e.target.checked)} className="mt-0.5" />
+              <span>Let Google bid on these sales{!g.primary && <span className="block text-gray-500">{GOOGLE_PRIMARY_WARNING}</span>}</span>
+            </label>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StoreCard({ c, canEdit, isOwner, accounts, organizationId }) {
   const [setSending, { isLoading: toggling, error: toggleError }] = useSetStoreSendingMutation();
   const [disconnect, { isLoading: leaving, error: leaveError }] = useDisconnectStoreMutation();
   const [sure, setSure] = useState(false);
@@ -70,6 +123,7 @@ function StoreCard({ c, canEdit, organizationId }) {
         </div>
       )}
       <FormError message={msgOf(toggleError) || msgOf(leaveError)} />
+      {live && <GoogleBlock c={c} accounts={accounts} canEdit={canEdit} isOwner={isOwner} organizationId={organizationId} />}
     </li>
   );
 }
@@ -80,13 +134,15 @@ export default function StoresPanel() {
   const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const skip = { skip: !organizationId };
   const stores = useGetStoresQuery(organizationId, skip);
-  const canEdit = useGetOrganizationQuery(organizationId, skip).data?.organization?.role !== 'viewer';
+  const role = useGetOrganizationQuery(organizationId, skip).data?.organization?.role;
+  const canEdit = role !== 'viewer';
+  const isOwner = role === 'owner';
   const [banner, setBanner] = useState(null);
 
   useEffect(() => {
     if (!router.isReady) return;
     const { connected, error } = router.query;
-    if (connected) setBanner({ error: false, text: 'Store connected. New orders will now be reported to Meta.' });
+    if (connected) setBanner({ error: false, text: 'Store connected. New orders will now be reported to Meta, and to Google once you set that up.' });
     else if (error) setBanner({ error: true, text: String(Array.isArray(error) ? error[0] : error) });
     if (connected || error) router.replace('/settings/accounts?view=stores', undefined, { shallow: true });
   }, [router.isReady, router.query]);
@@ -99,11 +155,11 @@ export default function StoresPanel() {
 
   return (
     <div id="stores-panel" className="mt-2 flex flex-col gap-6">
-      <p className="text-sm text-gray-600">Connect your online store and every real sale is reported to Meta, even when a browser blocks tracking. Meta then learns which ads bring paying customers.</p>
+      <p className="text-sm text-gray-600">Connect your online store and every real sale is reported to Meta and Google Ads, even when a browser blocks tracking. The ad platforms then learn which ads bring paying customers.</p>
       {banner && <p id="stores-banner" data-error={banner.error ? '1' : '0'} className={`rounded-lg px-3.5 py-2.5 text-sm ${banner.error ? 'bg-danger-50 text-danger-600' : 'bg-emerald-50 text-emerald-700'}`}>{banner.text}</p>}
 
       <Section id="your-stores" title="Your stores" state={stores} lines={2}>
-        {connections.length > 0 && <ul className="flex flex-col gap-3">{connections.map((c) => <StoreCard key={c.id} c={c} canEdit={canEdit} organizationId={organizationId} />)}</ul>}
+        {connections.length > 0 && <ul className="flex flex-col gap-3">{connections.map((c) => <StoreCard key={c.id} c={c} canEdit={canEdit} isOwner={isOwner} accounts={data.googleAccounts || []} organizationId={organizationId} />)}</ul>}
         {connections.length === 0 && <p id="no-stores" className="text-sm text-gray-500">No store is connected yet.</p>}
         {canEdit && provider && <div className="mt-3"><ConnectBox organizationId={organizationId} provider={provider} /></div>}
         {data && !provider && <p id="not-available" className="mt-3 text-sm text-gray-500">Connecting a store is not switched on yet.</p>}
@@ -124,7 +180,7 @@ export default function StoresPanel() {
         <Section id="recent-orders" title="Latest orders" lines={2} empty={data.recentOrders.length === 0 ? 'No orders have arrived yet. New orders appear here within a minute of being placed.' : null}>
           <div className="overflow-x-auto rounded-2xl border border-gray-200 bg-white">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-gray-100 text-xs text-gray-500"><tr><th className="px-4 py-2 font-medium">Order</th><th className="px-4 py-2 font-medium">Amount</th><th className="px-4 py-2 font-medium">Placed</th><th className="px-4 py-2 font-medium">Meta</th></tr></thead>
+              <thead className="border-b border-gray-100 text-xs text-gray-500"><tr><th className="px-4 py-2 font-medium">Order</th><th className="px-4 py-2 font-medium">Amount</th><th className="px-4 py-2 font-medium">Placed</th><th className="px-4 py-2 font-medium">Meta</th><th className="px-4 py-2 font-medium">Google</th></tr></thead>
               <tbody className="divide-y divide-gray-100">
                 {data.recentOrders.map((o) => { const st = orderStatus(o.metaStatus); return (
                   <tr key={o.id} data-order={o.id} data-meta={o.metaStatus}>
@@ -132,6 +188,7 @@ export default function StoresPanel() {
                     <td className="px-4 py-2">{money(o.total, o.currency)}</td>
                     <td className="px-4 py-2 text-gray-500">{new Date(o.placedAt).toLocaleString()}</td>
                     <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE[st.tone]}`}>{st.label}</span>{o.metaNote && <span className="mt-0.5 block text-xs text-gray-500">{o.metaNote}</span>}</td>
+                    <td className="px-4 py-2" data-google-status={o.googleStatus}>{(() => { const gs = orderStatus(o.googleStatus, 'Google'); return <><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE[gs.tone]}`}>{gs.label}</span>{o.googleNote && o.googleStatus !== 'skipped' && <span className="mt-0.5 block text-xs text-gray-500">{o.googleNote}</span>}</>; })()}</td>
                   </tr>
                 ); })}
               </tbody>
@@ -140,6 +197,7 @@ export default function StoresPanel() {
         </Section>
       )}
       <Notice message={PRIVACY_LINE} />
+      {live.length > 0 && <p id="google-explainer" className="text-xs text-gray-500">{GOOGLE_EXPLAINER}</p>}
     </div>
   );
 }

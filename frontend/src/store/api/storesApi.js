@@ -15,6 +15,15 @@ export const storesApi = baseApi.injectEndpoints({
       query: ({ organizationId, connectionId, sendToMeta }) => ({ url: `/organizations/${organizationId}/stores/${connectionId}/sending`, method: 'PATCH', body: { sendToMeta } }),
       invalidatesTags: ['Stores'],
     }),
+    setStoreGoogleSending: builder.mutation({
+      query: ({ organizationId, connectionId, sendToGoogle }) => ({ url: `/organizations/${organizationId}/stores/${connectionId}/google-sending`, method: 'PATCH', body: { sendToGoogle } }),
+      invalidatesTags: ['Stores'],
+    }),
+    // Finds or creates the Google Ads conversion action the store's sales go into (owner only).
+    setupStoreGoogle: builder.mutation({
+      query: ({ organizationId, connectionId, adAccountId, makePrimary }) => ({ url: `/organizations/${organizationId}/stores/${connectionId}/google-setup`, method: 'POST', body: { adAccountId: adAccountId || null, makePrimary: !!makePrimary } }),
+      invalidatesTags: ['Stores'],
+    }),
     disconnectStore: builder.mutation({
       query: ({ organizationId, connectionId }) => ({ url: `/organizations/${organizationId}/stores/${connectionId}`, method: 'DELETE' }),
       invalidatesTags: ['Stores'],
@@ -22,4 +31,4 @@ export const storesApi = baseApi.injectEndpoints({
   }),
 });
 
-export const { useGetStoresQuery, useGetStoreConnectUrlMutation, useSetStoreSendingMutation, useDisconnectStoreMutation } = storesApi;
+export const { useGetStoresQuery, useGetStoreConnectUrlMutation, useSetStoreSendingMutation, useSetStoreGoogleSendingMutation, useSetupStoreGoogleMutation, useDisconnectStoreMutation } = storesApi;

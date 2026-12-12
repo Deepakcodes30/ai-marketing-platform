@@ -1,4 +1,5 @@
-const { StoreConnection, StoreOrder, MetaAdAccount, sequelize } = require('../models');
+const { StoreConnection, StoreOrder, MetaAdAccount, GoogleAdAccount, sequelize } = require('../models');
+const googleConversions = require('./googleConversions.service');
 const { assertMembership } = require('./organizationAccess.service');
 const stores = require('./stores');
 const orders = require('./storeOrders.service');
@@ -63,7 +64,8 @@ const handleCallback = async (providerName, query) => {
 };
 
 const present = (c) => ({
-  id: c.id, provider: c.provider, shopDomain: c.shopDomain, shopName: c.shopName, status: c.status, sendToMeta: c.sendToMeta,
+  id: c.id, provider: c.provider, shopDomain: c.shopDomain, shopName: c.shopName, status: c.status, sendToMeta: c.sendToMeta, sendToGoogle: c.sendToGoogle,
+  google: { adAccountId: c.googleAdAccountId, actionName: c.googleActionName, ready: Boolean(c.googleConversionAction), primary: c.googleActionPrimary },
   lastOrderAt: c.lastOrderAt, lastError: c.lastError, createdAt: c.createdAt,
 });
 
@@ -75,18 +77,24 @@ const list = async (organizationId, userId) => {
   const counts = ids.length
     ? await StoreOrder.findAll({ attributes: ['storeConnectionId', 'metaStatus', [sequelize.fn('COUNT', sequelize.col('id')), 'n']], where: { storeConnectionId: ids }, group: ['storeConnectionId', 'metaStatus'], raw: true })
     : [];
+  const gCounts = ids.length
+    ? await StoreOrder.findAll({ attributes: ['storeConnectionId', 'googleStatus', [sequelize.fn('COUNT', sequelize.col('id')), 'n']], where: { storeConnectionId: ids }, group: ['storeConnectionId', 'googleStatus'], raw: true })
+    : [];
   const recent = ids.length
-    ? await StoreOrder.findAll({ attributes: ['id', 'storeConnectionId', 'orderNumber', 'total', 'currency', 'placedAt', 'metaStatus', 'metaNote', 'metaSentAt'], where: { storeConnectionId: ids }, order: [['placedAt', 'DESC'], ['id', 'DESC']], limit: 20 })
+    ? await StoreOrder.findAll({ attributes: ['id', 'storeConnectionId', 'orderNumber', 'total', 'currency', 'placedAt', 'metaStatus', 'metaNote', 'metaSentAt', 'googleStatus', 'googleNote'], where: { storeConnectionId: ids }, order: [['placedAt', 'DESC'], ['id', 'DESC']], limit: 20 })
     : [];
   const accounts = await MetaAdAccount.findAll({ where: { organizationId, status: 'connected' }, attributes: ['id', 'primaryPixelId'] });
+  const gAccounts = await GoogleAdAccount.findAll({ where: { organizationId, status: 'connected' }, attributes: ['id', 'googleCustomerId', 'name'], order: [['id', 'ASC']] });
   return {
     providers: listProviders(),
     connections: connections.map((c) => ({
       ...present(c),
       counts: counts.filter((r) => r.storeConnectionId === c.id).reduce((a, r) => ({ ...a, [r.metaStatus]: Number(r.n) }), { pending: 0, waiting: 0, sent: 0, failed: 0, skipped: 0 }),
+      googleCounts: gCounts.filter((r) => r.storeConnectionId === c.id).reduce((a, r) => ({ ...a, [r.googleStatus]: Number(r.n) }), { pending: 0, waiting: 0, sent: 0, failed: 0, skipped: 0 }),
     })),
-    recentOrders: recent.map((o) => ({ id: o.id, storeConnectionId: o.storeConnectionId, orderNumber: o.orderNumber, total: Number(o.total), currency: o.currency, placedAt: o.placedAt, metaStatus: o.metaStatus, metaNote: o.metaNote, metaSentAt: o.metaSentAt })),
+    recentOrders: recent.map((o) => ({ id: o.id, storeConnectionId: o.storeConnectionId, orderNumber: o.orderNumber, total: Number(o.total), currency: o.currency, placedAt: o.placedAt, metaStatus: o.metaStatus, metaNote: o.metaNote, metaSentAt: o.metaSentAt, googleStatus: o.googleStatus, googleNote: o.googleNote })),
     meta: { hasAdAccount: accounts.length > 0, hasPixel: accounts.some((a) => a.primaryPixelId) },
+    googleAccounts: gAccounts.map((a) => ({ id: a.id, name: a.name || a.googleCustomerId, customerId: a.googleCustomerId })),
   };
 };
 
@@ -103,13 +111,26 @@ const setSendToMeta = async (organizationId, userId, connectionId, sendToMeta) =
   return present(c);
 };
 
+const setSendToGoogle = async (organizationId, userId, connectionId, sendToGoogle) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const c = await mine(organizationId, connectionId);
+  await c.update({ sendToGoogle: Boolean(sendToGoogle) });
+  return present(c);
+};
+
+const setupGoogle = async (organizationId, userId, connectionId, body) => {
+  const result = await googleConversions.setupForStore(organizationId, userId, connectionId, body);
+  const c = await mine(organizationId, connectionId);
+  return { ...result, connection: present(c) };
+};
+
 // Keeps the history of orders; the store's access is forgotten and nothing more is accepted from it.
 const disconnect = async (organizationId, userId, connectionId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   await mine(organizationId, connectionId);
   const c = await StoreConnection.unscoped().findOne({ where: { id: connectionId, organizationId } });
   await c.update({ status: 'revoked', accessToken: encrypt('revoked'), refreshToken: null, tokenExpiresAt: null });
-  await StoreOrder.update({ metaStatus: 'skipped', metaNote: 'The store was disconnected before this order was sent.' }, { where: { storeConnectionId: c.id, metaStatus: ['pending', 'waiting'] } });
+  await orders.holdBackWaiting(c.id);
   return present(c);
 };
 
@@ -129,10 +150,10 @@ const handleWebhook = async (providerName, rawBody, headers) => {
   if (event.kind === 'order_cancelled') { await orders.markCancelled(connection, event.externalOrderId); return { handled: true }; }
   if (event.kind === 'uninstalled') {
     await StoreConnection.update({ status: 'revoked', lastError: 'The app was removed from the store.' }, { where: { id: connection.id } });
-    await StoreOrder.update({ metaStatus: 'skipped', metaNote: 'The store was disconnected before this order was sent.' }, { where: { storeConnectionId: connection.id, metaStatus: ['pending', 'waiting'] } });
+    await orders.holdBackWaiting(connection.id);
     return { handled: true };
   }
   return { handled: false, reason: 'ignored' };
 };
 
-module.exports = { listProviders, buildConnectUrl, handleCallback, list, setSendToMeta, disconnect, handleWebhook, redirectUriFor, webhookUrlFor };
+module.exports = { listProviders, buildConnectUrl, handleCallback, list, setSendToMeta, setSendToGoogle, setupGoogle, disconnect, handleWebhook, redirectUriFor, webhookUrlFor };

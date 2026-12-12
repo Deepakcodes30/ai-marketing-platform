@@ -7,11 +7,12 @@ exec(src); __file__ = _here  # BASE, check, mock, noscroll, text, fails, checks,
 
 def conn(i=1, shop='mystore.myshopify.com', status='connected', send=True, **kw):
     d = {'id': i, 'provider': 'shopify', 'shopDomain': shop, 'shopName': shop, 'status': status, 'sendToMeta': send, 'lastOrderAt': '2026-12-12T11:00:00Z', 'lastError': None,
-         'counts': {'pending': 1, 'waiting': 0, 'sent': 5, 'failed': 1, 'skipped': 0}}; d.update(kw); return d
-def order(i, status='sent', note=None): return {'id': i, 'storeConnectionId': 1, 'orderNumber': f'#10{i}', 'total': 1499, 'currency': 'INR', 'placedAt': '2026-12-12T10:00:00Z', 'metaStatus': status, 'metaNote': note}
+         'counts': {'pending': 1, 'waiting': 0, 'sent': 5, 'failed': 1, 'skipped': 0}, 'sendToGoogle': True, 'google': {'adAccountId': None, 'actionName': None, 'ready': False, 'primary': None},
+         'googleCounts': {'pending': 0, 'waiting': 1, 'sent': 3, 'failed': 0, 'skipped': 2}}; d.update(kw); return d
+def order(i, status='sent', note=None): return {'id': i, 'storeConnectionId': 1, 'orderNumber': f'#10{i}', 'total': 1499, 'currency': 'INR', 'placedAt': '2026-12-12T10:00:00Z', 'metaStatus': status, 'metaNote': note, 'googleStatus': 'sent' if i == 1 else 'skipped', 'googleNote': None}
 def stores_data(**kw):
     d = {'providers': [{'provider': 'shopify', 'label': 'Shopify', 'available': True}], 'connections': [conn()], 'recentOrders': [order(1), order(2, 'failed', 'Meta did not accept this order: Invalid parameter'), order(3, 'waiting', 'Waiting for a connected Meta ad account with a Pixel chosen.')],
-         'meta': {'hasAdAccount': True, 'hasPixel': True}}; d.update(kw); return d
+         'meta': {'hasAdAccount': True, 'hasPixel': True}, 'googleAccounts': [{'id': 7, 'name': 'G Acct', 'customerId': '1234567890'}]}; d.update(kw); return d
 
 def setup(b, state):
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, {}); state.setdefault('calls', [])
@@ -36,6 +37,19 @@ def setup(b, state):
             for c in state['data']['connections']:
                 if str(c['id']) == mm.group(1): c['sendToMeta'] = body['sendToMeta']
             return ok(route, {'connection': {'id': int(mm.group(1))}})
+        mm = re.match(r'^/stores/(\d+)/google-sending$', sub)
+        if mm and m == 'PATCH':
+            body = json.loads(r.post_data)
+            for c in state['data']['connections']:
+                if str(c['id']) == mm.group(1): c['sendToGoogle'] = body['sendToGoogle']
+            return ok(route, {'connection': {'id': int(mm.group(1))}})
+        mm = re.match(r'^/stores/(\d+)/google-setup$', sub)
+        if mm and m == 'POST':
+            if state.get('setup_fail'): return err(route, 'Google would not create the conversion action. Check that this login can change conversion settings, then try again.', 502)
+            body = json.loads(r.post_data)
+            for c in state['data']['connections']:
+                if str(c['id']) == mm.group(1): c['google'] = {'adAccountId': body['adAccountId'] or 7, 'actionName': 'AI Marketing - Store purchases', 'ready': True, 'primary': body['makePrimary']}
+            return ok(route, {'created': True, 'primary': body['makePrimary']})
         mm = re.match(r'^/stores/(\d+)$', sub)
         if mm and m == 'DELETE':
             for c in state['data']['connections']:
@@ -62,9 +76,9 @@ with sync_playwright() as p:
     check(page.locator('[data-order]').count() == 3 and 'Sent to Meta' in text(page, '[data-order="1"]') and 'Needs attention' in text(page, '[data-order="2"]') and 'Invalid parameter' in text(page, '[data-order="2"]'), 'each order shows its Meta status, and a failure shows why')
     check('Waiting' in text(page, '[data-order="3"]') and 'Pixel' in text(page, '[data-order="3"]'), 'a waiting order says what it is waiting for')
     check('hashed' in text(page, '#stores-panel'), 'the privacy line is there')
-    page.click('[data-store="1"] input[type=checkbox]'); page.wait_for_timeout(700)
+    page.click('[data-store="1"] input[type=checkbox] >> nth=0'); page.wait_for_timeout(700)
     c = calls(st, 'PATCH', r'/stores/1/sending'); check(len(c) == 1 and c[0][2] == {'sendToMeta': False}, f'the switch sends the choice {c}')
-    check(not page.locator('[data-store="1"] input[type=checkbox]').is_checked(), 'and stays off after the list reloads')
+    check(not page.locator('[data-store="1"] input[type=checkbox]').first.is_checked(), 'and stays off after the list reloads')
     page.click('[data-store="1"] button:has-text("Disconnect")'); check('Stop receiving orders' in text(page, '[data-store="1"]'), 'Disconnect asks first')
     page.click('[data-store="1"] button:has-text("Cancel")'); check(not calls(st, 'DELETE', r'/stores/1'), 'Cancel changes nothing')
     page.click('[data-store="1"] button:has-text("Disconnect")'); page.click('[data-store="1"] button:has-text("Yes, disconnect")'); page.wait_for_timeout(800)
@@ -87,6 +101,41 @@ with sync_playwright() as p:
     check(page.get_attribute('#stores-banner', 'data-error') == '0' and 'Store connected' in text(page, '#stores-banner'), 'coming back connected shows the good news')
     check('connected=1' not in page.url, 'and the address is cleaned up'); ctx.close()
 
+    print('Google: set up, switch, primary, and who can do what')
+    st = {'data': stores_data()}; ctx = setup(b, st); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
+    page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-google="1"]', timeout=12000)
+    check('3 sent to Google' in text(page, '[data-google-counts]') and '2 not sent' in text(page, '[data-google-counts]'), f'Google counts are shown {text(page, "[data-google-counts]")!r}')
+    check(page.locator('[data-google-step="google-setup"] button').count() == 1 and page.locator('[data-google-action]').count() == 0, 'before setup there is one button and nothing else')
+    check('Google ad click' in text(page, '#google-explainer'), 'the page says Google only credits sales from a Google click')
+    check('Sent to Google' in text(page, '[data-order="1"] [data-google-status]') and 'Not sent' in text(page, '[data-order="2"] [data-google-status]'), 'each order shows its Google status')
+    st['setup_fail'] = True; page.click('[data-google-step="google-setup"] button'); page.wait_for_timeout(800)
+    check('would not create the conversion action' in text(page, '[data-google="1"]') and page.locator('[data-google-action]').count() == 0, 'a Google failure is explained and nothing changes'); st['setup_fail'] = False
+    page.click('[data-google-step="google-setup"] button'); page.wait_for_selector('[data-google-action]', timeout=8000)
+    c = calls(st, 'POST', r'/stores/1/google-setup'); check(c[-1][2] == {'adAccountId': None, 'makePrimary': False}, f'setup asks for a secondary action on the first account {c[-1][2]}')
+    check('AI Marketing - Store purchases' in text(page, '[data-google-action]') and 'secondary' in text(page, '[data-google="1"]').lower(), 'it says what it reports into and that it is secondary')
+    check(not page.locator('[data-google-primary]').is_checked(), 'primary is off by default')
+    check('twice' in text(page, '[data-google="1"]'), 'the double-counting warning sits next to the primary choice')
+    page.click('[data-google="1"] input[type=checkbox] >> nth=0'); page.wait_for_timeout(700)
+    c = calls(st, 'PATCH', r'/stores/1/google-sending'); check(len(c) == 1 and c[0][2] == {'sendToGoogle': False}, f'the Google switch sends the choice {c}')
+    page.click('[data-google-primary]'); page.wait_for_timeout(800)
+    c = calls(st, 'POST', r'/stores/1/google-setup'); check(c[-1][2]['makePrimary'] is True, 'making it primary is an explicit, separate choice')
+    check('Google bids on it' in text(page, '[data-google-action]'), 'and is shown once it is on')
+    check(noscroll(page), 'no horizontal scroll'); check(not errs, f'no page errors {errs[:2]}'); ctx.close()
+
+    print('Google: not connected, several accounts, editor, viewer')
+    st = {'data': stores_data(googleAccounts=[])}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-google-step="google-account"]', timeout=12000)
+    check('Connect your Google Ads account' in text(page, '[data-google-step]') and 'platform=google' in page.get_attribute('[data-google-step] a', 'href'), 'no Google account: it says to connect one, with a link'); ctx.close()
+    st = {'data': stores_data(googleAccounts=[{'id': 7, 'name': 'G Acct', 'customerId': '1'}, {'id': 8, 'name': 'Second account', 'customerId': '2'}])}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-google-step="google-setup"]', timeout=12000)
+    page.select_option('[data-google-step] select', '8'); page.click('[data-google-step="google-setup"] button'); page.wait_for_selector('[data-google-action]', timeout=8000)
+    check(calls(st, 'POST', r'google-setup')[-1][2]['adAccountId'] == 8, 'with several accounts the chosen one is used'); ctx.close()
+    ready = {'adAccountId': 7, 'actionName': 'AI Marketing - Store purchases', 'ready': True, 'primary': False}
+    st = {'data': stores_data(connections=[conn(google=ready)]), 'role': 'editor'}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-google-action]', timeout=12000)
+    check(page.locator('[data-google="1"] input[type=checkbox]').count() == 1 and page.locator('[data-google-primary]').count() == 0, 'an editor can switch Google sending but not change what Google bids on'); ctx.close()
+    st = {'data': stores_data(), 'role': 'editor'}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-google-step="google-setup"]', timeout=12000)
+    check(page.locator('[data-google-step] button').count() == 0 and 'workspace owner' in text(page, '[data-google-step]'), 'an editor is told to ask the owner to set up Google'); ctx.close()
+    st = {'data': stores_data(connections=[conn(google=ready)]), 'role': 'viewer'}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-google-action]', timeout=12000)
+    check(page.locator('[data-google="1"] input[type=checkbox]').count() == 0, 'a viewer sees Google status but has no controls'); ctx.close()
+
     print('Coming back with a problem')
     st = {'data': stores_data(connections=[], recentOrders=[])}; ctx = setup(b, st); page = ctx.new_page()
     page.goto(BASE + '/settings/accounts?view=stores&error=' + 'This%20store%20is%20already%20connected%20to%20another%20workspace.'); page.wait_for_selector('#stores-banner', timeout=12000)
@@ -99,7 +148,7 @@ with sync_playwright() as p:
 
     print('A viewer, a store type that is not switched on, and a load failure')
     st = {'data': stores_data(), 'role': 'viewer'}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-store="1"]', timeout=12000); page.wait_for_timeout(400)
-    check(page.locator('#connect-store').count() == 0 and page.locator('[data-store="1"] input[type=checkbox]').count() == 0 and 'Disconnect' not in text(page, '[data-store="1"]'), 'a viewer can look but not change'); check('Only people who can edit' in text(page, '#stores-panel'), 'and is told why'); ctx.close()
+    check(page.locator('#connect-store').count() == 0 and page.locator('[data-store="1"] input[type=checkbox]').count() == 0 and 'Disconnect' not in text(page, '[data-store="1"]') and page.locator('[data-google-step] button').count() == 0, 'a viewer can look but not change'); check('Only people who can edit' in text(page, '#stores-panel'), 'and is told why'); ctx.close()
     st = {'data': stores_data(providers=[{'provider': 'shopify', 'label': 'Shopify', 'available': False}], connections=[], recentOrders=[])}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('#not-available', timeout=12000)
     check(page.locator('#connect-store').count() == 0, 'no connect box when the store type is not set up'); ctx.close()
     st = {'fail': True, 'data': stores_data()}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('#your-stores', timeout=12000); page.wait_for_timeout(1500)
@@ -107,7 +156,7 @@ with sync_playwright() as p:
 
     print('The overview lists the store too')
     st = {'data': stores_data()}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts'); page.wait_for_selector('#store-accounts [data-account^="store:"]', timeout=12000)
-    check('mystore.myshopify.com' in text(page, '#store-accounts') and 'Sending purchases to Meta' in text(page, '#store-accounts'), 'a connected store appears on the overview')
+    check('mystore.myshopify.com' in text(page, '#store-accounts') and 'Sending purchases to Meta' in text(page, '#store-accounts'), 'a connected store appears on the overview and says where its sales go')
     check('view=stores' in page.get_attribute('#store-accounts a', 'href'), 'and opens the store view'); ctx.close()
     st = {'data': stores_data(connections=[], recentOrders=[])}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts'); page.wait_for_selector('#store-accounts [data-account="store"]', timeout=12000)
     check('Connect' in text(page, '#store-accounts'), 'no store offers Connect'); ctx.close()

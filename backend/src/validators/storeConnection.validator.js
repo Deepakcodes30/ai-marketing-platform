@@ -6,4 +6,7 @@ const connectQuerySchema = Joi.object({
 });
 const sendingSchema = Joi.object({ sendToMeta: Joi.boolean().required() });
 
-module.exports = { connectQuerySchema, sendingSchema };
+const googleSendingSchema = Joi.object({ sendToGoogle: Joi.boolean().required() });
+const googleSetupSchema = Joi.object({ adAccountId: Joi.number().integer().positive().allow(null), makePrimary: Joi.boolean().default(false) });
+
+module.exports = { connectQuerySchema, sendingSchema, googleSendingSchema, googleSetupSchema };

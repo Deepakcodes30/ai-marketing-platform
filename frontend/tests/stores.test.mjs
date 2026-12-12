@@ -20,7 +20,7 @@ describe('the store address as it is typed', () => {
 describe('what the owner is told', () => {
   test('each order status has a plain label', () => {
     assert.equal(u.orderStatus('sent').label, 'Sent to Meta'); assert.equal(u.orderStatus('failed').label, 'Needs attention'); assert.equal(u.orderStatus('waiting').tone, 'warn');
-    assert.equal(u.orderStatus('nonsense').label, 'Unknown'); assert.equal(u.orderStatus(undefined).tone, 'muted');
+    assert.equal(u.orderStatus('sent', 'Google').label, 'Sent to Google'); assert.equal(u.orderStatus('failed', 'Google').label, 'Needs attention'); assert.equal(u.orderStatus('nonsense').label, 'Unknown'); assert.equal(u.orderStatus(undefined).tone, 'muted');
   });
   test('what is missing before Meta can receive sales', () => {
     assert.deepEqual(u.metaSteps({ hasAdAccount: true, hasPixel: true }), []);
@@ -43,6 +43,24 @@ describe('what the owner is told', () => {
   });
 });
 
+describe('Google reporting', () => {
+  test('what is missing before sales can reach Google', () => {
+    assert.equal(u.googleSteps([], { google: { ready: false } })[0].key, 'google-account'); assert.equal(u.googleSteps(undefined, null)[0].key, 'google-account'); assert.ok(u.googleSteps([], {})[0].href.includes('platform=google'));
+    assert.deepEqual(u.googleSteps([{ id: 1 }], { google: { ready: false } }).map((x) => [x.key, x.action]), [['google-setup', 'setup']]);
+    assert.deepEqual(u.googleSteps([{ id: 1 }], { google: { ready: true } }), []);
+  });
+  test('the counts line can name Google; the destinations line says where sales go', () => {
+    assert.equal(u.countsLine({ sent: 2, skipped: 3 }, 'Google'), '2 sent to Google · 3 not sent'); assert.equal(u.countsLine({ sent: 2 }), '2 sent to Meta');
+    assert.equal(u.destinationsLine({ sendToMeta: true, sendToGoogle: true, google: { ready: true } }), 'Sending purchases to Meta and Google');
+    assert.equal(u.destinationsLine({ sendToMeta: true, sendToGoogle: true, google: { ready: false } }), 'Sending purchases to Meta');
+    assert.equal(u.destinationsLine({ sendToMeta: false, sendToGoogle: true, google: { ready: true } }), 'Sending purchases to Google');
+    assert.equal(u.destinationsLine({ sendToMeta: false, sendToGoogle: false }), 'Purchases are not being sent');
+  });
+  test('the notices say what Google can and cannot credit, and warn about double counting', () => {
+    assert.match(u.GOOGLE_EXPLAINER, /Google ad click/); assert.match(u.GOOGLE_SECONDARY_NOTE, /secondary/); assert.match(u.GOOGLE_PRIMARY_WARNING, /twice/);
+  });
+});
+
 describe('Connected accounts overview', () => {
   const base = { meta: [], google: [], social: [] };
   test('without the stores input the overview is unchanged', () => { assert.ok(!hub.accountsOverview(base).some((r) => r.group === 'store')); });
@@ -50,7 +68,9 @@ describe('Connected accounts overview', () => {
     const none = hub.accountsOverview({ ...base, stores: [] }).find((r) => r.group === 'store');
     assert.equal(none.state, 'none'); assert.equal(none.action, 'Connect'); assert.equal(none.href, '/settings/accounts?view=stores');
     const rows = hub.accountsOverview({ ...base, stores: [{ id: 1, shopDomain: 'a.myshopify.com', status: 'connected', sendToMeta: true }, { id: 2, shopDomain: 'b.myshopify.com', status: 'revoked', sendToMeta: true }, { id: 3, shopDomain: 'c.myshopify.com', status: 'connected', sendToMeta: false }] }).filter((r) => r.group === 'store');
-    assert.deepEqual(rows.map((r) => r.state), ['connected', 'reconnect', 'connected']); assert.equal(rows[0].detail, 'Sending purchases to Meta'); assert.match(rows[2].detail, /not being sent/); assert.equal(rows[1].action, 'Reconnect');
+    assert.deepEqual(rows.map((r) => r.state), ['connected', 'reconnect', 'connected']); assert.equal(rows[0].detail, 'Sending purchases to Meta'); assert.match(rows[2].detail, /not being sent/);
+    const both = hub.accountsOverview({ ...base, stores: [{ id: 4, shopDomain: 'd.myshopify.com', status: 'connected', sendToMeta: true, sendToGoogle: true, google: { ready: true } }] }).find((r) => r.group === 'store');
+    assert.equal(both.detail, 'Sending purchases to Meta and Google'); assert.equal(rows[1].action, 'Reconnect');
     assert.equal(hub.needsReconnect(hub.accountsOverview({ ...base, stores: [{ id: 2, status: 'revoked' }] })), 1);
     assert.equal(hub.accountsOverview({ ...base, stores: null }).find((r) => r.group === 'store').state, 'unknown');
   });
@@ -60,12 +80,12 @@ describe('Connected accounts overview', () => {
 describe('the screen is wired to everything the server offers', () => {
   const api = read('../src/store/api/storesApi.js'); const panel = read('../src/components/settings/panels/StoresPanel.js'); const page = read('../src/pages/settings/accounts.js');
   test('every change refreshes the list', () => {
-    assert.match(api, /setStoreSending[\s\S]*?invalidatesTags: \['Stores'\]/); assert.match(api, /disconnectStore[\s\S]*?invalidatesTags: \['Stores'\]/);
+    assert.match(api, /setStoreSending[\s\S]*?invalidatesTags: \['Stores'\]/); assert.match(api, /disconnectStore[\s\S]*?invalidatesTags: \['Stores'\]/); assert.match(api, /setStoreGoogleSending[\s\S]*?invalidatesTags: \['Stores'\]/); assert.match(api, /setupStoreGoogle[\s\S]*?invalidatesTags: \['Stores'\]/);
     assert.match(read('../src/store/api/baseApi.js'), /'Stores'/);
   });
   test('the panel uses all four endpoints, hides changes from viewers, and shows both notices', () => {
-    for (const h of ['useGetStoresQuery', 'useGetStoreConnectUrlMutation', 'useSetStoreSendingMutation', 'useDisconnectStoreMutation']) assert.ok(panel.includes(h), h);
-    assert.match(panel, /role !== 'viewer'/); assert.match(panel, /canEdit && provider/); assert.match(panel, /DUPLICATE_WARNING/); assert.match(panel, /PRIVACY_LINE/);
+    for (const h of ['useGetStoresQuery', 'useGetStoreConnectUrlMutation', 'useSetStoreSendingMutation', 'useSetStoreGoogleSendingMutation', 'useSetupStoreGoogleMutation', 'useDisconnectStoreMutation']) assert.ok(panel.includes(h), h);
+    assert.match(panel, /role !== 'viewer'/); assert.match(panel, /role === 'owner'/); assert.match(panel, /GOOGLE_PRIMARY_WARNING/); assert.match(panel, /canEdit && provider/); assert.match(panel, /DUPLICATE_WARNING/); assert.match(panel, /PRIVACY_LINE/);
     assert.ok(!/AppLayout|<PageHeader|min-h-screen/.test(panel), 'a panel carries only the body');
   });
   test('the page opens the panel for ?view=stores and the overview lists stores', () => { assert.match(page, /stores: <StoresPanel \/>/); assert.match(page, /useGetStoresQuery/); });

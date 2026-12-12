@@ -70,4 +70,33 @@ const fbcFromUrl = (url, whenMs) => {
   } catch { return null; }
 };
 
-module.exports = { sha256, hashedUserData, fbcFromUrl, normalize: { email, phone, letters, state, zip, country } };
+// ---- Google Ads wants its own tidying: an email without Gmail's dots and "+tag", and a phone number in international form WITH the leading "+".
+const googleEmail = (v) => {
+  const e = email(v);
+  if (!e) return null;
+  const [local, domain] = e.split('@');
+  if (domain === 'gmail.com' || domain === 'googlemail.com') return `${local.split('+')[0].replace(/\./g, '')}@gmail.com`;
+  return e;
+};
+const googlePhone = (v) => { const d = phone(v); return d ? `+${d}` : null; };
+
+// { hashedEmail, hashedPhoneNumber } - only what is usable.
+const googleUserData = (c = {}) => {
+  const out = { hashedEmail: h(googleEmail(c.email)), hashedPhoneNumber: h(googlePhone(c.phone)) };
+  for (const k of Object.keys(out)) if (!out[k]) delete out[k];
+  return out;
+};
+
+// The Google click id on the page the shopper landed on. gclid beats wbraid beats gbraid (Google's own order of preference).
+const googleClickFromUrl = (url) => {
+  try {
+    const u = new URL(String(url || ''), 'https://x.invalid');
+    for (const type of ['gclid', 'wbraid', 'gbraid']) {
+      const value = u.searchParams.get(type);
+      if (value && /^[\w-]{10,500}$/.test(value)) return { type, value };
+    }
+  } catch { /* not a link */ }
+  return null;
+};
+
+module.exports = { sha256, hashedUserData, fbcFromUrl, googleUserData, googleClickFromUrl, normalize: { googleEmail, googlePhone,  email, phone, letters, state, zip, country } };
