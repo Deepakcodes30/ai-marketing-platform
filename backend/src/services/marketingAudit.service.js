@@ -51,7 +51,7 @@ const generateAudit = async (organizationId, userId) => {
 
   const brandProfile = await BrandProfile.findOne({ where: { organizationId } });
   const organization = await Organization.findByPk(organizationId);
-  const websiteUrl = brandProfile?.website || organization?.website || null;
+  const websiteUrl = brandProfile?.website || (await require('./businessWebsite.service').forOrganization(organizationId)) || null;
 
   let websiteText = null;
   if (websiteUrl) {

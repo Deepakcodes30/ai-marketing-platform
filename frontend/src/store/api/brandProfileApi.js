@@ -15,7 +15,8 @@ export const brandProfileApi = baseApi.injectEndpoints({
         method: 'PUT',
         body,
       }),
-      invalidatesTags: (result, error, { organizationId }) => [{ type: 'BrandProfile', id: organizationId }, 'HomeSummary', 'BrandSetup', 'BusinessBrainVersions'],
+      // the website is one setting shared with Business details, so that is refreshed too
+      invalidatesTags: (result, error, { organizationId }) => [{ type: 'BrandProfile', id: organizationId }, 'Organization', 'HomeSummary', 'BrandSetup', 'BusinessBrainVersions'],
     }),
     uploadBrandLogo: builder.mutation({
       query: ({ organizationId, formData }) => ({

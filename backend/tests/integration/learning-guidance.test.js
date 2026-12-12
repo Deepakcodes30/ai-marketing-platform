@@ -31,6 +31,7 @@ describe('daily learning refresh job', () => {
     learning.assessGoogleCampaigns = async (o, u) => { calls.push(['assess', o, u]); };
     learning.assessMetaCampaigns = async (o, u) => { calls.push(['assessMeta', o, u]); };
     outcomes.measureOutcomes = async (o, u) => { calls.push(['outcomes', o, u]); };
+    require('../../src/services/brandVoice.service').ensureDraftVoice = async () => ({ created: false, reason: 'stubbed' }); // organisations 1-3 are real rows on a fresh test database; this test is about the scheduler, not the voice
     require('../../src/services/customerFeedbackLearning.service').learnOrg = async (o, u) => { calls.push(['feedback', o, u]); };
     require('../../src/services/experiment.service').evaluateRunning = async (o) => { calls.push(['experiments', o]); };
     require('../../src/services/cmo.service').generatePlan = async (o) => { calls.push(['cmo', o]); };

@@ -19,7 +19,7 @@ export const organizationApi = baseApi.injectEndpoints({
     }),
     updateOrganization: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/organizations/${id}`, method: 'PATCH', body }),
-      invalidatesTags: (result, error, { id }) => [{ type: 'Organization', id }, 'Organization'],
+      invalidatesTags: (result, error, { id }) => [{ type: 'Organization', id }, 'Organization', 'BrandProfile'], // the website is shared with Brand Setup
     }),
   }),
 });

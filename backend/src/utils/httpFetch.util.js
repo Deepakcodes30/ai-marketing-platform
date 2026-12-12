@@ -72,4 +72,40 @@ const fetchPublicImage = async (url, { maxBytes = 8 * 1024 * 1024, timeoutMs = 1
   return buf.length > maxBytes ? null : buf;
 };
 
-module.exports = { fetchHtml, fetchGuarded, fetchPublicImage };
+// Opens a page the way a visitor's browser would and says what came back, without keeping the page. Used to ask "does this link load?" before ads are made.
+// Same guarantees as above (public addresses only, every redirect checked before it is followed, connection pinned). Never throws:
+//   { status, finalUrl, hops }                      the page answered (status is the last HTTP status, 200-599)
+//   { error: 'dns'|'blocked'|'timeout'|'network'|'redirects', hops }   it could not be reached
+// GET rather than HEAD, because many shops answer HEAD with an error; the body is dropped as soon as the headers arrive.
+const PROBE_TIMEOUT_MS = 6000;
+const probeUrl = async (url, { timeoutMs = PROBE_TIMEOUT_MS } = {}) => {
+  let currentUrl = url;
+  let hops = 0;
+  try {
+    for (; hops <= MAX_REDIRECTS; hops++) {
+      try { await assertPublicHttpUrl(currentUrl); } catch (e) { return { error: /resolve/i.test(e.message) ? 'dns' : 'blocked', hops }; }
+      const response = await axios.get(currentUrl, {
+        timeout: timeoutMs,
+        maxRedirects: 0,
+        responseType: 'stream',
+        lookup: pinnedLookup,
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AIMarketingPlatform-LinkCheck/1.0)', Accept: 'text/html,*/*;q=0.8' },
+        validateStatus: () => true,
+      });
+      if (response.data && typeof response.data.destroy === 'function') response.data.destroy();
+      if (response.status >= 300 && response.status < 400 && response.headers.location) {
+        currentUrl = new URL(response.headers.location, currentUrl).toString();
+        continue;
+      }
+      return { status: response.status, finalUrl: currentUrl, hops };
+    }
+    return { error: 'redirects', hops };
+  } catch (e) {
+    if (e && (e.code === 'ESSRFBLOCKED')) return { error: 'blocked', hops };
+    if (e && (e.code === 'ENOTFOUND' || e.code === 'EAI_AGAIN')) return { error: 'dns', hops };
+    if (e && (e.code === 'ECONNABORTED' || e.code === 'ETIMEDOUT')) return { error: 'timeout', hops };
+    return { error: 'network', hops };
+  }
+};
+
+module.exports = { fetchHtml, fetchGuarded, fetchPublicImage, probeUrl };

@@ -123,7 +123,7 @@ describe('Meta: the review checks every ad\'s link', () => {
 
 const setupGoogle = async (kind = 'SEARCH') => {
   const ws = await h.makeWorkspace();
-  await h.sequelize.query("UPDATE organizations SET country = 'India' WHERE id = ?", { replacements: [ws.org] });
+  await h.sequelize.query("UPDATE organizations SET country = 'India', website = 'https://brand.example.com' WHERE id = ?", { replacements: [ws.org] }); // the business website is one setting
   await h.row('brand_profiles', { organization_id: ws.org, website: 'https://brand.example.com' }).catch(() => null);
   const acct = await h.row('google_ad_accounts', { organization_id: ws.org, connected_by_user_id: ws.owner.id, status: 'connected', google_customer_id: '1234567890', refresh_token: encrypt('refresh'), currency_code: 'INR' });
   const draft = await h.row('google_campaign_drafts', {
@@ -159,7 +159,7 @@ describe('Google: each Search ad and Performance Max asset group can be pointed 
     assert.match((await h.models.GoogleCampaignDraftAd.findByPk(c.ad)).finalUrl, /^https:\/\/brand\.example\.com/);
   });
   test('blank with no business website to fall back on is refused (Google needs a link on every ad)', async () => {
-    const c = await setupGoogle(); await h.sequelize.query('DELETE FROM brand_profiles WHERE organization_id = ?', { replacements: [c.ws.org] });
+    const c = await setupGoogle(); await h.sequelize.query('DELETE FROM brand_profiles WHERE organization_id = ?', { replacements: [c.ws.org] }); await h.sequelize.query('UPDATE organizations SET website = NULL WHERE id = ?', { replacements: [c.ws.org] });
     await assert.rejects(() => gb.updateAdFinalUrl(c.ws.org, c.ws.owner.id, c.ad, { finalUrl: '' }), /no business website/);
   });
   test('a viewer, another business and an approved draft are all refused', async () => {

@@ -2245,9 +2245,10 @@ function GoogleDraftCard({ draft, organizationId }) {
   const [rebuild, { isLoading: rebuilding, error: rebuildError }] = useRebuildRemovedGoogleCampaignPartsMutation();
   const [rebuildPreview, setRebuildPreview] = useState(null);
   const review = useCampaignReview('google', organizationId, draft);
-  // Google falls back to the Brand Profile's website (Meta uses the business details' website), so that is the one to show here.
-  const website = useGetBrandProfileQuery(organizationId, { skip: !organizationId }).data?.brandProfile?.website || null;
-  const canChangeLinks = useGetOrganizationQuery(organizationId, { skip: !organizationId }).data?.organization?.role !== 'viewer';
+  // The business website is one setting (Business details and Brand Setup always agree), so either one will do; the other covers a business that has only filled in one.
+  const orgData = useGetOrganizationQuery(organizationId, { skip: !organizationId }).data?.organization;
+  const website = useGetBrandProfileQuery(organizationId, { skip: !organizationId }).data?.brandProfile?.website || orgData?.website || null;
+  const canChangeLinks = orgData?.role !== 'viewer';
   const products = useGetProductsQuery(organizationId, { skip: !organizationId }).data?.products;
   const removedOnGoogle = draft.status === 'draft' && /removed on Google/i.test(draft.errorMessage || '');
   const showRebuild = async () => {
@@ -2447,7 +2448,9 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   const [budgetAmount, setBudgetAmount] = useState('');
   const [finalUrl, setFinalUrl] = useState('');
   const googleProductsData = useGetProductsQuery(activeOrganizationId, { skip: !activeOrganizationId }).data;
-  const googleSite = useGetBrandProfileQuery(activeOrganizationId, { skip: !activeOrganizationId }).data?.brandProfile?.website || null;
+  const googleBrandSite = useGetBrandProfileQuery(activeOrganizationId, { skip: !activeOrganizationId }).data?.brandProfile?.website;
+  const googleOrgSite = useGetOrganizationQuery(activeOrganizationId, { skip: !activeOrganizationId }).data?.organization?.website;
+  const googleSite = googleBrandSite || googleOrgSite || null;
   const defaultEndDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const minEndDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const [endDate, setEndDate] = useState(defaultEndDate);

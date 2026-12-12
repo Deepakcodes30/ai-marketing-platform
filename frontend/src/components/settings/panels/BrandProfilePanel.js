@@ -163,6 +163,7 @@ export default function BrandProfilePanel() {
               value={form.website}
               onChange={handleChange}
               disabled={fieldsDisabled}
+              hint="Where your ads send people when an ad has no link of its own, on Meta and on Google. The same website is shown in Business details."
             />
           </div>
         </section>

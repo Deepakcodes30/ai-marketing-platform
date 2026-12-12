@@ -47,6 +47,7 @@ const { BASELINE_NEGATIVE_ENGINE, businessSelfText, urlText, fetchSearchTerms } 
 const { resolveKeywordGroups, isSmartBidding, applyKeywordEdits, fetchKeywordMetrics, LIMITS: KEYWORD_LIMITS } = require('./googleKeywords.service');
 const { buildIntentContext, buildLandingPageCandidates, chooseLandingPage, intentGuidance, stripCompetitorMentions } = require('./googleIntent.service');
 const googleSitelinks = require('./googleSitelinks.service');
+const businessWebsite = require('./businessWebsite.service');
 const { pageKey: sitelinkPageKey } = googleSitelinks;
 const aiMaxArch = require('./googleAiMax.service');
 const pmaxExtras = require('./googlePmaxExtras.service');
@@ -255,7 +256,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   // A link the person typed is their decision and is used as it is for every ad. Left blank, the business website is the starting point and each ad group may be sent
   // to a better-matching page of that site.
   const chosenUrl = cleanLinkOrThrow(data.finalUrl);
-  const finalUrl = chosenUrl || (await BrandProfile.findOne({ where: { organizationId } }))?.website;
+  const finalUrl = chosenUrl || (await businessWebsite.forOrganization(organizationId));
   if (!finalUrl) {
     throw new AppError('A landing page URL is required for a real Google ad - provide one, or add a website to your Brand Profile first.', 400, 'VALIDATION_ERROR');
   }
@@ -1026,7 +1027,7 @@ const withResolvedAssetGroupImages = async (draft) => {
 const linkOrBusinessSite = async (organizationId, input) => {
   const typed = cleanLinkOrThrow(input);
   if (typed) return typed;
-  const site = (await BrandProfile.findOne({ where: { organizationId } }))?.website;
+  const site = await businessWebsite.forOrganization(organizationId);
   if (!site) throw new AppError('Enter a link for this ad. There is no business website to fall back on - add one under Brand Setup, or type the page you want people sent to.', 400, 'VALIDATION_ERROR');
   return site;
 };
@@ -1467,7 +1468,7 @@ const getSitelinkSuggestions = async (organizationId, userId, draftId) => {
   if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
   if (draft.advertisingChannelType !== 'SEARCH') return [];
   const adUrls = (draft.adGroups || []).flatMap((g) => (g.ads || []).map((a) => a.finalUrl)).filter(Boolean);
-  const siteUrl = adUrls[0] || (await BrandProfile.findOne({ where: { organizationId } }))?.website;
+  const siteUrl = adUrls[0] || (await businessWebsite.forOrganization(organizationId));
   if (!siteUrl) return [];
   const context = await buildContext(organizationId);
   return googleSitelinks.suggestions({ context, siteUrl, used: (draft.assets && draft.assets.sitelinks) || [], exclude: adUrls, goal: draft.goalDescription });

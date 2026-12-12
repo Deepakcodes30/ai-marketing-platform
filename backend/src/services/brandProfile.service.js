@@ -5,6 +5,7 @@ const { assertMembership } = require('./organizationAccess.service');
 const normalizeWebsite = require('../utils/normalizeWebsite.util');
 const { saveFile } = require('./storage');
 const { buildDisplayUrl } = require('./privateAsset.service');
+const businessWebsite = require('./businessWebsite.service');
 
 // Anyone who can edit workspace-scoped content, not just owners — a brand
 // profile is collaborative by nature (marketing team members fill it in).
@@ -43,6 +44,8 @@ const upsertBrandProfile = async (organizationId, userId, data) => {
   if (!created) {
     await profile.update(payload);
   }
+  // the website is one setting for the whole business, shared with Business details
+  if ('website' in payload) await businessWebsite.shareFrom(organizationId, profile.website, { from: 'brandProfile' });
 
   // the brand now says something about itself: if it has no voice yet, the platform drafts one for the owner to approve (never delays or fails this save)
   require('./brandVoice.service').draftVoiceInBackground(organizationId, userId);

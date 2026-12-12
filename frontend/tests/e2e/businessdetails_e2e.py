@@ -35,6 +35,7 @@ with sync_playwright() as p:
     check(page.locator('#business-details-form').count() == 0, 'the form is closed to begin with'); page.click('#edit-details'); page.wait_for_selector('#business-details-form')
     check(page.locator('#name').input_value() == 'Acme Bags' and page.locator('#industry').input_value() == 'Retail' and page.locator('#currency').input_value() == 'INR' and page.locator('#description').input_value().startswith('We sell'), 'it starts from what is saved')
     check(page.locator('button:has-text("Save changes")').is_disabled(), 'nothing to save until something changes')
+    check('Meta and on Google' in text(page, '#business-details-form') and 'Brand Setup' in text(page, '#business-details-form'), 'the website field says it is shared and what it is for')
     page.fill('#name', 'Acme Luggage'); check(page.locator('button:has-text("Save changes")').is_enabled(), 'a change enables saving'); check(page.locator('#money-note').count() == 0, 'no currency note for a name change')
     page.select_option('#currency', 'USD'); check(page.locator('#money-note').count() == 1, 'changing the currency warns that saved amounts are not converted')
     page.fill('#website', ''); page.fill('#targetMarket', 'Frequent flyers')

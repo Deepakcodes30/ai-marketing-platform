@@ -33,7 +33,7 @@ export default function BusinessDetailsForm({ organization, onDone }) {
     <form id="business-details-form" onSubmit={submit} className="mt-4 flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-4 sm:p-5">
       <FormError message={error && ((error.data && (error.data.message || (error.data.error && error.data.error.message))) || 'Could not save. Try again in a moment.')} />
       <TextField id="name" label="Business name" value={form.name} onChange={change} error={problems.name} />
-      <TextField id="website" label="Website" placeholder="example.com" value={form.website} onChange={change} />
+      <TextField id="website" label="Website" placeholder="example.com" value={form.website} onChange={change} hint="Where your ads send people when an ad has no link of its own, on Meta and on Google. The same website is shown in Brand Setup." />
       <div className="grid gap-4 sm:grid-cols-2">
         {sel('industry', 'Industry', o.industries)}
         {sel('businessType', 'Business type', o.businessTypes)}

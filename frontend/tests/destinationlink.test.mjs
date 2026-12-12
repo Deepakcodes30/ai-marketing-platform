@@ -45,8 +45,8 @@ describe('the screens use it', () => {
   test('Meta ads, Google Search ads and Performance Max asset groups can each be changed', () => {
     assert.match(panel, /<MetaAdLink ad=\{ad\}/); assert.match(panel, /<GoogleAdLink ad=\{ad\}/); assert.match(panel, /<PmaxAssetLink group=\{group\}/);
   });
-  test('Google shows the Brand Profile website as its fallback, Meta the business details one (as the server does)', () => {
-    assert.match(panel, /useGetBrandProfileQuery\(organizationId[^)]*\)\.data\?\.brandProfile\?\.website/); assert.match(panel, /orgData\?\.website/); assert.match(panel, /organization\?\.role !== 'viewer'/);
+  test('both platforms show the one business website as the fallback (either setting; the server keeps them equal)', () => {
+    assert.match(panel, /useGetBrandProfileQuery\(organizationId[^)]*\)\.data\?\.brandProfile\?\.website \|\| orgData\?\.website/); assert.match(panel, /orgData\?\.website/); assert.match(panel, /orgData\?\.role !== 'viewer'/);
   });
   test('the endpoints are the ones the server has', () => {
     assert.match(read('../src/store/api/campaignBuilderApi.js'), /campaign-drafts\/ads\/\$\{adId\}\/destination/); assert.match(read('../src/store/api/googleCampaignBuilderApi.js'), /google-campaign-drafts\/ads\/\$\{adId\}\/final-url/);

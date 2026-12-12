@@ -3,6 +3,7 @@ const env = require('../config/env');
 const AppError = require('../errors/AppError');
 const normalizeWebsite = require('../utils/normalizeWebsite.util');
 const { assertMembership } = require('./organizationAccess.service');
+const businessWebsite = require('./businessWebsite.service');
 
 const createOrganization = async (userId, data) => {
   const payload = { ...data, website: normalizeWebsite(data.website) };
@@ -58,6 +59,7 @@ const updateOrganization = async (organizationId, userId, data) => {
   if ('website' in payload) payload.website = normalizeWebsite(payload.website);
 
   await organization.update(payload);
+  if ('website' in payload) await businessWebsite.shareFrom(organizationId, organization.website, { from: 'organization' });
   return { ...organization.toJSON(), role: membership.role };
 };
 

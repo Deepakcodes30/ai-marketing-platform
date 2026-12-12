@@ -21,6 +21,8 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiLog = require('../utils/aiLog.util');
 const trackingSites = require('./trackingSites.service');
+const pageCheck = require('./pageCheck.service');
+const businessWebsite = require('./businessWebsite.service');
 const { registrableDomain, isOnKnownSite, sameSite } = require('../utils/siteMatch.util');
 
 const AREAS = [
@@ -131,6 +133,38 @@ const trackingChecks = (o, { links, tracking, platform }) => {
   );
 };
 
+// ---- do the links open? ---------------------------------------------------------------------------------------------------------------------------------------------
+// links: [{ name, url }]. pages: { checked, results:{[url]:{verdict,status,to,reason}} } from pageCheck.service, or undefined (not looked up: say nothing).
+// A link that does not load is found out later, when the ad platform reviews the ad and rejects it. Warns only: our visit can be refused by a site that a person can open.
+const shortUrl = (u) => String(u).replace(/^https?:\/\//i, '').replace(/\/$/, '').slice(0, 60);
+const PAGE_PROBLEMS = {
+  missing: { word: 'a page that does not exist (it answers "not found")', detail: 'Meta and Google reject ads whose page does not load, and people who click would see an error.', fix: 'Correct the address, or choose a page that exists.' },
+  no_site: { word: 'a website address that does not exist', detail: 'The name could not be found on the internet, so the ad could not open anything.', fix: 'Check the spelling of the address.' },
+  error: { word: 'a page whose website is returning an error', detail: 'The site answered with a server error, so people (and the ad review) may not be able to open it.', fix: 'Check the page loads, and try again after your site is working.' },
+  not_public: { word: 'an address that is not a public website', detail: 'Only a website anyone on the internet can open can be used in an ad.', fix: 'Use the public address of the page.' },
+  slow: { word: 'a page that did not answer in time', detail: 'The page took too long to open. A slow page loses visitors and can fail the ad review.', fix: 'Check the page loads quickly.' },
+  moved: { word: 'a page that sends people somewhere else', detail: 'The link redirects away, to another site or to your home page, which is often what a removed page does. Ad reviews can reject a link that does not land on the page it promises.', fix: 'Use the address of the page people should end up on.' },
+};
+const pageChecks = (o, { links, pages, area = 'landing' }) => {
+  if (!pages || !pages.checked) return false;
+  const seen = links.filter((l) => l.url && pages.results[l.url]);
+  if (!seen.length) return false;
+  let problems = 0;
+  Object.entries(PAGE_PROBLEMS).forEach(([verdict, text]) => {
+    const hits = seen.filter((l) => pages.results[l.url].verdict === verdict);
+    if (!hits.length) return;
+    problems += hits.length;
+    const where = verdict === 'moved' ? ` (${hits.slice(0, 2).map((l) => `${shortUrl(l.url)} → ${shortUrl(pages.results[l.url].to)}`).join('; ')})` : '';
+    o.warn(area, `${hits.length === 1 ? 'A link leads' : `${hits.length} links lead`} to ${text.word}: ${listSome(hits.map((l) => l.name))}${where}.`, text.detail, text.fix);
+  });
+  const unsure = seen.filter((l) => pages.results[l.url].verdict === 'unsure');
+  if (unsure.length) o.info(area, `${unsure.length === 1 ? 'One link' : `${unsure.length} links`} could not be checked: ${listSome(unsure.map((l) => l.name))}.`, 'The website did not let our check in, which is common and does not mean the page is broken. Open it yourself to be sure.');
+  const distinctPages = new Set(seen.map((l) => l.url)).size;
+  if (!problems && !unsure.length) o.pass(area, distinctPages === 1 ? 'The page the ad sends people to opens.' : `All ${distinctPages} pages the ads send people to open.`, 'Checked just now. What is on the page is not read.');
+  else if (!problems) o.info(area, 'No link was found broken.', 'What is on the page is not read.');
+  return true;
+};
+
 // ---- Meta -----------------------------------------------------------------------------------------------------------------------------------------------------------
 // input: { draft, organization, adAccount, tracking, pageConnected, standings: {[adId]: {code, reason, blocked, warning}}, placementProblems: {[adSetId]: string[]}, claimFacts, currentBrainVersion, allocationProblem, now }
 const evaluateMeta = (input) => {
@@ -203,7 +237,8 @@ const evaluateMeta = (input) => {
   if (missing.length) o.block('landing', missing.length === links.length && !site ? 'There is no website to send people to.' : `${missing.length === 1 ? 'An ad has' : `${missing.length} ads have`} no destination link: ${missing.slice(0, 3).map((l) => `"${l.name}"`).join(', ')}.`, 'Approving would create real ads with no destination.', 'Enter a link for the ad, or add your website under Brand Setup.');
   else if (insecure.length) o.warn('landing', insecure.length === links.length && !ads.some((a) => a.destinationUrl) ? 'Your website address is not secure (http).' : `${insecure.length === 1 ? 'An ad sends' : `${insecure.length} ads send`} people to an address that is not secure (http).`, 'Browsers warn people before opening it, which loses visitors.');
   else o.pass('landing', distinct > 1 ? `Ads send people to ${distinct} different pages.` : ads.some((a) => a.destinationUrl) ? 'Ads will send people to the link you entered.' : 'Ads will send people to your website.');
-  o.info('landing', 'The landing page itself is not opened or read here.', 'Check that the page matches what the ads promise (offer, product, price).');
+  const metaPagesChecked = pageChecks(o, { links: links.filter((l) => l.url), pages: input.pages });
+  o.info('landing', metaPagesChecked ? 'What is on the landing page is not read here.' : 'The landing page itself is not opened or read here.', 'Check that the page matches what the ads promise (offer, product, price).');
 
   // creative and asset match
   ads.forEach((a) => {
@@ -302,7 +337,10 @@ const evaluateGoogle = (input) => {
   if (!urls.length) o.block('landing', 'No ad has a landing page.', null, 'Add your website under Brand Setup, or give a landing page URL.');
   else if (urls.some((u) => /^http:\/\//i.test(u))) o.warn('landing', 'A landing page address is not secure (http).');
   else o.pass('landing', 'Every ad sends people to a landing page.');
-  o.info('landing', 'The landing page itself is not opened or read here.', 'Check that it matches the keywords and offer in the ads.');
+  const googleLinks = [...asArray(draft.ads).map((a) => ({ name: a.name || a.headline || 'ad', url: a.finalUrl })), ...adGroups.flatMap((g) => asArray(g.ads).map((a) => ({ name: g.name || a.name || 'ad group', url: a.finalUrl }))), ...assetGroups.map((g) => ({ name: g.name || 'asset group', url: g.finalUrl }))].filter((l) => l.url);
+  const sitelinkLinks = isPmax ? [] : asArray(draft.assets && draft.assets.sitelinks).map((x) => ({ name: x.linkText, url: x.finalUrl })).filter((l) => l.url);
+  const googlePagesChecked = pageChecks(o, { links: [...googleLinks, ...sitelinkLinks], pages: input.pages });
+  o.info('landing', googlePagesChecked ? 'What is on the landing page is not read here.' : 'The landing page itself is not opened or read here.', 'Check that it matches the keywords and offer in the ads.');
 
   // sitelinks (Search): the extra links under the ad
   if (!isPmax) {
@@ -315,7 +353,7 @@ const evaluateGoogle = (input) => {
       if (off.length) o.warn('creative', `${off.length === 1 ? 'A sitelink leads' : `${off.length} sitelinks lead`} to a different site from the ads: ${off.slice(0, 3).map((x) => `"${x.linkText}"`).join(', ')}.`, 'People who tap it leave the site the ad promised, and conversion tracking on your own site will not see them.', 'Point it at a page of the same site, or remove it.');
       else if (plain.length) o.warn('creative', `${plain.length === 1 ? 'A sitelink uses' : `${plain.length} sitelinks use`} an address that is not secure (http).`, 'Browsers warn people before opening it, which loses visitors.', 'Use the https address of the page.');
       else o.pass('creative', `${sl.length} sitelinks will be added under the ads.`, `People can go straight to ${sl.slice(0, 4).map((x) => x.linkText).join(', ')}${sl.length > 4 ? ' and more' : ''}.`);
-      o.info('landing', 'The sitelink pages are not opened here.', 'Check that each one loads and matches its words before approving.');
+      if (!googlePagesChecked) o.info('landing', 'The sitelink pages are not opened here.', 'Check that each one loads and matches its words before approving.');
     }
   }
 
@@ -401,7 +439,7 @@ const scoreMeta = async (organizationId, userId, draftId) => {
   const draft = plain(await builder.getDraft(organizationId, userId, draftId));
   const adSets = draft.adSets || [];
   const [organization, adAccount, claimFacts, stamp, tracking] = await Promise.all([
-    Organization.findByPk(organizationId, { attributes: ['id', 'website'] }),
+    Organization.findByPk(organizationId, { attributes: ['id', 'website'] }).then(businessWebsite.fillBlank),
     MetaAdAccount.findOne({ where: { id: draft.adAccountId, organizationId }, attributes: ['id', 'primaryPixelId', 'currency'] }),
     claimFactsFor(organizationId, draft.goalDescription),
     brainVersions.stampFor(organizationId, 'meta').catch(() => ({})),
@@ -418,7 +456,8 @@ const scoreMeta = async (organizationId, userId, draftId) => {
     placementProblems[s.id] = builder.checkPlacementCompatibility(s.placement, await builder.resolveAdAssets(organizationId, (s.ads || []).filter((a) => a.creativeSourceType && a.creativeSourceId)));
   }
   const allocationProblem = builder.findAllocationProblem({ budgetStrategy: draft.budgetStrategy, budgetAmount: draft.budgetAmount, adSets, currency: draft.currency });
-  return evaluateMeta({ draft, organization, adAccount, tracking, standings, placementProblems, claimFacts, currentBrainVersion: stamp.businessBrainVersion, allocationProblem });
+  const pages = await pageCheck.check(adSets.flatMap((st) => (st.ads || []).map((a) => a.destinationUrl || (organization && organization.website))));
+  return evaluateMeta({ draft, organization, adAccount, tracking, pages, standings, placementProblems, claimFacts, currentBrainVersion: stamp.businessBrainVersion, allocationProblem });
 };
 
 const scoreGoogle = async (organizationId, userId, draftId) => {
@@ -430,7 +469,14 @@ const scoreGoogle = async (organizationId, userId, draftId) => {
     brainVersions.stampFor(organizationId, 'google').catch(() => ({})),
     conversionBased ? trackingSites.forGoogle(organizationId) : Promise.resolve(undefined),
   ]);
-  return evaluateGoogle({ draft, tracking, claimFacts, currentBrainVersion: stamp.businessBrainVersion });
+  const isPmax = draft.advertisingChannelType === 'PERFORMANCE_MAX';
+  const pages = await pageCheck.check([
+    ...asArray(draft.ads).map((a) => a.finalUrl),
+    ...asArray(draft.adGroups).flatMap((g) => asArray(g.ads).map((a) => a.finalUrl)),
+    ...asArray(draft.assetGroups).map((g) => g.finalUrl),
+    ...(isPmax ? [] : asArray(draft.assets && draft.assets.sitelinks).map((x) => x.finalUrl)),
+  ].filter(Boolean));
+  return evaluateGoogle({ draft, tracking, pages, claimFacts, currentBrainVersion: stamp.businessBrainVersion });
 };
 
 const scoreDraft = (platform, organizationId, userId, draftId) => (platform === 'google' ? scoreGoogle : scoreMeta)(organizationId, userId, draftId);

@@ -1,4 +1,4 @@
-export default function TextField({ label, id, error, ...props }) {
+export default function TextField({ label, id, error, hint, ...props }) {
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-medium text-gray-700">
@@ -12,6 +12,7 @@ export default function TextField({ label, id, error, ...props }) {
         }`}
         {...props}
       />
+      {hint && !error && <p className="text-xs text-gray-500">{hint}</p>}
       {error && <p className="text-xs text-danger-500">{error}</p>}
     </div>
   );

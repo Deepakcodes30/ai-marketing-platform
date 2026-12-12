@@ -28,6 +28,7 @@ const { buildContext, formatContextAsText } = require('./businessBrain.service')
 const { getLatestDnaContext } = require('./creativeDna.service');
 const brainVersions = require('./businessBrainVersion.service');
 const decisionRecords = require('./aiDecisionRecord.service');
+const businessWebsite = require('./businessWebsite.service');
 const audienceEvidence = require('./audienceEvidence.service');
 const recEvidence = require('./recommendationEvidence.service');
 const { buildMetaDecisionRecord, changesSinceProposal, REASONING_KEYS: DECISION_REASONING_KEYS } = require('./decisionRecord/meta');
@@ -1386,7 +1387,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
 
   // The strategy engine: the AI chose the business intent (the objective); this picks the strongest VALID optimization goal from facts that can be
   // checked. Read-only Meta lookups only, so generating a draft still has no external side effects. Any lookup that fails leaves the safe default.
-  const strategyOrg = await Organization.findByPk(organizationId, { attributes: ['website'] });
+  const strategyOrg = await businessWebsite.fillBlank(await Organization.findByPk(organizationId, { attributes: ['id', 'website'] }));
   let pageViewStatus = 'unknown';
   if (parsed.objective === 'OUTCOME_TRAFFIC' && adAccount.primaryPixelId && strategyOrg?.website) {
     try {
@@ -2021,7 +2022,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   } catch (err) {
     console.error('[campaignBuilder] live Instagram linkage check failed, continuing without Instagram identity:', err.message);
   }
-  const organization = await Organization.findByPk(organizationId);
+  const organization = await businessWebsite.fillBlank(await Organization.findByPk(organizationId));
   // Every ad needs somewhere to send people: its own link, or else the business website. Only an ad with neither stops approval, and the message names it.
   for (const adSet of draft.adSets) {
     for (const ad of adSet.ads) {
@@ -2103,7 +2104,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
 
   let specialAdCategoryCountryCode = null;
   if (draft.specialAdCategory !== 'NONE') {
-    const organization = await Organization.findByPk(organizationId);
+    const organization = await businessWebsite.fillBlank(await Organization.findByPk(organizationId));
     specialAdCategoryCountryCode = countryNameToIsoCode(organization?.country);
     if (!specialAdCategoryCountryCode) {
       throw new AppError(
