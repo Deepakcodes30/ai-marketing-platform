@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { formatInr, paymentStatus, paymentTitle } from '../../utils/billing';
-import { useDownloadInvoiceMutation } from '../../store/api/billingApi';
+import { useDownloadInvoiceMutation, useViewInvoiceMutation } from '../../store/api/billingApi';
 import { useGetCreditTransactionsQuery } from '../../store/api/creditsApi';
 import { Skeleton, EmptyState, ErrorState } from '../common/states';
+import Modal from '../common/Modal';
 
 const TONE = { success: 'text-success-600', danger: 'text-danger-600', muted: 'text-gray-400' };
 const day = (iso) => { const d = new Date(iso || ''); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }); };
@@ -11,6 +12,18 @@ export function Payments({ organizationId, payments, catalog }) {
   const [download, { isLoading }] = useDownloadInvoiceMutation();
   const [busyId, setBusyId] = useState(null);
   const [failed, setFailed] = useState(null);
+  const [view, viewState] = useViewInvoiceMutation();
+  const [viewing, setViewing] = useState(null); // { p, note, html } - the document open on screen
+  const [viewFailed, setViewFailed] = useState(null);
+  // Read a document on screen. It is shown in a locked-down frame (no scripts, no links out), so a stored document can never run anything.
+  const open = async (p, note = false) => {
+    const key = note ? `cn${p.creditNoteId}` : p.invoiceId;
+    setViewFailed(null);
+    try {
+      const { html } = await view(note ? { organizationId, creditNoteId: p.creditNoteId } : { organizationId, invoiceId: p.invoiceId }).unwrap();
+      setViewing({ p, note, html });
+    } catch { setViewFailed(key); }
+  };
   // One download for either document: an invoice, or the credit note issued when that payment was refunded.
   const get = async (p, note = false) => {
     const key = note ? `cn${p.creditNoteId}` : p.invoiceId;
@@ -25,6 +38,7 @@ export function Payments({ organizationId, payments, catalog }) {
   };
   if (!payments.length) return <EmptyState>No payments yet.</EmptyState>;
   return (
+    <>
     <ul id="payments" className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
       {payments.map((p) => {
         const s = paymentStatus(p.status);
@@ -38,12 +52,23 @@ export function Payments({ organizationId, payments, catalog }) {
               <span className="text-ink-900">{formatInr(p.totalPaise)}</span>
               <span className={`text-xs font-medium ${TONE[s.tone]}`}>{s.label}</span>
               {p.invoiceId && <button type="button" data-invoice={p.invoiceId} disabled={isLoading && busyId === p.invoiceId} onClick={() => get(p)} className="text-xs font-medium text-primary-600 hover:underline disabled:opacity-50">{failed === p.invoiceId ? 'Try again' : 'Invoice PDF'}</button>}
+              {p.invoiceId && <button type="button" data-view-invoice={p.invoiceId} disabled={viewState.isLoading} onClick={() => open(p)} className="text-xs font-medium text-primary-600 hover:underline disabled:opacity-50">{viewFailed === p.invoiceId ? 'Try again' : 'View'}</button>}
               {p.creditNoteId && <button type="button" data-credit-note={p.creditNoteId} disabled={isLoading && busyId === `cn${p.creditNoteId}`} onClick={() => get(p, true)} className="text-xs font-medium text-primary-600 hover:underline disabled:opacity-50">{failed === `cn${p.creditNoteId}` ? 'Try again' : 'Credit note PDF'}</button>}
+              {p.creditNoteId && <button type="button" data-view-credit-note={p.creditNoteId} disabled={viewState.isLoading} onClick={() => open(p, true)} className="text-xs font-medium text-primary-600 hover:underline disabled:opacity-50">{viewFailed === `cn${p.creditNoteId}` ? 'Try again' : 'View credit note'}</button>}
             </div>
           </li>
         );
       })}
     </ul>
+      <Modal isOpen={!!viewing} onClose={() => setViewing(null)} title={viewing ? `${viewing.note ? 'Credit note' : 'Invoice'} ${(viewing.note ? viewing.p.creditNoteNumber : viewing.p.invoiceNumber) || ''}`.trim() : ''} size="xl">
+        {viewing && (
+          <>
+            <iframe id="invoice-frame" title="Invoice" sandbox="" srcDoc={viewing.html} className="h-[60vh] w-full rounded-lg border border-gray-200 bg-white" />
+            <div className="mt-3 flex justify-end"><button type="button" id="invoice-frame-pdf" onClick={() => get(viewing.p, viewing.note)} className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-200">Download PDF</button></div>
+          </>
+        )}
+      </Modal>
+    </>
   );
 }
 

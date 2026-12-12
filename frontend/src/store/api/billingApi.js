@@ -31,9 +31,14 @@ export const billingApi = baseApi.injectEndpoints({
       query: ({ organizationId, invoiceId, creditNoteId }) => ({ url: creditNoteId ? `/organizations/${organizationId}/billing/credit-notes/${creditNoteId}/pdf` : `/organizations/${organizationId}/billing/invoices/${invoiceId}/pdf`, responseHandler: asBlobOrError, cache: 'no-store' }),
       transformResponse: (blob) => ({ url: URL.createObjectURL(blob) }),
     }),
+    // The same document as a web page, to read on screen. It is fetched with the login like the PDF; the page is plain text, so it is safe to hold in the store.
+    viewInvoice: builder.mutation({
+      query: ({ organizationId, invoiceId, creditNoteId }) => ({ url: creditNoteId ? `/organizations/${organizationId}/billing/credit-notes/${creditNoteId}/html` : `/organizations/${organizationId}/billing/invoices/${invoiceId}/html`, responseHandler: (r) => (r.ok ? r.text() : r.text().then((t) => { try { return JSON.parse(t); } catch { return t; } })), cache: 'no-store' }),
+      transformResponse: (html) => ({ html: String(html) }),
+    }),
   }),
 });
 
 export const {
-  useGetBillingQuery, useSaveBillingProfileMutation, useStartCheckoutMutation, useConfirmCheckoutMutation, useGetInvoicesQuery, useDownloadInvoiceMutation,
+  useGetBillingQuery, useSaveBillingProfileMutation, useStartCheckoutMutation, useConfirmCheckoutMutation, useGetInvoicesQuery, useDownloadInvoiceMutation, useViewInvoiceMutation,
 } = billingApi;

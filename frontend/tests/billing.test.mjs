@@ -172,6 +172,7 @@ describe('store wiring', () => {
       if (/\/billing$/.test(path)) return json({ paymentsEnabled: true, catalog: { plans: [], packs: [] }, payments: [] });
       if (/\/credits$/.test(path)) return json({ mode: 'enforce', enabled: true, balance: 5 });
       if (/\/(invoices|credit-notes)\/\d+\/pdf$/.test(path)) return new Response(new Uint8Array([37, 80, 68, 70]), { status: 200, headers: { 'content-type': 'application/pdf' } });
+      if (/\/(invoices|credit-notes)\/\d+\/html$/.test(path)) return new Response('<!doctype html><h1>Tax invoice</h1>', { status: 200, headers: { 'content-type': 'text/html' } });
       if (/\/invoices\/\d+\/pdf$/.test(path)) return json({});
       return json({});
     };
@@ -193,6 +194,16 @@ describe('store wiring', () => {
     await store.dispatch(billingApi.endpoints.downloadInvoice.initiate({ organizationId: 1, creditNoteId: 7 })).unwrap();
     assert.ok(calls.includes('GET /organizations/1/billing/credit-notes/7/pdf'), calls.join());
     assert.ok(!calls.some((c) => /invoices\/undefined/.test(c)));
+  });
+  test('an invoice or credit note can be read on screen, from its own web-page endpoint, as plain text', async () => {
+    const a = await store.dispatch(billingApi.endpoints.viewInvoice.initiate({ organizationId: 1, invoiceId: 5 })).unwrap();
+    assert.deepEqual(a, { html: '<!doctype html><h1>Tax invoice</h1>' }); assert.ok(calls.includes('GET /organizations/1/billing/invoices/5/html'), calls.join());
+    await store.dispatch(billingApi.endpoints.viewInvoice.initiate({ organizationId: 1, creditNoteId: 7 })).unwrap();
+    assert.ok(calls.includes('GET /organizations/1/billing/credit-notes/7/html'), calls.join()); assert.ok(!calls.some((c) => /invoices\/undefined/.test(c)));
+  });
+  test('the on-screen document sits in a locked frame - no scripts, no links out - and a PDF is one click away', () => {
+    const src = fs.readFileSync(new URL('../src/components/billing/History.js', import.meta.url), 'utf8');
+    assert.match(src, /<iframe[^>]*sandbox=""[^>]*srcDoc=/); assert.match(src, /data-view-invoice/); assert.match(src, /data-view-credit-note/); assert.match(src, /invoice-frame-pdf/);
   });
   test('an invoice comes back as a plain string URL, so nothing unserialisable enters the store', async () => {
     let made; URL.createObjectURL = (b) => { made = b; return 'blob:test'; };

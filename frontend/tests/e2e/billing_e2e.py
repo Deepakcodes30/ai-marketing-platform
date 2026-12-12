@@ -69,6 +69,11 @@ class Api:
             body = json.loads(req.post_data); self.log.append(('confirm', body))
             if self.confirm_status == 'paid': self.paid = True
             return self.reply(route, {'status': self.confirm_status})
+        mh = re.match(r'^/organizations/1/billing/(invoices|credit-notes)/(\d+)/html$', path)
+        if mh:
+            self.html_hits = getattr(self, 'html_hits', 0) + 1
+            if getattr(self, 'html_fail', False): return self.reply(route, None, 500)
+            return route.fulfill(status=200, content_type='text/html; charset=utf-8', body=f'<!doctype html><html><body><h1>{"Credit note" if mh.group(1) == "credit-notes" else "Tax invoice"} {mh.group(2)}</h1><script>window.parent.document.title = "pwned"</script></body></html>', headers=CORS)
         if re.match(r'^/organizations/1/billing/(invoices|credit-notes)/\d+/pdf$', path):
             self.pdf_hits += 1
             return route.fulfill(status=200, content_type='application/pdf', body=b'%PDF-1.3\n%%EOF', headers={**CORS, 'content-disposition': 'attachment; filename="x.pdf"'})
@@ -120,6 +125,18 @@ def run(b):
     n0 = api.pdf_hits
     with page.expect_download() as dl2: page.click('[data-credit-note="3"]')
     check(dl2.value.suggested_filename == 'CN-26-27-000003.pdf' and api.pdf_hits == n0 + 1, f'credit note downloads ({dl2.value.suggested_filename})')
+    # reading on screen
+    page.click('[data-view-invoice="10"]'); page.wait_for_selector('#invoice-frame')
+    fr = page.frame_locator('#invoice-frame'); check('Tax invoice 10' in fr.locator('h1').inner_text(), 'the invoice opens on screen')
+    check(page.get_attribute('#invoice-frame', 'sandbox') == '' and 'Invoice' in page.locator('[data-modal-panel] h2').inner_text(), 'it sits in a locked frame, titled with its number')
+    check(page.title() != 'pwned', 'a script inside the document cannot reach the app')
+    n1 = api.pdf_hits
+    with page.expect_download() as dl3: page.click('#invoice-frame-pdf')
+    check(api.pdf_hits == n1 + 1 and dl3.value.suggested_filename == 'INV-26-27-000010.pdf', 'Download PDF from the window gets the same document')
+    page.keyboard.press('Escape'); page.wait_for_timeout(200); check(page.locator('#invoice-frame').count() == 0, 'closes with Escape')
+    page.click('[data-view-credit-note="3"]'); page.wait_for_selector('#invoice-frame'); check('Credit note 3' in page.frame_locator('#invoice-frame').locator('h1').inner_text(), 'a credit note opens from its own link'); page.keyboard.press('Escape')
+    api.html_fail = True; page.click('[data-view-invoice="10"]'); page.wait_for_timeout(700)
+    check(page.locator('#invoice-frame').count() == 0 and page.locator('[data-view-invoice="10"]').inner_text() == 'Try again', 'a failed load says Try again instead of an empty window'); api.html_fail = False
     # cancelled, then pending
     page.evaluate("window.__rzMode = 'dismiss'"); n = len(api.log)
     page.click('[data-buy="topup:pack_100"]'); page.wait_for_selector('#checkout-status[data-step=cancelled]', timeout=8000)
