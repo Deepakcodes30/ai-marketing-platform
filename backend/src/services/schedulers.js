@@ -5,6 +5,7 @@ const { startSocialGrowthScheduler } = require('./socialGrowth.scheduler');
 const { startSocialTokenRefreshScheduler } = require('./socialTokenRefresh.scheduler');
 const { startMetaAdsScheduler } = require('./metaAds.scheduler');
 const { startWeeklyReportScheduler } = require('./weeklyReport.scheduler');
+const { startHealthScoreScheduler } = require('./healthScore.scheduler');
 const { startGoogleAdsScheduler } = require('./googleAds.scheduler');
 const { startLearningScheduler } = require('./learning.scheduler');
 const { startCreditScheduler } = require('./credit.scheduler');
@@ -17,6 +18,7 @@ const startAllSchedulers = () => {
   startSocialGrowthScheduler();
   startSocialTokenRefreshScheduler();
   startMetaAdsScheduler();
+  startHealthScoreScheduler();
   startWeeklyReportScheduler();
   startGoogleAdsScheduler();
   startLearningScheduler();

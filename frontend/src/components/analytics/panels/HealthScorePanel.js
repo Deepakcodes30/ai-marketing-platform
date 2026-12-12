@@ -4,6 +4,7 @@ import { useGetHealthScoresQuery, useCalculateHealthScoreMutation } from '../../
 import PanelHeader from '../../common/PanelHeader';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
+import { changeSince, changeText, triggerLabel, nextAutoText, trendPoints, sparklinePoints } from '../../../utils/healthTrend';
 
 const DIMENSIONS = [
   { key: 'contentScore', label: 'Content' },
@@ -47,6 +48,9 @@ export default function HealthScorePanel() {
   const scores = data?.scores || [];
   const latest = scores[0];
   const includedCount = latest?.supportingData?.dimensionsIncludedInOverall;
+  const change = changeSince(scores);
+  const trend = trendPoints(scores);
+  const line = sparklinePoints(trend);
 
   return (
     <>
@@ -54,14 +58,22 @@ export default function HealthScorePanel() {
 
       <Notice message="Each dimension is scored only from real, measurable data — a dimension shows '—' rather than a fake number when there isn't enough data yet, and is excluded from the overall average rather than dragging it down." />
 
+      <p id="health-auto" className="mt-3 text-xs text-gray-500">Your score is recorded automatically about once a week, so the history builds up on its own. {nextAutoText(latest)} “Recalculate now” adds one right away.</p>
+
       {!latest ? (
-        <p className="mt-8 text-sm text-gray-400">No score calculated yet — click &ldquo;Recalculate now&rdquo; above.</p>
+        <p className="mt-8 text-sm text-gray-400">No score yet. The first one is recorded automatically within a day, or click &ldquo;Recalculate now&rdquo; above to see it now.</p>
       ) : (
         <div className="mt-6">
           <div className="rounded-2xl bg-white p-8 text-center shadow-sm">
             <p className="text-xs font-medium uppercase tracking-wide text-gray-400">Overall Score</p>
             <p className={`mt-2 text-6xl font-bold ${scoreColor(latest.overallScore)}`}>{latest.overallScore}</p>
             <p className="mt-1 text-sm text-gray-400">out of 100</p>
+            {change && <p id="health-change" data-direction={change.direction} className={`mt-2 text-sm font-medium ${change.direction === 'up' ? 'text-emerald-600' : change.direction === 'down' ? 'text-danger-500' : 'text-gray-500'}`}>{change.direction === 'up' ? '▲ ' : change.direction === 'down' ? '▼ ' : ''}{changeText(change)}</p>}
+            {line && trend.length >= 3 && (
+              <svg id="health-trend" role="img" aria-label={`Overall score over your last ${trend.length} scores, from ${trend[0].score} to ${trend[trend.length - 1].score}`} viewBox="0 0 240 48" className="mx-auto mt-4 h-12 w-60 text-primary-500">
+                <polyline points={line} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+              </svg>
+            )}
             {includedCount != null && includedCount < 6 && (
               <p className="mt-3 text-xs text-gray-400">
                 Based on {includedCount} of 6 dimensions with enough data — the rest will factor in once more data exists.
@@ -81,7 +93,7 @@ export default function HealthScorePanel() {
               <div className="flex flex-col gap-2">
                 {scores.slice(1).map((s) => (
                   <div key={s.id} className="flex items-center justify-between rounded-xl bg-white p-3 shadow-sm">
-                    <span className="text-xs text-gray-400">{new Date(s.createdAt).toLocaleDateString()}</span>
+                    <span className="text-xs text-gray-400">{new Date(s.createdAt).toLocaleDateString()}{triggerLabel(s) && <span data-trigger className="ml-2 text-gray-300">{triggerLabel(s)}</span>}</span>
                     <span className={`text-sm font-semibold ${scoreColor(s.overallScore)}`}>{s.overallScore}/100</span>
                   </div>
                 ))}

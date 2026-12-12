@@ -212,6 +212,8 @@ const generateWeeklyReportsForAll = async () => {
     const ownerMembership = await OrganizationMember.findOne({ where: { organizationId: org.id, role: 'owner' } });
     if (!ownerMembership) continue; // need a real user context for the membership check inside generateReport
 
+    // The report compares the latest two health scores, so make sure the latest is this week's rather than depend on which daily job ran first.
+    try { await require('./marketingHealthScore.service').snapshotIfDue(org.id); } catch (err) { console.error(`[weeklyReport] health score for org ${org.id} failed:`, err.message); }
     try {
       await runAs({ organizationId: org.id, job: 'weeklyReport' }, () => generateReport(org.id, ownerMembership.userId));
       generated++;

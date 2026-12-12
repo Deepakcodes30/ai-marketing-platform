@@ -1,5 +1,7 @@
 const { Op } = require('sequelize');
 const {
+  Organization,
+  OrganizationMember,
   MarketingHealthScore,
   BrandProfile,
   ContentPillar,
@@ -11,6 +13,7 @@ const {
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { getCombinedAdsSummary } = require('./adPlatforms.service');
+const { runAs } = require('../utils/requestContext.util');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
@@ -123,7 +126,8 @@ const scoreCustomerAcquisition = async (organizationId, userId) => {
   return { score: Math.round(leadScore + conversionScore), data: { leadCount, hasConversions } };
 };
 
-const calculateScore = async (organizationId, userId) => {
+// `trigger` records how the score came about ('manual' = someone pressed Calculate, 'scheduled' = the weekly job), so the history can say which.
+const calculateScore = async (organizationId, userId, { trigger = 'manual' } = {}) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const [content, ads, conversion, retention, brand, customerAcquisition] = await Promise.all([
@@ -160,6 +164,7 @@ const calculateScore = async (organizationId, userId) => {
       customerAcquisition: customerAcquisition.data,
       dimensionsIncludedInOverall: available.length,
       targets: HEALTH_TARGETS,
+      trigger,
     },
   });
 };
@@ -169,4 +174,37 @@ const listScores = async (organizationId, userId) => {
   return MarketingHealthScore.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']], limit: 20 });
 };
 
-module.exports = { calculateScore, listScores, HEALTH_TARGETS };
+// The history should not depend on someone remembering to press Calculate: a score is recorded about once a week for every business. The job checks daily and
+// records only when the latest score is nearly a week old (a little under, so a daily check never slips a whole extra day). A score someone calculated by hand
+// counts: it is not recorded again right after.
+const SNAPSHOT_EVERY_MS = 7 * 24 * 60 * 60 * 1000 - 12 * 60 * 60 * 1000;
+
+const snapshotDue = async (organizationId, now = Date.now()) => {
+  const latest = await MarketingHealthScore.findOne({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+  return !latest || now - new Date(latest.createdAt).getTime() >= SNAPSHOT_EVERY_MS;
+};
+
+// One business: record a scheduled score if one is due. Returns the score, or null when it was not due or the business has no owner to act for.
+const snapshotIfDue = async (organizationId, { now = Date.now() } = {}) => {
+  if (!(await snapshotDue(organizationId, now))) return null;
+  const owner = await OrganizationMember.findOne({ where: { organizationId, role: 'owner' } });
+  if (!owner) return null; // the score reads the business's data as a real member, so it needs one
+  return runAs({ organizationId, job: 'healthScore' }, () => calculateScore(organizationId, owner.userId, { trigger: 'scheduled' }));
+};
+
+// Every business, each on its own: one that fails does not stop the rest.
+const snapshotHealthScoresForAll = async () => {
+  const organizations = await Organization.findAll({ attributes: ['id'] });
+  let recorded = 0; let failed = 0;
+  for (const org of organizations) {
+    try {
+      if (await snapshotIfDue(org.id)) recorded += 1;
+    } catch (err) {
+      failed += 1;
+      console.error(`[healthScore] scheduled score failed for org ${org.id}:`, err.message);
+    }
+  }
+  return { recorded, failed };
+};
+
+module.exports = { calculateScore, listScores, snapshotDue, snapshotIfDue, snapshotHealthScoresForAll, HEALTH_TARGETS, SNAPSHOT_EVERY_MS };
