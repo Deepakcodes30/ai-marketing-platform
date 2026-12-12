@@ -12,6 +12,7 @@ import {
   useGetMetaAdsSpendTrendQuery,
   useGetCampaignMonitoringQuery,
   useGetMetaPixelsQuery,
+  useGetMetaAudiencesQuery,
   useSetPrimaryMetaPixelMutation,
 } from '../../../store/api/metaAdsApi';
 import { useGetAnomaliesQuery, useDetectAnomaliesMutation, useDismissAnomalyMutation, useGenerateAnomalyRecommendationMutation, useGenerateMissingRecommendationsMutation } from '../../../store/api/anomalyDetectionApi';
@@ -22,6 +23,7 @@ import Spinner from '../../common/Spinner';
 import RecommendationCard from '../../common/RecommendationCard';
 import SelectField from '../../common/SelectField';
 import CreditCost from '../../common/CreditCost';
+import { forAccount, kindLabel, sizeLabel, isAutoManaged, countLabel } from '../../../utils/metaAudiences';
 
 function formatCurrency(value, currency) {
   if (value == null) return '—';
@@ -62,6 +64,41 @@ function KpiCard({ label, value }) {
     <div className="rounded-xl bg-white p-4 shadow-sm">
       <p className="text-xs text-gray-400">{label}</p>
       <p className="mt-1 text-lg font-semibold text-ink-900">{value}</p>
+    </div>
+  );
+}
+
+// The saved audiences Meta holds for one ad account (read-only; closed until asked for).
+function AudiencesList({ organizationId, account }) {
+  const [open, setOpen] = useState(false);
+  const { data, isLoading, isError, refetch } = useGetMetaAudiencesQuery(organizationId, { skip: !organizationId });
+  const list = forAccount(data?.audiences, account.id);
+  return (
+    <div data-audiences={account.id}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="text-xs font-medium text-primary-600 hover:underline">
+        {open ? 'Hide audiences' : `Audiences${isLoading || isError ? '' : ` (${list.length})`}`}
+      </button>
+      {open && (
+        <div className="mt-2">
+          {isLoading ? <p className="text-xs text-gray-400">Loading…</p> : isError ? (
+            <p className="text-xs text-danger-500">The audiences could not be loaded. <button type="button" onClick={() => refetch()} className="font-medium underline">Try again</button></p>
+          ) : list.length === 0 ? (
+            <p data-audiences-empty className="text-xs text-gray-400">No saved audiences found for this ad account yet. They appear here after a sync, once they exist in Meta.</p>
+          ) : (
+            <>
+              <ul className="divide-y divide-gray-100 rounded-lg border border-gray-100">
+                {list.map((a) => (
+                  <li key={a.id} data-audience={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                    <span className="min-w-0 truncate text-sm text-ink-900">{a.name || a.metaAudienceId}{isAutoManaged(a) && <span className="ml-2 rounded bg-gray-100 px-1.5 text-[11px] text-gray-600">made by the campaign builder</span>}</span>
+                    <span className="shrink-0 text-gray-500">{kindLabel(a.subtype)} · {sizeLabel(a.approximateCount)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-[11px] text-gray-400">{countLabel(list.length)}. These are read from Meta at each sync; make or change them in Meta or with the campaign builder.</p>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -121,6 +158,7 @@ function AdAccountRow({ account, organizationId }) {
       {account.status === 'connected' && !pixelsLoading && pixels.length === 0 && (
         <p className="text-xs text-gray-400">No Meta Pixel found for this ad account yet. Set one up in Meta Events Manager to enable conversion tracking and retargeting.</p>
       )}
+      {account.status === 'connected' && <AudiencesList organizationId={organizationId} account={account} />}
     </div>
   );
 }

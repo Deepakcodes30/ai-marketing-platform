@@ -50,6 +50,7 @@ export const metaAdsApi = baseApi.injectEndpoints({
     }),
     getMetaAudiences: builder.query({
       query: (organizationId) => `/organizations/${organizationId}/meta-ads/audiences`,
+      providesTags: ['MetaCampaign'], // a sync reads the audiences again, so the list refreshes with it
     }),
     getMetaAdsDashboard: builder.query({
       query: (organizationId) => `/organizations/${organizationId}/meta-ads/dashboard`,
