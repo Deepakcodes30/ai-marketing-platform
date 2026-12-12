@@ -84,6 +84,22 @@ describe('creating an experiment', () => {
     await assert.rejects(() => create(c, { minDays: 1 }), (e) => e.statusCode === 400);
     await assert.rejects(() => create(c, { minDays: 10, maxDays: 8 }), (e) => e.statusCode === 400);
   });
+  test('chosen limits are kept (and shown on the experiment), and the list tells the screen the defaults and the lowest allowed values', async () => {
+    const c = await setup();
+    const e = await create(c, { minDays: 10, maxDays: 40, minImpressions: 5000, minEvents: 80 });
+    assert.deepEqual([e.minDays, e.maxDays, e.minImpressions, e.minEvents], [10, 40, 5000, 80]);
+    const l = await svc.listExperiments(c.ws.org, c.ws.owner.id);
+    assert.deepEqual(l.limits, { minDaysFloor: 3, maxDaysCeiling: 60, minImpressionsFloor: 500, minEventsFloor: 10 });
+    assert.equal(l.defaults.ctr.minEvents, 30); assert.equal(l.defaults.cvr.minEvents, 20);
+  });
+  test('only the limit that is set changes - the others keep the default for the deciding metric', async () => {
+    const c = await setup(); const e = await create(c, { maxDays: 14 });
+    assert.deepEqual([e.minDays, e.maxDays, e.minImpressions, e.minEvents], [7, 14, 2000, 30]);
+  });
+  test('a longest wait above the ceiling is refused', async () => {
+    const c = await setup();
+    await assert.rejects(() => create(c, { maxDays: 61 }), (e) => e.statusCode === 400);
+  });
   test('an ad cannot be in two unfinished experiments, and an ad from another workspace is not found', async () => {
     const c = await setup(); await create(c);
     await assert.rejects(() => create(c, { name: 'Again' }), (e) => e.statusCode === 409);

@@ -305,7 +305,7 @@ const getExperiment = async (organizationId, userId, id) => {
 const listExperiments = async (organizationId, userId, { status } = {}) => {
   await assertMembership(organizationId, userId);
   const rows = await Experiment.findAll({ where: { organizationId, ...(status ? { status } : {}) }, include: [{ model: ExperimentVariant, as: 'variants' }], order: [['id', 'DESC'], [{ model: ExperimentVariant, as: 'variants' }, 'position', 'ASC']] });
-  return { experiments: await Promise.all(rows.map(shape)), defaults: stats.DEFAULTS, metrics: stats.METRICS };
+  return { experiments: await Promise.all(rows.map(shape)), defaults: stats.DEFAULTS, metrics: stats.METRICS, limits: LIMITS };
 };
 
 // Ideas for the next test, drawn from what the ledger has seen only once and no controlled test has settled.

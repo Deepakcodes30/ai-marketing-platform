@@ -13,6 +13,8 @@ import { useGetGoogleCampaignsQuery, useGetGoogleCampaignAdGroupsQuery } from '.
 import Notice from '../common/Notice';
 import FormError from '../common/FormError';
 import { Skeleton, ErrorState, EmptyState } from '../common/states';
+import Advanced from '../common/Advanced';
+import { RULE_FIELDS, ruleLabel, ruleHelp, defaultsFor, rulesPayload, rulesChanged, rulesProblem, rulesSummary } from '../../utils/experimentRules';
 
 const STATUS_STYLES = {
   draft: 'bg-gray-100 text-gray-600',
@@ -30,7 +32,7 @@ const DIMENSIONS = ['hook', 'cta', 'angle', 'format', 'audience', 'emotion', 'of
 const pct = (x) => `${(x * 100).toFixed(2)}%`;
 const errText = (e) => e?.data?.error?.message || e?.data?.message || e?.message || 'Something went wrong.';
 
-function ExperimentCard({ experiment: e, organizationId }) {
+function ExperimentCard({ experiment: e, organizationId, metrics }) {
   const [start, startState] = useStartExperimentMutation();
   const [stop, stopState] = useStopExperimentMutation();
   const [evaluate, evalState] = useEvaluateExperimentMutation();
@@ -49,6 +51,7 @@ function ExperimentCard({ experiment: e, organizationId }) {
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLES[e.status]}`}>{e.status === 'concluded' ? OUTCOME_TEXT[e.outcome] || 'Concluded' : e.status}</span>
       </div>
       <p className="mt-2 text-sm text-gray-700">{e.hypothesis}</p>
+      {rulesSummary(e, metrics) && <p data-experiment-rules className="mt-1 text-xs text-gray-400">{rulesSummary(e, metrics)}</p>}
 
       {ev && (
         <div className="mt-3">
@@ -98,6 +101,8 @@ function ExperimentCard({ experiment: e, organizationId }) {
 
 function NewExperiment({ organizationId, onDone, seed }) {
   const [create, { isLoading, error }] = useCreateExperimentMutation();
+  const listInfo = useGetExperimentsQuery(organizationId, { skip: !organizationId }).data; // the server's defaults and lowest allowed values for the rules
+  const [rules, setRules] = useState({ minDays: '', maxDays: '', minImpressions: '', minEvents: '' }); // blank = the server's default for the deciding metric
   const [platform, setPlatform] = useState(seed?.platform === 'google' ? 'google' : 'meta');
   const isGoogle = platform === 'google';
   const { data: metaData } = useGetMetaCampaignsQuery(organizationId, { skip: !organizationId || isGoogle });
@@ -115,11 +120,13 @@ function NewExperiment({ organizationId, onDone, seed }) {
   const adSet = adSets.find((a) => String(a.id) === String(adSetId));
   const toggle = (ad) => setPicked((p) => (p.some((x) => x.adId === ad.id) ? p.filter((x) => x.adId !== ad.id) : [...p, { adId: ad.id, label: ad.name || `Ad ${ad.id}`, value: '' }]));
   const set = (k) => (ev) => setForm((f) => ({ ...f, [k]: ev.target.value }));
-  const ready = form.name && form.hypothesis && form.dimension && picked.length >= 2 && picked.every((p) => p.value.trim());
+  const ruleOpts = { metric: form.metric, defaults: listInfo?.defaults, limits: listInfo?.limits, metrics: listInfo?.metrics };
+  const ruleProblem = rulesProblem(rules, ruleOpts);
+  const ready = form.name && form.hypothesis && form.dimension && picked.length >= 2 && picked.every((p) => p.value.trim()) && !ruleProblem;
 
   const submit = async (ev) => {
     ev.preventDefault();
-    const r = await create({ organizationId, ...form, platform, variants: picked.map((p) => ({ adId: p.adId, label: p.label, value: p.value })) });
+    const r = await create({ organizationId, ...form, ...rulesPayload(rules), platform, variants: picked.map((p) => ({ adId: p.adId, label: p.label, value: p.value })) });
     if (!r.error) onDone();
   };
   const input = 'w-full rounded-lg border border-gray-200 px-3 py-2 text-sm';
@@ -170,6 +177,21 @@ function NewExperiment({ organizationId, onDone, seed }) {
           </div>
         </div>
       )}
+      <Advanced id="experiment-rules" label="When the test ends" changed={rulesChanged(rules)} forceOpen={!!ruleProblem}>
+        <div id="experiment-rules-fields" className="mt-3 grid gap-3 sm:grid-cols-2">
+          {RULE_FIELDS.map((f) => {
+            const d = defaultsFor(form.metric, listInfo?.defaults)[f.key];
+            return (
+              <label key={f.key} className="text-xs text-gray-500">{ruleLabel(f, form.metric, listInfo?.metrics)}
+                <input type="number" min="1" step="1" inputMode="numeric" data-rule={f.key} className={input} value={rules[f.key]} placeholder={d != null ? `${d} (usual)` : ''} onChange={(ev) => setRules((r) => ({ ...r, [f.key]: ev.target.value }))} />
+                <span className="mt-0.5 block text-[11px] text-gray-400">{ruleHelp(f, form.metric, listInfo?.metrics)}</span>
+              </label>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-xs text-gray-400">Leave a box empty to use the usual value for this metric. Each ad must reach these amounts before a winner can be called; a stricter test takes longer but is harder to fool.</p>
+        {ruleProblem && <p id="experiment-rules-problem" className="mt-2 text-xs text-danger-500">{ruleProblem}</p>}
+      </Advanced>
       <FormError message={error ? errText(error) : null} />
       <button type="submit" disabled={!ready || isLoading} className="mt-4 rounded-lg bg-primary-600 px-4 py-2 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-50">{isLoading ? 'Creating…' : 'Create draft'}</button>
     </form>
@@ -215,13 +237,13 @@ export default function ExperimentsView() {
       ) : (
         <>
           <div id="experiment-open" className="mt-6 flex flex-col gap-3">
-            {open.map((e) => <ExperimentCard key={e.id} experiment={e} organizationId={organizationId} />)}
+            {open.map((e) => <ExperimentCard key={e.id} experiment={e} organizationId={organizationId} metrics={list.data?.metrics} />)}
             {experiments.length === 0 && <EmptyState action={{ label: 'New experiment', onClick: () => { setSeed(null); setAdding(true); } }}>No experiments yet.</EmptyState>}
           </div>
           {done.length > 0 && (
             <div id="experiment-done">
               <h2 className="mb-3 mt-8 font-display text-lg font-semibold text-ink-900">Finished</h2>
-              <div className="flex flex-col gap-3">{done.map((e) => <ExperimentCard key={e.id} experiment={e} organizationId={organizationId} />)}</div>
+              <div className="flex flex-col gap-3">{done.map((e) => <ExperimentCard key={e.id} experiment={e} organizationId={organizationId} metrics={list.data?.metrics} />)}</div>
             </div>
           )}
         </>
