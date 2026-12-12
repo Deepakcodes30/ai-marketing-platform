@@ -100,4 +100,13 @@ const updateBudgetSchema = Joi.object({
 
 const updateAdDestinationSchema = Joi.object({ destinationUrl: Joi.string().trim().max(2000).allow(null, '').required() });
 
-module.exports = { updateAdDestinationSchema, generateDraftSchema, updateAdSetSchema, updateBudgetSchema, updateAdCreativeSchema, SPECIAL_AD_CATEGORIES };
+const updateAdCardLinksSchema = Joi.object({ links: Joi.array().items(Joi.string().trim().max(2000).allow(null, '')).max(10).required() });
+const updateBiddingSchema = Joi.object({
+  bidStrategy: Joi.string().valid('HIGHEST_VOLUME', 'COST_TARGET', 'BID_CAP', 'RETURN_TARGET'),
+  bidAmount: Joi.number().positive().max(1000000).precision(2).allow(null),
+  roasFloor: Joi.number().min(0.1).max(100).precision(2).allow(null),
+  attributionWindow: Joi.string().valid('DEFAULT', 'ONE_DAY_CLICK', 'SEVEN_DAY_CLICK', 'SEVEN_DAY_CLICK_ONE_DAY_VIEW').allow(null, ''),
+  languages: Joi.array().items(Joi.string().trim().max(40)).max(10),
+}).min(1);
+
+module.exports = { updateAdCardLinksSchema, updateBiddingSchema, updateAdDestinationSchema, generateDraftSchema, updateAdSetSchema, updateBudgetSchema, updateAdCreativeSchema, SPECIAL_AD_CATEGORIES };

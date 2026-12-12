@@ -23,6 +23,7 @@ const aiLog = require('../utils/aiLog.util');
 const trackingSites = require('./trackingSites.service');
 const pageCheck = require('./pageCheck.service');
 const businessWebsite = require('./businessWebsite.service');
+const metaBidding = require('./metaBidding');
 const { registrableDomain, isOnKnownSite, sameSite } = require('../utils/siteMatch.util');
 
 const AREAS = [
@@ -165,6 +166,35 @@ const pageChecks = (o, { links, pages, area = 'landing' }) => {
   return true;
 };
 
+// Every link a Meta ad can send people to: its own page (or the business website), and for a carousel each card's page when it has one.
+const metaLinks = (ads, organization) => ads.flatMap((a) => [
+  { name: a.name, url: a.destinationUrl || (organization && organization.website) || null },
+  ...asArray(a.cardLinks).map((c, i) => (c && c.url ? { name: `${a.name}, card ${i + 1}`, url: c.url, card: true } : null)).filter(Boolean),
+]);
+
+// ---- how the campaign bids ---------------------------------------------------------------------------------------------------------------------------------------
+// Says what the campaign will do with the budget in plain words, and warns about the choices that commonly stop ads from spending. Never blocks: the person may know better.
+const biddingChecks = (o, draft, adSets) => {
+  const key = draft.bidStrategy && metaBidding.STRATEGIES[draft.bidStrategy] ? draft.bidStrategy : 'HIGHEST_VOLUME';
+  const label = metaBidding.STRATEGIES[key].label;
+  const money = (n) => `${Number(n)} ${draft.currency || ''}`.trim();
+  const reason = draft.biddingReason && Array.isArray(draft.biddingReason.lines) ? draft.biddingReason.lines.filter(Boolean).join(' ') : null;
+  const daily = (st) => (draft.budgetType === 'LIFETIME' ? Number(st.budgetAmount) / Math.max(1, Math.ceil((new Date(`${String(draft.endDate).slice(0, 10)}T23:59:59Z`) - Date.now()) / dayMs)) : Number(st.budgetAmount));
+  if (key === 'HIGHEST_VOLUME') o.pass('budget', 'The campaign bids for the most results the budget can buy (Highest volume).', reason);
+  else if (key === 'COST_TARGET') {
+    const tight = draft.budgetStrategy !== 'CBO' && adSets.some((st) => daily(st) < Number(draft.bidAmount) * metaBidding.MIN_RESULTS_PER_DAY);
+    if (tight) o.warn('budget', `The cost target of ${money(draft.bidAmount)} is high for the daily budget of some ad sets.`, `Under ${metaBidding.MIN_RESULTS_PER_DAY} results a day could be afforded at that cost, which is too few for Meta to learn from, so the ads may barely show.`, 'Raise the budget, lower the target, or choose Highest volume.');
+    else o.info('budget', `The campaign aims to keep the average cost of a result near ${money(draft.bidAmount)} (Cost target).`, `${reason ? `${reason} ` : ''}Meta aims for this, it does not guarantee it, and it may not spend the whole budget if results would cost more.`);
+  } else if (key === 'BID_CAP') {
+    o.warn('budget', `The campaign never bids more than ${money(draft.bidAmount)} in an auction (Bid cap).`, 'A cap set too low stops the ads from winning auctions, so they may barely show and not spend the budget.', 'Use a Cost target or Highest volume unless you know the most a result is worth to you.');
+  } else {
+    o.info('budget', `The campaign looks for purchases worth at least ${Number(draft.roasFloor)}x what is spent (Return target).`, `${reason ? `${reason} ` : ''}It is optimised for the value of purchases, so your purchases must be reported to Meta with their value (connect your store under Settings → Connected accounts). If the floor is too high the ads may not spend the whole budget.`);
+  }
+  if (draft.attributionWindow && metaBidding.ATTRIBUTION[draft.attributionWindow]) o.info('conversion', `Purchases and sign-ups are credited to an ad ${metaBidding.ATTRIBUTION[draft.attributionWindow].label.toLowerCase()}.`, 'Meta\'s usual window is 7 days after a click and 1 day after a view. A shorter window counts fewer results, so costs look higher but are more strictly earned.');
+  const langs = asArray(draft.languages);
+  if (langs.length) o.info('audience', `The ads are for people who speak ${langs.map((l) => l.name).join(', ')}.`, 'People whose Facebook or Instagram is set to another language will not see them.');
+};
+
 // ---- Meta -----------------------------------------------------------------------------------------------------------------------------------------------------------
 // input: { draft, organization, adAccount, tracking, pageConnected, standings: {[adId]: {code, reason, blocked, warning}}, placementProblems: {[adSetId]: string[]}, claimFacts, currentBrainVersion, allocationProblem, now }
 const evaluateMeta = (input) => {
@@ -213,7 +243,7 @@ const evaluateMeta = (input) => {
   } else {
     o.info('conversion', 'This objective does not track purchases or sign-ups.', 'You will see clicks, reach or engagement, not sales. Choose a Sales or Leads objective if you need those counted.');
   }
-  if (NEEDS_PIXEL.includes(draft.objective) && adAccount && adAccount.primaryPixelId) trackingChecks(o, { links: ads.map((a) => ({ name: a.name, url: a.destinationUrl || (organization && organization.website) || null })), tracking: input.tracking, platform: 'meta' });
+  if (NEEDS_PIXEL.includes(draft.objective) && adAccount && adAccount.primaryPixelId) trackingChecks(o, { links: metaLinks(ads, organization), tracking: input.tracking, platform: 'meta' });
 
   // budget
   if (input.allocationProblem) o.block('budget', 'The ad sets add up to more than the budget.', input.allocationProblem);
@@ -225,6 +255,7 @@ const evaluateMeta = (input) => {
     else if (msLeft < 3 * dayMs) o.warn('budget', 'The campaign would run for less than three days.', 'That is little time for delivery to settle.');
     else o.pass('budget', 'The run length is long enough.');
   }
+  biddingChecks(o, draft, adSets);
   o.info('budget', 'Meta\'s minimum budget is checked when you approve.', 'It depends on your account\'s currency and billing event, and is asked of Meta at that moment.');
 
   // landing page
@@ -237,7 +268,7 @@ const evaluateMeta = (input) => {
   if (missing.length) o.block('landing', missing.length === links.length && !site ? 'There is no website to send people to.' : `${missing.length === 1 ? 'An ad has' : `${missing.length} ads have`} no destination link: ${missing.slice(0, 3).map((l) => `"${l.name}"`).join(', ')}.`, 'Approving would create real ads with no destination.', 'Enter a link for the ad, or add your website under Brand Setup.');
   else if (insecure.length) o.warn('landing', insecure.length === links.length && !ads.some((a) => a.destinationUrl) ? 'Your website address is not secure (http).' : `${insecure.length === 1 ? 'An ad sends' : `${insecure.length} ads send`} people to an address that is not secure (http).`, 'Browsers warn people before opening it, which loses visitors.');
   else o.pass('landing', distinct > 1 ? `Ads send people to ${distinct} different pages.` : ads.some((a) => a.destinationUrl) ? 'Ads will send people to the link you entered.' : 'Ads will send people to your website.');
-  const metaPagesChecked = pageChecks(o, { links: links.filter((l) => l.url), pages: input.pages });
+  const metaPagesChecked = pageChecks(o, { links: [...links, ...metaLinks(ads, organization).filter((l) => l.card)].filter((l) => l.url), pages: input.pages });
   o.info('landing', metaPagesChecked ? 'What is on the landing page is not read here.' : 'The landing page itself is not opened or read here.', 'Check that the page matches what the ads promise (offer, product, price).');
 
   // creative and asset match
@@ -456,7 +487,7 @@ const scoreMeta = async (organizationId, userId, draftId) => {
     placementProblems[s.id] = builder.checkPlacementCompatibility(s.placement, await builder.resolveAdAssets(organizationId, (s.ads || []).filter((a) => a.creativeSourceType && a.creativeSourceId)));
   }
   const allocationProblem = builder.findAllocationProblem({ budgetStrategy: draft.budgetStrategy, budgetAmount: draft.budgetAmount, adSets, currency: draft.currency });
-  const pages = await pageCheck.check(adSets.flatMap((st) => (st.ads || []).map((a) => a.destinationUrl || (organization && organization.website))));
+  const pages = await pageCheck.check(adSets.flatMap((st) => (st.ads || []).flatMap((a) => [a.destinationUrl || (organization && organization.website), ...asArray(a.cardLinks).map((c) => c && c.url)])));
   return evaluateMeta({ draft, organization, adAccount, tracking, pages, standings, placementProblems, claimFacts, currentBrainVersion: stamp.businessBrainVersion, allocationProblem });
 };
 

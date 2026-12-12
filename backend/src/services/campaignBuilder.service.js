@@ -29,6 +29,10 @@ const { getLatestDnaContext } = require('./creativeDna.service');
 const brainVersions = require('./businessBrainVersion.service');
 const decisionRecords = require('./aiDecisionRecord.service');
 const businessWebsite = require('./businessWebsite.service');
+const metaBidding = require('./metaBidding');
+const metaBiddingSignals = require('./metaBiddingSignals.service');
+const metaLanguages = require('./metaLanguages.service');
+const cardLinks = require('./carouselCardLinks.service');
 const audienceEvidence = require('./audienceEvidence.service');
 const recEvidence = require('./recommendationEvidence.service');
 const { buildMetaDecisionRecord, changesSinceProposal, REASONING_KEYS: DECISION_REASONING_KEYS } = require('./decisionRecord/meta');
@@ -174,7 +178,8 @@ const META_CAMPAIGN_RULES = {
     // to Messenger or phone-call destinations this app doesn't build;
     // OFFSITE_CONVERSIONS against a website pixel is the only genuine
     // website-sales combination, not an artificially narrowed list.
-    allowedOptimizationGoals: ['OFFSITE_CONVERSIONS'],
+    // VALUE is the same pixel purchase event optimised for what the purchases are worth, which is what a return target (minimum ROAS) bids on.
+    allowedOptimizationGoals: ['OFFSITE_CONVERSIONS', 'VALUE'],
     allowedBillingEvents: ['IMPRESSIONS'],
   },
 };
@@ -184,6 +189,7 @@ const META_CAMPAIGN_RULES = {
 // nested under.
 const PROMOTED_OBJECT_FIELDS_BY_OPTIMIZATION_GOAL = {
   OFFSITE_CONVERSIONS: ['pixel_id', 'custom_event_type'],
+  VALUE: ['pixel_id', 'custom_event_type'],
   LEAD_GENERATION: ['page_id'],
   QUALITY_LEAD: ['page_id'],
   PAGE_LIKES: ['page_id'],
@@ -675,6 +681,9 @@ Rules:
 ${Object.entries(LEAD_EVENT_OPTIONS).map(([key, desc]) => `  - "${key}": ${desc}`).join('\n')}
   For every other objective, omit "leadEventType" entirely (it means nothing outside OUTCOME_LEADS). This recommendation is validated against the ad account's real pixel history before being used - an unrecognized value, or one that's never actually fired on the pixel, falls back to "LEAD".
 
+- BIDDING, all optional. "bidding": {"goal": "HIGHEST_VOLUME" | "COST_TARGET" | "RETURN_TARGET", "why": "one plain sentence"} says what the campaign should AIM for: HIGHEST_VOLUME (the most results the budget can buy - the right choice when the business is new, the budget is small, or you are not sure), COST_TARGET (keep the average cost of a result under control - fits a business that knows what a result is worth and has been advertising for a while), RETURN_TARGET (keep the return on ad spend above a floor - sales campaigns of a shop that already sells steadily online). You NEVER write an amount or a number for it: the platform works it out from this ad account's own past results, and falls back to HIGHEST_VOLUME when there is too little history. If unsure, choose HIGHEST_VOLUME.
+- "attributionWindow" (optional, ONLY for OUTCOME_SALES or OUTCOME_LEADS): how long after an ad is seen or clicked a purchase or sign-up still counts for it - one of ${metaBidding.ATTRIBUTION_KEYS.filter((k) => k !== 'DEFAULT').join(', ')}. Short windows fit cheap, quick purchases; 7 days fits considered purchases. Omit it to keep Meta's usual window.
+- "languages" (optional): language names to show the ads to, from ${metaLanguages.LANGUAGE_NAMES.join(', ')} - ONLY when the business context clearly says it serves people in particular languages (for example it sells to Hindi speakers, or its website is in Spanish). Never guess from the country alone; omit it otherwise.
 - Each ad set has a "placement": "AUTOMATIC" (default - Meta chooses where the ad fits; works for any creative), "REELS" (Facebook + Instagram Reels only), or "STORY" (Facebook + Instagram Stories only). Reels and Stories are full-screen VERTICAL surfaces: choose "REELS" only when that ad set's creative is a vertical (9:16) video, and "STORY" only when it is a vertical (9:16) video or image. Each asset above is labelled with its real orientation. Never choose REELS or STORY for a square or carousel creative - use "AUTOMATIC" there. A vertical video is a good reason to consider REELS or STORY for one ad set, not a requirement.
 - Each ad set has an "ads" array. When asked for more than one ad per ad set, make them genuinely different from each other so the results teach something: vary the message angle, the hook type, and/or the creative - never the same creative with near-identical copy. If only one creative asset exists, vary the copy's angle and hook instead. Never repeat the exact same creative AND copy twice in one ad set.
 - Tag every ad with "hookType" (one of: ${AD_HOOK_TYPES.join(', ')}), "angle" (one of: ${Object.keys(AD_ANGLES).join(', ')}) and "offer" (one of: ${Object.keys(AD_OFFERS).join(', ')}). The tags must truthfully describe that ad's actual copy. Angles: ${Object.entries(AD_ANGLES).map(([k, v]) => `${k} = ${v}`).join('; ')}.
@@ -688,6 +697,9 @@ Respond with ONLY a JSON object matching exactly this shape:
   "objective": "<one of the objectives above>",
   "leadEventType": "<ONLY if objective is OUTCOME_LEADS - one of the real events listed above; omit this field entirely for every other objective>",
   "budgetStrategy": "ABO or CBO",
+  "bidding": { "goal": "HIGHEST_VOLUME, COST_TARGET or RETURN_TARGET", "why": "string" },
+  "attributionWindow": "<optional, see above>",
+  "languages": ["<optional, see above>"],
   "decisionReasoning": {
     "objectiveWhy": "string - why this objective fits the goal",
     "audienceWhy": "string - why these audiences",
@@ -1406,7 +1418,38 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     dailyBudgetPerAdSetMinor: Number.isFinite(dailyPerAdSet) ? Math.round(dailyPerAdSet * 100) : null,
     minDailyBudgetMinor: minimumBudgets ? minimumForBillingEvent(minimumBudgets, 'IMPRESSIONS') : null,
   });
-  const metaConfig = { ...baseConfig, optimizationGoal: optimization.optimizationGoal, billingEvent: optimization.billingEvent };
+  // How the campaign bids, from what the AI asked for and what this ad account's own results can support (see metaBidding.js). Never fails the draft.
+  let bidding;
+  try {
+    bidding = metaBidding.choose({
+      objective: parsed.objective,
+      optimizationGoal: optimization.optimizationGoal,
+      requested: { goal: parsed.bidding && parsed.bidding.goal },
+      attributionWindow: parsed.attributionWindow,
+      currency: adAccount.currency,
+      dailyBudgetPerAdSet: Number.isFinite(dailyPerAdSet) ? Math.round(dailyPerAdSet * 100) / 100 : null,
+      runDays: scheduledDays,
+    }, await metaBiddingSignals.forAccount(organizationId, adAccount.id, parsed.objective));
+  } catch (err) {
+    console.error('[campaignBuilder] could not work out bidding, using highest volume:', err.message);
+    bidding = metaBidding.choose({ objective: parsed.objective, optimizationGoal: optimization.optimizationGoal, requested: {} }, null);
+  }
+  // Languages the ads are for: only names on the list, found on Meta. Any problem leaves the ads unrestricted (and says so) rather than failing the draft.
+  let languages = [];
+  const languageLines = [];
+  const askedLanguages = metaLanguages.cleanNames(parsed.languages);
+  if (askedLanguages.length && data.specialAdCategory !== 'NONE') languageLines.push('Language targeting is not used for ads in a Special Ad Category.');
+  else if (askedLanguages.length) {
+    try {
+      languages = await metaLanguages.resolve(askedLanguages, decrypt(adAccount.accessToken));
+      languageLines.push(`The ads are for people who speak ${languages.map((l) => l.name).join(', ')}.`);
+    } catch (err) {
+      console.error('[campaignBuilder] could not look up languages, leaving them out:', err.message);
+      languageLines.push('The AI suggested limiting the ads by language, but Meta could not confirm the language just now, so there is no language limit. You can add one on the draft.');
+    }
+  }
+  const biddingReason = { source: bidding.source, lines: [...bidding.lines, ...languageLines], aiWhy: typeof (parsed.bidding && parsed.bidding.why) === 'string' ? parsed.bidding.why.trim().slice(0, 300) : null };
+  const metaConfig = { ...baseConfig, optimizationGoal: bidding.optimizationGoal, billingEvent: optimization.billingEvent };
 
   for (const [adSetIndex, adSet] of parsed.adSets.entries()) {
     const adSetAmount = allocation.amounts[adSetIndex];
@@ -1490,6 +1533,12 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     budgetStrategy,
     budgetType,
     budgetAmount: data.budgetAmount,
+    bidStrategy: bidding.strategy,
+    bidAmount: bidding.bidAmount,
+    roasFloor: bidding.roasFloor,
+    attributionWindow: bidding.attributionWindow,
+    languages: languages.length ? languages : null,
+    biddingReason,
     businessBrainVersion: decisionInputs.brain.version,
     creativeDnaVersion: decisionInputs.dna?.version ?? null,
     strategyVersion: decisionInputs.strategy?.version ?? null,
@@ -1525,6 +1574,8 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     // itself can never contain non-compliant targeting for this category,
     // regardless of what the AI actually returned.
     const sanitizedTargeting = sanitizeTargetingForSpecialAdCategory(targeting, data.specialAdCategory);
+    if (languages.length) sanitizedTargeting.locales = metaLanguages.localeIds(languages);
+    else delete sanitizedTargeting.locales; // never one the AI made up: only a language found on Meta is used
 
     // The AI's chosen placement, checked against what its chosen creative
     // really is. An unrecognized value, or a REELS/STORY pick the creative
@@ -1575,6 +1626,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
         offer: cleanTag(variant.offer, Object.keys(AD_OFFERS)),
       }));
     }
+    for (const createdAd of createdAds) await proposeCardLinksFor(organizationId, createdAd);
     createdAdSets.push({ row: adSet, ads: createdAds });
   }
 
@@ -1642,6 +1694,11 @@ const withResolvedCreativeImages = async (draft) => {
     for (const ad of adSet.ads) {
       ad.creativeImageUrl = await getSourceImageUrl(draft.organizationId, ad.creativeSourceType, ad.creativeSourceId);
       ad.creativeAspect = await getAssetAspect(draft.organizationId, ad.creativeSourceType, ad.creativeSourceId);
+      if (ad.creativeSourceType === 'carousel') {
+        const carousel = await Carousel.findOne({ where: { id: ad.creativeSourceId, organizationId: draft.organizationId } });
+        // one entry per card, so the screen can show each card beside the page it leads to ('' = the ad's own link)
+        ad.cards = (carousel?.slides || []).map((slide, i) => ({ heading: slide.heading || null, body: slide.body || null, imageUrl: slide.imageUrl || null, link: (ad.cardLinks && ad.cardLinks[i] && ad.cardLinks[i].url) || null, source: (ad.cardLinks && ad.cardLinks[i] && ad.cardLinks[i].source) || null }));
+      }
       if (ad.creativeSourceType === 'video') {
         const video = await Video.findOne({ where: { id: ad.creativeSourceId, organizationId: draft.organizationId } });
         ad.creativeVideoUrl = video?.videoUrl || null;
@@ -1779,6 +1836,49 @@ const updateDraftAdDestination = async (organizationId, userId, adId, { destinat
   return ad.toJSON();
 };
 
+// Proposes a page for each card of a carousel ad from the business's own products (see carouselCardLinks), and saves it on the ad. Best-effort: never blocks the caller.
+const proposeCardLinksFor = async (organizationId, ad) => {
+  try {
+    if (ad.creativeSourceType !== 'carousel') { if (ad.cardLinks) await ad.update({ cardLinks: null }); return null; }
+    const carousel = await Carousel.findOne({ where: { id: ad.creativeSourceId, organizationId } });
+    const slides = carousel?.slides || [];
+    const products = await Product.findAll({ where: { organizationId }, attributes: ['name', 'url'] });
+    const organization = await businessWebsite.fillBlank(await Organization.findByPk(organizationId, { attributes: ['id', 'website'] }));
+    const proposed = cardLinks.propose(slides, products, destinationFor(ad, organization));
+    const value = proposed.some(Boolean) ? proposed.map((p) => (p ? { url: p.url, source: p.source } : null)) : null;
+    await ad.update({ cardLinks: value });
+    return value;
+  } catch (err) {
+    console.error('[campaignBuilder] could not propose card links:', err.message);
+    return null;
+  }
+};
+
+// The person sets where each card of a carousel ad leads. `links` has one entry per card: a link, or blank for "the ad's own link". Only a draft that is not approved.
+const updateDraftAdCardLinks = async (organizationId, userId, adId, { links }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const ad = await CampaignDraftAd.findOne({
+    where: { id: adId },
+    include: [{ model: CampaignDraftAdSet, as: 'adSet', required: true, include: [{ model: CampaignDraft, as: 'campaignDraft', required: true, where: { organizationId } }] }],
+  });
+  if (!ad) throw new AppError('Ad not found.', 404, 'NOT_FOUND');
+  if (ad.adSet.campaignDraft.status !== 'draft') throw new AppError('This campaign has already been approved and can no longer be edited.', 400, 'VALIDATION_ERROR');
+  if (ad.creativeSourceType !== 'carousel') throw new AppError('Only a carousel ad has cards with their own links.', 400, 'VALIDATION_ERROR');
+  const carousel = await Carousel.findOne({ where: { id: ad.creativeSourceId, organizationId } });
+  const count = (carousel?.slides || []).length;
+  if (!Array.isArray(links) || links.length !== count) throw new AppError(`Give one link for each of the ${count} cards (leave a card blank to use the ad's own link).`, 400, 'VALIDATION_ERROR');
+  const previous = Array.isArray(ad.cardLinks) ? ad.cardLinks : [];
+  const cleaned = links.map((raw, i) => {
+    let url;
+    try { url = cleanDestinationUrl(raw); } catch (err) { throw new AppError(`Card ${i + 1}: ${err.message}`, 400, 'VALIDATION_ERROR'); }
+    if (!url) return null;
+    // one a person did not touch keeps saying where it came from
+    return { url, source: previous[i] && previous[i].url === url ? previous[i].source : 'person' };
+  });
+  await ad.update({ cardLinks: cleaned.some(Boolean) ? cleaned : null });
+  return (await withResolvedCreativeImages(await CampaignDraft.findOne({ where: { id: ad.adSet.campaignDraftId, organizationId }, ...withFullDraft })));
+};
+
 const updateDraftAdCreative = async (organizationId, userId, adId, { creativeSourceType, creativeSourceId }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   if (!VALID_SOURCE_TYPES.includes(creativeSourceType)) {
@@ -1812,9 +1912,67 @@ const updateDraftAdCreative = async (organizationId, userId, adId, { creativeSou
   const standing = await adAssets.assessOne(organizationId, creativeSourceType, asset.id, { placement: ad.adSet.placement });
   if (standing && standing.blocked) throw new AppError(`That creative can't be used: ${standing.blocked}`, 400, 'ASSET_NOT_ELIGIBLE');
   await ad.update({ creativeSourceType, creativeSourceId, creativeSelection: adAssets.selectionRecord(standing && standing.entry, 'person') });
+  await proposeCardLinksFor(organizationId, ad); // the cards changed, so the old card links no longer apply
   const plainAd = ad.toJSON();
   plainAd.selectionWarning = standing && standing.warning ? standing.warning : null;
   return plainAd;
+};
+
+// The person changes how the campaign bids, its conversion window and the languages it is for. One campaign, one choice for every ad set. Only a draft that is not approved.
+const updateDraftBidding = async (organizationId, userId, draftId, body) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const draft = await CampaignDraft.findOne({ where: { id: draftId, organizationId }, include: [{ model: CampaignDraftAdSet, as: 'adSets' }] });
+  if (!draft) throw new AppError('Campaign draft not found.', 404, 'NOT_FOUND');
+  if (draft.status !== 'draft') throw new AppError('This campaign has already been approved and can no longer be edited.', 400, 'VALIDATION_ERROR');
+  if (!draft.adSets.length) throw new AppError('This campaign has no ad sets.', 400, 'VALIDATION_ERROR');
+
+  const baseGoal = getMetaConfigForObjective(draft.objective).optimizationGoal;
+  // the goal the ad sets had before any return target (a traffic campaign may be on landing page views, not the objective's default)
+  const currentGoal = draft.adSets[0].optimizationGoal;
+  const plainGoal = currentGoal === 'VALUE' ? baseGoal : currentGoal;
+  const updates = {};
+  let goal = currentGoal;
+
+  if (body.bidStrategy !== undefined) {
+    const adSetsDaily = draft.adSets.map((a) => (draft.budgetType === 'LIFETIME' ? Number(a.budgetAmount) / Math.max(1, Math.ceil((new Date(draft.endDate) - Date.now()) / 86400000)) : Number(a.budgetAmount)));
+    const checked = metaBidding.checkPersonChoice({
+      strategy: body.bidStrategy, bidAmount: body.bidAmount, roasFloor: body.roasFloor, objective: draft.objective,
+      optimizationGoal: body.bidStrategy === 'RETURN_TARGET' ? 'VALUE' : plainGoal, dailyBudgetPerAdSet: draft.budgetStrategy === 'CBO' ? null : Math.min(...adSetsDaily), currency: draft.currency,
+    });
+    if (checked.problem) throw new AppError(checked.problem, 400, 'VALIDATION_ERROR');
+    Object.assign(updates, { bidStrategy: checked.ok.strategy, bidAmount: checked.ok.bidAmount, roasFloor: checked.ok.roasFloor });
+    goal = checked.ok.strategy === 'RETURN_TARGET' ? 'VALUE' : plainGoal;
+  }
+  if (body.attributionWindow !== undefined) {
+    const key = body.attributionWindow || 'DEFAULT';
+    if (!metaBidding.ATTRIBUTION_KEYS.includes(key)) throw new AppError('Choose one of the conversion windows offered.', 400, 'VALIDATION_ERROR');
+    if (key !== 'DEFAULT' && !metaBidding.CONVERSION_GOALS.includes(goal)) throw new AppError('A conversion window only applies to a campaign optimised for purchases or sign-ups.', 400, 'VALIDATION_ERROR');
+    updates.attributionWindow = key === 'DEFAULT' ? null : key;
+  } else if (updates.bidStrategy && updates.attributionWindow === undefined && !metaBidding.CONVERSION_GOALS.includes(goal)) {
+    updates.attributionWindow = null;
+  }
+  let languages;
+  if (body.languages !== undefined) {
+    if (Array.isArray(body.languages) && body.languages.length && draft.specialAdCategory !== 'NONE') throw new AppError('Language targeting cannot be used for ads in a Special Ad Category.', 400, 'VALIDATION_ERROR');
+    const names = metaLanguages.cleanNames(body.languages);
+    if (Array.isArray(body.languages) && body.languages.length && names.length < new Set(body.languages.map((n) => String(n).trim().toLowerCase())).size) throw new AppError(`Choose from the languages offered (at most ${metaLanguages.MAX_LANGUAGES}).`, 400, 'VALIDATION_ERROR');
+    languages = names.length ? await metaLanguages.resolve(names, decrypt((await MetaAdAccount.unscoped().findByPk(draft.adAccountId)).accessToken)) : [];
+    updates.languages = languages.length ? languages : null;
+  }
+  updates.biddingReason = { source: 'person', lines: ['You set this yourself.'], aiWhy: null };
+
+  await draft.update(updates);
+  for (const adSet of draft.adSets) {
+    const patch = {};
+    if (goal !== adSet.optimizationGoal) patch.optimizationGoal = goal;
+    if (languages !== undefined) {
+      const targeting = { ...(adSet.targeting || {}) };
+      if (languages.length) targeting.locales = metaLanguages.localeIds(languages); else delete targeting.locales;
+      patch.targeting = targeting;
+    }
+    if (Object.keys(patch).length) await adSet.update(patch);
+  }
+  return getDraft(organizationId, userId, draftId);
 };
 
 const rejectDraft = async (organizationId, userId, draftId) => {
@@ -1869,7 +2027,7 @@ const cleanLinkOrThrow = (input) => {
 // Returns the field(s) to spread into object_story_spec, or null when the
 // asset can't be turned into a valid ad (a carousel with under 2 cards, a
 // missing image, a video that wasn't prepared).
-const buildCreativeStoryFields = async (organizationId, sourceType, sourceId, { website, headline, description, primaryText, ctaType, metaVideo }) => {
+const buildCreativeStoryFields = async (organizationId, sourceType, sourceId, { website, headline, description, primaryText, ctaType, metaVideo, cardLinks: perCard }) => {
   if (sourceType === 'video') {
     if (!metaVideo?.videoId || !metaVideo?.thumbnailUrl) return null;
     return {
@@ -1894,8 +2052,9 @@ const buildCreativeStoryFields = async (organizationId, sourceType, sourceId, { 
         // caption must be a real URL, not marketing copy - omitted here so
         // Meta applies its own documented default (falls back to the link
         // URL above) rather than risk sending non-URL text like a headline.
-        child_attachments: slides.map((slide) => ({
-          link: website, // per-slide destination URLs aren't tracked separately yet - every card points at the same real site
+        child_attachments: slides.map((slide, slideIndex) => ({
+          // a card's own page when it has one (proposed from the products, or set by the person), otherwise the ad's link
+          link: (perCard && perCard[slideIndex] && perCard[slideIndex].url) || website,
           picture: slide.imageUrl,
           name: slide.heading || headline,
           description: slide.body || '',
@@ -2196,6 +2355,12 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     }
   }
 
+  // The bidding choice is checked before anything exists on Meta, for the same reason.
+  for (const adSet of draft.adSets) {
+    const biddingProblem = metaBidding.findConfigProblem(draft, { optimizationGoal: adSet.optimizationGoal });
+    if (biddingProblem) throw new AppError(`${biddingProblem} Nothing was created on Meta. Change the bidding on the draft and approve again.`, 400, 'VALIDATION_ERROR');
+  }
+
   try {
     // 1. Campaign - PAUSED
     const isCbo = draft.budgetStrategy === 'CBO';
@@ -2230,6 +2395,8 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
               // pool, so budget sharing between ad sets is correctly off.
               is_adset_budget_sharing_enabled: false,
             }),
+        // Under one pooled budget Meta wants a cost target or minimum return on the campaign itself; highest volume is left as it always was.
+        ...metaBidding.campaignParams(draft),
         access_token: accessToken,
       },
     });
@@ -2367,7 +2534,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
           // supplied - LOWEST_COST_WITHOUT_CAP ("Highest Volume" in Ads
           // Manager) lets Meta auto-optimize bidding within the budget
           // above, with no manual bid cap or ROAS floor needed.
-          bid_strategy: 'LOWEST_COST_WITHOUT_CAP',
+          ...metaBidding.adSetParams(draft, { optimizationGoal: adSet.optimizationGoal }),
           promoted_object: JSON.stringify(promotedObject),
           // Meaningful specifically for REACH: without a real frequency
           // cap, Meta's delivery system chases the cheapest repeat
@@ -2402,6 +2569,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
           primaryText: ad.primaryText,
           ctaType: ad.ctaType,
           metaVideo: preparedVideos[ad.id],
+          cardLinks: ad.cardLinks,
         });
         if (!storyFields) {
           throw new AppError(
@@ -2568,6 +2736,8 @@ module.exports = {
   campaignBudgetAmount,
   updateDraftAdCreative,
   updateDraftAdDestination,
+  updateDraftAdCardLinks,
+  updateDraftBidding,
   destinationFor,
   listAvailableCreatives,
   listEligiblePages,

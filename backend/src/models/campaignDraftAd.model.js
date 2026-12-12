@@ -11,6 +11,8 @@ module.exports = (sequelize, DataTypes) => {
       ctaType: { type: DataTypes.STRING, allowNull: true, field: 'cta_type' },
       // The page this ad sends people to. NULL = the business website (the old, single destination).
       destinationUrl: { type: DataTypes.TEXT, allowNull: true, field: 'destination_url' },
+      // Carousel only: one entry per card, { url, source: 'products'|'person' } or null (= the ad's own link). Cleared when the creative is swapped, since the cards change.
+      cardLinks: { type: DataTypes.JSON, allowNull: true, field: 'card_links' },
       creativeSourceType: { type: DataTypes.ENUM('creative', 'carousel', 'video'), allowNull: true, field: 'creative_source_type' },
       creativeSourceId: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_source_id' },
       // who chose this asset (ai | person | automatic) and why - see adAssetSelection.selectionRecord

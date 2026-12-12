@@ -21,6 +21,7 @@ import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
 import { useGetBrandProfileQuery } from '../../../store/api/brandProfileApi';
 import { DestinationLinkField, AdLinkEditor } from '../DestinationLink';
 import SitelinksPanel from '../Sitelinks';
+import { MetaBiddingPanel, CardLinks } from '../MetaBidding';
 import { checkLink } from '../../../utils/destinationLink';
 import { useGetMetaAdAccountsQuery } from '../../../store/api/metaAdsApi';
 import { useGetCampaignPlansQuery } from '../../../store/api/campaignPlannerApi';
@@ -355,6 +356,7 @@ function AdSetEditor({ adSet, draft, organizationId, editable, canChangeLinks = 
               </div>
             </div>
             <MetaAdLink ad={ad} organizationId={organizationId} editable={editable && canChangeLinks} website={website} products={products} />
+            <CardLinks ad={ad} organizationId={organizationId} editable={editable && canChangeLinks} website={website} products={products} />
             {editable && <CreativePicker ad={ad} organizationId={organizationId} />}
           </div>
         ))}
@@ -555,6 +557,7 @@ function DraftCard({ draft, organizationId }) {
       )}
 
       {isEditable && <DraftBudgetEditor draft={draft} organizationId={organizationId} totalBudget={totalBudget} />}
+      <MetaBiddingPanel draft={draft} organizationId={organizationId} canChange={canChangeLinks} />
 
       <div className="mt-3 flex flex-col gap-3">
         {draft.adSets.map((adSet) => (

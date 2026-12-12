@@ -72,6 +72,16 @@ const runAiReview = catchAsync(async (req, res) => {
   return success(res, { aiReview });
 });
 
-module.exports = { updateAdDestination,
+const updateAdCardLinks = catchAsync(async (req, res) => {
+  const draft = await campaignBuilderService.updateDraftAdCardLinks(req.params.organizationId, req.user.id, req.params.adId, req.body);
+  return success(res, { draft });
+});
+
+const updateBidding = catchAsync(async (req, res) => {
+  const draft = await campaignBuilderService.updateDraftBidding(req.params.organizationId, req.user.id, req.params.draftId, req.body);
+  return success(res, { draft });
+});
+
+module.exports = { updateAdCardLinks, updateBidding, updateAdDestination,
   getReview,
   runAiReview, generate, list, getOne, getDecisionRecord, updateAdSet, updateBudget, updateAdCreative, listAvailableCreatives, listEligiblePages, reject, approve };

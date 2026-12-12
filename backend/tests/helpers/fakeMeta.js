@@ -13,8 +13,33 @@ const refuseActive = (url, body, params) => {
 
 // `firedEvents`: null means every pixel event has fired; an array lists the only events that have. `eventCheckFails` makes the event lookup itself error.
 // `pixelHosts`: { 'shop.com': 120 } is what a Pixel's host report (GET /{pixel}/stats?aggregation=host) returns, split over two hourly buckets; null returns no rows. `statsFails` makes it error.
-const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, eventCheckFails = false, pixelHosts = null, statsFails = false } = {}) => {
-  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages, firedEvents, eventCheckFails, pixelHosts, statsFails };
+// `localeFails` makes the language lookup (GET /search?type=adlocale) error. `locales` overrides what it knows: { Hindi: [{ key: 46, name: 'Hindi' }] }.
+const LOCALES = {
+  English: [{ key: 6, name: 'English (US)' }, { key: 24, name: 'English (UK)' }, { key: 1001, name: 'English Pidgin' }],
+  Hindi: [{ key: 46, name: 'Hindi' }], Spanish: [{ key: 23, name: 'Spanish' }, { key: 7, name: 'Spanish (Spain)' }], French: [{ key: 9, name: 'French (France)' }], Tamil: [{ key: 52, name: 'Tamil' }],
+};
+// What Meta documents for bidding: a cost target or bid cap needs an amount; a minimum return needs a floor (scaled by 10000) and optimises for VALUE, with no amount;
+// attribution windows are 1 or 7 days; locales are numbers. A request that breaks one is refused the way Meta refuses it.
+const checkBiddingRules = (params) => {
+  const refuse = (message) => { const err = new Error(message); err.response = { status: 400, data: { error: { message } } }; throw err; };
+  const strategy = params.bid_strategy;
+  if (['COST_CAP', 'LOWEST_COST_WITH_BID_CAP'].includes(strategy) && !(Number.isInteger(params.bid_amount) && params.bid_amount > 0) && !params.__campaignLevel) refuse(`bid_amount is required for ${strategy}`);
+  if (strategy === 'LOWEST_COST_WITH_MIN_ROAS') {
+    if (params.bid_amount !== undefined) refuse('bid_amount cannot be set with LOWEST_COST_WITH_MIN_ROAS');
+    if (params.optimization_goal && params.optimization_goal !== 'VALUE') refuse('LOWEST_COST_WITH_MIN_ROAS needs optimization_goal VALUE');
+    const c = params.bid_constraints ? JSON.parse(params.bid_constraints) : null;
+    if (!c || !Number.isInteger(c.roas_average_floor) || c.roas_average_floor <= 0) refuse('bid_constraints.roas_average_floor must be a positive integer (the ROAS scaled by 10000)');
+  }
+  if (params.bid_constraints && strategy !== 'LOWEST_COST_WITH_MIN_ROAS' && !params.__campaignLevel) refuse('bid_constraints only goes with LOWEST_COST_WITH_MIN_ROAS');
+  if (params.attribution_spec) {
+    const spec = JSON.parse(params.attribution_spec);
+    for (const w of spec) if (!['CLICK_THROUGH', 'VIEW_THROUGH'].includes(w.event_type) || ![1, 7].includes(w.window_days)) refuse('invalid attribution_spec');
+  }
+  if (params.targeting) { const t = JSON.parse(params.targeting); if (t.locales && !(Array.isArray(t.locales) && t.locales.every(Number.isInteger))) refuse('targeting.locales must be a list of numbers'); }
+};
+
+const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, eventCheckFails = false, pixelHosts = null, statsFails = false, localeFails = false, locales = null } = {}) => {
+  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages, firedEvents, eventCheckFails, pixelHosts, statsFails, localeFails, locales };
   const origGet = axios.get;
   const origPost = axios.post;
   const origDelete = axios.delete;
@@ -40,6 +65,10 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
       if (state.statsFails) { const err = new Error('Meta unavailable'); err.response = { data: { error: { message: 'Meta unavailable' } } }; throw err; }
       const rows = Object.entries(state.pixelHosts || {}).map(([value, count]) => ({ value, count: String(Math.ceil(count / 2)) }));
       return { data: { data: rows.length ? [{ aggregation: 'host', start_time: '2026-12-10T10:00:00+0000', data: rows }, { aggregation: 'host', start_time: '2026-12-10T11:00:00+0000', data: rows }] : [] } };
+    }
+    if (url.endsWith('/search') && opts.params?.type === 'adlocale') {
+      if (state.localeFails) { const err = new Error('Meta unavailable'); err.response = { data: { error: { message: 'Meta unavailable' } } }; throw err; }
+      return { data: { data: (state.locales || LOCALES)[opts.params.q] || [] } };
     }
     if (url.endsWith('/promote_pages')) return { data: { data: (state.eligiblePages || []).map((id) => ({ id })) } };
     // A campaign's children read back without a name filter (the live sandbox check).
@@ -75,6 +104,8 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
       return { data: { success: true, id: 'misc' } };
     }
     const kind = m[2];
+    if (kind === 'adsets') checkBiddingRules(params);
+    if (kind === 'campaigns' && params.bid_strategy) checkBiddingRules({ ...params, __campaignLevel: true });
     const n = state.posts.length + 1;
     state.posts.push({ kind, n, params, url });
     const plan = state.plan && state.plan.at === n ? state.plan : null;

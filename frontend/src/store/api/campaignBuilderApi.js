@@ -88,6 +88,16 @@ export const campaignBuilderApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['CampaignDraft', 'HomeSummary'],
     }),
+    // How the whole campaign bids, its conversion window and its languages. Any of the four may be sent alone.
+    updateDraftBidding: builder.mutation({
+      query: ({ organizationId, draftId, ...body }) => ({ url: `/organizations/${organizationId}/campaign-drafts/${draftId}/bidding`, method: 'PATCH', body }),
+      invalidatesTags: ['CampaignDraft', 'HomeSummary'],
+    }),
+    // Where each card of a carousel ad leads: one link per card, '' meaning the ad's own link.
+    updateDraftCardLinks: builder.mutation({
+      query: ({ organizationId, adId, links }) => ({ url: `/organizations/${organizationId}/campaign-drafts/ads/${adId}/card-links`, method: 'PATCH', body: { links } }),
+      invalidatesTags: ['CampaignDraft', 'HomeSummary'],
+    }),
   }),
 });
 
@@ -104,5 +114,7 @@ export const {
   useGetAvailableCreativesQuery,
   useUpdateDraftAdCreativeMutation,
   useUpdateDraftAdDestinationMutation,
+  useUpdateDraftBiddingMutation,
+  useUpdateDraftCardLinksMutation,
   useGetEligiblePagesQuery,
 } = campaignBuilderApi;

@@ -39,6 +39,13 @@ module.exports = (sequelize, DataTypes) => {
       planFreshness: { type: DataTypes.JSON, allowNull: true, field: 'plan_freshness' },
       planAdherence: { type: DataTypes.JSON, allowNull: true, field: 'plan_adherence' },
       aiReview: { type: DataTypes.JSON, allowNull: true, field: 'ai_review' },
+      // How the campaign bids. HIGHEST_VOLUME | COST_TARGET | BID_CAP | RETURN_TARGET (see metaBidding.js). The AI proposes only the intent; any number comes from this account's own results.
+      bidStrategy: { type: DataTypes.STRING(40), allowNull: false, defaultValue: 'HIGHEST_VOLUME', field: 'bid_strategy' },
+      bidAmount: { type: DataTypes.DECIMAL(12, 2), allowNull: true, field: 'bid_amount' }, // the cost target or the bid cap, in the campaign's currency
+      roasFloor: { type: DataTypes.DECIMAL(6, 2), allowNull: true, field: 'roas_floor' }, // the minimum return on ad spend, 2.0 = every 1 spent brings back 2
+      attributionWindow: { type: DataTypes.STRING(40), allowNull: true, field: 'attribution_window' }, // null = Meta's own default window
+      languages: { type: DataTypes.JSON, allowNull: true }, // [{ name, ids: [Meta locale ids] }]; empty = no language limit
+      biddingReason: { type: DataTypes.JSON, allowNull: true, field: 'bidding_reason' }, // { source: 'ai'|'rules'|'person', lines: [...] }
       status: { type: DataTypes.ENUM('draft', 'approved', 'created', 'rejected', 'failed'), allowNull: false, defaultValue: 'draft' },
       approvedByUserId: { type: DataTypes.INTEGER, allowNull: true, field: 'approved_by_user_id' },
       approvedAt: { type: DataTypes.DATE, allowNull: true, field: 'approved_at' },
