@@ -94,3 +94,19 @@ export const destinationsLine = (c) => {
 export const GOOGLE_EXPLAINER = 'Google can only credit a sale to an ad when the order came from a Google ad click. Orders without one are shown as "Not sent". Customer details are scrambled the same way before they go to Google.';
 export const GOOGLE_SECONDARY_NOTE = 'Sales are reported to Google as a separate "secondary" conversion, so they do not change how your existing campaigns bid or double-count with your Google tag. Campaigns made here can use it as their goal.';
 export const GOOGLE_PRIMARY_WARNING = 'Only turn this on if your website does not already report purchases to Google with its own tag. Otherwise Google counts each sale twice.';
+
+// One line per privacy request a store platform passed on: what it was, whether the owner has something to do, and by when.
+const KIND_TEXT = { data_request: 'A shopper asked for their data', customer_redact: 'A shopper asked for their data to be erased', shop_redact: 'A store asked for all its data to be erased' };
+export const privacyRequestLine = (r, now = Date.now()) => {
+  const r0 = r || {};
+  const title = KIND_TEXT[r0.kind] || 'A privacy request';
+  const received = r0.receivedAt ? new Date(r0.receivedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  if (r0.kind === 'data_request' && r0.status !== 'done') {
+    const days = r0.dueAt ? Math.max(0, Math.ceil((new Date(r0.dueAt).getTime() - now) / 86400000)) : null;
+    return { title, received, tone: 'warn', detail: r0.hasData ? `Download what we hold and pass it to the shopper${days === null ? '' : ` within ${days} day${days === 1 ? '' : 's'}`}.` : 'The data is no longer available.', canDownload: Boolean(r0.hasData) };
+  }
+  if (r0.kind === 'data_request') return { title, received, tone: 'good', detail: r0.hasData ? 'Downloaded. You can download it again until it is removed after 30 days.' : 'Downloaded. The data has been removed from here.', canDownload: Boolean(r0.hasData) };
+  return { title, received, tone: 'good', detail: `Done. ${r0.summary || ''}`.trim(), canDownload: false };
+};
+
+export const PRIVACY_INTRO = 'When a shopper (or a store) asks Shopify to see or erase their data, Shopify passes the request to us and it appears here. Erasing is done for you automatically. A request to see a shopper\'s data waits here for you to download and pass on.';

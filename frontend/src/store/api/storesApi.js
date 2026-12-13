@@ -7,6 +7,16 @@ export const storesApi = baseApi.injectEndpoints({
       query: (organizationId) => `/organizations/${organizationId}/stores`,
       providesTags: ['Stores'],
     }),
+    // Requests a store platform passed on from shoppers or the merchant (see their data / erase it / erase the shop). Owner only.
+    getStorePrivacyRequests: builder.query({
+      query: (organizationId) => `/organizations/${organizationId}/stores/privacy-requests`,
+      providesTags: ['Stores'],
+    }),
+    // The data held about a shopper, to save as a file. A mutation (it runs only on a click, and downloading completes the request).
+    downloadStorePrivacyData: builder.mutation({
+      query: ({ organizationId, requestId }) => ({ url: `/organizations/${organizationId}/stores/privacy-requests/${requestId}/data`, method: 'GET' }),
+      invalidatesTags: ['Stores'],
+    }),
     // A GET that returns where to send the browser; a mutation so it runs only when the person clicks.
     getStoreConnectUrl: builder.mutation({
       query: ({ organizationId, provider, shop }) => `/organizations/${organizationId}/stores/connect-url?provider=${encodeURIComponent(provider)}&shop=${encodeURIComponent(shop)}`,
@@ -36,4 +46,4 @@ export const storesApi = baseApi.injectEndpoints({
   }),
 });
 
-export const { useGetStoresQuery, useGetStoreConnectUrlMutation, useSetStoreSendingMutation, useSetStoreGoogleSendingMutation, useSetupStoreMetaMutation, useSetupStoreGoogleMutation, useDisconnectStoreMutation } = storesApi;
+export const { useGetStorePrivacyRequestsQuery, useDownloadStorePrivacyDataMutation, useGetStoresQuery, useGetStoreConnectUrlMutation, useSetStoreSendingMutation, useSetStoreGoogleSendingMutation, useSetupStoreMetaMutation, useSetupStoreGoogleMutation, useDisconnectStoreMutation } = storesApi;

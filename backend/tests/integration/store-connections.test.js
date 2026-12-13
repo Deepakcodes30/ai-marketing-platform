@@ -115,9 +115,9 @@ describe('Shopify provider', () => {
     assert.equal(shopify.parseWebhook(raw, { ...hd, 'x-shopify-hmac-sha256': 'AAAA' }), null);
     assert.equal(shopify.parseWebhook(raw, { ...hd, 'x-shopify-hmac-sha256': undefined }), null);
     assert.equal(shopify.parseWebhook(JSON.parse(raw), hd), null, 'a parsed body can never be verified');
-    const kind = (topic) => { const r = Buffer.from('{"id":5}'); return shopify.parseWebhook(r, { 'x-shopify-hmac-sha256': crypto.createHmac('sha256', 'shhh-secret').update(r).digest('base64'), 'x-shopify-topic': topic, 'x-shopify-shop-domain': 'a.myshopify.com' }).kind; };
+    const kind = (topic) => { const r = Buffer.from('{"id":5,"shop_domain":"a.myshopify.com"}'); return shopify.parseWebhook(r, { 'x-shopify-hmac-sha256': crypto.createHmac('sha256', 'shhh-secret').update(r).digest('base64'), 'x-shopify-topic': topic, 'x-shopify-shop-domain': 'a.myshopify.com' }).kind; };
     assert.equal(kind('orders/cancelled'), 'order_cancelled'); assert.equal(kind('app/uninstalled'), 'uninstalled'); assert.equal(kind('shop/redact'), 'shop_erased');
-    assert.equal(kind('customers/redact'), 'ignored'); assert.equal(kind('products/update'), 'ignored');
+    assert.equal(kind('customers/redact'), 'customer_redact'); assert.equal(kind('customers/data_request'), 'customer_data_request'); assert.equal(kind('products/update'), 'ignored');
   });
 
   test('an order is read into the common shape', () => {

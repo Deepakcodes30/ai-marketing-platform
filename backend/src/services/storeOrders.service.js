@@ -1,5 +1,6 @@
 // Turns an order that arrived from a store (already in the common shape - see services/stores/index.js) into a stored record holding only what a purchase
 // report needs. Readable personal details are hashed here and never stored.
+const { Op } = require('sequelize');
 const { StoreOrder, StoreConnection, sequelize } = require('../models');
 const { hashedUserData, fbcFromUrl, googleUserData, googleClickFromUrl } = require('../utils/conversionHash.util');
 
@@ -86,4 +87,17 @@ const scrubSignals = async ({ olderThanDays = SCRUB_AFTER_DAYS, storeConnectionI
   return (result && (result.affectedRows ?? result.changedRows)) || 0;
 };
 
-module.exports = { ingest, markCancelled, holdBackWaiting, scrubSignals, eventIdFor, buildSignals };
+// A shopper asked for their data to be erased: every personal detail on these orders goes (the order's number, total, date and report status stay), and an order that has not been
+// reported to Meta or Google yet is not reported at all (without the shopper's details it would be a report that credits nobody). Repeating it changes nothing.
+const redactOrders = async (ids) => {
+  if (!ids.length) return { erased: 0, held: 0, alreadySent: 0 };
+  const note = "The shopper asked for their data to be erased, so this order was not reported.";
+  const [held1] = await StoreOrder.update({ metaStatus: 'skipped', metaNote: note, metaNextAttemptAt: null }, { where: { id: ids, metaStatus: ['pending', 'waiting'] } });
+  const [held2] = await StoreOrder.update({ googleStatus: 'skipped', googleNote: note, googleNextAttemptAt: null }, { where: { id: ids, googleStatus: ['pending', 'waiting'] } });
+  const alreadySent = await StoreOrder.count({ where: { id: ids, [Op.or]: [{ metaStatus: 'sent' }, { googleStatus: 'sent' }] } });
+  await StoreOrder.update({ signals: {} }, { where: { id: ids } });
+  return { erased: ids.length, held: Math.max(held1, held2), alreadySent };
+};
+
+module.exports = {
+  redactOrders, ingest, markCancelled, holdBackWaiting, scrubSignals, eventIdFor, buildSignals };

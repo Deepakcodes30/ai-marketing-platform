@@ -39,6 +39,17 @@ describe('what the owner is told', () => {
     assert.equal(choose.key, 'choose'); assert.match(choose.text, /Not set up/); assert.match(choose.text, /wait/);
     assert.equal(u.metaStoreStatus({}, []).key, 'no-account'); assert.equal(u.metaStoreStatus(undefined, undefined).key, 'no-account');
   });
+  test('privacy requests: a shopper\'s data request asks the owner to act; erasures are just reported done', () => {
+    const now = Date.parse('2026-12-13T00:00:00Z');
+    const open = u.privacyRequestLine({ kind: 'data_request', status: 'open', hasData: true, dueAt: '2027-01-02T00:00:00Z', receivedAt: '2026-12-03T00:00:00Z' }, now);
+    assert.equal(open.canDownload, true); assert.equal(open.tone, 'warn'); assert.match(open.detail, /within 20 days/); assert.match(open.title, /asked for their data/);
+    assert.equal(u.privacyRequestLine({ kind: 'data_request', status: 'open', hasData: false }, now).canDownload, false);
+    const done = u.privacyRequestLine({ kind: 'data_request', status: 'done', hasData: true }, now); assert.equal(done.tone, 'good'); assert.equal(done.canDownload, true);
+    assert.equal(u.privacyRequestLine({ kind: 'data_request', status: 'done', hasData: false }, now).canDownload, false);
+    const er = u.privacyRequestLine({ kind: 'customer_redact', status: 'done', summary: 'Erased the personal details of 2 orders.' }, now);
+    assert.match(er.detail, /^Done\. Erased/); assert.equal(er.canDownload, false); assert.match(u.privacyRequestLine({ kind: 'shop_redact', status: 'done' }, now).title, /all its data/);
+    assert.equal(u.privacyRequestLine(undefined).title, 'A privacy request');
+  });
   test('the counts line and the last-order line', () => {
     assert.equal(u.countsLine({ sent: 4, pending: 1, waiting: 1, failed: 2, skipped: 3 }), '4 sent to Meta · 2 on the way · 2 need attention · 3 not sent');
     assert.equal(u.countsLine({}), 'No orders yet'); assert.equal(u.countsLine(null), 'No orders yet');

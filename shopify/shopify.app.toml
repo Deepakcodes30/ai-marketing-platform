@@ -1,0 +1,30 @@
+# The Shopify app's configuration. Shopify needs the three privacy topics below to be listed HERE (or set in the Dev Dashboard under the app's webhooks / compliance settings):
+# they cannot be subscribed one store at a time like orders/create. Without them Shopify will not let the app be listed in its App Store.
+#
+# Before `shopify app deploy`:
+#   - client_id: the app's Client ID from the Dev Dashboard (the same value as SHOPIFY_CLIENT_ID on the server).
+#   - every https://... address below must be this app's public address: the one the server uses as APP_URL (the address Shopify can reach).
+#
+# What each topic does on our side (backend/src/services/storePrivacy.service.js):
+#   customers/data_request  collects what is held about the shopper's orders; the workspace owner is emailed and downloads it (Settings > Connected accounts > Online store)
+#   customers/redact        erases the personal details on the shopper's orders
+#   shop/redact             deletes the store connection and every order of it
+# All three are answered 200 once the request is recorded, 401 when the signature is wrong.
+
+name = "AI Marketing Platform"
+client_id = "REPLACE_WITH_SHOPIFY_CLIENT_ID"
+application_url = "https://ai-marketing-platform-mocha.vercel.app"
+embedded = false
+
+[access_scopes]
+scopes = "read_orders"
+
+[auth]
+redirect_urls = ["https://ai-marketing-platform-production-0b531bf3.up.railway.app/api/v1/stores/callback/shopify"]
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+  uri = "https://ai-marketing-platform-production-0b531bf3.up.railway.app/api/v1/stores/webhooks/shopify"

@@ -37,6 +37,13 @@ def setup(b, state):
             for c in state['data']['connections']:
                 if str(c['id']) == mm.group(1): c['sendToMeta'] = body['sendToMeta']
             return ok(route, {'connection': {'id': int(mm.group(1))}})
+        if sub == '/stores/privacy-requests' and m == 'GET': return ok(route, {'requests': state.get('privacy', [])})
+        mm = re.match(r'^/stores/privacy-requests/(\d+)/data$', sub)
+        if mm and m == 'GET':
+            state['calls'].append(('GET', sub, None, r.url))
+            for q in state.get('privacy', []):
+                if str(q['id']) == mm.group(1): q['status'] = 'done'
+            return ok(route, {'data': {'shop': 'mystore.myshopify.com', 'orders': [{'orderId': '1'}]}})
         mm = re.match(r'^/stores/(\d+)/meta-setup$', sub)
         if mm and m == 'POST':
             if state.get('meta_fail'): return err(route, 'That Pixel does not belong to this ad account. Choose one from the list Meta gives for it.', 400)
@@ -196,5 +203,21 @@ with sync_playwright() as p:
     check(page.locator('[data-meta-block="1"] select').count() == 0 and 'Ask someone who can edit' in text(page, '[data-meta-block="1"]'), 'a viewer sees it but cannot choose'); ctx.close()
     st = {'data': stores_data(connections=[conn(meta={'adAccountId': None, 'pixelId': None, 'pixelName': None, 'ready': False})], metaAccounts=[])}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-meta-block="1"]', timeout=12000)
     check(page.get_attribute('[data-meta-block="1"]', 'data-meta-status') == 'no-account' and 'Connect your Meta ad account' in text(page, '[data-meta-block="1"]'), 'with no ad account it points to connecting one'); ctx.close()
+    print('Privacy requests passed on by the store platform')
+    PRIV = [{'id': 5, 'kind': 'data_request', 'shopDomain': 'mystore.myshopify.com', 'status': 'open', 'orderCount': 2, 'summary': 'Data held for 2 orders.', 'receivedAt': '2026-12-10T00:00:00Z', 'dueAt': '2027-01-09T00:00:00Z', 'completedAt': None, 'hasData': True},
+            {'id': 4, 'kind': 'customer_redact', 'shopDomain': 'mystore.myshopify.com', 'status': 'done', 'orderCount': 1, 'summary': 'Erased the personal details of 1 order.', 'receivedAt': '2026-12-08T00:00:00Z', 'dueAt': '2027-01-07T00:00:00Z', 'completedAt': '2026-12-08T00:00:00Z', 'hasData': False}]
+    st = {'data': stores_data(), 'privacy': PRIV}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('#privacy-requests', timeout=12000)
+    t = text(page, '#privacy-requests')
+    check('A shopper asked for their data' in t and 'asked for their data to be erased' in t, 'both requests are listed in plain words')
+    check('Download what we hold' in text(page, '[data-privacy="5"]') and 'within' in text(page, '[data-privacy="5"]'), 'an open data request tells the owner what to do and by when')
+    check('Done.' in text(page, '[data-privacy="4"]') and page.locator('[data-privacy="4"] button').count() == 0, 'an erasure is reported done, with nothing to do')
+    with page.expect_download() as dl: page.locator('[data-privacy="5"] button:has-text("Download the data")').click()
+    check(dl.value.suggested_filename == 'shopper-data-5.json', f'the data is saved as a file ({dl.value.suggested_filename})')
+    check(len(calls(st, 'GET', r'/stores/privacy-requests/5/data$')) == 1, 'it asks the data endpoint of that request'); page.wait_for_timeout(500)
+    check(noscroll(page), 'no horizontal scroll'); ctx.close()
+    st = {'data': stores_data(), 'privacy': PRIV, 'role': 'admin'}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('#stores-panel', timeout=12000); page.wait_for_timeout(800)
+    check(page.locator('#privacy-requests').count() == 0, 'only the owner sees the privacy requests'); ctx.close()
+    st = {'data': stores_data(), 'privacy': []}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('#stores-panel', timeout=12000); page.wait_for_timeout(800)
+    check(page.locator('#privacy-requests').count() == 0, 'nothing is shown when there are no requests'); ctx.close()
     b.close()
 print(f'\n{checks} checks, {len(fails)} failed')

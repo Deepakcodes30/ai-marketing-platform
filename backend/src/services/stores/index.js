@@ -12,6 +12,7 @@ const AppError = require('../../errors/AppError');
 //   registerWebhooks({ shopDomain, accessToken }, callbackUrl) -> void    asks the store to send us new orders (safe to repeat)
 //   parseWebhook(rawBody, headers) -> null | { shopDomain, kind, order?, externalOrderId? }
 //        null = the signature is wrong. kind: 'order_created' | 'order_cancelled' | 'uninstalled' | 'shop_erased' | 'ignored'
+//        | 'customer_data_request' { requestId, customer:{id,email,phone}, ordersRequested } | 'customer_redact' { customer, ordersToRedact }   (the store's privacy requests)
 //        order is always in the same shape whichever store it came from:
 //        { externalId, orderNumber, placedAt:Date, total:number, currency, customer:{id,email,phone,firstName,lastName,city,state,zip,country},
 //          ip, userAgent, landingUrl, pageUrl, items:[{id,quantity,price}], isTest, cancelled }

@@ -1,6 +1,7 @@
 const { StoreConnection, StoreOrder, MetaAdAccount, GoogleAdAccount, sequelize } = require('../models');
 const googleConversions = require('./googleConversions.service');
 const metaConversions = require('./metaConversions.service');
+const privacy = require('./storePrivacy.service');
 const { decrypt } = require('../utils/tokenEncryption.util');
 const { logHttpError } = require('../utils/httpErrorLog.util');
 const { assertMembership } = require('./organizationAccess.service');
@@ -176,10 +177,10 @@ const handleWebhook = async (providerName, rawBody, headers) => {
   if (!event) throw new AppError('Invalid signature.', 401, 'INVALID_SIGNATURE');
   const connection = await StoreConnection.findOne({ where: { provider: provider.name, shopDomain: event.shopDomain } });
   if (!connection) return { handled: false, reason: 'unknown_store' };
-  if (event.kind === 'shop_erased') {
-    await StoreConnection.destroy({ where: { id: connection.id } });
-    return { handled: true };
-  }
+  // the privacy requests are answered whatever state the connection is in (a store that was removed still has to be erased, and a shopper's data handed over)
+  if (event.kind === 'shop_erased') return privacy.shopRedact(connection);
+  if (event.kind === 'customer_data_request') return privacy.dataRequest(connection, event);
+  if (event.kind === 'customer_redact') return privacy.customerRedact(connection, event);
   if (connection.status !== 'connected') return { handled: false, reason: 'not_connected' };
   if (event.kind === 'order_created') { const r = await orders.ingest(connection, event.order); return { handled: true, stored: r.stored, reason: r.reason }; }
   if (event.kind === 'order_cancelled') { await orders.markCancelled(connection, event.externalOrderId); return { handled: true }; }

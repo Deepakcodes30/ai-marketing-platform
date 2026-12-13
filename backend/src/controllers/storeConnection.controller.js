@@ -1,6 +1,7 @@
 const catchAsync = require('../utils/catchAsync.util');
 const { success } = require('../utils/apiResponse.util');
 const svc = require('../services/storeConnections.service');
+const privacy = require('../services/storePrivacy.service');
 const env = require('../config/env');
 
 const list = catchAsync(async (req, res) => success(res, await svc.list(req.params.organizationId, req.user.id)));
@@ -36,4 +37,13 @@ const webhook = catchAsync(async (req, res) => {
   return res.status(200).json({ success: true });
 });
 
-module.exports = { setupMeta, list, connectUrl, callback, setSending, setGoogleSending, setupGoogle, disconnect, webhook };
+const privacyList = catchAsync(async (req, res) => success(res, { requests: await privacy.list(req.params.organizationId, req.user.id) }));
+// The shopper's data, as a file the owner saves (it is never in the webhook's answer, and never in a list).
+const privacyDownload = catchAsync(async (req, res) => {
+  const data = await privacy.download(req.params.organizationId, req.user.id, req.params.requestId);
+  res.setHeader('Content-Disposition', `attachment; filename="shopper-data-${Number(req.params.requestId)}.json"`);
+  res.setHeader('Cache-Control', 'no-store');
+  return success(res, { data });
+});
+
+module.exports = { privacyList, privacyDownload, setupMeta, list, connectUrl, callback, setSending, setGoogleSending, setupGoogle, disconnect, webhook };

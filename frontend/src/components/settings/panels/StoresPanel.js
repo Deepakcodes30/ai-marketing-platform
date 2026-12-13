@@ -7,9 +7,9 @@ import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Section from '../../home/Section';
 import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
-import { useGetStoresQuery, useGetStoreConnectUrlMutation, useSetStoreSendingMutation, useSetStoreGoogleSendingMutation, useSetupStoreMetaMutation, useSetupStoreGoogleMutation, useDisconnectStoreMutation } from '../../../store/api/storesApi';
+import { useGetStoresQuery, useGetStorePrivacyRequestsQuery, useDownloadStorePrivacyDataMutation, useGetStoreConnectUrlMutation, useSetStoreSendingMutation, useSetStoreGoogleSendingMutation, useSetupStoreMetaMutation, useSetupStoreGoogleMutation, useDisconnectStoreMutation } from '../../../store/api/storesApi';
 import { useGetMetaPixelsQuery } from '../../../store/api/metaAdsApi';
-import { orderStatus, checkShop, metaSteps, metaStoreStatus, googleSteps, countsLine, money, lastOrderText, DUPLICATE_WARNING, PRIVACY_LINE, GOOGLE_EXPLAINER, GOOGLE_SECONDARY_NOTE, GOOGLE_PRIMARY_WARNING } from '../../../utils/stores';
+import { orderStatus, checkShop, metaSteps, metaStoreStatus, privacyRequestLine, PRIVACY_INTRO, googleSteps, countsLine, money, lastOrderText, DUPLICATE_WARNING, PRIVACY_LINE, GOOGLE_EXPLAINER, GOOGLE_SECONDARY_NOTE, GOOGLE_PRIMARY_WARNING } from '../../../utils/stores';
 
 const TONE = { good: 'bg-emerald-50 text-emerald-700', info: 'bg-primary-50 text-primary-700', warn: 'bg-amber-50 text-amber-700', bad: 'bg-danger-50 text-danger-600', muted: 'bg-gray-100 text-gray-600' };
 const msgOf = (e) => e?.data?.error?.message || e?.data?.message;
@@ -169,6 +169,37 @@ function StoreCard({ c, canEdit, isOwner, accounts, metaAccounts, organizationId
   );
 }
 
+// What stores passed on from shoppers: data to hand over, erasures done. Owner only (the data is personal).
+function PrivacyRequests({ organizationId }) {
+  const { data } = useGetStorePrivacyRequestsQuery(organizationId, { skip: !organizationId });
+  const [download, { isLoading, error }] = useDownloadStorePrivacyDataMutation();
+  const rows = data?.requests || [];
+  const save = async (id) => {
+    const r = await download({ organizationId, requestId: id });
+    if (r.data?.data) {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(r.data.data, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = `shopper-data-${id}.json`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    }
+  };
+  if (!rows.length) return null;
+  return (
+    <div id="privacy-requests" className="rounded-2xl border border-gray-200 bg-white p-4">
+      <p className="text-sm font-medium text-ink-900">Privacy requests</p>
+      <p className="mt-0.5 text-xs text-gray-500">{PRIVACY_INTRO}</p>
+      <ul className="mt-3 flex flex-col gap-2">
+        {rows.map((r) => { const l = privacyRequestLine(r); return (
+          <li key={r.id} data-privacy={r.id} data-privacy-kind={r.kind} data-privacy-status={r.status} className="rounded-lg bg-gray-50 px-3 py-2 text-sm">
+            <span className="font-medium text-ink-900">{l.title}</span> <span className="text-xs text-gray-500">{r.shopDomain} · {l.received}</span>
+            <span className={`mt-0.5 block text-xs ${l.tone === 'warn' ? 'text-amber-800' : 'text-gray-600'}`}>{l.detail}</span>
+            {l.canDownload && <button type="button" disabled={isLoading} onClick={() => save(r.id)} className="mt-1 text-xs font-medium text-primary-600 hover:underline">Download the data</button>}
+          </li>
+        ); })}
+      </ul>
+      <FormError message={msgOf(error)} />
+    </div>
+  );
+}
+
 // Settings > Connected accounts > Online store. Connect a store, and every real sale is reported to Meta so ads learn from what actually sells.
 export default function StoresPanel() {
   const router = useRouter();
@@ -237,6 +268,7 @@ export default function StoresPanel() {
           </div>
         </Section>
       )}
+      {isOwner && <PrivacyRequests organizationId={organizationId} />}
       <Notice message={PRIVACY_LINE} />
       {live.length > 0 && <p id="google-explainer" className="text-xs text-gray-500">{GOOGLE_EXPLAINER}</p>}
     </div>

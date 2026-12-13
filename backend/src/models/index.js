@@ -57,6 +57,7 @@ db.PlanFeature = require('./planFeature.model')(sequelize, DataTypes);
 db.MetaAdAccount = require('./metaAdAccount.model')(sequelize, DataTypes);
 db.StoreConnection = require('./storeConnection.model')(sequelize, DataTypes);
 db.StoreOrder = require('./storeOrder.model')(sequelize, DataTypes);
+db.StorePrivacyRequest = require('./storePrivacyRequest.model')(sequelize, DataTypes);
 db.MetaCampaign = require('./metaCampaign.model')(sequelize, DataTypes);
 db.MetaAdSet = require('./metaAdSet.model')(sequelize, DataTypes);
 db.MetaAdCreative = require('./metaAdCreative.model')(sequelize, DataTypes);

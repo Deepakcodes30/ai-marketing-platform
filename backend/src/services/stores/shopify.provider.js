@@ -130,7 +130,15 @@ const parseWebhook = (rawBody, headers) => {
   if (topic === 'orders/create') return { shopDomain, kind: 'order_created', order: normalizeOrder(body) };
   if (topic === 'orders/cancelled') return { shopDomain, kind: 'order_cancelled', externalOrderId: String(body.id) };
   if (topic === 'app/uninstalled') return { shopDomain, kind: 'uninstalled' };
-  if (topic === 'shop/redact') return { shopDomain, kind: 'shop_erased' };
+  // The three privacy topics (set in the app's configuration, see shopify/shopify.app.toml - they cannot be subscribed per store). Their body names the shop; the shop header is not covered by the
+  // signature, so a request whose body and header disagree is refused (a captured signed body must not be replayable against another shop - least of all one that erases a shop).
+  if (topic === 'customers/data_request' || topic === 'customers/redact' || topic === 'shop/redact') {
+    if (!body.shop_domain || String(body.shop_domain).toLowerCase() !== shopDomain) return null;
+    if (topic === 'shop/redact') return { shopDomain, kind: 'shop_erased' };
+    const customer = body.customer && typeof body.customer === 'object' ? { id: body.customer.id, email: body.customer.email, phone: body.customer.phone } : {};
+    if (topic === 'customers/data_request') return { shopDomain, kind: 'customer_data_request', requestId: body.data_request && body.data_request.id != null ? String(body.data_request.id) : null, customer, ordersRequested: body.orders_requested || [] };
+    return { shopDomain, kind: 'customer_redact', customer, ordersToRedact: body.orders_to_redact || [] };
+  }
   return { shopDomain, kind: 'ignored' };
 };
 

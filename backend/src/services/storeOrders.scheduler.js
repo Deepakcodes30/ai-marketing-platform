@@ -5,6 +5,7 @@ const { startScheduler } = require('./schedulerRunner.service');
 const INTERVAL_MS = 60 * 1000; // a purchase reaches Meta within about a minute
 
 const orders = require('./storeOrders.service');
+const privacy = require('./storePrivacy.service');
 let lastScrub = 0;
 
 const run = async () => {
@@ -17,6 +18,7 @@ const run = async () => {
   // at most once an hour: erase the personal details of orders that have been reported (or can no longer be) and have aged
   if (Date.now() - lastScrub > 60 * 60 * 1000) {
     lastScrub = Date.now();
+    try { const e = await privacy.expireResults(); if (e > 0) console.log(`[storeOrders.scheduler] removed ${e} shopper data download(s) past 30 days`); } catch (err) { console.error('[storeOrders.scheduler] expire failed:', err.message); }
     try { const n = await orders.scrubSignals(); if (n > 0) console.log(`[storeOrders.scheduler] erased the customer details of ${n} old orders`); } catch (err) { console.error('[storeOrders.scheduler] erase failed:', err.message); }
   }
   try {

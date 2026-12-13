@@ -15,6 +15,8 @@ const inBusiness = express.Router();
 inBusiness.use(authenticate);
 inBusiness.get('/:organizationId/stores', requireFeature('meta_ads'), controller.list);
 inBusiness.get('/:organizationId/stores/connect-url', requireFeature('meta_ads'), validate(connectQuerySchema, 'query'), controller.connectUrl);
+inBusiness.get('/:organizationId/stores/privacy-requests', requireFeature('meta_ads'), controller.privacyList);
+inBusiness.get('/:organizationId/stores/privacy-requests/:requestId/data', requireFeature('meta_ads'), controller.privacyDownload);
 inBusiness.patch('/:organizationId/stores/:connectionId/sending', requireFeature('meta_ads'), validate(sendingSchema), controller.setSending);
 inBusiness.post('/:organizationId/stores/:connectionId/meta-setup', requireFeature('meta_ads'), validate(metaSetupSchema), controller.setupMeta);
 inBusiness.patch('/:organizationId/stores/:connectionId/google-sending', requireFeature('google_ads'), validate(googleSendingSchema), controller.setGoogleSending);
