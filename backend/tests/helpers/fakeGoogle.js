@@ -194,6 +194,8 @@ const create = () => {
           const obj = { path: 'conversionActions', body: { ...o.create }, resourceName: `customers/1234567890/conversionActions/${++account.seq + 5000}` };
           account.objects.push(obj); account.mutations.push({ path: 'conversionActions', ops: [o.create] }); results.push({ resourceName: obj.resourceName });
         } else if (o.update) {
+          if (state.primaryUpdateFails) { const e = new Error('Google rejected the change'); e.response = { status: 403, data: { error: { message: 'The caller does not have permission' } } }; throw e; }
+          if (state.primaryUpdateIgnored) { state.actionUpdates.push(o.update); results.push({ resourceName: o.update.resourceName }); continue; }
           const found = account.objects.find((x) => x.resourceName === o.update.resourceName) || state.existingActions.find((x) => x.resourceName === o.update.resourceName);
           if (found) { if (found.body) Object.assign(found.body, o.update); else Object.assign(found, o.update); }
           state.actionUpdates.push(o.update); results.push({ resourceName: o.update.resourceName });

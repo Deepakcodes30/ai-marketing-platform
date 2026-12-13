@@ -216,12 +216,35 @@ const setupForStore = async (organizationId, userId, connectionId, { adAccountId
       action = { resourceName, name, primary: true };
       created = true;
     }
-    // a new action starts primary; keep it secondary unless the person chose otherwise (and honour a change of mind on a re-run)
-    if (action.primary !== !!makePrimary) {
+    // A new action starts primary on Google's side; the person's choice (secondary unless they ask) is applied, and then READ BACK from Google: what is saved and shown is what Google
+    // says, never what we meant to set. If Google refused the change, or says something else, nothing is saved and sending stays off until it is sorted out - otherwise imported
+    // sales could silently become a bidding goal (or double-count a store tag) while the screen says the opposite.
+    const wanted = !!makePrimary;
+    if (created || action.primary !== wanted) {
+      let changeError = null;
+      if (action.primary !== wanted) {
+        try {
+          await mutate('conversionActions', [{ update: { resourceName: action.resourceName, primaryForGoal: wanted }, updateMask: fieldMask('primary_for_goal') }]);
+        } catch (err) { changeError = err; logHttpError('[googleConversions] could not change primary_for_goal', err); }
+      }
+      let actual;
       try {
-        await mutate('conversionActions', [{ update: { resourceName: action.resourceName, primaryForGoal: !!makePrimary }, updateMask: fieldMask('primary_for_goal') }]);
-        action.primary = !!makePrimary;
-      } catch (err) { logHttpError('[googleConversions] could not change primary_for_goal', err); }
+        const after = await fetchConversionSetup(gaql(headers, customerId));
+        const found = after.actions.find((a) => a.resourceName === action.resourceName);
+        actual = found ? !!found.primary : undefined;
+      } catch (err) { logHttpError('[googleConversions] could not read the conversion action back', err); }
+      if (actual === undefined) {
+        throw new AppError("Couldn't confirm the conversion action's setting with Google. Nothing was turned on; try again in a moment.", 502, 'GOOGLE_API_ERROR');
+      }
+      action.primary = actual;
+      if (actual !== wanted) {
+        // keep what is already saved for this very action truthful
+        if (conn.googleConversionAction === action.resourceName) await conn.update({ googleActionPrimary: actual });
+        if (changeError && isGoogleRevokedTokenError(changeError)) throw changeError;
+        throw new AppError(wanted
+          ? 'Google did not make the conversion action primary, so it was not turned on for this store. Check that this login can change conversion settings, then try again.'
+          : 'Google would not set the conversion action to secondary, so it was not turned on for this store (it could bid on, or double-count, these sales). Check that this login can change conversion settings, then try again.', 502, 'GOOGLE_API_ERROR');
+      }
     }
   } catch (err) {
     if (err instanceof AppError) throw err;

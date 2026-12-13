@@ -130,6 +130,52 @@ describe('setting up Google reporting for a store', () => {
 
 const ready = async (ws, st, acctVals = {}) => { await withGoogle(ws, acctVals); const r = await setup(ws, st); assert.equal(r.status, 200); };
 
+describe('the primary / secondary setting is what Google says, not what we meant', () => {
+  const axios = require('axios');
+  test('Google refuses the change to secondary: nothing is turned on, nothing is saved as "secondary", and the reason is plain', async () => {
+    const ws = await h.makeWorkspace(); const st = await makeStore(ws); await withGoogle(ws); g = fakeGoogle.create(); g.state.primaryUpdateFails = true; console.error = () => {};
+    const r = await setup(ws, st);
+    assert.equal(r.status, 502); assert.match(r.json.error.message, /would not set the conversion action to secondary/);
+    const c = await conn(st.id);
+    assert.equal(c.google_conversion_action, null, 'sending stays off'); assert.equal(c.google_action_primary, null);
+    // an order meanwhile is not sent anywhere
+    await post({ kind: 'order_created', shop: st.shop, order: anOrder() });
+    assert.equal((await google.processDue()).sent, 0); assert.equal(g.state.uploads.length, 0);
+  });
+
+  test('Google says yes but the readback still shows primary: refused the same way (a quiet mismatch is caught)', async () => {
+    const ws = await h.makeWorkspace(); const st = await makeStore(ws); await withGoogle(ws); g = fakeGoogle.create(); g.state.primaryUpdateIgnored = true;
+    const r = await setup(ws, st);
+    assert.equal(r.status, 502); assert.equal((await conn(st.id)).google_conversion_action, null);
+  });
+
+  test('after the failure, trying again once Google allows it reuses the same action and finishes the setup as secondary', async () => {
+    const ws = await h.makeWorkspace(); const st = await makeStore(ws); await withGoogle(ws); g = fakeGoogle.create(); g.state.primaryUpdateFails = true; console.error = () => {};
+    assert.equal((await setup(ws, st)).status, 502);
+    g.state.primaryUpdateFails = false;
+    const ok = await setup(ws, st);
+    assert.equal(ok.status, 200); assert.equal(ok.json.data.primary, false); assert.equal(g.account.count('conversionActions'), 1, 'no second action was made');
+    assert.equal((await conn(st.id)).google_action_primary, 0);
+  });
+
+  test('asking for primary on an existing secondary action, when Google refuses: the saved state stays secondary and the screen is told the truth', async () => {
+    const ws = await h.makeWorkspace(); const st = await makeStore(ws); await withGoogle(ws); g = fakeGoogle.create();
+    assert.equal((await setup(ws, st)).status, 200);
+    g.state.primaryUpdateFails = true; console.error = () => {};
+    const r = await setup(ws, st, { makePrimary: true });
+    assert.equal(r.status, 502); assert.match(r.json.error.message, /did not make the conversion action primary/);
+    assert.equal((await conn(st.id)).google_action_primary, 0, 'still secondary, as Google says');
+  });
+
+  test('the readback itself fails: not confirmed, nothing turned on', async () => {
+    const ws = await h.makeWorkspace(); const st = await makeStore(ws); await withGoogle(ws); g = fakeGoogle.create(); console.error = () => {};
+    const real = g.state.failFor; let reads = 0;
+    g.state.failFor = new Set(); const orig = axios.post;
+    axios.post = async (url, ...rest) => { if (/googleAds:search$/.test(String(url)) && ++reads >= 3) { const e = new Error('Google unavailable'); e.response = { status: 503, data: {} }; throw e; } return orig(url, ...rest); };
+    try { const r = await setup(ws, st); assert.equal(r.status, 502); assert.match(r.json.error.message, /Couldn't confirm/); assert.equal((await conn(st.id)).google_conversion_action, null); } finally { axios.post = orig; g.state.failFor = real; }
+  });
+});
+
 describe('sending sales to Google', () => {
   test('a sale with a click id is uploaded once, with the order number as its transaction id', async () => {
     const ws = await h.makeWorkspace(); const st = await makeStore(ws); g = fakeGoogle.create(); await ready(ws, st); const o = anOrder();
