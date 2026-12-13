@@ -95,11 +95,11 @@ describe('generic posts are regenerated', () => {
   });
   test('an invented statistic in a caption is sent back; the same figure in the business facts is allowed', async () => {
     const ws = await workspace();
-    script({ judge: () => strong(), captions: (a, n) => JSON.stringify({ captions: [{ platform: 'instagram', text: n === 1 ? 'Cuts back pain by 63% in a week.' : 'Two layers of foam on the straps.', hashtags: ['#travel'] }] }) });
+    script({ judge: () => strong(), captions: (a, n) => JSON.stringify({ captions: [{ platform: 'instagram', text: n === 1 ? 'Cuts back pain by 97.4% in a week.' : 'Two layers of foam on the straps.', hashtags: ['#travel'] }] }) });
     const r = await run(ws, { hook: 'The strap that stopped my numb shoulder' });
-    assert.equal(log.captions.length, 2); assert.match(log.captions[1].prompt, /unsupported|"63%"/); assert.equal(r.captions[0].text, 'Two layers of foam on the straps.');
-    const ws2 = await workspace({ description: `${DESC} Customers report 63% less back pain.` });
-    script({ judge: () => strong(), captions: () => JSON.stringify({ captions: [{ platform: 'instagram', text: 'Cuts back pain by 63% in a week.', hashtags: [] }] }) });
+    assert.equal(log.captions.length, 2); assert.match(log.captions[1].prompt, /unsupported|"97.4%"/); assert.equal(r.captions[0].text, 'Two layers of foam on the straps.');
+    const ws2 = await workspace({ description: `${DESC} Customers report 97.4% less back pain.` });
+    script({ judge: () => strong(), captions: () => JSON.stringify({ captions: [{ platform: 'instagram', text: 'Cuts back pain by 97.4% in a week.', hashtags: [] }] }) });
     await run(ws2, { hook: 'The strap that stopped my numb shoulder' });
     assert.equal(log.captions.length, 1);
   });
