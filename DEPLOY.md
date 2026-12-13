@@ -70,7 +70,7 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"   # run
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # run once: ENCRYPTION_KEY (exactly 64 hex characters)
 ```
 
-**Never change `ENCRYPTION_KEY` after users connect accounts**: connected Meta, Google and social tokens are stored encrypted with it and would become unreadable.
+**Do not simply replace `ENCRYPTION_KEY` after users connect accounts**: connected Meta, Google, social and store tokens are stored encrypted with it, and the server would no longer be able to read them (at start-up it says so loudly if that happens). To change the key safely, follow "Rotating the encryption key" below.
 
 | Variable | Value |
 |---|---|
@@ -219,3 +219,25 @@ No extra keys: it uses the Google Ads account already connected under Ads → Ma
 - Seats, ad accounts, workspaces and product-import size are now enforced from the plan (`creditPrices.json` / the `plans.limits` column), **only for a business whose billing mode is `enforce`**. In `off` or `shadow` mode nothing is limited. A plan that does not state a limit is unlimited.
 - Seats: a waiting invitation holds a seat; the count is checked again when the invitation is accepted. Ad accounts: Meta and Google count together; connecting adds as many as the plan allows and says which were left out. Workspaces: the number a person may own is the largest workspaces allowance among the businesses they already own; a first workspace is always allowed.
 - `productImport` per plan (5 / 5 / 10 / 15 / 20 for trial / starter / growth / pro / agency) is provisional and capped at 20; change it in the Plans table, not in code.
+
+## Rotating the encryption key (if it leaks, or on a schedule)
+
+Stored tokens are written as `v2:<key id>:…` and name the key that wrote them; values written before this change have no key named and are still read. The server keeps a key ring: `ENCRYPTION_KEY` (everything new is written with it) and `ENCRYPTION_PREVIOUS_KEYS` (older keys, comma-separated, only for reading).
+
+1. Make a new key: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. **Keep the old key** until step 5.
+2. On Railway set `ENCRYPTION_KEY` to the **new** key and `ENCRYPTION_PREVIOUS_KEYS` to the **old** key (for the web service *and* any worker). Redeploy. Nothing breaks: old values still read; new ones use the new key. A wrong or malformed key list stops the server from starting with a message saying which entry.
+3. Look first: `node scripts/rotate-encryption-key.js` (a dry run: how many values sit on which key, and any it cannot read).
+4. Re-encrypt: `node scripts/rotate-encryption-key.js --apply`. Each value is checked to read back before it is written, a token refreshed while it runs is never overwritten, and it is safe to run again. It exits non-zero and says "NOT done" if anything could not be read or changed.
+5. When it says **Done**, remove the old key from `ENCRYPTION_PREVIOUS_KEYS` and redeploy. (If the old key leaked, also reconnect or revoke the provider tokens that were stored under it: re-encrypting does not make a token the leaker already copied stop working.)
+
+A new table that stores encrypted values must be added to `backend/src/config/encryptedColumns.js`; a test fails if a token column is missing there.
+
+## Turning billing on (a checklist; nothing here is switched on by default)
+
+Defaults are safe: `BILLING_DEFAULT_MODE=off` (no credits are charged) and `PAYMENT_PROVIDER=none` (no checkout). Leaving them is fine for free testing; for real charging, in this order:
+
+1. Set `BILLING_DEFAULT_MODE=shadow`. Credits are counted and shown, nobody is charged or blocked, and usage data builds up.
+2. Let it run, then `node scripts/ai-cost-report.js --days 30` to see measured usage and cost per action (fill in `src/config/aiRateCard.json` for dollar figures), and compare with the provider invoices.
+3. Replace the provisional action prices in `src/config/creditPrices.json`, and set plan and top-up prices (`node scripts/billing-admin.js plan-price <slug> <rupees>`, `pack-price`).
+4. `node scripts/billing-admin.js preflight` must pass (it refuses placeholder plan prices and provisional action prices before Razorpay is on). Set the Razorpay keys and `PAYMENT_PROVIDER=razorpay`; in Razorpay **test mode** run a checkout, the webhook settlement, invoice issuance, a late capture and `node scripts/billing-admin.js reconcile`. Then `node scripts/billing-admin.js audit`.
+5. `node scripts/billing-admin.js enforce-ready <orgId>` then `rollout enforce <orgId>` for ONE test workspace; check nothing is wrongly locked out. Move others gradually with `rollout enforce <ids>` (`rollout-status` shows the split). Only then set `BILLING_DEFAULT_MODE=enforce` for new businesses. Plan limits (seats, ad accounts, workspaces) apply only to businesses in `enforce`.

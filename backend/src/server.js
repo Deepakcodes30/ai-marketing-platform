@@ -8,9 +8,12 @@ const { shutdown: shutdownSchedulers } = require('./services/schedulerRunner.ser
 const { describeSandbox } = require('./services/mediaSandbox.service');
 const { assertEmailReady, describeEmail } = require('./services/email.service');
 const schemaStatus = require('./services/schemaStatus.service');
+const tokenEncryption = require('./utils/tokenEncryption.util');
+const encryptionRotation = require('./services/encryptionRotation.service');
 
 const start = async () => {
   try {
+    if (env.encryptionKey || env.encryptionPreviousKeys) tokenEncryption.assertKeyRing(); // a malformed key or old-key list should stop the server now, not fail one connected account at a time
     assertEmailReady(); // a server that could not send a verification or reset email should not start (and never prints links in production)
     await sequelize.authenticate();
     console.log('Database connection established.');
@@ -25,6 +28,9 @@ const start = async () => {
         process.exit(1);
       }
     }
+
+    // The one silent way to break every connected account: ENCRYPTION_KEY changed without keeping the old key. Say so loudly (sampling only; nothing is changed).
+    encryptionRotation.probe().then((p) => { if (p.unreadable.length) console.error(`\n[encryption] ${p.unreadable.length} stored token(s) cannot be decrypted with the keys configured (${p.unreadable.slice(0, 3).map((u) => `${u.table}.${u.column}#${u.id}`).join(', ')}...). If ENCRYPTION_KEY was changed, put the OLD key in ENCRYPTION_PREVIOUS_KEYS. See DEPLOY.md.\n`); }).catch(() => {});
 
     app.listen(env.port, () => {
       console.log(`Server running on port ${env.port} [${env.nodeEnv}]`);

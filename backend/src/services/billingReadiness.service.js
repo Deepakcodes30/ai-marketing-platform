@@ -37,6 +37,8 @@ const configFindings = (cfg = defaultEnv) => {
   else out.push(item('ok', 'email', `Emails go out through ${cfg.email.provider}.`));
   if (prod && !/^https:\/\//.test(cfg.clientUrl || '')) out.push(item('fail', 'client-url', 'CLIENT_URL is not https: email links and the payment page need it.'));
   if (prod && !cfg.encryptionKey) out.push(item('fail', 'encryption-key', 'ENCRYPTION_KEY is not set: stored provider tokens would not be protected.'));
+  if (cfg.encryptionKey && !/^[0-9a-f]{64}$/i.test(cfg.encryptionKey)) out.push(item('fail', 'encryption-key-format', 'ENCRYPTION_KEY is not 64 hex characters, so no provider token can be stored.'));
+  if (String(cfg.encryptionPreviousKeys || '').trim()) out.push(item('warn', 'encryption-rotation', 'ENCRYPTION_PREVIOUS_KEYS is set: a key rotation is in progress. Run node scripts/rotate-encryption-key.js --apply, then remove the old key.'));
   // With billing "off" an owner can still pick any plan for free (PATCH /organizations/:id/plan), so taking real money while new businesses start "off" is a free-upgrade hole.
   if (p.provider !== 'none' && cfg.billing.defaultMode !== 'enforce') out.push(item(prod && p.provider === 'razorpay' ? 'fail' : 'warn', 'default-mode-open', `Payments are open but new businesses start in "${cfg.billing.defaultMode}" mode: owners could still pick a paid plan for free, and purchases would not be spent against a balance.`));
   if (!cfg.billing.systemAiDailyCap) out.push(item('warn', 'system-cap', 'SYSTEM_AI_DAILY_CAP is not set: background upkeep has no daily limit per business.'));

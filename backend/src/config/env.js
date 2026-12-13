@@ -237,6 +237,9 @@ module.exports = {
   // these grant real access to a user's actual social accounts, unlike our
   // own AI provider keys. Must be a 64-char hex string (32 bytes).
   encryptionKey: process.env.ENCRYPTION_KEY,
+  // Older keys, comma-separated, kept ONLY so values written with them can still be read while they are re-encrypted with ENCRYPTION_KEY
+  // (node scripts/rotate-encryption-key.js). Empty in normal running. Never change ENCRYPTION_KEY without putting the old key here first.
+  encryptionPreviousKeys: process.env.ENCRYPTION_PREVIOUS_KEYS || '',
 
   // Online stores a business can connect so real orders can be reported to the ad platforms. Leave a provider's keys unset to hide its "Connect" option.
   stores: {

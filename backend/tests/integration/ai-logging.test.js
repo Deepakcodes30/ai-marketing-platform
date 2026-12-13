@@ -96,7 +96,7 @@ describe('explicit debug capture', () => {
     const [stored] = await h.sequelize.query("SELECT payload, request_id, expires_at FROM ai_debug_captures WHERE request_id = 'req_test0003'", { type: 'SELECT' });
     assert.ok(stored, 'a row was written');
     assert.ok(!stored.payload.includes('Acme') && !stored.payload.includes('Globex'), 'the database holds ciphertext, not text');
-    assert.match(stored.payload, /^[0-9a-f]+:[0-9a-f]+:[0-9a-f]+$/);
+    assert.match(stored.payload, /^v2:[0-9a-f]{8}:[0-9a-f]+:[0-9a-f]+:[0-9a-f]+$/);
     const hours = (new Date(stored.expires_at) - Date.now()) / 3600000;
     assert.ok(hours > 23 && hours < 25, 'expires in about 24 hours');
     const [row] = await capture.read('req_test0003');

@@ -264,7 +264,7 @@ describe('calendar boundaries', () => {
 describe('no free upgrade while money is being taken', () => {
   const ready = require('../../src/services/billingReadiness.service');
   test('production with Razorpay and a default mode other than enforce is a preflight failure', () => {
-    const base = { nodeEnv: 'production', clientUrl: 'https://a.example.com', encryptionKey: 'k'.repeat(32), seller: {}, email: { provider: 'smtp' }, payments: { provider: 'razorpay', razorpayKeyId: 'rzp_live_x', razorpayKeySecret: 's', razorpayWebhookSecret: 'w' } };
+    const base = { nodeEnv: 'production', clientUrl: 'https://a.example.com', encryptionKey: 'ab'.repeat(32), seller: {}, email: { provider: 'smtp' }, payments: { provider: 'razorpay', razorpayKeyId: 'rzp_live_x', razorpayKeySecret: 's', razorpayWebhookSecret: 'w' } };
     assert.equal(ready.configFindings({ ...base, billing: { defaultMode: 'off', systemAiDailyCap: 5 } }).find((i) => i.id === 'default-mode-open').level, 'fail');
     assert.equal(ready.configFindings({ ...base, billing: { defaultMode: 'enforce', systemAiDailyCap: 5 } }).find((i) => i.id === 'default-mode-open'), undefined);
   });

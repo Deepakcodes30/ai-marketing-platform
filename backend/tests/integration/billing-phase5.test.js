@@ -44,7 +44,7 @@ const goodCfg = () => ({
   nodeEnv: 'production', clientUrl: 'https://app.example.com',
   payments: { provider: 'razorpay', razorpayKeyId: 'rzp_live_abc', razorpayKeySecret: 'SECRET_VALUE_1', razorpayWebhookSecret: 'WHSECRET_VALUE_2' },
   seller: { name: 'Acme', gstin: '27AAAAA0000A1Z5', address: 'Mumbai', stateCode: '27', gstRatePercent: 18 },
-  email: { provider: 'smtp' }, billing: { defaultMode: 'enforce', systemAiDailyCap: 50 }, encryptionKey: 'k'.repeat(32),
+  email: { provider: 'smtp' }, billing: { defaultMode: 'enforce', systemAiDailyCap: 50 }, encryptionKey: 'ab'.repeat(32),
 });
 const levels = (items, id) => items.filter((i) => i.id === id).map((i) => i.level);
 
