@@ -255,7 +255,7 @@ module.exports = {
     redirectUri: process.env.META_REDIRECT_URI || 'http://localhost:5050/api/v1/social-accounts/callback/meta',
     // Meta deprecates Graph API versions on a schedule - configurable so a
     // version bump is a config change, not a code change.
-    graphApiVersion: process.env.META_GRAPH_API_VERSION || 'v21.0',
+    graphApiVersion: process.env.META_GRAPH_API_VERSION || 'v25.0',
     // The Marketing API has its own separate, faster-moving deprecation
     // schedule from the Graph API above (confirmed as of this build: v23.0
     // expired June 9 2026, v24.0 is the oldest still-supported version,
