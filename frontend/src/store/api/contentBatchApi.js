@@ -10,6 +10,10 @@ export const contentBatchApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['ContentBatch'],
     }),
+    retryBatchItem: builder.mutation({
+      query: ({ organizationId, itemId }) => ({ url: `/organizations/${organizationId}/content-batch-items/${itemId}/retry`, method: 'POST' }),
+      invalidatesTags: ['ContentBatch'],
+    }),
     getContentBatches: builder.query({
       query: (organizationId) => `/organizations/${organizationId}/content-batches`,
       providesTags: ['ContentBatch'],
@@ -89,6 +93,7 @@ export const contentBatchApi = baseApi.injectEndpoints({
 
 export const {
   useGenerateContentBatchMutation,
+  useRetryBatchItemMutation,
   useGetContentBatchesQuery,
   useGetContentBatchQuery,
   useRegenerateBatchItemHookMutation,

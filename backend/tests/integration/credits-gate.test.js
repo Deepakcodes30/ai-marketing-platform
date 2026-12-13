@@ -176,13 +176,11 @@ describe('enforce: retries and concurrency over HTTP', () => {
     const lots = await CreditLot.findAll({ where: { organizationId: ws.org }, raw: true });
     assert.equal(txs.reduce((n, t) => n + t.amount, 0), lots.reduce((n, l) => n + l.remaining, 0));
   });
-  test('a variable-size action is priced by its size and capped: a batch of 3 costs 3 x 12; an absurd count is capped at 20 items', async () => {
+  test('a batch is not priced at the request: it answers at once and each post is charged by the background worker as it is made (see content-batch-background.test.js)', async () => {
     const ws = await workspace(400);
     const post = (count) => api.call('POST', `/organizations/${ws.org}/content-batches`, { token: ws.user.token, body: { count, startDate: '2026-11-01' } });
     assert.equal((await post(3)).status, 201);
-    assert.equal(await bal(ws.org), 400 - 36);
-    assert.equal((await post(5000)).status, 201);
-    assert.equal(await bal(ws.org), 400 - 36 - 240);
+    assert.equal(await bal(ws.org), 400, 'nothing is taken by the request itself');
   });
 });
 

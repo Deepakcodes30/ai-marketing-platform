@@ -9,7 +9,10 @@ const router = express.Router();
 
 router.use(authenticate); // every route below this line is a protected route
 
-router.post('/:organizationId/content-batches', requireFeature('content_batch_generator'), batchGenerationRateLimiter, creditGate('content_batch_item', { quantity: (req) => Math.min(Math.max(Number(req.body && req.body.count) || 1, 1), 20) }), controller.generate);
+// The request only checks and records the batch; a background worker makes the posts and takes each post's credits as it goes (contentBatch.service). So the gate here is a preflight:
+// it only checks that the whole job can be paid for.
+router.post('/:organizationId/content-batches', requireFeature('content_batch_generator'), batchGenerationRateLimiter, creditGate.preflight('content_batch_item', { quantity: (req) => Math.min(Math.max(Number(req.body && req.body.count) || 1, 1), 20) }), controller.generate);
+router.post('/:organizationId/content-batch-items/:itemId/retry', requireFeature('content_batch_generator'), aiRateLimiter, creditGate.preflight('content_batch_item'), controller.retryItem);
 router.get('/:organizationId/content-batches', requireFeature('content_batch_generator'), controller.list);
 router.get('/:organizationId/content-batches/:batchId', requireFeature('content_batch_generator'), controller.getOne);
 router.post('/:organizationId/content-batch-items/:itemId/regenerate-hook', requireFeature('content_batch_generator'), aiRateLimiter, creditGate('content_item_hook'), controller.regenerateHook);

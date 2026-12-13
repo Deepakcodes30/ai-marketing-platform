@@ -7,6 +7,11 @@ const generate = catchAsync(async (req, res) => {
   return success(res, { batch }, null, 201);
 });
 
+const retryItem = catchAsync(async (req, res) => {
+  const item = await service.retryItem(req.params.organizationId, req.user.id, req.params.itemId);
+  return success(res, { item });
+});
+
 const list = catchAsync(async (req, res) => {
   const batches = await service.listBatches(req.params.organizationId, req.user.id);
   return success(res, { batches });
@@ -62,4 +67,4 @@ const autoSchedule = catchAsync(async (req, res) => {
   return success(res, result);
 });
 
-module.exports = { generate, list, getOne, regenerateHook, regenerateCaptions, regenerateCreative, regenerateVideo, regenerateCarousel, switchContentType, regenerateAudio, approveAndSchedule, autoSchedule };
+module.exports = { generate, retryItem, list, getOne, regenerateHook, regenerateCaptions, regenerateCreative, regenerateVideo, regenerateCarousel, switchContentType, regenerateAudio, approveAndSchedule, autoSchedule };

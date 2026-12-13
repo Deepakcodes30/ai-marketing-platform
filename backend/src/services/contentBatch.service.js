@@ -1,8 +1,9 @@
+const crypto = require('crypto');
 const { Op } = require('sequelize');
 const credits = require('./credit.service');
-const { ContentBatch, ContentBatchItem, CalendarEntry, Hook, Caption, Creative, Video, Carousel, Product } = require('../models');
+const { sequelize, ContentBatch, ContentBatchItem, CalendarEntry, Hook, Caption, Creative, Video, Carousel, Product } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
-const { generateCalendarEntries } = require('./calendarGeneration.service');
+const calendarGeneration = require('./calendarGeneration.service');
 const { generateHooks } = require('./hookGeneration.service');
 const { createHook } = require('./hook.service');
 const { generateCaptions } = require('./captionGeneration.service');
@@ -20,6 +21,7 @@ const { recordApplications } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
+const { runDetached } = require('../utils/requestContext.util');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const MAX_COUNT = 20; // matches Content Calendar's own cap, for consistency
@@ -205,7 +207,8 @@ const settleReelHold = async (hold, video) => {
   else if (!video || video.status === 'failed') await credits.release(hold.id, 'video not delivered');
 };
 
-const generateBatchItem = async (organizationId, userId, batchId, entry, platforms, productName, availableProducts = [], reelState = { made: 0 }) => {
+// The planned day, as a calendar entry plus the (still empty) batch item that will become its post.
+const createItemShell = async (organizationId, batchId, entry, status) => {
   const calendarEntry = await CalendarEntry.create({
     organizationId,
     scheduledDate: entry.date,
@@ -221,14 +224,24 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
     bestTime: entry.bestTime,
     source: 'ai_generated',
   });
+  const item = await ContentBatchItem.create({ batchId, organizationId, calendarEntryId: calendarEntry.id, status });
+  return { calendarEntry, item };
+};
 
-  const item = await ContentBatchItem.create({
-    batchId,
-    organizationId,
-    calendarEntryId: calendarEntry.id,
-    status: 'generating',
-  });
+// A planned day read back from its calendar entry, in the shape the generation below works with.
+const entryOfRow = (row) => ({
+  date: row.scheduledDate, pillar: row.pillarName, platform: row.platform, format: row.format, topic: row.topic, objective: row.objective, hook: row.hook, cta: row.cta,
+  contentConcept: row.contentConcept, hashtags: row.hashtags, bestTime: row.bestTime,
+});
 
+// All of one post in one go (the plan, then the post). The background worker does the two steps apart; this is kept for callers that want the finished item.
+const generateBatchItem = async (organizationId, userId, batchId, entry, platforms, productName, availableProducts = [], reelState = { made: 0 }) => {
+  const { calendarEntry, item } = await createItemShell(organizationId, batchId, entry, 'generating');
+  return fillBatchItem(organizationId, userId, item, calendarEntry, entry, platforms, productName, availableProducts, reelState);
+};
+
+// Writes one planned post: hook, captions, quality check, video / carousel / picture. It never throws: a post that cannot be made is left `failed` with the reason.
+const fillBatchItem = async (organizationId, userId, item, calendarEntry, entry, platforms, productName, availableProducts = [], reelState = { made: 0 }) => {
   // Creative DNA: what this brand's own posts showed works. Recorded against the entry, so the post's result can later be credited (or not) to those learnings.
   const dna = await dnaForEntry(organizationId, calendarEntry.id);
   try {
@@ -240,6 +253,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
   // Content Memory for this item: everything recent except the entry being made, so it avoids its predecessors (earlier items of this very batch included)
   const { text: memoryText, memory } = await contentMemory.forOrg(organizationId, { excludeEntryIds: [calendarEntry.id] });
   let qualityNote = null;
+  let needsReview = false;
   try {
     // The words of the post: GENERATE the captions around the planned hook -> QUALITY JUDGE -> improve and generate again if they are weak. A judge that cannot
     // run leaves the first draft as it was.
@@ -274,6 +288,7 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
       });
     }
     const q = reviewed.quality;
+    needsReview = ['failed', 'needs_review', 'unjudged'].includes(q.status);
     if (q.status === 'failed') qualityNote = `Quality check: blocked. ${q.reasons.join(' ')} Edit the copy before scheduling.`;
     else if (q.status === 'needs_review') qualityNote = `Quality judge: ${q.verdict} (${q.overall}/10) after ${q.rounds} improvement round(s). Review the copy before posting.`;
     else if (q.status === 'unjudged') qualityNote = 'Quality check did not run for this copy. Read it before posting.';
@@ -391,26 +406,190 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
       carouselId,
       audioSuggestion: videoPlan.audioSuggestion,
       status: 'ready',
+      needsReview,
+      claimedUntil: null,
       errorMessage: [creativeNote, qualityNote].filter(Boolean).join(' ') || null,
     });
   } catch (err) {
     console.error(`[contentBatch] item generation failed for calendar entry ${calendarEntry.id}:`, err.message);
-    await item.update({ status: 'failed', errorMessage: err.message });
+    await item.update({ status: 'failed', claimedUntil: null, errorMessage: String(err.message || 'Generation failed.').slice(0, 1000) });
   }
 
   return item;
 };
 
-// The actual one-click flow: pick a count and platforms, get back N
-// complete, ready-to-review posts. Reuses Content Calendar's real
-// topic-planning prompt for the day-by-day plan, then orchestrates a
-// real hook, real per-platform captions, and a real generated creative
-// for each one - each item's generation failing independently, matching
-// the resilience pattern used throughout this platform's batch operations.
+// ---- the batch, generated in the background ---------------------------------------------------------------------------------------------------------------
+// Making a batch of posts takes minutes (text, quality checks, pictures, and videos that can take eight minutes each), far longer than a web request or a proxy will wait.
+// So the request only checks and records the batch and answers at once; a worker then plans the days and writes the posts one by one, and the screen follows the progress.
+//   - the work is DURABLE: the plan and every post are rows in the database. A worker holds a short lease on its batch and renews it; if the process dies the lease runs out and
+//     any other process (the scheduler looks every minute) carries on from the posts that are still waiting.
+//   - every post is independent: its own credits, its own failure, its own retry. A post that fails does not stop the others.
+//   - the batch's own status follows its posts: generating (some still waiting or running) -> ready (all made) | partial (some failed) | failed (all failed, or no plan).
+const RUNNER_LEASE_MS = 3 * 60 * 1000;
+const ITEM_LEASE_MS = 25 * 60 * 1000; // one post can wait up to ~9 minutes for a video, on top of its text and pictures
+const MAX_ATTEMPTS = 3;
+const inflight = new Set();
+const newToken = () => crypto.randomBytes(12).toString('hex');
+
+const publicBatch = (batch, counts) => { const { runnerToken, runnerUntil, ...rest } = batch.toJSON(); return { ...rest, counts }; };
+
+const bucketOf = (status) => (['ready', 'approved', 'scheduled'].includes(status) ? 'ready' : status);
+const countsOf = (items) => {
+  const c = { total: items.length, queued: 0, generating: 0, ready: 0, failed: 0, needsReview: 0 };
+  for (const it of items) {
+    c[bucketOf(it.status)] += 1;
+    if (it.needsReview && bucketOf(it.status) === 'ready') c.needsReview += 1;
+  }
+  return c;
+};
+// the parent's status from how its posts ended
+const statusFromCounts = (c) => {
+  if (c.queued + c.generating > 0) return 'generating';
+  if (c.total === 0 || c.failed === c.total) return 'failed';
+  return c.failed > 0 ? 'partial' : 'ready';
+};
+
+const finalizeBatch = async (batchId) => {
+  const items = await ContentBatchItem.findAll({ where: { batchId }, attributes: ['id', 'status', 'needsReview'] });
+  const status = statusFromCounts(countsOf(items));
+  await ContentBatch.update({ status }, { where: { id: batchId } });
+  return status;
+};
+
+const acquireBatch = async (batchId, token) => {
+  const now = new Date();
+  const [n] = await ContentBatch.update({ runnerToken: token, runnerUntil: new Date(now.getTime() + RUNNER_LEASE_MS) }, { where: { id: batchId, status: 'generating', [Op.or]: [{ runnerUntil: null }, { runnerUntil: { [Op.lt]: now } }] } });
+  return n > 0;
+};
+const renewBatch = async (batchId, token) => {
+  const [n] = await ContentBatch.update({ runnerUntil: new Date(Date.now() + RUNNER_LEASE_MS) }, { where: { id: batchId, runnerToken: token, status: 'generating' } });
+  return n > 0;
+};
+
+// the plan: one calendar entry and one waiting post per planned day, all or nothing
+const planBatch = async (batch) => {
+  const entries = await calendarGeneration.generateCalendarEntries(batch.organizationId, batch.createdByUserId, batch.startDate, batch.requestedCount);
+  if (!entries || !entries.length) throw new AppError('The plan for these days came back empty.', 502, 'AI_PROVIDER_ERROR');
+  await sequelize.transaction(async (t) => {
+    for (const entry of entries) {
+      const row = await CalendarEntry.create({
+        organizationId: batch.organizationId, scheduledDate: entry.date, pillarName: entry.pillar, platform: entry.platform, format: entry.format, topic: entry.topic, objective: entry.objective,
+        hook: entry.hook, cta: entry.cta, contentConcept: entry.contentConcept, hashtags: entry.hashtags, bestTime: entry.bestTime, source: 'ai_generated',
+      }, { transaction: t });
+      await ContentBatchItem.create({ batchId: batch.id, organizationId: batch.organizationId, calendarEntryId: row.id, status: 'queued' }, { transaction: t });
+    }
+  });
+};
+
+// One post: its own credits (taken first, kept when the post was made, given back when it was not), then the generation.
+const runItem = async (batch, item, { availableProducts, reelState, mode }) => {
+  const { organizationId, createdByUserId: userId } = batch;
+  let hold = null;
+  if (mode === 'enforce') {
+    const price = await credits.priceOf('content_batch_item');
+    if (price) {
+      try {
+        ({ hold } = await credits.reserve({ organizationId, actionKey: 'content_batch_item', amount: price, userId, route: 'content-batches (post)', idempotencyKey: `batchitem:${item.id}:${item.attempts}` }));
+      } catch (err) {
+        if (err && err.code === 'INSUFFICIENT_CREDITS') {
+          await item.update({ status: 'failed', claimedUntil: null, errorMessage: `Not enough credits to make this post (${price} credits). Add credits, then press Try again.` });
+          return;
+        }
+        throw err;
+      }
+    }
+  }
+  const beat = hold ? setInterval(() => { credits.touch(hold.id).catch(() => {}); }, 5 * 60000) : null; // tells the cleanup job this post is still being made
+  if (beat) beat.unref();
+  try {
+    const calendarEntry = await CalendarEntry.findByPk(item.calendarEntryId);
+    if (!calendarEntry) throw new AppError('The planned day for this post is gone.', 404, 'NOT_FOUND');
+    await fillBatchItem(organizationId, userId, item, calendarEntry, entryOfRow(calendarEntry), batch.platforms, batch.productName, availableProducts, reelState);
+  } catch (err) {
+    console.error(`[contentBatch] post ${item.id} could not be made:`, err.message);
+    await item.update({ status: 'failed', claimedUntil: null, errorMessage: String(err.message || 'Generation failed.').slice(0, 1000) }).catch(() => {});
+  } finally {
+    if (beat) clearInterval(beat);
+  }
+  await item.reload();
+  if (hold) await (item.status === 'failed' ? credits.release(hold.id, 'post not made') : credits.commit(hold.id)).catch((e) => console.error(`[contentBatch] could not settle the credits of post ${item.id}:`, e.message));
+};
+
+const runBatch = async (batchId) => {
+  const token = newToken();
+  if (!(await acquireBatch(batchId, token))) return { skipped: true };
+  let held = true;
+  const beat = setInterval(async () => { try { if (!(await renewBatch(batchId, token))) held = false; } catch (e) { held = false; } }, RUNNER_LEASE_MS / 4);
+  beat.unref();
+  try {
+    const batch = await ContentBatch.findByPk(batchId);
+    const mode = await credits.getMode(batch.organizationId);
+    return await runDetached({ organizationId: batch.organizationId, userId: batch.createdByUserId, job: 'content_batch', actionKey: mode === 'off' ? null : 'content_batch_item' }, async () => {
+      if (!(await ContentBatchItem.count({ where: { batchId } }))) {
+        try {
+          await planBatch(batch);
+        } catch (err) {
+          console.error(`[contentBatch] batch ${batchId} could not be planned:`, err.message);
+          await batch.update({ status: 'failed', errorMessage: String(err.message || 'The plan could not be made.').slice(0, 1000) });
+          return { planned: false };
+        }
+      }
+      // posts a dead worker left half-way: tried again, up to MAX_ATTEMPTS
+      const now = new Date();
+      await ContentBatchItem.update({ status: 'failed', claimedUntil: null, errorMessage: 'This post was interrupted again and again. Press Try again.' }, { where: { batchId, status: 'generating', claimedUntil: { [Op.lt]: now }, attempts: { [Op.gte]: MAX_ATTEMPTS } } });
+      await ContentBatchItem.update({ status: 'queued', claimedUntil: null }, { where: { batchId, status: 'generating', claimedUntil: { [Op.lt]: now } } });
+
+      const availableProducts = await Product.findAll({ where: { organizationId: batch.organizationId }, attributes: ['name', 'category', 'usp', 'targetAudience', 'images'] })
+        .then((products) => products.filter((p) => p.images?.length > 0));
+      const reelState = { made: await ContentBatchItem.count({ where: { batchId, videoId: { [Op.ne]: null } } }) }; // real videos this batch already has
+
+      while (held) {
+        const next = await ContentBatchItem.findOne({ where: { batchId, status: 'queued' }, order: [['id', 'ASC']] });
+        if (!next) break;
+        const [claimed] = await ContentBatchItem.update(
+          { status: 'generating', attempts: next.attempts + 1, claimedUntil: new Date(Date.now() + ITEM_LEASE_MS), errorMessage: null },
+          { where: { id: next.id, status: 'queued' } }
+        );
+        if (!claimed) continue;
+        await next.reload();
+        await runItem(batch, next, { availableProducts, reelState, mode });
+      }
+      if (held) await finalizeBatch(batchId);
+      return { planned: true };
+    });
+  } finally {
+    clearInterval(beat);
+    await ContentBatch.update({ runnerToken: null, runnerUntil: null }, { where: { id: batchId, runnerToken: token } }).catch(() => {});
+  }
+};
+
+// Starts (or continues) a batch's worker without making the caller wait for it.
+const startInBackground = (batchId) => {
+  const p = runBatch(batchId)
+    .catch((err) => console.error(`[contentBatch] worker for batch ${batchId} stopped:`, err.message))
+    .finally(() => inflight.delete(p));
+  inflight.add(p);
+  return p;
+};
+const idle = async () => { while (inflight.size) await Promise.all([...inflight]); };
+
+// Called by the scheduler: a batch still generating whose worker's lease has run out lost its worker (a restart, a crash) - carry on from where it stopped.
+const recoverBatches = async ({ limit = 20, organizationId = null } = {}) => {
+  const now = new Date();
+  const rows = await ContentBatch.findAll({ where: { status: 'generating', ...(organizationId ? { organizationId } : {}), [Op.or]: [{ runnerUntil: null }, { runnerUntil: { [Op.lt]: now } }] }, attributes: ['id'], order: [['id', 'ASC']], limit });
+  rows.forEach((r) => startInBackground(r.id));
+  return rows.length;
+};
+
 const generateBatch = async (organizationId, userId, { count, platforms, startDate, productName }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const requestedCount = Math.min(Math.max(Number(count) || 1, 1), MAX_COUNT);
   const requestedPlatforms = platforms?.length ? platforms : ['instagram', 'facebook'];
+
+  // one batch at a time per business: two at once only double the cost and the load
+  if (await ContentBatch.count({ where: { organizationId, status: 'generating' } })) {
+    throw new AppError('A batch is still being generated. Wait for it to finish, then make the next one.', 409, 'BATCH_IN_PROGRESS');
+  }
 
   const batch = await ContentBatch.create({
     organizationId,
@@ -421,30 +600,21 @@ const generateBatch = async (organizationId, userId, { count, platforms, startDa
     productName: productName || null,
     status: 'generating',
   });
+  startInBackground(batch.id);
+  return publicBatch(batch, { total: 0, queued: 0, generating: 0, ready: 0, failed: 0, needsReview: 0 });
+};
 
-  let entries;
-  try {
-    entries = await generateCalendarEntries(organizationId, userId, startDate, requestedCount);
-  } catch (err) {
-    await batch.update({ status: 'failed' });
-    throw err;
-  }
-
-  // Fetched once, not per-entry - only actually consulted by
-  // generateBatchItem when no single product was forced for the whole
-  // batch, but cheap enough to just always resolve upfront.
-  const availableProducts = await Product.findAll({
-    where: { organizationId },
-    attributes: ['name', 'category', 'usp', 'targetAudience', 'images'],
-  }).then((products) => products.filter((p) => p.images?.length > 0));
-
-  const reelState = { made: 0 }; // real videos made so far in THIS batch
-  for (const entry of entries) {
-    await generateBatchItem(organizationId, userId, batch.id, entry, requestedPlatforms, productName, availableProducts, reelState);
-  }
-
-  await batch.update({ status: 'ready' });
-  return batch;
+// One failed post, tried again on its own (its credits are taken again, since the failed try gave them back).
+const retryItem = async (organizationId, userId, itemId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const item = await ContentBatchItem.findOne({ where: { id: itemId, organizationId } });
+  if (!item) throw new AppError('Content item not found.', 404, 'NOT_FOUND');
+  if (item.status !== 'failed') throw new AppError('Only a post that failed can be tried again.', 409, 'NOT_FAILED');
+  const [moved] = await ContentBatchItem.update({ status: 'queued', errorMessage: null, claimedUntil: null }, { where: { id: item.id, status: 'failed' } });
+  if (!moved) throw new AppError('This post is already being tried again.', 409, 'ALREADY_RUNNING');
+  await ContentBatch.update({ status: 'generating', errorMessage: null }, { where: { id: item.batchId } });
+  startInBackground(item.batchId);
+  return ContentBatchItem.findByPk(item.id);
 };
 
 const getBatch = async (organizationId, userId, batchId) => {
@@ -468,12 +638,17 @@ const getBatch = async (organizationId, userId, batchId) => {
     order: [['createdAt', 'DESC']],
   });
   if (!batch) throw new AppError('Batch not found.', 404, 'NOT_FOUND');
-  return batch;
+  return publicBatch(batch, countsOf(batch.items || []));
 };
 
 const listBatches = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
-  return ContentBatch.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+  const batches = await ContentBatch.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+  if (!batches.length) return [];
+  const items = await ContentBatchItem.findAll({ where: { batchId: batches.map((b) => b.id) }, attributes: ['batchId', 'status', 'needsReview'] });
+  const byBatch = new Map();
+  for (const it of items) { if (!byBatch.has(it.batchId)) byBatch.set(it.batchId, []); byBatch.get(it.batchId).push(it); }
+  return batches.map((b) => publicBatch(b, countsOf(byBatch.get(b.id) || [])));
 };
 
 const getItemWithContext = async (organizationId, itemId) => {
@@ -485,6 +660,8 @@ const getItemWithContext = async (organizationId, itemId) => {
     ],
   });
   if (!item) throw new AppError('Content item not found.', 404, 'NOT_FOUND');
+  // a post that is waiting or being written is not touched by a second hand
+  if (item.status === 'queued' || item.status === 'generating') throw new AppError('This post is still being made. Try again when it has finished.', 409, 'ITEM_BUSY');
   return item;
 };
 
@@ -806,6 +983,7 @@ const autoScheduleBatch = async (organizationId, userId, batchId, { accountsByPl
     ],
   });
   if (!batch) throw new AppError('Batch not found.', 404, 'NOT_FOUND');
+  if (batch.status === 'generating') throw new AppError('This batch is still being generated. Schedule it when it has finished.', 409, 'BATCH_NOT_FINISHED');
 
   const scheduled = [];
   const skipped = [];
@@ -849,6 +1027,13 @@ const autoScheduleBatch = async (organizationId, userId, batchId, { accountsByPl
 module.exports = {
   generateBatchItem,
   generateBatch,
+  retryItem,
+  recoverBatches,
+  startInBackground,
+  idle,
+  runBatch,
+  statusFromCounts,
+  countsOf,
   getBatch,
   listBatches,
   regenerateHook,

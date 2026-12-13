@@ -75,4 +75,28 @@ const creditGate = (actionKey, { quantity, failedWhen } = {}) => async (req, res
   }
 };
 
+// For an action that answers at once and does its work in the BACKGROUND (a content batch): the work takes its own credits, piece by piece, as each piece is made, so the request
+// takes nothing. What it does here is check - in enforce mode - that the whole job can be paid for, and say "not enough credits" before anything starts.
+// `quantity(req)`: how many priced pieces the job has.
+creditGate.preflight = (actionKey, { quantity } = {}) => async (req, res, next) => {
+  try {
+    const organizationId = Number(req.params.organizationId);
+    if (!Number.isInteger(organizationId) || organizationId <= 0) return next();
+    const mode = await credits.getMode(organizationId);
+    if (mode === 'off') return next();
+    req.creditAction = actionKey;
+    if (mode !== 'enforce') return next();
+    const unit = await credits.priceOf(actionKey);
+    if (!unit) return next();
+    const member = req.user && await OrganizationMember.findOne({ where: { organizationId, userId: req.user.id }, attributes: ['id'] });
+    if (!member) return next(); // the controller refuses anyone else without touching the balance
+    const units = quantity ? Math.max(1, Math.floor(Number(quantity(req)) || 1)) : 1;
+    const { balance } = await credits.balance(organizationId);
+    if (balance < unit * units) throw new AppError('You do not have enough credits for this.', 402, 'INSUFFICIENT_CREDITS', { required: unit * units, available: balance, action: actionKey });
+    return next();
+  } catch (err) {
+    return next(err);
+  }
+};
+
 module.exports = creditGate;

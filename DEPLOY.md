@@ -130,7 +130,7 @@ For a test deployment you can skip the domain: the app lives on `https://<projec
 
 Meta and Google redirect addresses stay on the Railway domain (section 5), exactly as with a custom domain.
 
-Limits of this mode: Vercel gives each proxied request 120 seconds to start answering, and its documentation does not state a size limit for proxied uploads, so test large video uploads early. Images and videos should be on Cloudinary. Before selling, move to a custom domain: unset `API_PROXY_TARGET`, set `NEXT_PUBLIC_API_URL` to the real API address, and set `TRUST_PROXY=1`.
+Limits of this mode: Vercel gives each proxied request 120 seconds to start answering (a content batch is not affected: its request only creates the batch and answers at once, and a background worker makes the posts, so it keeps going whatever the proxy does; a worker that is stopped by a restart is picked up again by the scheduler within about a minute), and its documentation does not state a size limit for proxied uploads, so test large video uploads early. Images and videos should be on Cloudinary. Before selling, move to a custom domain: unset `API_PROXY_TARGET`, set `NEXT_PUBLIC_API_URL` to the real API address, and set `TRUST_PROXY=1`.
 
 ---
 

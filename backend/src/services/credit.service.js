@@ -61,7 +61,7 @@ const effectivePlan = async (organizationId, account, t, now = clock.now()) => {
 const addLot = async (t, { organizationId, source, amount, expiresAt = null, idempotencyKey, note = null, createdBy = null }) => {
   const existing = await CreditLot.findOne({ where: { idempotencyKey }, transaction: t });
   if (existing) {
-    if (existing.organizationId !== organizationId) throw new AppError('That grant key belongs to another business.', 409, 'IDEMPOTENCY_CONFLICT');
+    if (Number(existing.organizationId) !== Number(organizationId)) throw new AppError('That grant key belongs to another business.', 409, 'IDEMPOTENCY_CONFLICT');
     if (existing.source !== source || existing.granted !== amount) throw new AppError('That grant key was already used for a different grant.', 409, 'IDEMPOTENCY_CONFLICT');
     return { lot: existing, created: false };
   }

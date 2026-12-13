@@ -7,7 +7,7 @@ const stub = (name, exports) => { const p = require.resolve(path.join('../../src
 const pass = (req, res, next) => next();
 stub('validate', () => pass);
 stub('requireFeature', () => pass);
-stub('creditGate', () => pass);
+stub('creditGate', Object.assign(() => pass, { preflight: () => pass }));
 const limiters = require('../../src/middlewares/rateLimiter.middleware');
 stub('rateLimiter', new Proxy(limiters, { get: (t, k) => (k in t ? pass : undefined) }));
 

@@ -9,7 +9,9 @@ import {
   useDuplicateCalendarEntryMutation,
   useRegenerateCalendarEntryMutation,
 } from '../../store/api/calendarEntryApi';
-import { useGenerateContentBatchMutation, useAutoScheduleContentBatchMutation, useGetContentBatchQuery } from '../../store/api/contentBatchApi';
+import { useGenerateContentBatchMutation, useAutoScheduleContentBatchMutation, useGetContentBatchQuery, useRetryBatchItemMutation } from '../../store/api/contentBatchApi';
+import useBatchPolling from '../../hooks/useBatchPolling';
+import { isBatchActive, progressLine, progressOf, itemState, canRetry } from '../../utils/contentBatch';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
 import EntryPostPanel from '../../components/calendar/EntryPostPanel';
@@ -373,11 +375,16 @@ function AutoGenerateModal({ organizationId, onClose }) {
   const { data: accountsData } = useGetSocialAccountsQuery(organizationId, { skip: !organizationId });
   const [generate, { isLoading: generating, error: generateError }] = useGenerateContentBatchMutation();
   const [autoSchedule, { isLoading: scheduling, error: scheduleError }] = useAutoScheduleContentBatchMutation();
-  const { data: batchData, isFetching: loadingBatch } = useGetContentBatchQuery({ organizationId, batchId }, { skip: !batchId || step !== 'summary' });
+  const [batchActive, setBatchActive] = useState(false);
+  const batchPoll = useBatchPolling(batchActive);
+  const [retryItem, { isLoading: retrying, error: retryError }] = useRetryBatchItemMutation();
+  const { data: batchData, isFetching: loadingBatch } = useGetContentBatchQuery({ organizationId, batchId }, { skip: !batchId || step !== 'summary', pollingInterval: batchPoll });
 
   const productsWithPhotos = (productsData?.products || []).filter((p) => p.images?.length > 0);
   const socialAccounts = accountsData?.accounts || [];
   const batch = batchData?.batch;
+  const batchRunning = isBatchActive(batch);
+  useEffect(() => { setBatchActive(batchRunning); }, [batchRunning]);
   const readyCount = batch?.items?.filter((item) => item.status === 'ready' && (item.creativeId || item.videoId || item.carouselId)).length || 0;
 
   useEffect(() => {
@@ -511,8 +518,17 @@ function AutoGenerateModal({ organizationId, onClose }) {
 
       {step === 'summary' && !detailItem && (
         <div className="space-y-4">
-          <p className="text-sm text-gray-500">Here's what was generated. Click any card for the full details. Nothing has gone live yet.</p>
-          {loadingBatch && <Spinner />}
+          <p className="text-sm text-gray-500">Here's what is being made. Click any card for the full details. Nothing has gone live yet.</p>
+          {batch && (
+            <div id="batch-progress" data-batch-status={batch.status} className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-ink-900">
+              <span id="batch-progress-line">{progressLine(batch)}</span>
+              {batchRunning && progressOf(batch).total > 0 && (
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-200"><div className="h-full bg-primary-500 transition-all" style={{ width: `${Math.round((progressOf(batch).done / progressOf(batch).total) * 100)}%` }} /></div>
+              )}
+              {batchRunning && <p className="mt-1 text-xs text-gray-400">This keeps going if you close this window. You will find it in Content &gt; Library &gt; Batches.</p>}
+            </div>
+          )}
+          {!batch && loadingBatch && <Spinner />}
           {batch && (
             <div className="grid grid-cols-1 gap-4 sm:max-h-[28rem] sm:grid-cols-2 sm:overflow-y-auto sm:pr-1">
               {batch.items?.map((item) => {
@@ -520,9 +536,22 @@ function AutoGenerateModal({ organizationId, onClose }) {
                 const imageUrl = item.creative?.imageUrl || item.carousel?.coverImageUrl;
                 const videoUrl = item.video?.videoUrl;
                 const caption = item.captions?.[0]?.text;
+                const st = itemState(item);
+                if (st.kind === 'waiting' || st.kind === 'working') {
+                  return (
+                    <div key={item.id} id={`batch-item-${item.id}`} data-item-state={st.kind} className="flex flex-col justify-center rounded-xl border border-dashed border-gray-200 bg-white p-4 text-left">
+                      <p className="text-xs font-medium text-gray-400">{item.calendarEntry?.scheduledDate}</p>
+                      <p className="mt-0.5 truncate text-sm font-semibold text-ink-900">{item.calendarEntry?.topic || 'Untitled'}</p>
+                      <p className="mt-2 flex items-center gap-2 text-xs text-gray-500">
+                        {st.kind === 'working' && <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" role="status" aria-label="Working" />}
+                        {st.label}
+                      </p>
+                    </div>
+                  );
+                }
                 return (
+                  <div key={item.id} id={`batch-item-${item.id}`} data-item-state={st.kind} className="flex flex-col">
                   <button
-                    key={item.id}
                     type="button"
                     onClick={() => setDetailItem(item)}
                     className="overflow-hidden rounded-xl border border-gray-200 bg-white text-left shadow-sm transition hover:border-primary-200 hover:shadow-md"
@@ -558,15 +587,19 @@ function AutoGenerateModal({ organizationId, onClose }) {
                       {caption && <p className="mt-1 line-clamp-2 text-xs text-gray-500">{caption}</p>}
                     </div>
                   </button>
+                  {canRetry(item) && (
+                    <Button type="button" variant="secondary" className="mt-1 text-xs" isLoading={retrying} onClick={() => retryItem({ organizationId, itemId: item.id })}>Try again</Button>
+                  )}
+                  </div>
                 );
               })}
             </div>
           )}
-          <FormError message={scheduleError?.data?.message} />
+          <FormError message={scheduleError?.data?.message || retryError?.data?.message} />
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={onClose}>Close without scheduling</Button>
-            <Button type="button" onClick={handleConfirmSchedule} isLoading={scheduling} disabled={readyCount === 0}>
-              {readyCount === 0 ? 'Nothing ready to schedule' : `Confirm & schedule ${readyCount} ready day${readyCount === 1 ? '' : 's'}`}
+            <Button type="button" variant="secondary" onClick={onClose}>{batchRunning ? 'Close (it keeps going)' : 'Close without scheduling'}</Button>
+            <Button type="button" onClick={handleConfirmSchedule} isLoading={scheduling} disabled={readyCount === 0 || batchRunning}>
+              {batchRunning ? 'Still making your posts…' : readyCount === 0 ? 'Nothing ready to schedule' : `Confirm & schedule ${readyCount} ready day${readyCount === 1 ? '' : 's'}`}
             </Button>
           </div>
         </div>

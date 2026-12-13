@@ -1,9 +1,10 @@
 // Moved here from its own page (/content-batches): the batches panel of Content > Library. The page body is unchanged apart from the page frame, so nothing it did is lost.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Sparkles, RefreshCw, Music, Image as ImageIcon, Check } from 'lucide-react';
 import {
   useGenerateContentBatchMutation,
+  useRetryBatchItemMutation,
   useGetContentBatchesQuery,
   useGetContentBatchQuery,
   useRegenerateBatchItemHookMutation,
@@ -23,6 +24,10 @@ import Notice from '../../common/Notice';
 import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
 import CreditCost, { useCostLookup } from '../../common/CreditCost';
+import useBatchPolling from '../../../hooks/useBatchPolling';
+import { isBatchActive, progressLine, progressOf, batchStatusLabel, itemState, canRetry } from '../../../utils/contentBatch';
+
+const MiniSpinner = () => <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" role="status" aria-label="Working" />;
 
 const PLATFORM_OPTIONS = ['instagram', 'facebook', 'linkedin', 'tiktok'];
 
@@ -128,10 +133,31 @@ function ItemCard({ item, organizationId, socialAccounts }) {
   const [accountsByPlatform, setAccountsByPlatform] = useState({});
   const [scheduledAt, setScheduledAt] = useState(() => item.calendarEntry?.scheduledDate || '');
 
+  const [retry, { isLoading: retrying, error: retryError }] = useRetryBatchItemMutation();
+
   const entry = item.calendarEntry;
+  const state = itemState(item);
+
+  // a post that is still waiting or being written is only a placeholder: there is nothing to edit yet
+  if (state.kind === 'waiting' || state.kind === 'working') {
+    return (
+      <div id={`batch-item-${item.id}`} data-item-state={state.kind} className="rounded-xl bg-white p-5 shadow-sm">
+        <p className="text-xs text-gray-400">{entry?.scheduledDate} · {entry?.format} · {entry?.pillarName}</p>
+        <p className="font-medium text-ink-900">{entry?.topic}</p>
+        <p className="mt-2 flex items-center gap-2 text-sm text-gray-500">{state.kind === 'working' && <MiniSpinner />} {state.label}</p>
+      </div>
+    );
+  }
 
   return (
-    <div className="rounded-xl bg-white p-5 shadow-sm">
+    <div id={`batch-item-${item.id}`} data-item-state={state.kind} className="rounded-xl bg-white p-5 shadow-sm">
+      {canRetry(item) && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <span id={`batch-item-error-${item.id}`}>{state.label}</span>
+          <Button type="button" className="text-xs" isLoading={retrying} onClick={() => retry({ organizationId, itemId: item.id })}>Try again</Button>
+        </div>
+      )}
+      <FormError message={retryError?.data?.message} />
       <div className="flex items-center justify-between">
         <div>
           <p className="text-xs text-gray-400">{entry?.scheduledDate} · {entry?.format} · {entry?.pillarName}</p>
@@ -304,11 +330,20 @@ export default function BatchesPanel() {
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const [activeBatchId, setActiveBatchId] = useState(null);
 
-  const { data: batchesData, isLoading: batchesLoading } = useGetContentBatchesQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  // the batch is made in the background: ask again every few seconds while it is being made, then stop
+  const [listActive, setListActive] = useState(false);
+  const [batchActive, setBatchActive] = useState(false);
+  const listPoll = useBatchPolling(listActive || batchActive);
+  const batchPoll = useBatchPolling(batchActive);
+  const { data: batchesData, isLoading: batchesLoading } = useGetContentBatchesQuery(activeOrganizationId, { skip: !activeOrganizationId, pollingInterval: listPoll });
   const { data: batchData, isLoading: batchLoading } = useGetContentBatchQuery(
     { organizationId: activeOrganizationId, batchId: activeBatchId },
-    { skip: !activeBatchId }
+    { skip: !activeBatchId, pollingInterval: batchPoll }
   );
+  const batchIsActive = isBatchActive(batchData?.batch);
+  const listHasActive = (batchesData?.batches || []).some(isBatchActive);
+  useEffect(() => { setBatchActive(batchIsActive); }, [batchIsActive]);
+  useEffect(() => { setListActive(listHasActive); }, [listHasActive]);
   const { data: accountsData } = useGetSocialAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: spendData } = useGetReelSpendSummaryQuery(activeOrganizationId, { skip: !activeOrganizationId });
 
@@ -345,9 +380,19 @@ export default function BatchesPanel() {
                 (activeBatchId || batches[0]?.id) === b.id ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500'
               }`}
             >
-              {b.startDate} · {b.requestedCount} days · {b.status}
+              {b.startDate} · {b.requestedCount} days · {batchStatusLabel(b.status)}
             </button>
           ))}
+        </div>
+      )}
+
+      {batchData?.batch && (
+        <div id="batch-progress" data-batch-status={batchData.batch.status} className="mt-4 rounded-xl bg-white p-4 text-sm shadow-sm">
+          <div className="flex items-center gap-2 text-ink-900">{isBatchActive(batchData.batch) && <MiniSpinner />}<span id="batch-progress-line">{progressLine(batchData.batch)}</span></div>
+          {isBatchActive(batchData.batch) && progressOf(batchData.batch).total > 0 && (
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100"><div className="h-full bg-primary-500 transition-all" style={{ width: `${Math.round((progressOf(batchData.batch).done / progressOf(batchData.batch).total) * 100)}%` }} /></div>
+          )}
+          {isBatchActive(batchData.batch) && <p className="mt-2 text-xs text-gray-400">This keeps going if you leave this page. Come back any time.</p>}
         </div>
       )}
 

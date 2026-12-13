@@ -16,8 +16,12 @@ const getRequestId = () => (storage.getStore() || {}).requestId || newId('bg');
 // Background work for one business: runAs({ organizationId, job }, () => ...). Nested inside a request or job id, it keeps that id.
 const runAs = (who, fn) => {
   const current = storage.getStore() || {};
-  return storage.run({ ...current, requestId: current.requestId || newId('bg'), actingFor: { organizationId: who.organizationId == null ? null : Number(who.organizationId), job: who.job || null, userId: who.userId == null ? null : Number(who.userId) } }, fn);
+  return storage.run({ ...current, ...(who.actionKey ? { actionKey: who.actionKey } : {}), requestId: current.requestId || newId('bg'), actingFor: { organizationId: who.organizationId == null ? null : Number(who.organizationId), job: who.job || null, userId: who.userId == null ? null : Number(who.userId) } }, fn);
 };
+
+// Background work that was STARTED by a request but must outlive it (a batch that keeps generating after its request has answered): it takes nothing from that request - not
+// its id, not its route, not its credit hold - and is attributed to the business and the person it is for.
+const runDetached = (who, fn) => storage.exit(() => runAs({ ...who, job: who.job || 'background' }, fn));
 
 // The URL a router was mounted at can contain real ids (a router mounted under /organizations/:organizationId); the route is recorded as a PATTERN, so one
 // action is one row in the report however many businesses use it.
@@ -56,4 +60,4 @@ const setContextFingerprint = (fingerprint) => {
 };
 const getContextFingerprint = () => (storage.getStore() || {}).contextFingerprint || null;
 
-module.exports = { runWithRequestId, getRequestId, newId, runAs, getActor, getRequest, setContextFingerprint, getContextFingerprint };
+module.exports = { runWithRequestId, getRequestId, newId, runAs, runDetached, getActor, getRequest, setContextFingerprint, getContextFingerprint };
