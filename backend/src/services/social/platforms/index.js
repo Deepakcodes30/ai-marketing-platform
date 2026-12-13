@@ -8,7 +8,11 @@
 //   label         the name people see ('TikTok')
 //   capabilities  { publish, followers, inbox, importPosts, insights } - true only for what the adapter really implements
 //   requiresMedia true when a post cannot be text-only (optional); requiresMediaMessage is the message shown (optional)
-//   publish(post, account, accessToken)          -> the platform's post id            (required when capabilities.publish)
+//   publish(post, account, accessToken, hooks)  -> the platform's post id            (required when capabilities.publish)
+//                                                   Call `await hooks.beforeFinalStep({ containerId })` right before the one call that makes the post public, so a lost answer is
+//                                                   not mistaken for "not posted" (the app then checks instead of posting twice).
+//   findPublished(post, account, accessToken)    -> { state: 'published', platformPostId } | { state: 'not_published' } | { state: 'unknown' }
+//                                                   Optional but advised: asked some minutes after an attempt whose answer was lost. Without it, a person settles such a post by hand.
 //   fetchFollowers(account, accessToken)         -> a number                         (required when capabilities.followers)
 //   syncInbox(account, accessToken, { upsertInboxItem }) -> array of new inbox rows  (required when capabilities.inbox and not Meta)
 //

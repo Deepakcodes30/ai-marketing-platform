@@ -61,4 +61,9 @@ const publishNow = catchAsync(async (req, res) => {
   return success(res, { post });
 });
 
-module.exports = { list, create, createFromCalendar, createFromCaption, update, remove, approve, reject, publishNow };
+const resolvePublish = catchAsync(async (req, res) => {
+  const post = await socialPostService.resolvePublish(req.params.organizationId, req.user.id, req.params.postId, req.body.outcome);
+  return success(res, { post });
+});
+
+module.exports = { resolvePublish, list, create, createFromCalendar, createFromCaption, update, remove, approve, reject, publishNow };

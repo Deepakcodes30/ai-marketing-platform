@@ -7,6 +7,7 @@ import {
   useApproveSocialPostMutation,
   useRejectSocialPostMutation,
   usePublishSocialPostNowMutation,
+  useResolveSocialPostPublishMutation,
   useDeleteSocialPostMutation,
 } from '../../../store/api/socialPostApi';
 import Button from '../../common/Button';
@@ -45,6 +46,7 @@ function PostCard({ post, organizationId }) {
   const [approve, { isLoading: approving }] = useApproveSocialPostMutation();
   const [reject, { isLoading: rejecting }] = useRejectSocialPostMutation();
   const [publishNow, { isLoading: publishing, error: publishError }] = usePublishSocialPostNowMutation();
+  const [resolvePublish, { isLoading: resolving, error: resolveError }] = useResolveSocialPostPublishMutation();
   const [deletePost, { isLoading: deleting }] = useDeleteSocialPostMutation();
 
   const canEdit = post.status !== 'published';
@@ -116,9 +118,21 @@ function PostCard({ post, organizationId }) {
       )}
 
       {post.status === 'failed' && post.errorMessage && <p className="mt-2 text-xs text-danger-500">{post.errorMessage}</p>}
-      <FormError message={publishError?.data?.message} />
+      <FormError message={publishError?.data?.message || resolveError?.data?.message} />
 
-      {!editing && canEdit && (
+      {/* The platform gave no clear answer when this was published: it may be live. It is not posted again until this is settled (the app also checks by itself after a few minutes). */}
+      {post.needsPublishCheck && (
+        <div data-publish-check className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+          <p className="font-medium">We could not confirm whether this went out on {post.platform === 'facebook' ? 'Facebook' : 'Instagram'}.</p>
+          <p className="mt-1">To avoid posting it twice, it will not be published again until this is settled. We check by ourselves a few minutes after the attempt. You can also look at your profile and tell us:</p>
+          <div className="mt-2 flex flex-wrap gap-3">
+            <button type="button" disabled={resolving} onClick={() => resolvePublish({ organizationId, postId: post.id, outcome: 'published' })} className="font-medium text-emerald-700 hover:underline">It is posted</button>
+            <button type="button" disabled={resolving} onClick={() => resolvePublish({ organizationId, postId: post.id, outcome: 'not_published' })} className="font-medium text-primary-600 hover:underline">It is not posted</button>
+          </div>
+        </div>
+      )}
+
+      {!editing && canEdit && !post.needsPublishCheck && (
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" onClick={() => setEditing(true)} className="text-xs text-gray-400 hover:text-primary-600">
             Edit

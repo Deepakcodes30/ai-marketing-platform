@@ -22,7 +22,7 @@ method to pick the API host: a directly connected Instagram account talks to `gr
 2. **Connector** `connectors/<id>.connector.js`: `id`, `label`, `description`, `requirements`, `platforms`, `connectionMethod`,
    `isConfigured()`, `authUrl(state)`, `exchange({ code })` returning `{ accounts: [...], notices: [...] }`, and `refresh()` if the login
    expires. Register it in `connectors/index.js`. The screen shows its card automatically.
-3. **Adapter** `platforms/<platform>.js`: `platform`, `label`, `capabilities`, `publish(post, account, token)`,
+3. **Adapter** `platforms/<platform>.js`: `platform`, `label`, `capabilities`, `publish(post, account, token, hooks)` (call `hooks.beforeFinalStep` just before the call that makes the post public) and, advised, `findPublished(post, account, token)`,
    `fetchFollowers(account, token)`, and optionally `requiresMedia`, `syncInbox`, `sendReply`, `fetchPosts`, `fetchInsights`,
    `isRevokedTokenError`. Register it in `platforms/index.js`. A capability left `false` is skipped quietly by the background jobs.
 4. **Nothing else** needs a schema change: `platform` is plain text. Captions already know LinkedIn, TikTok and YouTube.

@@ -1,5 +1,6 @@
 const axios = require('axios');
 const { graphBaseFor } = require('../graphBase');
+const { looksLikeOurs } = require('../publishOutcome');
 
 // Instagram adapter: what the app can do with a connected Instagram Business/Creator account, however it was connected
 // (through a Facebook Page, or directly with Instagram Login). The publish routine is the one that used to live in
@@ -40,7 +41,9 @@ const waitUntilReady = async (base, containerId, accessToken, what) => {
   }
 };
 
-const publish = async (post, account, accessToken) => {
+const publish = async (post, account, accessToken, hooks = {}) => {
+  // Called right before the one call that makes the post public, with the prepared container, so the app can record that it is about to publish it.
+  const beforeFinalStep = hooks.beforeFinalStep || (async () => {});
   const base = graphBaseFor(account);
   const isCarousel = post.mediaType === 'image' && post.mediaUrls.length > 1;
 
@@ -54,6 +57,7 @@ const publish = async (post, account, accessToken) => {
       },
     });
     await waitUntilReady(base, createResponse.data.id, accessToken, 'video');
+    await beforeFinalStep({ containerId: createResponse.data.id });
     const publishResponse = await axios.post(`${base}/${account.platformAccountId}/media_publish`, null, {
       params: { creation_id: createResponse.data.id, access_token: accessToken },
     });
@@ -81,6 +85,7 @@ const publish = async (post, account, accessToken) => {
       },
     });
     await waitUntilReady(base, carouselResponse.data.id, accessToken, 'carousel');
+    await beforeFinalStep({ containerId: carouselResponse.data.id });
     const publishResponse = await axios.post(`${base}/${account.platformAccountId}/media_publish`, null, {
       params: { creation_id: carouselResponse.data.id, access_token: accessToken },
     });
@@ -90,10 +95,28 @@ const publish = async (post, account, accessToken) => {
   const createResponse = await axios.post(`${base}/${account.platformAccountId}/media`, null, {
     params: { image_url: post.mediaUrls[0], caption: post.caption || '', access_token: accessToken },
   });
+  await beforeFinalStep({ containerId: createResponse.data.id });
   const publishResponse = await axios.post(`${base}/${account.platformAccountId}/media_publish`, null, {
     params: { creation_id: createResponse.data.id, access_token: accessToken },
   });
   return publishResponse.data.id;
+};
+
+// After a lost answer: was the prepared container published? Instagram keeps a status on the container itself (PUBLISHED once it went out), which is exact, unlike searching the
+// profile. FINISHED / IN_PROGRESS / ERROR / EXPIRED all mean it did not go out. The post's id is then looked up best-effort (it can stay empty; the post is still marked published).
+const findPublished = async (post, account, accessToken) => {
+  const base = graphBaseFor(account);
+  if (!post.publishContainerId) return { state: 'unknown' };
+  const status = await axios.get(`${base}/${post.publishContainerId}`, { params: { fields: 'status_code', access_token: accessToken }, timeout: 15000 });
+  const code = status.data && status.data.status_code;
+  if (code !== 'PUBLISHED') return ['FINISHED', 'IN_PROGRESS', 'ERROR', 'EXPIRED'].includes(code) ? { state: 'not_published' } : { state: 'unknown' };
+  let platformPostId = null;
+  try {
+    const recent = await axios.get(`${base}/${account.platformAccountId}/media`, { params: { fields: 'id,caption,timestamp', limit: 10, access_token: accessToken }, timeout: 15000 });
+    const hit = ((recent.data && recent.data.data) || []).find((i) => looksLikeOurs({ created: i.timestamp, text: i.caption }, post.caption, post.publishAttemptAt));
+    platformPostId = hit ? hit.id : null;
+  } catch (err) { /* the id is a nicety; the fact that it was published is what matters */ }
+  return { state: 'published', platformPostId };
 };
 
 const fetchFollowers = async (account, accessToken) => {
@@ -111,6 +134,7 @@ module.exports = {
   requiresMedia: true,
   requiresMediaMessage: "Instagram posts require at least one image or a video - Meta's API has no text-only post type.",
   publish,
+  findPublished,
   fetchFollowers,
   wait, // exposed so tests can shorten the waits
 };

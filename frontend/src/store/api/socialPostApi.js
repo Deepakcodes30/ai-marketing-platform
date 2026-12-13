@@ -69,6 +69,15 @@ export const socialPostApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['SocialPost', 'HomeSummary'],
     }),
+    // The person's answer when the platform could not say whether a post went out: 'published' or 'not_published'.
+    resolveSocialPostPublish: builder.mutation({
+      query: ({ organizationId, postId, outcome }) => ({
+        url: `/organizations/${organizationId}/social-posts/${postId}/resolve-publish`,
+        method: 'POST',
+        body: { outcome },
+      }),
+      invalidatesTags: ['SocialPost', 'HomeSummary'],
+    }),
     deleteSocialPost: builder.mutation({
       query: ({ organizationId, postId }) => ({
         url: `/organizations/${organizationId}/social-posts/${postId}`,
@@ -88,5 +97,6 @@ export const {
   useApproveSocialPostMutation,
   useRejectSocialPostMutation,
   usePublishSocialPostNowMutation,
+  useResolveSocialPostPublishMutation,
   useDeleteSocialPostMutation,
 } = socialPostApi;

@@ -5,7 +5,7 @@ const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { uploadRateLimiter } = require('../middlewares/rateLimiter.middleware');
 const { uploadSocialMedia } = require('../middlewares/upload.middleware');
-const { createSocialPostSchema, updateSocialPostSchema, fromCaptionSchema } = require('../validators/socialPost.validator');
+const { createSocialPostSchema, updateSocialPostSchema, fromCaptionSchema, resolvePublishSchema } = require('../validators/socialPost.validator');
 
 const router = express.Router();
 
@@ -42,6 +42,7 @@ router.patch('/:organizationId/social-posts/:postId', requireFeature('social_sch
 router.patch('/:organizationId/social-posts/:postId/approve', requireFeature('social_scheduler'), controller.approve);
 router.patch('/:organizationId/social-posts/:postId/reject', requireFeature('social_scheduler'), controller.reject);
 router.post('/:organizationId/social-posts/:postId/publish-now', requireFeature('social_scheduler'), controller.publishNow);
+router.post('/:organizationId/social-posts/:postId/resolve-publish', requireFeature('social_scheduler'), validate(resolvePublishSchema), controller.resolvePublish);
 router.delete('/:organizationId/social-posts/:postId', requireFeature('social_scheduler'), controller.remove);
 
 module.exports = router;

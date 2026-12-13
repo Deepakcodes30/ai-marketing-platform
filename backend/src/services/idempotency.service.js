@@ -58,6 +58,9 @@ const claimOperation = async (key) => {
   throw inProgressError();
 };
 
+// NOT a guarantee for calls to another company's servers: if the remote side did the thing and the answer was lost (timeout, crash), this marks the operation failed (or leaves it
+// pending until it is stale) and a retry will run it again. It stops simultaneous duplicates and replays a recorded success; anything whose repeat is harmful and visible (a public
+// post) must also record its own "about to do it" note and check with the other side before retrying - see socialPost.service.
 // Runs fn() at most once for a given, deterministic key - a retried or
 // duplicated call for the same key returns the original real result
 // instead of executing again. key must identify the specific logical

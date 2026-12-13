@@ -25,4 +25,6 @@ const scheduleSchema = Joi.object({
   scheduledAt: Joi.date().iso().required(),
 });
 
-module.exports = { createSocialPostSchema, fromCaptionSchema, updateSocialPostSchema, scheduleSchema };
+const resolvePublishSchema = Joi.object({ outcome: Joi.string().valid('published', 'not_published').required() });
+
+module.exports = { resolvePublishSchema, createSocialPostSchema, fromCaptionSchema, updateSocialPostSchema, scheduleSchema };

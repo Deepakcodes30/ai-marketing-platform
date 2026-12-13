@@ -4,6 +4,7 @@ const axios = require('axios');
 const { SocialPost, SocialAccount, CalendarEntry, ContentBatchItem, Creative, Carousel, Video, Caption } = require('../models');
 const { isMetaRevokedTokenError } = require('../utils/metaErrors.util');
 const platforms = require('./social/platforms');
+const { isOutcomeUnknown } = require('./social/publishOutcome');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { assertMembership } = require('./organizationAccess.service');
 const { runIdempotent } = require('./idempotency.service');
@@ -215,6 +216,7 @@ const updatePost = async (organizationId, userId, postId, data, files) => {
   if (post.status === 'published') {
     throw new AppError('This post has already been published and cannot be edited.', 400, 'VALIDATION_ERROR');
   }
+  if (post.needsPublishCheck) throw checkError(post, 0);
 
   const updates = { caption: data.caption };
   // Edited copy is no longer the text that was quality-checked: it must be read again, and is re-checked for promises the business never made.
@@ -246,6 +248,7 @@ const deletePost = async (organizationId, userId, postId) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const post = await SocialPost.findOne({ where: { id: postId, organizationId } });
   if (!post) throw new AppError('Post not found.', 404, 'NOT_FOUND');
+  if (post.needsPublishCheck) throw checkError(post, 0);
   await post.destroy();
 };
 
@@ -284,18 +287,72 @@ const publishToPlatformInternal = async (post) => {
   const adapter = platforms.get(post.platform);
   if (!adapter || !adapter.capabilities.publish) throw new Error(`Unsupported platform: ${post.platform}`);
 
-  return adapter.publish(post, account, decrypt(account.accessToken));
+  // Just before the call that makes the post public, write down that it is about to happen (and which Instagram container). If the answer never arrives, that note is how the
+  // app knows the post may be public, instead of treating the silence as a failure and posting again.
+  const hooks = { beforeFinalStep: async ({ containerId } = {}) => { await post.update({ publishAttemptAt: new Date(), publishContainerId: containerId || null }); } };
+  return adapter.publish(post, account, decrypt(account.accessToken), hooks);
 };
 
-// Closes security audit #8/#9 for social publishing. A real post going out
-// twice is publicly visible and can't be undone from here, so this is
-// keyed per post: the manual "publish now" button and the background
-// scheduler both funnel through this one function, so a double-click, a
-// retry, or the scheduler racing a manual publish can only ever publish a
-// given post once - a repeat gets the original real platform post id back
-// instead of posting again. (Meta's Graph API has no idempotency-key
-// support for feed posts, so this is our own guard, not Meta's.)
-const publishToPlatform = async (post) => runIdempotent(`social-post-publish-${post.id}`, () => publishToPlatformInternal(post));
+// Publishing a post is not undoable, and it cannot be made exactly-once from here: a post can go public on the platform and the answer be lost (a timeout, a dropped connection,
+// a crash) before the app writes the result down. What this does instead:
+//   - one publish of a post at a time, and a repeat after a recorded success returns the original id (the local lock, runIdempotent);
+//   - a note on the post, written before the call that makes it public (publishAttemptAt, plus the Instagram container);
+//   - when that call fails with no clear answer from the platform (timeout, 5xx) or the app dies in the middle, the note stays and the post is "needs a check": it is NOT published
+//     again automatically. Some minutes later the platform is asked whether it is there (adapter.findPublished): there means published, not there means safe to try again;
+//     if it cannot be told, a person decides (resolvePublish).
+const RECONCILE_AFTER_MS = 10 * 60 * 1000;
+const checkError = (post, minutes) => new AppError(
+  minutes
+    ? `We are not sure whether this post already went out on ${platformLabel(post)}. We will check in about ${minutes} minute(s); publishing it again now could post it twice.`
+    : `We could not confirm whether this post already went out on ${platformLabel(post)}. Look at the ${platformLabel(post)} profile, then choose "It is posted" or "It is not posted" on the post.`,
+  409, 'PUBLISH_NEEDS_CHECK'
+);
+const platformLabel = (post) => { const a = platforms.get(post.platform); return a ? a.label : post.platform; };
+
+const markPublished = async (post, platformPostId) => {
+  await post.update({ status: 'published', publishedAt: new Date(), platformPostId: platformPostId || null, errorMessage: null, publishAttemptAt: null, publishContainerId: null });
+  await syncCalendarEntryOnPublish(post);
+};
+
+// Asks the platform whether a post with an unknown outcome is there. Returns 'published' | 'not_published' | 'too_early' | 'unknown'.
+const reconcile = async (post) => {
+  if (!post.needsPublishCheck) return 'not_published';
+  if (Date.now() - new Date(post.publishAttemptAt).getTime() < RECONCILE_AFTER_MS) return 'too_early';
+  const adapter = platforms.get(post.platform);
+  const account = await SocialAccount.unscoped().findByPk(post.socialAccountId);
+  if (!adapter || typeof adapter.findPublished !== 'function' || !account) return 'unknown';
+  let found;
+  try { found = await adapter.findPublished(post, account, decrypt(account.accessToken)); } catch (err) { logHttpError('[socialPost] could not check an uncertain publish:', err); return 'unknown'; }
+  if (found && found.state === 'published') { await markPublished(post, found.platformPostId); return 'published'; }
+  if (found && found.state === 'not_published') {
+    const updates = { publishAttemptAt: null, publishContainerId: null };
+    if (post.status === 'failed') updates.errorMessage = `It did not appear on ${platformLabel(post)}. Press Publish to try again.`;
+    await post.update(updates);
+    return 'not_published';
+  }
+  return 'unknown';
+};
+
+const publishToPlatform = async (post) => {
+  if (post.needsPublishCheck) {
+    const outcome = await reconcile(post);
+    if (outcome === 'published') return post.platformPostId;
+    if (outcome !== 'not_published') throw checkError(post, outcome === 'too_early' ? Math.max(1, Math.ceil((RECONCILE_AFTER_MS - (Date.now() - new Date(post.publishAttemptAt).getTime())) / 60000)) : 0);
+  }
+  return runIdempotent(`social-post-publish-${post.id}`, () => publishToPlatformInternal(post));
+};
+
+// What a failed publish leaves on the post. Failed before the call that makes it public, or refused by the platform: a plain failure that can be retried. No clear answer
+// after that call was attempted: the outcome is unknown, so keep the note and say so.
+const recordPublishFailure = async (post, err) => {
+  const message = err.response?.data?.error?.message || err.message || 'Unknown error';
+  if (post.publishAttemptAt && isOutcomeUnknown(err)) {
+    await post.update({ status: 'failed', errorMessage: `No answer from ${platformLabel(post)} when publishing (${message}). It may or may not be posted, so it will not be tried again on its own. We will check ${platformLabel(post)} shortly.` });
+    return message;
+  }
+  await post.update({ status: 'failed', errorMessage: message, publishAttemptAt: null, publishContainerId: null });
+  return message;
+};
 
 // If this post was spawned from a Calendar Entry, reflect the real
 // outcome back on the plan - otherwise the calendar silently stays on
@@ -335,17 +392,15 @@ const publishNow = async (organizationId, userId, postId) => {
 
   try {
     const platformPostId = await publishToPlatform(post);
-    await post.update({ status: 'published', publishedAt: new Date(), platformPostId, errorMessage: null });
-    await syncCalendarEntryOnPublish(post);
+    await markPublished(post, platformPostId);
     return post;
   } catch (err) {
     // Another publish of this exact post is already running - that is not
     // a failure of THIS post, and must not flip it to failed while the
     // other attempt may be about to succeed.
-    if (err.code === 'OPERATION_IN_PROGRESS') throw err;
-    const message = err.response?.data?.error?.message || err.message || 'Unknown error';
+    if (err.code === 'OPERATION_IN_PROGRESS' || err.code === 'PUBLISH_NEEDS_CHECK') throw err;
     logHttpError('[socialPost] publish failed:', err);
-    await post.update({ status: 'failed', errorMessage: message });
+    const message = await recordPublishFailure(post, err);
     await markAccountRevokedIfNeeded(post, err);
     throw new AppError(`Publishing failed: ${message}`, 502, 'PUBLISH_ERROR');
   }
@@ -367,22 +422,45 @@ const findDuePosts = async () => {
 const autoPublishDuePost = async (post) => {
   try {
     const platformPostId = await publishToPlatform(post);
-    await post.update({ status: 'published', publishedAt: new Date(), platformPostId, errorMessage: null });
-    await syncCalendarEntryOnPublish(post);
+    await markPublished(post, platformPostId);
     console.log(`[socialPost] auto-published post ${post.id} (${post.platform})`);
   } catch (err) {
     // Someone else (a manual publish, or another scheduler instance) is
     // already publishing this exact post - nothing for this run to do,
     // and definitely not a failure to record against the post.
     if (err.code === 'OPERATION_IN_PROGRESS') return;
-    const message = err.response?.data?.error?.message || err.message || 'Unknown error';
+    if (err.code === 'PUBLISH_NEEDS_CHECK') { console.log(`[socialPost] post ${post.id} waits for a check before it can be published again`); return; }
     logHttpError(`[socialPost] auto-publish failed for post ${post.id}:`, err);
-    await post.update({ status: 'failed', errorMessage: message });
+    await recordPublishFailure(post, err);
     await markAccountRevokedIfNeeded(post, err);
   }
 };
 
+// The background check: posts whose outcome is unknown and old enough to ask the platform about. Never publishes anything itself.
+const reconcileUncertainPublishes = async () => {
+  const posts = await SocialPost.findAll({
+    where: { publishAttemptAt: { [Op.ne]: null, [Op.lt]: new Date(Date.now() - RECONCILE_AFTER_MS) }, platformPostId: null, status: { [Op.in]: ['scheduled', 'failed'] } },
+    limit: 50,
+  });
+  const counts = { published: 0, not_published: 0, unknown: 0 };
+  for (const post of posts) { const r = await reconcile(post); if (counts[r] !== undefined) counts[r] += 1; }
+  return counts;
+};
+
+// The person's own answer when the platform could not tell: they looked at the profile.
+const resolvePublish = async (organizationId, userId, postId, outcome) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const post = await SocialPost.findOne({ where: { id: postId, organizationId } });
+  if (!post) throw new AppError('Post not found.', 404, 'NOT_FOUND');
+  if (!post.needsPublishCheck) throw new AppError('This post does not need a check.', 400, 'VALIDATION_ERROR');
+  if (outcome === 'published') await markPublished(post, null);
+  else await post.update({ status: 'failed', errorMessage: 'Marked as not posted. Press Publish to try again.', publishAttemptAt: null, publishContainerId: null });
+  return post;
+};
+
 module.exports = {
+  reconcileUncertainPublishes,
+  resolvePublish,
   createPost,
   createFromCalendarEntry,
   createFromCaption,

@@ -1,10 +1,12 @@
-const { findDuePosts, autoPublishDuePost } = require('./socialPost.service');
+const { findDuePosts, autoPublishDuePost, reconcileUncertainPublishes } = require('./socialPost.service');
 const { startScheduler } = require('./schedulerRunner.service');
 
 const POLL_INTERVAL_MS = 60 * 1000;
 
 const checkAndPublishDuePosts = async (ctx) => {
   try {
+    const checked = await reconcileUncertainPublishes();
+    if (checked.published || checked.not_published) console.log(`[socialPost.scheduler] checked uncertain publishes: ${checked.published} were posted, ${checked.not_published} were not`);
     const duePosts = await findDuePosts();
     if (duePosts.length === 0) return;
 
