@@ -1,4 +1,7 @@
 const Joi = require('joi');
+const { isValidZone } = require('../utils/timezone.util');
+// an IANA time zone name such as Asia/Kolkata; the zone database of the server decides what is real
+const timezone = () => Joi.string().max(64).custom((v, helpers) => (isValidZone(v) ? v : helpers.error('any.invalid'))).messages({ 'any.invalid': 'Choose a real time zone, like Asia/Kolkata.' });
 const { websitePattern, websiteMessage } = require('./shared.validator');
 
 // These lists are the backend's source of truth for allowed values.
@@ -100,6 +103,7 @@ const createOrganizationSchema = Joi.object({
   description: Joi.string().min(10).max(2000).required(),
   targetMarket: Joi.string().max(1000).allow('', null),
   businessStage: Joi.string().valid(...BUSINESS_STAGES).required(),
+  timezone: timezone().allow(null),
 });
 
 const updateOrganizationSchema = Joi.object({
@@ -114,6 +118,7 @@ const updateOrganizationSchema = Joi.object({
   description: Joi.string().min(10).max(2000),
   targetMarket: Joi.string().max(1000).allow('', null),
   businessStage: Joi.string().valid(...BUSINESS_STAGES),
+  timezone: timezone().allow(null, ''),
 }).min(1);
 
 module.exports = {

@@ -16,7 +16,9 @@ const dnaGuidance = require('./contentDna/guidance');
 const { STEERING_TARGET } = require('./contentDna/lineage');
 const { generateReel } = require('./videoGeneration.service');
 const { generateCarousel } = require('./carouselGeneration.service');
-const { createPost } = require('./socialPost.service');
+const { createPost, approvePost } = require('./socialPost.service');
+const businessTimezone = require('./businessTimezone.service');
+const { zonedToUtc, formatInZone } = require('../utils/timezone.util');
 const { recordApplications } = require('./learning.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
@@ -312,6 +314,7 @@ const fillBatchItem = async (organizationId, userId, item, calendarEntry, entry,
 
     let creativeId = null;
     let videoId = null;
+    let pendingVideoId = null;
     let carouselId = null;
     let creativeNote = null;
 
@@ -340,7 +343,7 @@ const fillBatchItem = async (organizationId, userId, item, calendarEntry, entry,
             await settleReelHold(permit.hold, video).catch((e) => console.error(`[contentBatch] could not settle the video credits for item ${item.id}:`, e.message));
           }
           if (video.status === 'completed') videoId = video.id;
-          else if (video.status === 'pending') creativeNote = 'The video is still being rendered. It will appear in your Videos library when ready, and is only charged if delivered.';
+          else if (video.status === 'pending') pendingVideoId = video.id; // the post waits for THIS video; settlePendingVideos attaches it when it is delivered
           else creativeNote = video.errorMessage || 'Video generation did not complete - add one manually.';
         }
       } catch (err) {
@@ -403,6 +406,7 @@ const fillBatchItem = async (organizationId, userId, item, calendarEntry, entry,
       hookId: hook.id,
       creativeId,
       videoId,
+      pendingVideoId,
       carouselId,
       audioSuggestion: videoPlan.audioSuggestion,
       status: 'ready',
@@ -435,9 +439,10 @@ const publicBatch = (batch, counts) => { const { runnerToken, runnerUntil, ...re
 
 const bucketOf = (status) => (['ready', 'approved', 'scheduled'].includes(status) ? 'ready' : status);
 const countsOf = (items) => {
-  const c = { total: items.length, queued: 0, generating: 0, ready: 0, failed: 0, needsReview: 0 };
+  const c = { total: items.length, queued: 0, generating: 0, ready: 0, failed: 0, needsReview: 0, videoPending: 0 };
   for (const it of items) {
     c[bucketOf(it.status)] += 1;
+    if (it.pendingVideoId) c.videoPending += 1;
     if (it.needsReview && bucketOf(it.status) === 'ready') c.needsReview += 1;
   }
   return c;
@@ -450,7 +455,7 @@ const statusFromCounts = (c) => {
 };
 
 const finalizeBatch = async (batchId) => {
-  const items = await ContentBatchItem.findAll({ where: { batchId }, attributes: ['id', 'status', 'needsReview'] });
+  const items = await ContentBatchItem.findAll({ where: { batchId }, attributes: ['id', 'status', 'needsReview', 'pendingVideoId'] });
   const status = statusFromCounts(countsOf(items));
   await ContentBatch.update({ status }, { where: { id: batchId } });
   return status;
@@ -586,22 +591,24 @@ const generateBatch = async (organizationId, userId, { count, platforms, startDa
   const requestedCount = Math.min(Math.max(Number(count) || 1, 1), MAX_COUNT);
   const requestedPlatforms = platforms?.length ? platforms : ['instagram', 'facebook'];
 
-  // one batch at a time per business: two at once only double the cost and the load
-  if (await ContentBatch.count({ where: { organizationId, status: 'generating' } })) {
-    throw new AppError('A batch is still being generated. Wait for it to finish, then make the next one.', 409, 'BATCH_IN_PROGRESS');
-  }
-
-  const batch = await ContentBatch.create({
-    organizationId,
-    createdByUserId: userId,
-    requestedCount,
-    platforms: requestedPlatforms,
-    startDate,
-    productName: productName || null,
-    status: 'generating',
+  // one batch at a time per business: two at once only double the cost and the load. The check and the new batch are ONE step under the business's own lock (the same row lock the
+  // credits use), so two requests that arrive together cannot both see "none running"; the second waits for the first to commit, sees it, and is refused.
+  const batch = await credits.withLock(organizationId, async (t) => {
+    if (await ContentBatch.count({ where: { organizationId, status: 'generating' }, transaction: t })) {
+      throw new AppError('A batch is still being generated. Wait for it to finish, then make the next one.', 409, 'BATCH_IN_PROGRESS');
+    }
+    return ContentBatch.create({
+      organizationId,
+      createdByUserId: userId,
+      requestedCount,
+      platforms: requestedPlatforms,
+      startDate,
+      productName: productName || null,
+      status: 'generating',
+    }, { transaction: t });
   });
   startInBackground(batch.id);
-  return publicBatch(batch, { total: 0, queued: 0, generating: 0, ready: 0, failed: 0, needsReview: 0 });
+  return publicBatch(batch, { total: 0, queued: 0, generating: 0, ready: 0, failed: 0, needsReview: 0, videoPending: 0 });
 };
 
 // One failed post, tried again on its own (its credits are taken again, since the failed try gave them back).
@@ -617,8 +624,38 @@ const retryItem = async (organizationId, userId, itemId) => {
   return ContentBatchItem.findByPk(item.id);
 };
 
+
+// A video that was still rendering when its post was made: when the provider delivers it, it becomes the post's video; when it fails (the credits were given back by the video's own
+// recovery), the post says so. Safe to call at any time and from several places (reading the batch, the scheduler, before scheduling): each change is made only if the post still
+// waits for that same video. A post already approved or scheduled keeps what it was scheduled with (the video stays in the Videos library).
+const settlePendingVideos = async ({ organizationId = null, batchId = null, itemId = null, limit = 200 } = {}) => {
+  const where = { pendingVideoId: { [Op.ne]: null } };
+  if (organizationId) where.organizationId = organizationId;
+  if (batchId) where.batchId = batchId;
+  if (itemId) where.id = itemId;
+  const items = await ContentBatchItem.findAll({ where, include: [{ model: Video, as: 'pendingVideo' }], limit });
+  const out = { attached: 0, failed: 0, waiting: 0 };
+  for (const it of items) {
+    const v = it.pendingVideo;
+    const mine = { id: it.id, pendingVideoId: it.pendingVideoId };
+    if (v && v.status === 'pending') { out.waiting += 1; continue; }
+    if (v && v.status === 'completed' && it.status === 'ready') {
+      const [n] = await ContentBatchItem.update({ videoId: v.id, creativeId: null, carouselId: null, pendingVideoId: null }, { where: mine });
+      if (n) out.attached += 1;
+    } else if (v && v.status === 'completed') {
+      await ContentBatchItem.update({ pendingVideoId: null }, { where: mine }); // already approved or scheduled with what it had
+    } else {
+      const why = `The video could not be made${v && v.errorMessage ? `: ${String(v.errorMessage).slice(0, 300)}` : ''}. You were not charged for it. Make it again, or use a picture instead.`;
+      const [n] = await ContentBatchItem.update({ pendingVideoId: null, ...(it.status === 'ready' ? { errorMessage: [it.errorMessage, why].filter(Boolean).join(' ').slice(0, 2000) } : {}) }, { where: mine });
+      if (n) out.failed += 1;
+    }
+  }
+  return out;
+};
+
 const getBatch = async (organizationId, userId, batchId) => {
   await assertMembership(organizationId, userId);
+  await settlePendingVideos({ organizationId, batchId }); // so what the screen shows is what the videos are now
   const batch = await ContentBatch.findOne({
     where: { id: batchId, organizationId },
     include: [
@@ -630,6 +667,7 @@ const getBatch = async (organizationId, userId, batchId) => {
           { model: Hook, as: 'hook' },
           { model: Creative, as: 'creative' },
           { model: Video, as: 'video' },
+          { model: Video, as: 'pendingVideo', attributes: ['id', 'status', 'videoStyle'] },
           { model: Carousel, as: 'carousel' },
           { model: Caption, as: 'captions' },
         ],
@@ -645,7 +683,7 @@ const listBatches = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
   const batches = await ContentBatch.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
   if (!batches.length) return [];
-  const items = await ContentBatchItem.findAll({ where: { batchId: batches.map((b) => b.id) }, attributes: ['batchId', 'status', 'needsReview'] });
+  const items = await ContentBatchItem.findAll({ where: { batchId: batches.map((b) => b.id) }, attributes: ['batchId', 'status', 'needsReview', 'pendingVideoId'] });
   const byBatch = new Map();
   for (const it of items) { if (!byBatch.has(it.batchId)) byBatch.set(it.batchId, []); byBatch.get(it.batchId).push(it); }
   return batches.map((b) => publicBatch(b, countsOf(byBatch.get(b.id) || [])));
@@ -774,6 +812,7 @@ const regenerateCarousel = async (organizationId, userId, itemId) => {
   return item;
 };
 
+const PENDING_MESSAGE = 'Your video is still being made. It will join this post when it is ready (this page updates by itself), and you are only charged if it is delivered.';
 const regenerateVideo = async (organizationId, userId, itemId, { videoStyle, productName } = {}) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const item = await getItemWithContext(organizationId, itemId);
@@ -792,8 +831,9 @@ const regenerateVideo = async (organizationId, userId, itemId, { videoStyle, pro
     if (video.status === 'completed') {
       await item.update({ videoId: video.id, errorMessage: null });
     } else if (video.status === 'pending') {
-      // the provider is still working (or did not answer in time): the credits stay held until the video is delivered or given up on
-      throw new AppError('Your video is still being rendered. It will appear in your Videos library when it is ready, and you are only charged if it is delivered.', 409, 'VIDEO_PENDING');
+      // the provider is still working (or did not answer in time): the credits stay held until the video is delivered or given up on. The post keeps what it has and waits for this video.
+      await item.update({ pendingVideoId: video.id });
+      throw new AppError(PENDING_MESSAGE, 409, 'VIDEO_PENDING');
     } else {
       throw new AppError(video.errorMessage || 'Video generation did not complete.', 502, 'AI_PROVIDER_ERROR');
     }
@@ -837,7 +877,7 @@ const switchContentType = async (organizationId, userId, itemId, { targetType, v
         productName: resolvedProductName || undefined,
         dna: await dnaForEntry(organizationId, entry.id),
       });
-      if (video.status === 'pending') throw new AppError('Your video is still being rendered. It will appear in your Videos library when it is ready, and you are only charged if it is delivered.', 409, 'VIDEO_PENDING');
+      if (video.status === 'pending') { await item.update({ pendingVideoId: video.id }); throw new AppError(PENDING_MESSAGE, 409, 'VIDEO_PENDING'); }
       if (video.status !== 'completed') throw new AppError(video.errorMessage || 'Video generation did not complete.', 502, 'AI_PROVIDER_ERROR');
       await item.update({ videoId: video.id, creativeId: null, carouselId: null, errorMessage: null });
     } catch (err) {
@@ -895,14 +935,19 @@ const regenerateAudioSuggestion = async (organizationId, userId, itemId) => {
 // per platform the person picks a connected account for, reusing the
 // item's own already-generated creative directly rather than asking for
 // a fresh upload.
+const PAST_GRACE_MS = 60 * 1000; // a minute of slack for a clock a little behind, or a time chosen as "now"
 const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt, accountsByPlatform }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
+  if (scheduledAt && new Date(scheduledAt).getTime() <= Date.now() - PAST_GRACE_MS) throw new AppError('That time has already passed, and an approved post goes out at its time. Choose a later time.', 422, 'SCHEDULE_IN_PAST');
   const item = await ContentBatchItem.findOne({
     where: { id: itemId, organizationId },
     include: [{ model: Caption, as: 'captions' }],
   });
   if (!item) throw new AppError('Content item not found.', 404, 'NOT_FOUND');
+  await settlePendingVideos({ organizationId, itemId: item.id });
+  await item.reload();
   if (item.status !== 'ready') throw new AppError('This item is not ready to schedule.', 400, 'VALIDATION_ERROR');
+  if (item.pendingVideoId) throw new AppError('This post is still waiting for its video. Schedule it when the video is ready (a minute or two).', 409, 'VIDEO_PENDING');
 
   // Copy that promises something the business never said cannot be scheduled until it is edited (editing re-checks it).
   const blocked = item.captions.filter((c) => c.qualityStatus === 'failed' && accountsByPlatform[c.platform]);
@@ -933,7 +978,9 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
       qualityEvaluationId: caption.qualityEvaluationId || undefined,
       generationProvenance: caption.generationProvenance || undefined,
     });
-    createdPosts.push(post);
+    // The person pressed "Approve & schedule" on this post after seeing it: that IS the approval, so the post is approved and will go out at its time (a caption that failed the quality
+    // check was refused above, and approving re-checks it). Without this the post sat "waiting for approval" and never published.
+    createdPosts.push(await approvePost(organizationId, userId, post.id));
   }
 
   await item.update({ status: 'scheduled' });
@@ -972,6 +1019,7 @@ const parseBestTime = (bestTime) => {
 // should never cost the person every other day that worked correctly.
 const autoScheduleBatch = async (organizationId, userId, batchId, { accountsByPlatform }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
+  await settlePendingVideos({ organizationId, batchId }); // a video that finished since the batch was made joins its post before anything is judged
   const batch = await ContentBatch.findOne({
     where: { id: batchId, organizationId },
     include: [
@@ -985,46 +1033,47 @@ const autoScheduleBatch = async (organizationId, userId, batchId, { accountsByPl
   if (!batch) throw new AppError('Batch not found.', 404, 'NOT_FOUND');
   if (batch.status === 'generating') throw new AppError('This batch is still being generated. Schedule it when it has finished.', 409, 'BATCH_NOT_FINISHED');
 
+
+  // "9:00 AM" means 9:00 AM where the business is, not where the server is. No honest answer (no zone chosen, no ad account zone, a country with several): ask, do not guess.
+  const tz = await businessTimezone.resolve(organizationId);
+  if (!tz) throw new AppError('Choose your business time zone first (Settings > Business details), so a post planned for 9:00 AM goes out at 9:00 AM where you are.', 422, 'TIMEZONE_REQUIRED');
+
   const scheduled = [];
   const skipped = [];
 
   for (const item of batch.items) {
     const hasRealAsset = !!(item.creativeId || item.videoId || item.carouselId);
-    if (item.status !== 'ready' || !hasRealAsset) {
-      skipped.push({
-        itemId: item.id,
-        date: item.calendarEntry?.scheduledDate || null,
-        topic: item.calendarEntry?.topic || null,
-        reason: item.errorMessage || 'This day did not finish generating usable content.',
-      });
-      continue;
-    }
+    const why = (reason) => skipped.push({ itemId: item.id, date: item.calendarEntry?.scheduledDate || null, topic: item.calendarEntry?.topic || null, reason });
+    if (item.status === 'scheduled') continue; // already done, e.g. scheduled one by one before
+    if (item.pendingVideoId) { why('The video for this day is still being made. Schedule this day when the video is ready (it joins the post by itself).'); continue; }
+    if (item.status !== 'ready' || !hasRealAsset) { why(item.errorMessage || 'This day did not finish generating usable content.'); continue; }
+    // Scheduling the whole batch at once is for posts that passed their checks. One the quality check could not clear (failed, needs review, or not judged) needs a person to look at it
+    // and approve it on its own, so nothing unreviewed goes out because a whole batch was confirmed.
+    if (item.needsReview) { why('This post needs your review first. Open it, check it, then approve it on its own.'); continue; }
     try {
       const { hours, minutes } = parseBestTime(item.calendarEntry?.bestTime);
-      const scheduledAt = new Date(item.calendarEntry.scheduledDate);
-      scheduledAt.setHours(hours, minutes, 0, 0);
+      const scheduledAt = zonedToUtc(item.calendarEntry.scheduledDate, hours, minutes, tz.zone);
+      // Scheduling approves the post, and an approved post whose time has passed is published at once. A day that is already over is not sent late (an old batch confirmed days later would
+      // otherwise post several stale posts together): the person moves it to a new date first.
+      if (scheduledAt.getTime() <= Date.now() + PAST_GRACE_MS) { why(`The planned time for this day (${formatInZone(scheduledAt, tz.zone)}) has already passed. Change the day to a later date, then schedule it.`); continue; }
       const { createdPosts } = await approveAndSchedule(organizationId, userId, item.id, {
         scheduledAt: scheduledAt.toISOString(),
         accountsByPlatform,
       });
-      scheduled.push({ itemId: item.id, date: item.calendarEntry?.scheduledDate, postCount: createdPosts.length });
+      scheduled.push({ itemId: item.id, date: item.calendarEntry?.scheduledDate, postCount: createdPosts.length, scheduledAt: scheduledAt.toISOString(), localTime: formatInZone(scheduledAt, tz.zone), approved: createdPosts.every((p) => p.approvalStatus === 'approved') });
     } catch (err) {
       // A real, specific scheduling failure (e.g. no connected account
       // for that platform) - still shouldn't block the rest of the
       // batch, but the person needs to know exactly which day and why.
-      skipped.push({
-        itemId: item.id,
-        date: item.calendarEntry?.scheduledDate || null,
-        topic: item.calendarEntry?.topic || null,
-        reason: err.message || 'Scheduling failed for this day.',
-      });
+      why(err.message || 'Scheduling failed for this day.');
     }
   }
 
-  return { scheduled, skipped };
+  return { scheduled, skipped, timezone: tz.zone, timezoneSource: tz.source };
 };
 
 module.exports = {
+  settlePendingVideos,
   generateBatchItem,
   generateBatch,
   retryItem,

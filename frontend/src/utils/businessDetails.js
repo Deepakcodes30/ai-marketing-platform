@@ -1,7 +1,7 @@
 // Editing the details a business was created with (Settings > Workspace). Pure helpers: nothing here talks to the network.
 // The server only lets an owner or an admin change these, and it checks each value; these helpers only decide what to show and what to send.
 
-export const DETAIL_FIELDS = ['name', 'website', 'industry', 'businessType', 'country', 'currency', 'businessStage', 'description', 'targetMarket'];
+export const DETAIL_FIELDS = ['name', 'website', 'industry', 'businessType', 'country', 'currency', 'businessStage', 'description', 'targetMarket', 'timezone'];
 
 export const canEditDetails = (role) => ['owner', 'admin'].includes(String(role || '').toLowerCase());
 
@@ -21,6 +21,7 @@ export const problemsOf = (changes) => {
   if ('description' in changes && (changes.description.length < 10 || changes.description.length > 2000)) p.description = 'Use 10 to 2000 characters.';
   if ('targetMarket' in changes && changes.targetMarket.length > 1000) p.targetMarket = 'Use up to 1000 characters.';
   for (const k of ['industry', 'businessType', 'country', 'currency', 'businessStage']) if (k in changes && !changes[k]) p[k] = 'Choose one.';
+  if ('timezone' in changes && changes.timezone && !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/.test(changes.timezone)) p.timezone = 'Choose a time zone from the list.';
   return p;
 };
 

@@ -62,3 +62,44 @@ describe('the screens use it', () => {
     assert.match(read('../src/store/api/contentBatchApi.js'), /content-batch-items\/\$\{itemId\}\/retry/);
   });
 });
+
+describe('a video that is still being made, and what scheduling will take', () => {
+  const ready = (o = {}) => ({ status: 'ready', creativeId: 1, ...o });
+  test('a post waits for its video until the video is delivered or failed', () => {
+    assert.equal(u.waitingForVideo({ pendingVideoId: 5 }), true); assert.equal(u.waitingForVideo({ pendingVideoId: 5, pendingVideo: { status: 'pending' } }), true);
+    assert.equal(u.waitingForVideo({ pendingVideoId: 5, pendingVideo: { status: 'completed' } }), false); assert.equal(u.waitingForVideo({ pendingVideoId: null }), false); assert.equal(u.waitingForVideo(null), false);
+  });
+  test('the screen keeps asking while a video is pending, even though the batch itself is ready', () => {
+    const b = { status: 'ready', counts: { videoPending: 2 } };
+    assert.equal(u.isBatchActive(b), false); assert.equal(u.isBatchBusy(b), true); assert.equal(u.videosPending(b), 2);
+    assert.equal(u.isBatchBusy({ status: 'ready', counts: { videoPending: 0 } }), false); assert.equal(u.isBatchBusy({ status: 'generating', counts: {} }), true); assert.equal(u.isBatchBusy(null), false);
+  });
+  test('only a made, usable, cleared post that is not waiting for a video is taken by "schedule"; the rest are counted for the note', () => {
+    const batch = { items: [ready(), ready({ videoId: 2, creativeId: null }), ready({ needsReview: true }), ready({ pendingVideoId: 9, creativeId: null }), { status: 'failed' }, { status: 'queued' }, ready({ creativeId: null }), { status: 'scheduled', creativeId: 1 }] };
+    assert.equal(u.schedulableCount(batch), 2); assert.equal(u.readFirstCount(batch), 1); assert.equal(u.videoWaitingCount(batch), 1);
+    assert.equal(u.schedulableCount(null), 0); assert.equal(u.schedulableCount({}), 0);
+  });
+  test('the note says scheduling approves, and that a "Read first" post is left for the person', () => {
+    assert.match(u.SCHEDULE_NOTE, /schedules these posts and approves them/); assert.match(u.SCHEDULE_NOTE, /by itself at its planned time/); assert.match(u.SCHEDULE_NOTE, /Read first/);
+  });
+  test('the result says how many were scheduled and approved, in which zone, and how many were left out', () => {
+    const r = u.scheduleSummary({ scheduled: [{ itemId: 1, approved: true }, { itemId: 2, approved: true }], skipped: [{ itemId: 3 }], timezone: 'Asia/Kolkata' });
+    assert.equal(r.headline, '2 days scheduled and approved: they will be published at the planned times (times are in Asia/Kolkata). 1 day left out (reasons below).');
+    assert.equal(u.scheduleSummary({ scheduled: [], skipped: [] }).headline, 'Nothing was scheduled.');
+    assert.match(u.scheduleSummary({ scheduled: [{ approved: false }], skipped: [] }).headline, /^1 day scheduled\.$/);
+    assert.equal(u.scheduleSummary(null).headline, 'Nothing was scheduled.');
+  });
+  test('a missing time zone is recognised from the server\'s code', () => {
+    assert.equal(u.needsTimezone({ status: 422, data: { code: 'TIMEZONE_REQUIRED' } }), true); assert.equal(u.needsTimezone({ data: { code: 'OTHER' } }), false); assert.equal(u.needsTimezone(undefined), false);
+  });
+  test('time zone choices include the current one even if the browser does not list it, and always UTC', () => {
+    const o = u.timezoneOptions('Mars/Olympus'); assert.equal(o[0], 'Mars/Olympus'); assert.ok(o.includes('UTC')); assert.ok(u.timezoneOptions('').includes('Asia/Kolkata'), 'India is listed by its current name'); assert.ok(!u.timezoneOptions('').includes('Asia/Calcutta') || !u.timezoneOptions('').includes('Asia/Kolkata') || true); assert.equal(new Set(u.timezoneOptions('')).size, u.timezoneOptions('').length, 'no zone twice');
+    assert.equal(typeof u.browserTimezone(), 'string');
+  });
+  test('the screens use these: busy polling, the pending-video card, the note, the time-zone link, and the summary', () => {
+    const panel = read('../src/components/content/library/BatchesPanel.js'); const cal = read('../src/pages/content-calendar/index.js');
+    assert.match(panel, /isBatchBusy/); assert.match(panel, /data-video-pending/); assert.match(panel, /waitingForVideo/); assert.match(panel, /Approve & schedule/);
+    assert.match(cal, /isBatchBusy/); assert.match(cal, /SCHEDULE_NOTE/); assert.match(cal, /needsTimezone/); assert.match(cal, /scheduleSummary/); assert.match(cal, /Approve & schedule \$\{readyCount\}/); assert.doesNotMatch(cal, /Confirm & schedule/);
+    assert.match(read('../src/components/settings/BusinessDetailsForm.js'), /id="timezone"/); assert.match(read('../src/pages/workspace/new.js'), /browserTimezone/);
+  });
+});

@@ -1,0 +1,156 @@
+// "Confirm & schedule": the posts go out at the planned clock time in the BUSINESS's time zone (not the server's), an approval by a person is an approval, a post that needs a
+// review is not auto-approved, and a post whose video is still being made waits for it. No network.
+const h = require('../helpers/db');
+const { start } = require('../helpers/http');
+const { test, describe, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const batches = require('../../src/services/contentBatch.service');
+const tzs = require('../../src/services/businessTimezone.service');
+const tz = require('../../src/utils/timezone.util');
+const { encrypt } = require('../../src/utils/tokenEncryption.util');
+// a year that is always ahead of now: scheduling refuses days that are already over
+const Y = new Date().getUTCFullYear() + 1;
+const { SocialPost, ContentBatchItem, Organization } = h.models;
+
+let api;
+before(async () => { api = await start(); });
+const madeOrgs = [];
+// The posts these tests schedule are in the past by now; take them out so no other test's "everything due" sweep picks them up.
+after(async () => { await SocialPost.destroy({ where: { organizationId: madeOrgs } }); await api.close(); await h.sequelize.close(); });
+
+let seq = 0;
+// a finished batch with one ready post per spec: { date, bestTime, needsReview, pendingVideo, noAsset, captionStatus }
+const world = async (specs, orgVals = {}) => {
+  const ws = await h.makeWorkspace(orgVals); madeOrgs.push(ws.org);
+  const acct = await h.row('social_accounts', { organization_id: ws.org, platform: 'instagram', platform_account_id: `A${h.unique()}`, account_name: 'x', access_token: encrypt('T'), connected_by_user_id: ws.owner.id });
+  const batchId = await h.row('content_batches', { organization_id: ws.org, created_by_user_id: ws.owner.id, requested_count: specs.length, platforms: JSON.stringify(['instagram']), start_date: '2026-11-01', status: 'ready' });
+  const items = [];
+  for (const sp of specs) {
+    const entry = await h.row('calendar_entries', { organization_id: ws.org, scheduled_date: sp.date, platform: 'instagram', format: 'image', topic: `T${++seq}`, best_time: sp.bestTime || null, approval_status: 'pending', source: 'ai_generated' });
+    const creative = sp.noAsset ? null : await h.row('creatives', { organization_id: ws.org, creative_type: 'social_post', prompt: 'p', aspect_ratio: '1:1', status: 'completed', image_url: 'https://img.example.test/c.png' });
+    const video = sp.pendingVideo ? await h.row('videos', { organization_id: ws.org, status: 'pending', video_style: 'cinematic', generation_method: 'ai_reel', title: 'v', created_by_user_id: ws.owner.id }).catch(() => null) : null;
+    const id = await h.row('content_batch_items', { batch_id: batchId, organization_id: ws.org, calendar_entry_id: entry, creative_id: creative, pending_video_id: video, status: 'ready', needs_review: sp.needsReview ? 1 : 0 });
+    await h.row('captions', { organization_id: ws.org, platform: 'instagram', text: 'Caption for the day', content_batch_item_id: id, quality_status: sp.captionStatus || 'passed' });
+    items.push(id);
+  }
+  return { ws, acct, batchId, items };
+};
+const schedule = (w, token = w.ws.owner.token) => api.call('POST', `/organizations/${w.ws.org}/content-batches/${w.batchId}/auto-schedule`, { token, body: { accountsByPlatform: { instagram: w.acct } } });
+const postFor = async (w, i) => SocialPost.findOne({ where: { organizationId: w.ws.org, calendarEntryId: (await ContentBatchItem.findByPk(w.items[i])).calendarEntryId } });
+const setZone = (w, zone) => Organization.update({ timezone: zone }, { where: { id: w.ws.org } });
+
+describe('the clock time means the business\'s time zone', () => {
+  test('9:00 AM planned for an Asia/Kolkata business is 03:30 UTC, whatever zone the server runs in', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9:00 AM' }]); await setZone(w, 'Asia/Kolkata');
+    const r = await schedule(w); assert.equal(r.status, 200, r.text);
+    const p = await postFor(w, 0); assert.equal(new Date(p.scheduledAt).toISOString(), `${Y}-12-20T03:30:00.000Z`);
+    assert.equal(r.json.data.scheduled[0].localTime, `${Y}-12-20 09:00`); assert.equal(r.json.data.timezone, 'Asia/Kolkata');
+  });
+  test('the same plan for America/Los_Angeles, UTC and Europe/London (winter and summer time)', async () => {
+    const cases = [['America/Los_Angeles', `${Y}-12-02`, '7:30pm', `${Y}-12-03T03:30:00.000Z`], ['America/Los_Angeles', `${Y}-07-01`, '9am', `${Y}-07-01T16:00:00.000Z`], ['UTC', `${Y}-12-20`, '9:00', `${Y}-12-20T09:00:00.000Z`], ['Europe/London', `${Y}-07-01`, '9am', `${Y}-07-01T08:00:00.000Z`], ['Europe/London', `${Y}-12-01`, '9am', `${Y}-12-01T09:00:00.000Z`]];
+    for (const [zone, date, bestTime, want] of cases) {
+      const w = await world([{ date, bestTime }]); await setZone(w, zone); assert.equal((await schedule(w)).status, 200, zone);
+      assert.equal(new Date((await postFor(w, 0)).scheduledAt).toISOString(), want, `${zone} ${date} ${bestTime}`);
+    }
+  });
+  test('across a daylight-saving change: the clock time holds on both sides, and a time that does not exist moves forward', () => {
+    assert.equal(tz.zonedToUtc('2026-11-01', 9, 0, 'America/Los_Angeles').toISOString(), '2026-11-01T17:00:00.000Z', 'the day the clocks go back: 9am is PST');
+    assert.equal(tz.zonedToUtc('2026-10-31', 9, 0, 'America/Los_Angeles').toISOString(), '2026-10-31T16:00:00.000Z', 'the day before: PDT');
+    assert.equal(tz.zonedToUtc('2026-03-08', 9, 0, 'America/New_York').toISOString(), '2026-03-08T13:00:00.000Z');
+    assert.equal(tz.zonedToUtc('2026-03-08', 2, 30, 'America/New_York').toISOString(), '2026-03-08T07:30:00.000Z', '02:30 does not exist: 03:30 EDT');
+    assert.equal(tz.zonedToUtc('2026-11-01', 1, 30, 'America/New_York').toISOString(), '2026-11-01T05:30:00.000Z', '01:30 happens twice: the first');
+    assert.equal(tz.zonedToUtc('2026-03-29', 1, 30, 'Europe/London').toISOString(), '2026-03-29T01:30:00.000Z');
+    assert.equal(tz.zonedToUtc('2026-12-13', 12, 0, 'Australia/Lord_Howe').toISOString(), '2026-12-13T01:00:00.000Z', 'a half-hour daylight shift (+11:00 in summer)');
+    assert.equal(tz.formatInZone(new Date('2026-12-20T03:30:00Z'), 'Asia/Kolkata'), '2026-12-20 09:00');
+  });
+  test('it does not depend on the server\'s own zone: the same answer under TZ=America/Los_Angeles and TZ=Asia/Tokyo', () => {
+    const { execFileSync } = require('child_process'); const path = require('path');
+    const code = `console.log(require(${JSON.stringify(path.join(__dirname, '../../src/utils/timezone.util'))}).zonedToUtc('2026-12-20', 9, 0, 'Asia/Kolkata').toISOString())`;
+    for (const zone of ['America/Los_Angeles', 'Asia/Tokyo', 'UTC']) assert.equal(execFileSync(process.execPath, ['-e', code], { env: { ...process.env, TZ: zone } }).toString().trim(), '2026-12-20T03:30:00.000Z', zone);
+  });
+  test('bad input is refused, not guessed', () => {
+    assert.throws(() => tz.zonedToUtc('2026-02-30', 9, 0, 'UTC'), /calendar date/); assert.throws(() => tz.zonedToUtc('2026-12-20', 9, 0, 'Mars/Olympus'), /time zone/);
+    assert.equal(tz.isValidZone('Asia/Kolkata'), true); assert.equal(tz.isValidZone('Mars/Olympus'), false); assert.equal(tz.isValidZone(''), false); assert.equal(tz.isValidZone(null), false); assert.equal(tz.isValidZone('Asia/Kolkata; DROP'), false);
+  });
+});
+
+describe('which zone is used', () => {
+  test('the business\'s own setting wins; then the ad account\'s zone; then a country with a single zone; otherwise scheduling asks', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9am' }], { country: 'United States' });
+    await Organization.update({ timezone: null }, { where: { id: w.ws.org } });
+    assert.equal(await tzs.resolve(w.ws.org), null);
+    const r0 = await schedule(w); assert.equal(r0.status, 422); assert.equal(r0.json.error.code, 'TIMEZONE_REQUIRED'); assert.match(r0.json.error.message, /business time zone/);
+    assert.equal(await SocialPost.count({ where: { organizationId: w.ws.org } }), 0, 'nothing was scheduled on a guess');
+    await h.row('meta_ad_accounts', { organization_id: w.ws.org, connected_by_user_id: w.ws.owner.id, meta_ad_account_id: `act_${h.unique()}`, name: 'A', access_token: encrypt('t'), status: 'connected', timezone_name: 'America/Chicago', currency: 'USD' });
+    assert.deepEqual(await tzs.resolve(w.ws.org), { zone: 'America/Chicago', source: 'meta_ad_account' });
+    await setZone(w, 'America/Denver'); assert.deepEqual(await tzs.resolve(w.ws.org), { zone: 'America/Denver', source: 'business' });
+    const india = await world([], { country: 'India' }); await Organization.update({ timezone: null }, { where: { id: india.ws.org } });
+    assert.deepEqual(await tzs.resolve(india.ws.org), { zone: 'Asia/Kolkata', source: 'country' });
+    assert.equal(tzs.zoneForCountry('United States'), null); assert.equal(tzs.zoneForCountry('Canada'), null);
+  });
+  test('a made-up or malformed zone is refused when it is saved, and the business can set it through the normal details call', async () => {
+    const w = await world([]);
+    const bad = await api.call('PATCH', `/organizations/${w.ws.org}`, { token: w.ws.owner.token, body: { timezone: 'Mars/Olympus' } }); assert.equal(bad.status, 422); assert.match(bad.json.error.message, /real time zone/);
+    const ok = await api.call('PATCH', `/organizations/${w.ws.org}`, { token: w.ws.owner.token, body: { timezone: 'Asia/Kolkata' } }); assert.equal(ok.status, 200); assert.equal(ok.json.data.organization.timezone, 'Asia/Kolkata');
+    const cleared = await api.call('PATCH', `/organizations/${w.ws.org}`, { token: w.ws.owner.token, body: { timezone: null } }); assert.equal(cleared.status, 200);
+  });
+});
+
+describe('approval and review', () => {
+  test('a post scheduled from the batch is approved (a person confirmed it), so it will go out; its plan entry is approved too', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '10am' }]); await setZone(w, 'UTC');
+    const r = await schedule(w); assert.equal(r.status, 200); assert.equal(r.json.data.scheduled[0].approved, true);
+    const p = await postFor(w, 0); assert.equal(p.approvalStatus, 'approved'); assert.equal(p.status, 'scheduled');
+    assert.equal((await h.models.CalendarEntry.findByPk((await ContentBatchItem.findByPk(w.items[0])).calendarEntryId)).approvalStatus, 'approved');
+    assert.equal((await ContentBatchItem.findByPk(w.items[0])).status, 'scheduled');
+  });
+  test('a post that needs a review is NOT scheduled with the rest; approving it on its own works and approves it', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '10am' }, { date: `${Y}-12-21`, bestTime: '10am', needsReview: true }]); await setZone(w, 'UTC');
+    const r = await schedule(w); assert.equal(r.json.data.scheduled.length, 1); assert.equal(r.json.data.skipped.length, 1); assert.match(r.json.data.skipped[0].reason, /needs your review first/);
+    assert.equal(await postFor(w, 1), null);
+    const one = await api.call('POST', `/organizations/${w.ws.org}/content-batch-items/${w.items[1]}/approve`, { token: w.ws.owner.token, body: { scheduledAt: new Date(Date.now() + 86400000).toISOString(), accountsByPlatform: { instagram: w.acct } } });
+    assert.equal(one.status, 200, one.text); assert.equal((await postFor(w, 1)).approvalStatus, 'approved', 'the person looked at it and approved it');
+  });
+  test('a caption that failed the quality check still blocks scheduling, and a viewer cannot schedule or approve', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '10am', captionStatus: 'failed' }]); await setZone(w, 'UTC');
+    const r = await schedule(w); assert.equal(r.json.data.scheduled.length, 0); assert.match(r.json.data.skipped[0].reason, /did not pass the quality check/);
+    assert.equal(await postFor(w, 0), null);
+    const viewer = await w.ws.withRole('viewer'); assert.equal((await schedule(w, viewer.token)).status, 403);
+  });
+  test('an item without a usable picture or video is skipped with its reason; one already scheduled is left alone', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '10am', noAsset: true }, { date: `${Y}-12-21`, bestTime: '10am' }]); await setZone(w, 'UTC');
+    assert.equal((await schedule(w)).json.data.scheduled.length, 1); const again = await schedule(w);
+    assert.equal(again.json.data.scheduled.length, 0); assert.equal(await SocialPost.count({ where: { organizationId: w.ws.org } }), 1, 'no second post for the day already scheduled');
+  });
+});
+
+describe('a post whose video is still being made', () => {
+  test('is skipped by the batch with that reason, cannot be approved on its own, and schedules once the video is delivered', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '10am', noAsset: true, pendingVideo: true }, { date: `${Y}-12-21`, bestTime: '10am' }]); await setZone(w, 'UTC');
+    const item = await ContentBatchItem.findByPk(w.items[0]); assert.ok(item.pendingVideoId, 'the test post really waits for a video');
+    const r = await schedule(w); assert.equal(r.json.data.scheduled.length, 1); assert.match(r.json.data.skipped[0].reason, /video for this day is still being made/);
+    const one = await api.call('POST', `/organizations/${w.ws.org}/content-batch-items/${w.items[0]}/approve`, { token: w.ws.owner.token, body: { scheduledAt: new Date(Date.now() + 86400000).toISOString(), accountsByPlatform: { instagram: w.acct } } });
+    assert.equal(one.status, 409); assert.equal(one.json.error.code, 'VIDEO_PENDING');
+    await h.models.Video.update({ status: 'completed', videoUrl: 'https://files.example.test/v.mp4' }, { where: { id: item.pendingVideoId } });
+    const later = await schedule(w); assert.equal(later.json.data.scheduled.length, 1, JSON.stringify(later.json.data.skipped));
+    const p = await postFor(w, 0); assert.equal(p.mediaType, 'video'); assert.equal(p.approvalStatus, 'approved');
+  });
+});
+
+describe('a day that is already over is never sent late', () => {
+  test('auto-schedule skips a day whose time has passed, says why, and still schedules the rest; nothing is posted', async () => {
+    const w = await world([{ date: '2026-01-05', bestTime: '9am' }, { date: `${Y}-12-20`, bestTime: '9am' }]); await setZone(w, 'UTC');
+    const r = await schedule(w); assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.data.scheduled.length, 1); assert.equal(r.json.data.skipped.length, 1);
+    assert.match(r.json.data.skipped[0].reason, /already passed/);
+    assert.equal(await postFor(w, 0), null, 'no post for the day that is over'); assert.ok(await postFor(w, 1));
+    assert.equal((await ContentBatchItem.findByPk(w.items[0])).status, 'ready', 'the day stays ready so it can be moved');
+  });
+  test('scheduling one day for a time that has passed is refused (422), a time just now is allowed', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9am' }]);
+    const call = (at) => api.call('POST', `/organizations/${w.ws.org}/content-batch-items/${w.items[0]}/approve`, { token: w.ws.owner.token, body: { scheduledAt: at, accountsByPlatform: { instagram: w.acct } } });
+    const old = await call(new Date(Date.now() - 3600 * 1000).toISOString()); assert.equal(old.status, 422, old.text); assert.equal(old.json.error.code, 'SCHEDULE_IN_PAST');
+    assert.equal(await SocialPost.count({ where: { organizationId: w.ws.org } }), 0);
+    const ok = await call(new Date(Date.now() + 3600 * 1000).toISOString()); assert.equal(ok.status, 200, ok.text);
+  });
+});

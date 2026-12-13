@@ -43,6 +43,16 @@ with sync_playwright() as p:
     check(st['patches'] == [{'name': 'Acme Luggage', 'website': '', 'currency': 'USD', 'targetMarket': 'Frequent flyers'}], f'only the changed fields were sent: {st["patches"]}')
     check(page.locator('#business-details-form').count() == 0 and text(page, '#org-name') == 'Acme Luggage' and text(page, '#org-currency') == 'USD', 'the form closes and the page shows the new details'); check(not errs, f'no page errors {errs[:2]}'); ctx.close()
 
+    print('the time zone')
+    ctx, st = setup(b); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
+    page.goto(BASE + '/settings/workspace'); page.wait_for_selector('#edit-details'); page.click('#edit-details'); page.wait_for_selector('#timezone')
+    check(page.locator('#timezone').input_value() == '' and 'post at 9:00 AM' in text(page, '#timezone-hint'), 'a business with no zone yet shows the choice empty and says what it is for')
+    check(page.locator('#timezone option[value="Asia/Kolkata"]').count() == 1 and page.locator('#timezone option[value="UTC"]').count() == 1, 'the list has real zones')
+    check(page.locator('button:has-text("Save changes")').is_disabled(), 'an empty zone is not a change')
+    page.select_option('#timezone', 'Asia/Kolkata'); check(page.locator('button:has-text("Save changes")').is_enabled() and page.locator('#use-browser-timezone').count() == 0, 'choosing one enables saving and removes the browser suggestion')
+    page.click('button:has-text("Save changes")'); page.wait_for_selector('#details-saved')
+    check(st['patches'] == [{'timezone': 'Asia/Kolkata'}], f'only the zone was sent: {st["patches"]}'); check(not errs, f'no page errors {errs[:2]}'); ctx.close()
+
     print('a problem is told, nothing is sent')
     ctx, st = setup(b); page = ctx.new_page(); page.goto(BASE + '/settings/workspace'); page.wait_for_selector('#edit-details'); page.click('#edit-details'); page.fill('#name', 'A'); page.click('button:has-text("Save changes")')
     check('2 to 150' in page.locator('#business-details-form').inner_text() and st['patches'] == [], 'a too-short name is refused on the page, not sent')

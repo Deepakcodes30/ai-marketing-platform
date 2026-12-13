@@ -3,12 +3,17 @@
 const isOutcomeUnknown = (err) => !err || !err.response || err.response.status >= 500;
 
 const SINCE_SLACK_MS = 5 * 60 * 1000;
-// A post the platform shows as created at or after (the attempt - a little clock slack) whose text matches ours (or any, when ours has none).
+const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+// The earliest a post created for this attempt can appear (the attempt, less a little clock slack).
+const windowStart = (attemptAt) => new Date(attemptAt).getTime() - SINCE_SLACK_MS;
+// A post the platform shows as created inside the window whose text IS ours. A post with no text of its own cannot be recognised by its text, so nothing "looks like" it: a time alone
+// proves nothing (any other post made in those minutes would match), and the caller must treat the outcome as unknown rather than guess.
 const looksLikeOurs = (item, text, attemptAt) => {
   const created = new Date(item.created).getTime();
-  if (!Number.isFinite(created) || created < new Date(attemptAt).getTime() - SINCE_SLACK_MS) return false;
-  const want = (text || '').trim();
-  return !want || (item.text || '').trim() === want;
+  if (!Number.isFinite(created) || created < windowStart(attemptAt)) return false;
+  const want = norm(text);
+  return !!want && norm(item.text) === want;
 };
+const hasRecognisableText = (text) => !!norm(text);
 
-module.exports = { isOutcomeUnknown, looksLikeOurs };
+module.exports = { isOutcomeUnknown, looksLikeOurs, hasRecognisableText, windowStart };

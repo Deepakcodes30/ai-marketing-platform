@@ -7,6 +7,7 @@ import Button from '../common/Button';
 import FormError from '../common/FormError';
 import Spinner from '../common/Spinner';
 import { formFrom, changesOf, problemsOf, withCurrent, moneyChanged } from '../../utils/businessDetails';
+import { timezoneOptions, browserTimezone } from '../../utils/contentBatch';
 
 // Change the details a business was created with. Opened from "Edit details" on Settings > Workspace.
 export default function BusinessDetailsForm({ organization, onDone }) {
@@ -42,6 +43,13 @@ export default function BusinessDetailsForm({ organization, onDone }) {
       </div>
       {moneyChanged(changes) && <p id="money-note" className="text-xs text-amber-700">Amounts you already entered, such as budgets and goals, are not converted to the new currency.</p>}
       {sel('businessStage', 'Business stage', o.businessStages)}
+      <div>
+        <SelectField id="timezone" label="Time zone" placeholder="Choose your time zone" options={timezoneOptions(organization.timezone)} value={form.timezone} onChange={change} error={problems.timezone} />
+        <p id="timezone-hint" className="mt-1 text-xs text-gray-500">
+          Times you plan, like “post at 9:00 AM”, mean this time zone.
+          {!form.timezone && browserTimezone() && <> Your browser says <button type="button" id="use-browser-timezone" onClick={() => setForm({ ...form, timezone: browserTimezone() })} className="font-medium text-primary-600 underline">{browserTimezone()}</button>.</>}
+        </p>
+      </div>
       <TextArea id="description" label="Business description" rows={3} value={form.description} onChange={change} error={problems.description} />
       <TextArea id="targetMarket" label="Target market" rows={2} value={form.targetMarket} onChange={change} error={problems.targetMarket} />
       <p className="text-xs text-gray-400">The AI uses these details when it writes for this business, so changes apply to everything made from now on.</p>

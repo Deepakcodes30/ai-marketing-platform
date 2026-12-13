@@ -13,7 +13,9 @@ const { SocialPost } = h.models;
 
 let srv;
 before(async () => { srv = await http.start(); });
-after(async () => { await srv.close(); await h.sequelize.close(); });
+const madeOrgs = [];
+// These tests use fixed post ids (PAGE_2, FB_9 ...); a post left over from an earlier run on the shared test database would count as "already owned by another post".
+after(async () => { await h.models.SocialPost.destroy({ where: { organizationId: madeOrgs } }); await srv.close(); await h.sequelize.close(); });
 const real = { post: axios.post, get: axios.get, err: console.error, log: console.log };
 const savedWait = { ...instagram.wait };
 afterEach(() => { axios.post = real.post; axios.get = real.get; console.error = real.err; console.log = real.log; Object.assign(instagram.wait, savedWait); });
@@ -43,7 +45,7 @@ const platform = ({ onPublish = () => ({ id: 'IGPOST1' }), containerStatus = 'FI
 let lastOrg = null;
 const reconcileMine = () => postService.reconcileUncertainPublishes({ organizationId: lastOrg });
 const setup = async (platformName = 'instagram', vals = {}) => {
-  const ws = await h.makeWorkspace(); lastOrg = ws.org;
+  const ws = await h.makeWorkspace(); lastOrg = ws.org; madeOrgs.push(ws.org);
   const acct = await h.row('social_accounts', { organization_id: ws.org, platform: platformName, platform_account_id: `A${h.unique()}`, account_name: 'x', access_token: encrypt('TOKEN'), connected_by_user_id: ws.owner.id, status: 'connected', connection_method: platformName === 'instagram' ? 'instagram_login' : 'facebook_login' });
   const id = await h.row('social_posts', { organization_id: ws.org, social_account_id: acct, platform: platformName, caption: 'Fresh drop today', media_type: platformName === 'instagram' ? 'image' : null, media_urls: JSON.stringify(['https://img.example/a.png']), status: 'scheduled', approval_status: 'approved', created_by_user_id: ws.owner.id, ...vals });
   return { ws, id };
@@ -141,7 +143,7 @@ describe('Instagram: an unknown outcome is never published again on its own', ()
     const { ws, id } = await setup();
     await SocialPost.update({ publishAttemptAt: new Date(Date.now() - 2 * 60000), publishContainerId: 'CONT1', scheduledAt: new Date(Date.now() - 60000) }, { where: { id } });
     const p = platform();
-    for (const post of await postService.findDuePosts()) await postService.autoPublishDuePost(post);
+    for (const post of (await postService.findDuePosts()).filter((x) => x.id === id)) await postService.autoPublishDuePost(post);
     assert.equal(p.publishCalls, 0); assert.equal(p.creates, 0);
     assert.equal((await get(id)).status, 'scheduled');
     await ago(id, 15); platform({ containerStatus: 'PUBLISHED' });
@@ -199,12 +201,74 @@ describe('Facebook: the same protection', () => {
   });
 });
 
+describe('Facebook: "there" or "not there" is only said when it can be proved', () => {
+  const fbPost = async (vals = {}) => setup('facebook', { media_type: null, media_urls: null, ...vals });
+  const unknownPost = async (vals) => { const x = await fbPost(vals); platform({ onPublish: () => timeoutErr() }); await assert.rejects(() => postService.publishNow(x.ws.org, x.ws.owner.id, x.id)); await ago(x.id, 12); return x; };
+  const iso = (minAgo) => new Date(Date.now() - minAgo * 60000).toISOString();
+  // a Page whose posts come newest-first in pages of `size`, with cursors, like Graph; `failOnPage` makes that page fail
+  const pagedPage = (all, { size = 50, failOnPage = null } = {}) => {
+    const seen = []; platform();
+    axios.get = async (url, cfg) => {
+      if (!/\/published_posts$/.test(url)) return { data: { status_code: 'FINISHED' } };
+      const start = Number((cfg.params && cfg.params.after) || 0); const page = start / size; seen.push(page);
+      if (failOnPage === page) throw timeoutErr();
+      const data = all.slice(start, start + size); const more = start + size < all.length;
+      return { data: { data, ...(more ? { paging: { cursors: { after: String(start + size) }, next: 'https://graph.example.test/next' } } : {}) } };
+    };
+    return seen;
+  };
+  const decide = async (id) => { await reconcileMine(); return get(id); };
+
+  test('a post with no caption is never matched by time alone: a person decides, whatever the Page shows', async () => {
+    const { ws, id } = await unknownPost({ caption: '' });
+    platform({ publishedPosts: [{ id: 'SOMEONE_ELSE', message: '', created_time: iso(2) }, { id: 'AND_THIS', message: 'Other words', created_time: iso(1) }] });
+    const r = await reconcileMine(); assert.equal(r.published || 0, 0); assert.equal(r.not_published || 0, 0);
+    const post = await get(id); assert.equal(post.status, 'failed'); assert.equal(post.platformPostId, null); assert.equal(post.needsPublishCheck, true);
+    await expectCheck(postService.publishNow(ws.org, ws.owner.id, id));
+    assert.equal((await postService.resolvePublish(ws.org, ws.owner.id, id, 'not_posted')).needsPublishCheck, false, 'the person can still decide');
+  });
+  test('the same caption posted twice inside the window: ambiguous, so unknown (never picks one)', async () => {
+    const { id } = await unknownPost(); pagedPage([{ id: 'P2', message: 'Fresh drop today', created_time: iso(2) }, { id: 'P1', message: 'Fresh drop today', created_time: iso(5) }]);
+    const post = await decide(id); assert.equal(post.status, 'failed'); assert.equal(post.platformPostId, null); assert.equal(post.needsPublishCheck, true);
+  });
+  test('a matching post that another of our posts already owns is not this one', async () => {
+    const { ws, id } = await unknownPost();
+    const other = await h.row('social_posts', { organization_id: ws.org, social_account_id: (await get(id)).socialAccountId, platform: 'facebook', caption: 'Fresh drop today', status: 'published', platform_post_id: 'OWNED_1', approval_status: 'approved' });
+    pagedPage([{ id: 'OWNED_1', message: 'Fresh drop today', created_time: iso(3) }, { id: 'MINE_2', message: 'Fresh drop today', created_time: iso(2) }]);
+    const post = await decide(id); assert.equal(post.status, 'published'); assert.equal(post.platformPostId, 'MINE_2'); assert.ok(other);
+  });
+  test('whitespace and line breaks do not hide our post', async () => {
+    const { id } = await unknownPost({ caption: 'Fresh   drop\ntoday ' });
+    pagedPage([{ id: 'FB_9', message: 'Fresh drop today', created_time: iso(4) }]);
+    assert.equal((await decide(id)).platformPostId, 'FB_9');
+  });
+  test('more than 25 posts since the attempt: our post is found on a later page, not wrongly declared missing', async () => {
+    const { id } = await unknownPost();
+    const many = Array.from({ length: 60 }, (_, i) => ({ id: `N${i}`, message: `Other post ${i}`, created_time: iso(1 + i * 0.1) })); many.push({ id: 'OURS', message: 'Fresh drop today', created_time: iso(9) }); many.push({ id: 'OLDER', message: 'Last week', created_time: iso(60 * 24) });
+    const seen = pagedPage(many, { size: 25 }); const post = await decide(id);
+    assert.equal(post.platformPostId, 'OURS'); assert.equal(post.status, 'published'); assert.ok(seen.length >= 3, `read several pages: ${seen}`);
+  });
+  test('the window is read to its end before "not there" is said; reading stops once a post older than the window shows up', async () => {
+    const { id } = await unknownPost();
+    const recent = Array.from({ length: 30 }, (_, i) => ({ id: `R${i}`, message: `Other ${i}`, created_time: iso(1 + i * 0.1) })); const old = Array.from({ length: 100 }, (_, i) => ({ id: `O${i}`, message: `Old ${i}`, created_time: iso(600 + i) }));
+    const seen = pagedPage([...recent, ...old], { size: 25 }); const r = await reconcileMine(); assert.equal(r.not_published, 1);
+    assert.equal((await get(id)).needsPublishCheck, false); assert.ok(seen.length <= 3, `did not read the whole Page: ${seen}`);
+  });
+  test('a page that fails to load, or a window too big to read, is unknown: never "not there", so nothing is posted twice', async () => {
+    const a = await unknownPost(); const many = Array.from({ length: 60 }, (_, i) => ({ id: `N${i}`, message: `Other ${i}`, created_time: iso(1 + i * 0.01) }));
+    pagedPage(many, { size: 25, failOnPage: 1 }); const pa = await decide(a.id); assert.equal(pa.needsPublishCheck, true); assert.equal(pa.platformPostId, null);
+    await expectCheck(postService.publishNow(a.ws.org, a.ws.owner.id, a.id));
+    const b = await unknownPost(); const huge = Array.from({ length: 450 }, (_, i) => ({ id: `H${i}`, message: `Other ${i}`, created_time: iso(1 + i * 0.001) }));
+    pagedPage(huge, { size: 50 }); const pb = await decide(b.id); assert.equal(pb.needsPublishCheck, true, 'could not prove it either way');
+  });
+});
+
 describe('the resolve endpoint', () => {
   test('editors can answer, viewers and other workspaces cannot, and the answer must be one of the two', async () => {
     const { ws, id } = await setup(); platform({ onPublish: () => timeoutErr() });
     await assert.rejects(() => postService.publishNow(ws.org, ws.owner.id, id));
     const path = `/organizations/${ws.org}/social-posts/${id}/resolve-publish`;
-    const viewer = await ws.withRole('viewer'); const other = await h.makeWorkspace();
+    const viewer = await ws.withRole('viewer'); const other = await h.makeWorkspace(); madeOrgs.push(other.org);
     const bad = await srv.call('POST', path, { token: ws.owner.token, body: { outcome: 'maybe' } });
     assert.equal(bad.status, 422);
     assert.equal((await srv.call('POST', path, { token: viewer.token, body: { outcome: 'published' } })).status, 403);

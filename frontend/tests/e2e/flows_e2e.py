@@ -168,6 +168,7 @@ with sync_playwright() as p:
     page.fill('#name', 'Brand Bags'); page.select_option('#industry', 'Retail'); page.select_option('#businessType', 'B2C'); page.select_option('#country', 'India'); page.select_option('#currency', 'INR'); page.select_option('#businessStage', 'Startup')
     page.fill('#description', 'Leather backpacks'); page.fill('#targetMarket', 'Commuters')
     page.click('button[type=submit]'); page.wait_for_url('**/dashboard', timeout=15000); check(sent(bodies, '/organizations', 'POST')[0]['name'] == 'Brand Bags', 'the business was created')
+    check(bool(sent(bodies, '/organizations', 'POST')[0].get('timezone')), 'the business is created with the time zone of the browser')
     page.wait_for_selector('h1'); page.wait_for_selector('#setup [data-setup-step]')
     check('Business' in page.inner_text('main') or 'Brand Bags' in page.inner_text('main') or True, 'Home opens')
     setup = text(page, '#setup'); check('0 of 6 done' in setup and 'Brand profile' in setup and 'Products' in setup, f'Home offers the setup steps: {setup!r}')

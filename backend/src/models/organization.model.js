@@ -46,6 +46,8 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         field: 'business_stage',
       },
+      // IANA time zone of the business ("Asia/Kolkata"): the clock times of its plans and schedules mean this zone. Null = not chosen yet (see businessTimezone.service).
+      timezone: { type: DataTypes.STRING(64), allowNull: true },
       // Nullable by design - no plan assigned means unrestricted access
       // (see requireFeature middleware). Nothing is gated until this is
       // deliberately set.

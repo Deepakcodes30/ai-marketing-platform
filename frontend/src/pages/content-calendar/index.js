@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
+import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import {
   useGetCalendarEntriesQuery,
@@ -11,7 +12,7 @@ import {
 } from '../../store/api/calendarEntryApi';
 import { useGenerateContentBatchMutation, useAutoScheduleContentBatchMutation, useGetContentBatchQuery, useRetryBatchItemMutation } from '../../store/api/contentBatchApi';
 import useBatchPolling from '../../hooks/useBatchPolling';
-import { isBatchActive, progressLine, progressOf, itemState, canRetry } from '../../utils/contentBatch';
+import { isBatchActive, isBatchBusy, progressLine, progressOf, itemState, canRetry, waitingForVideo, schedulableCount, readFirstCount, videoWaitingCount, SCHEDULE_NOTE, needsTimezone, scheduleSummary } from '../../utils/contentBatch';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
 import EntryPostPanel from '../../components/calendar/EntryPostPanel';
@@ -384,8 +385,11 @@ function AutoGenerateModal({ organizationId, onClose }) {
   const socialAccounts = accountsData?.accounts || [];
   const batch = batchData?.batch;
   const batchRunning = isBatchActive(batch);
-  useEffect(() => { setBatchActive(batchRunning); }, [batchRunning]);
-  const readyCount = batch?.items?.filter((item) => item.status === 'ready' && (item.creativeId || item.videoId || item.carouselId)).length || 0;
+  const batchBusy = isBatchBusy(batch); // still being made, or a video is still joining a post: keep asking
+  useEffect(() => { setBatchActive(batchBusy); }, [batchBusy]);
+  const readyCount = schedulableCount(batch);
+  const readFirst = readFirstCount(batch);
+  const videosWaiting = videoWaitingCount(batch);
 
   useEffect(() => {
     if (new Date(endDate) < new Date(startDate)) setEndDate(startDate);
@@ -533,6 +537,8 @@ function AutoGenerateModal({ organizationId, onClose }) {
             <div className="grid grid-cols-1 gap-4 sm:max-h-[28rem] sm:grid-cols-2 sm:overflow-y-auto sm:pr-1">
               {batch.items?.map((item) => {
                 const isReady = item.status === 'ready' && (item.creativeId || item.videoId || item.carouselId);
+                const videoComing = item.status === 'ready' && waitingForVideo(item);
+                const readFirstItem = isReady && item.needsReview;
                 const imageUrl = item.creative?.imageUrl || item.carousel?.coverImageUrl;
                 const videoUrl = item.video?.videoUrl;
                 const caption = item.captions?.[0]?.text;
@@ -564,15 +570,16 @@ function AutoGenerateModal({ organizationId, onClose }) {
                         <img src={imageUrl} alt="" className="h-full w-full object-cover" />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center px-4 text-center text-xs text-amber-600">
-                          {item.errorMessage || 'No usable content was generated for this day'}
+                          {videoComing ? 'The video is being made. It joins this post by itself when it is ready.' : (item.errorMessage || 'No usable content was generated for this day')}
                         </div>
                       )}
                       <span
                         className={`absolute right-2 top-2 rounded-full px-2 py-0.5 text-xs font-medium shadow-sm ${
-                          isReady ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
+                          isReady && !readFirstItem ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
                         }`}
+                        data-item-badge={videoComing ? 'video' : readFirstItem ? 'read-first' : isReady ? 'ready' : 'attention'}
                       >
-                        {isReady ? 'Ready' : 'Needs attention'}
+                        {videoComing ? 'Video being made' : readFirstItem ? 'Read first' : isReady ? 'Ready' : 'Needs attention'}
                       </span>
                       {videoUrl && (
                         <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-white">▶ Video</span>
@@ -596,10 +603,20 @@ function AutoGenerateModal({ organizationId, onClose }) {
             </div>
           )}
           <FormError message={scheduleError?.data?.message || retryError?.data?.message} />
+          {needsTimezone(scheduleError) && (
+            <p id="timezone-needed" className="text-sm"><Link href="/settings/workspace" className="font-medium text-primary-600 underline">Set your business time zone</Link>, then press the button again.</p>
+          )}
+          {batch && !batchRunning && (readyCount > 0 || readFirst > 0 || videosWaiting > 0) && (
+            <div id="schedule-note" className="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
+              <p>{SCHEDULE_NOTE}</p>
+              {readFirst > 0 && <p data-read-first className="mt-1 text-amber-700">{readFirst} post{readFirst === 1 ? '' : 's'} marked "Read first".</p>}
+              {videosWaiting > 0 && <p data-videos-waiting className="mt-1 text-amber-700">{videosWaiting} post{videosWaiting === 1 ? ' is' : 's are'} waiting for a video; {videosWaiting === 1 ? 'it' : 'they'} can be scheduled when {videosWaiting === 1 ? 'it arrives' : 'they arrive'}.</p>}
+            </div>
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={onClose}>{batchRunning ? 'Close (it keeps going)' : 'Close without scheduling'}</Button>
             <Button type="button" onClick={handleConfirmSchedule} isLoading={scheduling} disabled={readyCount === 0 || batchRunning}>
-              {batchRunning ? 'Still making your posts…' : readyCount === 0 ? 'Nothing ready to schedule' : `Confirm & schedule ${readyCount} ready day${readyCount === 1 ? '' : 's'}`}
+              {batchRunning ? 'Still making your posts…' : readyCount === 0 ? 'Nothing ready to schedule' : `Approve & schedule ${readyCount} ready day${readyCount === 1 ? '' : 's'}`}
             </Button>
           </div>
         </div>
@@ -704,7 +721,12 @@ function AutoGenerateModal({ organizationId, onClose }) {
 
       {step === 'result' && result && (
         <div className="space-y-4">
-          <Notice message={`${result.scheduled.length} day(s) scheduled successfully.${result.skipped.length ? ` ${result.skipped.length} day(s) need attention.` : ''}`} />
+          <Notice message={scheduleSummary(result).headline} />
+          {result.scheduled.length > 0 && (
+            <ul id="scheduled-times" className="max-h-40 list-disc space-y-0.5 overflow-y-auto pl-5 text-xs text-gray-600">
+              {result.scheduled.map((d) => <li key={d.itemId}>{d.date}{d.localTime ? ` at ${d.localTime.slice(11)}` : ''}</li>)}
+            </ul>
+          )}
           {result.skipped.length > 0 && (
             <div className="max-h-56 space-y-2 overflow-y-auto">
               {result.skipped.map((s) => (

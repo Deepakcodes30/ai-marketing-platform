@@ -4,6 +4,11 @@ export const POLL_MS = 3000;
 
 export const isBatchActive = (batch) => !!batch && batch.status === 'generating';
 
+// A post whose video is still being made: the batch is "ready", but a video will still join a post, so the screen keeps asking (and stops when the last video has arrived).
+export const waitingForVideo = (item) => !!item && !!item.pendingVideoId && (!item.pendingVideo || item.pendingVideo.status === 'pending');
+export const videosPending = (batch) => Number(batch && batch.counts && batch.counts.videoPending) || 0;
+export const isBatchBusy = (batch) => isBatchActive(batch) || videosPending(batch) > 0;
+
 // The batch's counts as the server gives them (total, queued, generating, ready, failed, needsReview). A batch just created has none yet: it is still being planned.
 export const progressOf = (batch) => {
   const c = (batch && batch.counts) || {};
@@ -37,3 +42,42 @@ export const itemState = (item) => {
 
 // the post can be made again on its own
 export const canRetry = (item) => !!item && item.status === 'failed';
+
+// What "schedule the ready days" will take: posts that are made, have a real picture or video, passed their checks and are not waiting for a video. The server decides the same way.
+export const hasAsset = (item) => !!item && !!(item.creativeId || item.videoId || item.carouselId);
+export const isSchedulable = (item) => !!item && item.status === 'ready' && hasAsset(item) && !item.needsReview && !item.pendingVideoId;
+export const schedulableCount = (batch) => ((batch && batch.items) || []).filter(isSchedulable).length;
+// posts the person must look at on their own: made and usable but flagged, or waiting for a video
+export const readFirstCount = (batch) => ((batch && batch.items) || []).filter((i) => i.status === 'ready' && hasAsset(i) && i.needsReview).length;
+export const videoWaitingCount = (batch) => ((batch && batch.items) || []).filter((i) => i.status === 'ready' && waitingForVideo(i)).length;
+
+export const SCHEDULE_NOTE = 'Approving schedules these posts and approves them: each goes out by itself at its planned time. A post marked "Read first" is left out, so you can check it and approve it on its own.';
+export const TIMEZONE_REQUIRED = 'TIMEZONE_REQUIRED';
+export const needsTimezone = (error) => !!error && !!error.data && error.data.code === TIMEZONE_REQUIRED;
+
+// The result of scheduling, in words: how many days were scheduled and approved (with the clock time and zone they use), and why the others were not.
+export const scheduleSummary = (result) => {
+  const r = result || {}; const done = r.scheduled || []; const skipped = r.skipped || [];
+  const approved = done.filter((d) => d.approved !== false).length;
+  const zone = r.timezone ? ` (times are in ${r.timezone})` : '';
+  const head = done.length
+    ? `${done.length} day${done.length === 1 ? '' : 's'} scheduled${approved === done.length ? ' and approved: they will be published at the planned times' : ''}${zone}.`
+    : 'Nothing was scheduled.';
+  return { headline: `${head}${skipped.length ? ` ${skipped.length} day${skipped.length === 1 ? '' : 's'} left out (reasons below).` : ''}`, done, skipped };
+};
+
+// Time zones for the business setting. The browser knows the list; the person's own zone is the starting choice.
+// Some browsers still report an older name for a zone (Chrome says Asia/Calcutta for India); the current name is shown when this browser accepts it.
+const RENAMED = { 'Asia/Calcutta': 'Asia/Kolkata', 'Asia/Katmandu': 'Asia/Kathmandu', 'Asia/Saigon': 'Asia/Ho_Chi_Minh', 'Asia/Rangoon': 'Asia/Yangon', 'Europe/Kiev': 'Europe/Kyiv', 'America/Buenos_Aires': 'America/Argentina/Buenos_Aires' };
+const known = (tz) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } };
+const currentName = (tz) => (RENAMED[tz] && known(RENAMED[tz]) ? RENAMED[tz] : tz);
+export const browserTimezone = () => { try { return currentName(Intl.DateTimeFormat().resolvedOptions().timeZone || ''); } catch { return ''; } };
+export const timezoneOptions = (current) => {
+  let all = [];
+  try { all = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : []; } catch { all = []; }
+  const set = new Set(all.map(currentName));
+  for (const z of ['UTC', ...Object.values(RENAMED)]) if (known(z)) set.add(z);
+  if (!set.size) ['Asia/Kolkata', 'UTC'].forEach((z) => set.add(z));
+  const list = [...set].sort();
+  return current && !set.has(current) ? [current, ...list] : list;
+};

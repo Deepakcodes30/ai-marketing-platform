@@ -19,6 +19,7 @@ const run = async () => {
   if (Date.now() - lastScrub > 60 * 60 * 1000) {
     lastScrub = Date.now();
     try { const e = await privacy.expireResults(); if (e > 0) console.log(`[storeOrders.scheduler] removed ${e} shopper data download(s) past 30 days`); } catch (err) { console.error('[storeOrders.scheduler] expire failed:', err.message); }
+    try { const c = await orders.closeUnsendable(); if (c > 0) console.log(`[storeOrders.scheduler] closed ${c} order(s) that could no longer be sent`); } catch (err) { console.error('[storeOrders.scheduler] closing unsendable orders failed:', err.message); }
     try { const n = await orders.scrubSignals(); if (n > 0) console.log(`[storeOrders.scheduler] erased the customer details of ${n} old orders`); } catch (err) { console.error('[storeOrders.scheduler] erase failed:', err.message); }
   }
   try {

@@ -25,7 +25,7 @@ import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
 import CreditCost, { useCostLookup } from '../../common/CreditCost';
 import useBatchPolling from '../../../hooks/useBatchPolling';
-import { isBatchActive, progressLine, progressOf, batchStatusLabel, itemState, canRetry } from '../../../utils/contentBatch';
+import { isBatchActive, isBatchBusy, progressLine, progressOf, batchStatusLabel, itemState, canRetry, waitingForVideo } from '../../../utils/contentBatch';
 
 const MiniSpinner = () => <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" role="status" aria-label="Working" />;
 
@@ -232,6 +232,11 @@ function ItemCard({ item, organizationId, socialAccounts }) {
             </div>
           ) : item.creative?.imageUrl ? (
             <img src={item.creative.imageUrl} alt={entry?.topic} className="aspect-square w-full rounded-lg object-cover" />
+          ) : waitingForVideo(item) ? (
+            <div data-video-pending className="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-lg bg-gray-50 text-gray-500">
+              <MiniSpinner />
+              <p className="px-4 text-center text-xs">The video is being made. It joins this post by itself when it is ready; you are only charged if it is delivered.</p>
+            </div>
           ) : (
             <div className="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-lg bg-gray-50 text-gray-400">
               <ImageIcon size={24} />
@@ -314,11 +319,14 @@ function ItemCard({ item, organizationId, socialAccounts }) {
               type="button"
               onClick={() => approve({ organizationId, itemId: item.id, scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : scheduledAt, accountsByPlatform })}
               isLoading={approving}
+              disabled={waitingForVideo(item)}
+              title={waitingForVideo(item) ? 'Waiting for the video to finish' : 'Approves this post and schedules it: it goes out by itself at the time you choose'}
               className="text-xs"
             >
               Approve & schedule
             </Button>
           </div>
+          <p data-approve-note className="mt-1 text-xs text-gray-400">Approving schedules this post and approves it: it goes out by itself at the time you choose.</p>
           <FormError message={approveError?.data?.message} />
         </div>
       )}
@@ -340,8 +348,8 @@ export default function BatchesPanel() {
     { organizationId: activeOrganizationId, batchId: activeBatchId },
     { skip: !activeBatchId, pollingInterval: batchPoll }
   );
-  const batchIsActive = isBatchActive(batchData?.batch);
-  const listHasActive = (batchesData?.batches || []).some(isBatchActive);
+  const batchIsActive = isBatchBusy(batchData?.batch); // still being made, or a video is still joining a post
+  const listHasActive = (batchesData?.batches || []).some(isBatchBusy);
   useEffect(() => { setBatchActive(batchIsActive); }, [batchIsActive]);
   useEffect(() => { setListActive(listHasActive); }, [listHasActive]);
   const { data: accountsData } = useGetSocialAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });

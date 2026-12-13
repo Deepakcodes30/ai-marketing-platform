@@ -11,6 +11,7 @@ import AuthLayout from '../../components/layout/AuthLayout';
 import TextField from '../../components/common/TextField';
 import TextArea from '../../components/common/TextArea';
 import SelectField from '../../components/common/SelectField';
+import { browserTimezone } from '../../utils/contentBatch';
 import Button from '../../components/common/Button';
 import FormError from '../../components/common/FormError';
 import Spinner from '../../components/common/Spinner';
@@ -50,7 +51,8 @@ export default function NewWorkspacePage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      const data = await createOrganization(form).unwrap();
+      const timezone = browserTimezone(); // the clock the person is on is the start; it can be changed in Settings > Workspace
+      const data = await createOrganization(timezone ? { ...form, timezone } : form).unwrap();
       dispatch(switchOrganization(data.organization.id));
       router.push('/dashboard');
     } catch {

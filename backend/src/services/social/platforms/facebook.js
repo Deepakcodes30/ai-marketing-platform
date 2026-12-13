@@ -1,6 +1,6 @@
 const axios = require('axios');
 const { graphBaseFor } = require('../graphBase');
-const { looksLikeOurs } = require('../publishOutcome');
+const { looksLikeOurs, hasRecognisableText, windowStart } = require('../publishOutcome');
 
 // Facebook Page adapter: what the app can do with a connected Facebook Page.
 // The publish routine is the one that used to live in socialPost.service.js, unchanged except for the Graph host, which now
@@ -68,15 +68,36 @@ const fetchFollowers = async (account, accessToken) => {
   return response.data.followers_count;
 };
 
-// After a lost answer: did the Page get this post? Looks at the Page's recent published posts for one created since the attempt with our text. Called only some minutes later, so a post
-// that went through is listed by then; "not there" is then a fair "not published".
+// After a lost answer: did the Page get this post? Only said when it can be PROVED:
+//   - "published": exactly one post inside the attempt's time window has our exact text, and no other post of ours already owns it;
+//   - "not_published": the whole window was read (newest first, page by page, until a post older than the window turned up or the list ended) and nothing in it has our text;
+//   - "unknown" (a person decides): the post has no text of its own (a time alone cannot tell it from any other post), two or more posts match, or the window could not be read in full
+//     (too many posts in it, or a page of the list failed to load). Guessing here either posts twice (a false "not there") or hides a failure (a false "there").
+const PAGE_SIZE = 50;
+const MAX_PAGES = 8; // 400 posts inside a window of minutes is far beyond any Page; if it happens, a person decides
 const findPublished = async (post, account, accessToken) => {
-  const response = await axios.get(`${graphBaseFor(account)}/${account.platformAccountId}/published_posts`, {
-    params: { fields: 'id,message,created_time', limit: 25, access_token: accessToken }, timeout: 15000,
-  });
-  const items = (response.data && response.data.data) || [];
-  const hit = items.find((i) => looksLikeOurs({ created: i.created_time, text: i.message }, post.caption, post.publishAttemptAt));
-  return hit ? { state: 'published', platformPostId: hit.id } : { state: 'not_published' };
+  if (!hasRecognisableText(post.caption)) return { state: 'unknown', reason: 'no_caption' };
+  const start = windowStart(post.publishAttemptAt);
+  const items = []; let after = null; let covered = false;
+  for (let page = 0; page < MAX_PAGES && !covered; page += 1) {
+    const response = await axios.get(`${graphBaseFor(account)}/${account.platformAccountId}/published_posts`, {
+      params: { fields: 'id,message,created_time', limit: PAGE_SIZE, access_token: accessToken, ...(after ? { after } : {}) }, timeout: 15000,
+    }); // a failure on any page throws: the caller treats it as unknown
+    const data = (response.data && response.data.data) || [];
+    items.push(...data);
+    after = response.data && response.data.paging && response.data.paging.next && response.data.paging.cursors && response.data.paging.cursors.after;
+    const oldest = data.length ? new Date(data[data.length - 1].created_time).getTime() : null;
+    covered = !after || data.length === 0 || (Number.isFinite(oldest) && oldest < start);
+  }
+  if (!covered) return { state: 'unknown', reason: 'window_too_large' };
+  const hits = items.filter((i) => looksLikeOurs({ created: i.created_time, text: i.message }, post.caption, post.publishAttemptAt));
+  // a post that another of our posts already recorded is that post, not this one
+  const { SocialPost } = require('../../../models');
+  const claimed = hits.length ? new Set((await SocialPost.findAll({ where: { platformPostId: hits.map((i) => i.id) }, attributes: ['id', 'platformPostId'] })).filter((p) => p.id !== post.id).map((p) => p.platformPostId)) : new Set();
+  const mine = hits.filter((i) => !claimed.has(i.id));
+  if (mine.length === 1) return { state: 'published', platformPostId: mine[0].id };
+  if (mine.length > 1) return { state: 'unknown', reason: 'ambiguous' };
+  return { state: 'not_published' };
 };
 
 module.exports = {

@@ -143,6 +143,7 @@ const setSending = async (platform, organizationId, userId, connectionId, on, { 
   } else {
     await c.update({ [P.flag]: false });
     await orders.holdBackPlatform(c.id, platform, `Sending to ${P.name} was switched off before this order was sent.`);
+    await orders.closeUnsendable({ storeConnectionId: c.id }); // with both platforms off, the details of this store's orders are erased now, as the notice says
   }
   return present(c);
 };

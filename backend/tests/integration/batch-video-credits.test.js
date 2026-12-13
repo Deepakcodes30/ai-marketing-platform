@@ -105,22 +105,60 @@ describe('a video made inside a batch is paid for on its own', () => {
     const it = await t.item({ made: 0 });
     assert.equal(it.videoId, null);
     const v = await Video.findOne({ where: { organizationId: t.ws.org }, order: [['id', 'DESC']] });
+    assert.equal(it.pendingVideoId, v.id, 'the post is tied to the video it is waiting for'); assert.equal(it.status, 'ready');
     assert.equal(v.status, 'pending'); const [hold] = await t.holds();
     assert.equal(hold.status, 'held', 'neither kept nor given back while the outcome is unknown'); assert.equal(String(v.creditHoldId), String(hold.id)); assert.equal(hold.operationRef, `video:${v.id}`);
     assert.equal(await t.bal(), before - t.price);
-    assert.match(it.errorMessage || '', /still being rendered|Videos library/, 'the post says the video is still coming');
     const r = await video.recoverVideos({ minAgeMs: -5000, organizationId: t.ws.org });
     assert.equal(r.completed, 1);
+    const s1 = await contentBatch.settlePendingVideos({ organizationId: t.ws.org }); assert.equal(s1.attached, 1);
+    const done = await ContentBatchItem.findByPk(it.id); assert.equal(done.videoId, v.id, 'the delivered video joined its post'); assert.equal(done.pendingVideoId, null);
     assert.equal((await t.holds())[0].status, 'committed'); assert.equal((await Video.findByPk(v.id)).status, 'completed'); assert.equal(await t.bal(), before - t.price, 'charged once');
   });
 
   test('a lost job that the provider later reports failed: recovery gives the credits back', async () => {
     const t = await setup(); script.mode = 'lost'; const before = await t.bal();
     client.queue.result = async () => { throw Object.assign(new Error('job failed'), { status: 422 }); };
-    await t.item({ made: 0 });
+    const it = await t.item({ made: 0 });
     const r = await video.recoverVideos({ minAgeMs: -5000, organizationId: t.ws.org });
     assert.equal(r.failed, 1); assert.equal((await t.holds())[0].status, 'released'); assert.equal(await t.bal(), before);
+    assert.equal((await contentBatch.settlePendingVideos({ organizationId: t.ws.org })).failed, 1);
+    const after_ = await ContentBatchItem.findByPk(it.id); assert.equal(after_.pendingVideoId, null); assert.equal(after_.videoId, null); assert.match(after_.errorMessage, /The video could not be made.*not charged/);
     client.queue.result = async () => ({ data: { video: { url: 'https://cdn.example.test/v.mp4' } } });
+  });
+
+  test('a video that is still rendering: the post waits for it, cannot be scheduled meanwhile, then picks it up by itself and can be', async () => {
+    const t = await setup(); script.mode = 'lost';
+    const it = await t.item({ made: 0 }); const v = await Video.findByPk(it.pendingVideoId);
+    assert.equal((await contentBatch.settlePendingVideos({ organizationId: t.ws.org })).waiting, 1, 'nothing to attach yet');
+    assert.equal((await ContentBatchItem.findByPk(it.id)).videoId, null);
+    await assert.rejects(() => contentBatch.approveAndSchedule(t.ws.org, t.ws.owner.id, it.id, { scheduledAt: new Date(Date.now() + 3600000).toISOString(), accountsByPlatform: {} }), (e) => e.code === 'VIDEO_PENDING');
+    const counts = contentBatch.countsOf([await ContentBatchItem.findByPk(it.id)]); assert.equal(counts.videoPending, 1);
+    await video.recoverVideos({ minAgeMs: -5000, organizationId: t.ws.org });
+    const got = await contentBatch.getBatch(t.ws.org, t.ws.owner.id, t.batch.id);   // reading the batch settles it
+    const row = got.items.find((x) => x.id === it.id); assert.equal(row.videoId, v.id); assert.equal(row.pendingVideoId, null); assert.equal(row.video.status, 'completed');
+    assert.equal(got.counts.videoPending, 0);
+  });
+  test('the scheduler\'s pass attaches it too, with nobody looking at the batch', async () => {
+    const t = await setup(); script.mode = 'lost'; const it = await t.item({ made: 0 });
+    await video.recoverVideos({ minAgeMs: -5000, organizationId: t.ws.org });
+    const sched = require('../../src/services/contentBatch.scheduler'); await sched.run();
+    const row = await ContentBatchItem.findByPk(it.id); assert.ok(row.videoId); assert.equal(row.pendingVideoId, null);
+  });
+  test('settling is exact and repeatable: another workspace\'s items are left, and doing it twice changes nothing more', async () => {
+    const a = await setup(); const b = await setup(); script.mode = 'lost'; const ia = await a.item({ made: 0 }); const ib = await b.item({ made: 0 });
+    await video.recoverVideos({ minAgeMs: -5000 });
+    assert.equal((await contentBatch.settlePendingVideos({ organizationId: a.ws.org })).attached, 1);
+    assert.equal((await ContentBatchItem.findByPk(ib.id)).pendingVideoId !== null, true, 'the other workspace\'s post was not touched');
+    const again = await contentBatch.settlePendingVideos({ organizationId: a.ws.org }); assert.deepEqual(again, { attached: 0, failed: 0, waiting: 0 });
+    assert.equal((await contentBatch.settlePendingVideos({ organizationId: b.ws.org })).attached, 1); void ia;
+  });
+  test('a post already scheduled keeps what it was scheduled with when a replacement video arrives later', async () => {
+    const t = await setup(); script.mode = 'lost'; const it = await t.item({ made: 0 }); const v = it.pendingVideoId;
+    await ContentBatchItem.update({ status: 'scheduled', creativeId: null }, { where: { id: it.id } });
+    await video.recoverVideos({ minAgeMs: -5000, organizationId: t.ws.org });
+    await contentBatch.settlePendingVideos({ organizationId: t.ws.org });
+    const row = await ContentBatchItem.findByPk(it.id); assert.equal(row.pendingVideoId, null); assert.equal(row.videoId, null, 'not swapped under a scheduled post'); assert.ok(v);
   });
 
   test('not enough credits for the video: the post is still made, the provider is never called, and nothing is held', async () => {

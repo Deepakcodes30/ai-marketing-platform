@@ -9,6 +9,8 @@ module.exports = (sequelize, DataTypes) => {
       hookId: { type: DataTypes.INTEGER, allowNull: true, field: 'hook_id' },
       creativeId: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_id' },
       videoId: { type: DataTypes.INTEGER, allowNull: true, field: 'video_id' },
+      // the video this post is waiting for while it renders; it becomes videoId when it is delivered (see contentBatch.service settlePendingVideos)
+      pendingVideoId: { type: DataTypes.INTEGER, allowNull: true, field: 'pending_video_id' },
       carouselId: { type: DataTypes.INTEGER, allowNull: true, field: 'carousel_id' },
       audioSuggestion: { type: DataTypes.TEXT, allowNull: true, field: 'audio_suggestion' },
       status: { type: DataTypes.ENUM('queued', 'generating', 'ready', 'approved', 'scheduled', 'failed'), allowNull: false, defaultValue: 'generating' },

@@ -92,6 +92,29 @@ describe('the request answers at once; the worker makes the posts', () => {
     assert.equal((await post(ws)).status, 201);
   });
 
+  test('several requests at the same moment: exactly one batch is made, the others are refused (the check and the insert are one step)', async () => {
+    const ws = await workspace(); let open; planGate = new Promise((r) => { open = r; });
+    const rs = await Promise.all([post(ws), post(ws), post(ws), post(ws), post(ws)]); open(); await batches.idle();
+    const ok = rs.filter((r) => r.status === 201); const no = rs.filter((r) => r.status === 409);
+    assert.equal(ok.length, 1, rs.map((r) => r.status).join(',')); assert.equal(no.length, 4); assert.ok(no.every((r) => r.json.error.code === 'BATCH_IN_PROGRESS'));
+    assert.equal(await ContentBatch.count({ where: { organizationId: ws.org } }), 1, 'one row, not two');
+    assert.equal(await ContentBatch.count({ where: { organizationId: ws.org } }), 1);
+  });
+  test('the same, straight at the service (no web layer in between to take turns)', async () => {
+    const ws = await workspace(); let open; planGate = new Promise((r) => { open = r; });
+    const rs = await Promise.allSettled(Array.from({ length: 8 }, () => batches.generateBatch(ws.org, ws.owner.id, { count: 2, startDate: '2026-11-01' })));
+    open(); await batches.idle(); // first, so a failing check below cannot leave workers waiting
+    assert.equal(rs.filter((r) => r.status === 'fulfilled').length, 1, rs.map((r) => r.status === 'fulfilled' ? 'ok' : r.reason.code).join(','));
+    assert.ok(rs.filter((r) => r.status === 'rejected').every((r) => r.reason.code === 'BATCH_IN_PROGRESS'));
+    assert.equal(await ContentBatch.count({ where: { organizationId: ws.org } }), 1);
+  });
+  test('the lock is per business: another workspace is not held up, and a finished batch frees the way', async () => {
+    const a = await workspace(); const b = await workspace(); let open; planGate = new Promise((r) => { open = r; });
+    const [ra, rb] = await Promise.all([post(a), post(b)]); assert.equal(ra.status, 201); assert.equal(rb.status, 201);
+    open(); await batches.idle();
+    assert.equal((await post(a)).status, 201);
+  });
+
   test('not enough credits for the whole batch: refused before anything is created', async () => {
     const ws = await workspace({ balance: 20 }); const price = await PRICE();
     const r = await post(ws, { count: 5, startDate: '2026-11-01' });

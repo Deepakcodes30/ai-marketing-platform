@@ -59,6 +59,7 @@ const updateOrganization = async (organizationId, userId, data) => {
 
   const payload = { ...data };
   if ('website' in payload) payload.website = normalizeWebsite(payload.website);
+  if ('timezone' in payload && !payload.timezone) payload.timezone = null; // cleared
 
   await organization.update(payload);
   if ('website' in payload) await businessWebsite.shareFrom(organizationId, organization.website, { from: 'organization' });

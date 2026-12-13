@@ -94,6 +94,38 @@ const scrubSignals = async ({ olderThanDays = SCRUB_AFTER_DAYS, storeConnectionI
   return (result && (result.affectedRows ?? result.changedRows)) || 0;
 };
 
+// A safety net under everything above: an order can only be waiting for a platform that is ON, on a store that is still connected, and not for longer than that platform accepts it.
+// Anything else (reporting switched off some other way, a store that was removed or deleted, a sender that has been down for longer than the platform's window) would otherwise sit
+// "waiting" for ever, and, because the erase job leaves waiting orders alone, keep the shopper's details for ever too. Closing them here lets the erase job do its work.
+// The ages are a day past what the senders themselves use (6.5 days for Meta, 89 for Google), so the senders' own, more exact reasons are written first when they run.
+const CLOSE_AFTER = { meta: 8 * 86400000, google: 91 * 86400000 };
+const closeUnsendable = async ({ now = new Date(), storeConnectionId = null } = {}) => {
+  let closed = 0;
+  for (const p of [{ s: 'meta_status', n: 'meta_note', t: 'meta_next_attempt_at', f: 'send_to_meta', name: 'Meta', age: CLOSE_AFTER.meta }, { s: 'google_status', n: 'google_note', t: 'google_next_attempt_at', f: 'send_to_google', name: 'Google', age: CLOSE_AFTER.google }]) {
+    const scope = storeConnectionId ? ' AND o.store_connection_id = ?' : '';
+    const rep = (extra) => [...extra, ...(storeConnectionId ? [storeConnectionId] : [])];
+    const [gone] = await sequelize.query(
+      `UPDATE store_orders o LEFT JOIN store_connections c ON c.id = o.store_connection_id SET o.${p.s} = 'skipped', o.${p.t} = NULL,
+         o.${p.n} = IF(c.id IS NULL OR c.status <> 'connected', ?, ?)
+       WHERE o.${p.s} IN ('pending','waiting') AND (c.id IS NULL OR c.status <> 'connected' OR c.${p.f} = 0)${scope}`,
+      { replacements: rep(['The store was disconnected before this order was sent, so it was not reported.', `Sending to ${p.name} was switched off before this order was sent, so it was not reported.`]) });
+    const [old] = await sequelize.query(
+      `UPDATE store_orders o SET o.${p.s} = 'skipped', o.${p.t} = NULL, o.${p.n} = ? WHERE o.${p.s} IN ('pending','waiting') AND o.placed_at < ?${scope}`,
+      { replacements: rep([`Too old to send to ${p.name}, so it was not reported.`, new Date(now.getTime() - p.age)]) });
+    closed += ((gone && gone.affectedRows) || 0) + ((old && old.affectedRows) || 0);
+  }
+  // a store that is gone, or has reporting off for BOTH platforms, has no use for the details of any of its orders: erase them now rather than after the usual 30 days
+  const scope = storeConnectionId ? ' AND o.store_connection_id = ?' : '';
+  await sequelize.query(
+    `UPDATE store_orders o LEFT JOIN store_connections c ON c.id = o.store_connection_id
+     SET o.signals = IF(JSON_CONTAINS_PATH(o.signals, 'one', '$.pageUrl'), JSON_OBJECT('pageUrl', JSON_UNQUOTE(JSON_EXTRACT(o.signals, '$.pageUrl'))), JSON_OBJECT())
+     WHERE o.meta_status NOT IN ('pending','waiting') AND o.google_status NOT IN ('pending','waiting')
+       AND JSON_CONTAINS_PATH(o.signals, 'one', ${PERSONAL.map(() => '?').join(', ')})
+       AND (c.id IS NULL OR c.status <> 'connected' OR (c.send_to_meta = 0 AND c.send_to_google = 0))${scope}`,
+    { replacements: [...PERSONAL, ...(storeConnectionId ? [storeConnectionId] : [])] });
+  return closed;
+};
+
 // A shopper asked for their data to be erased: every personal detail on these orders goes (the order's number, total, date and report status stay), and an order that has not been
 // reported to Meta or Google yet is not reported at all (without the shopper's details it would be a report that credits nobody). Repeating it changes nothing.
 const redactOrders = async (ids) => {
@@ -107,4 +139,4 @@ const redactOrders = async (ids) => {
 };
 
 module.exports = {
-  redactOrders, ingest, markCancelled, holdBackWaiting, holdBackPlatform, scrubSignals, eventIdFor, buildSignals };
+  redactOrders, ingest, markCancelled, holdBackWaiting, holdBackPlatform, closeUnsendable, scrubSignals, eventIdFor, buildSignals };
