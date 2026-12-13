@@ -29,11 +29,12 @@ const ingest = async (connection, order) => {
     return { stored: false, reason: 'unusable' };
   }
   const sending = connection.sendToMeta;
-  const signals = buildSignals(order);
+  // Reporting is the owner's choice, platform by platform. With both off nothing about the shopper is kept; with one on, what that one needs is kept until it is reported.
+  const signals = sending || connection.sendToGoogle ? buildSignals(order) : {};
   // Google can only credit an ad when the order carries that ad's click id
   let google = { googleStatus: 'pending', googleNote: null };
-  if (!signals.googleClick) google = { googleStatus: 'skipped', googleNote: 'No Google ad click came with this order, so Google cannot credit an ad for it.' };
-  else if (!connection.sendToGoogle) google = { googleStatus: 'skipped', googleNote: 'Sending to Google was switched off when this order came in.' };
+  if (!connection.sendToGoogle) google = { googleStatus: 'skipped', googleNote: 'Sending to Google was switched off when this order came in.' };
+  else if (!signals.googleClick) google = { googleStatus: 'skipped', googleNote: 'No Google ad click came with this order, so Google cannot credit an ad for it.' };
   const [row, created] = await StoreOrder.findOrCreate({
     where: { storeConnectionId: connection.id, externalOrderId: String(order.externalId) },
     defaults: {
@@ -63,6 +64,12 @@ const markCancelled = async (connection, externalOrderId) => {
   const [n] = await StoreOrder.update({ metaStatus: 'skipped', metaNote: note }, { where: { ...where, metaStatus: ['pending', 'waiting'] } });
   const [g] = await StoreOrder.update({ googleStatus: 'skipped', googleNote: note }, { where: { ...where, googleStatus: ['pending', 'waiting'] } });
   return n + g;
+};
+
+// what is still waiting for ONE platform is held back (the owner switched reporting to it off)
+const holdBackPlatform = async (storeConnectionId, platform, why) => {
+  const [status, note] = platform === 'google' ? ['googleStatus', 'googleNote'] : ['metaStatus', 'metaNote'];
+  await StoreOrder.update({ [status]: 'skipped', [note]: why }, { where: { storeConnectionId, [status]: ['pending', 'waiting'] } });
 };
 
 // everything still waiting to be reported for a store is held back (the store was disconnected or removed the app)
@@ -100,4 +107,4 @@ const redactOrders = async (ids) => {
 };
 
 module.exports = {
-  redactOrders, ingest, markCancelled, holdBackWaiting, scrubSignals, eventIdFor, buildSignals };
+  redactOrders, ingest, markCancelled, holdBackWaiting, holdBackPlatform, scrubSignals, eventIdFor, buildSignals };

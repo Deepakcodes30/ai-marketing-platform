@@ -4,12 +4,11 @@ import { useRouter } from 'next/router';
 import { useSelector } from 'react-redux';
 import Button from '../../common/Button';
 import FormError from '../../common/FormError';
-import Notice from '../../common/Notice';
 import Section from '../../home/Section';
 import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
 import { useGetStoresQuery, useGetStorePrivacyRequestsQuery, useDownloadStorePrivacyDataMutation, useGetStoreConnectUrlMutation, useSetStoreSendingMutation, useSetStoreGoogleSendingMutation, useSetupStoreMetaMutation, useSetupStoreGoogleMutation, useDisconnectStoreMutation } from '../../../store/api/storesApi';
 import { useGetMetaPixelsQuery } from '../../../store/api/metaAdsApi';
-import { orderStatus, checkShop, metaSteps, metaStoreStatus, privacyRequestLine, PRIVACY_INTRO, googleSteps, countsLine, money, lastOrderText, DUPLICATE_WARNING, PRIVACY_LINE, GOOGLE_EXPLAINER, STORES_INTRO, CONNECTED_BANNER, reasonLines, GOOGLE_SECONDARY_NOTE, GOOGLE_PRIMARY_WARNING } from '../../../utils/stores';
+import { orderStatus, checkShop, metaSteps, metaStoreStatus, privacyRequestLine, PRIVACY_INTRO, googleSteps, countsLine, money, lastOrderText, DUPLICATE_WARNING, PRIVACY_LINE, SENT_TO, RETENTION_LINE, PURPOSE_LINE, RESPONSIBILITY_LINE, CONSENT_CHECK, consentTitle, consentLine, GOOGLE_EXPLAINER, STORES_INTRO, CONNECTED_BANNER, reasonLines, GOOGLE_SECONDARY_NOTE, GOOGLE_PRIMARY_WARNING } from '../../../utils/stores';
 
 const TONE = { good: 'bg-emerald-50 text-emerald-700', info: 'bg-primary-50 text-primary-700', warn: 'bg-amber-50 text-amber-700', bad: 'bg-danger-50 text-danger-600', muted: 'bg-gray-100 text-gray-600' };
 const msgOf = (e) => e?.data?.error?.message || e?.data?.message;
@@ -79,6 +78,50 @@ function MetaBlock({ c, accounts, canEdit, organizationId }) {
   );
 }
 
+
+// What a platform receives, in full, with the retention and the owner's responsibility. Shown in the consent step and once at the bottom of the screen.
+function SharingDetails({ platform }) {
+  const t = SENT_TO[platform];
+  return (
+    <div data-sharing={platform} className="text-xs text-gray-700">
+      <p className="font-medium text-ink-900">{consentTitle(platform)}</p>
+      <ul className="mt-1 list-disc pl-4">{t.items.map((i) => <li key={i}>{i}</li>)}</ul>
+      <p className="mt-2">{PURPOSE_LINE}</p>
+      <p className="mt-1">{RETENTION_LINE}</p>
+      <p className="mt-1">{RESPONSIBILITY_LINE}</p>
+    </div>
+  );
+}
+
+// The switch for one platform. Turning it OFF is one click. Turning it ON first shows exactly what is shared and asks for a confirmation, which the server records and requires.
+function SendSwitch({ platform, label, on, consent, busy, onChange }) {
+  const [asking, setAsking] = useState(false);
+  const [sure, setSure] = useState(false);
+  const when = consentLine(consent, platform);
+  return (
+    <div data-send-switch={platform} className="flex flex-col gap-1">
+      <label className="flex items-center gap-2 text-sm text-gray-700">
+        <input type="checkbox" checked={on} disabled={busy} onChange={(e) => { if (!e.target.checked) { setAsking(false); onChange(false); } else { setSure(false); setAsking(true); } }} />
+        {label}
+      </label>
+      {on && when && <span data-consent-when className="pl-6 text-xs text-gray-500">{when}</span>}
+      {asking && !on && (
+        <div data-consent-box={platform} className="mt-1 rounded-lg border border-amber-200 bg-amber-50 p-3">
+          <SharingDetails platform={platform} />
+          <label className="mt-2 flex items-start gap-2 text-xs text-gray-800">
+            <input type="checkbox" data-consent-confirm checked={sure} onChange={(e) => setSure(e.target.checked)} className="mt-0.5" />
+            <span>{CONSENT_CHECK}</span>
+          </label>
+          <div className="mt-2 flex items-center gap-3">
+            <Button type="button" data-consent-turn-on disabled={!sure} isLoading={busy} onClick={async () => { if (await onChange(true, true)) setAsking(false); }}>Turn on</Button>
+            <button type="button" onClick={() => setAsking(false)} className="text-xs font-medium text-gray-500">Cancel</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // The Google half of a store card: the switch, the one-click setup (owner only), and what the sales count as.
 function GoogleBlock({ c, accounts, canEdit, isOwner, organizationId }) {
   const [setSending, { isLoading: toggling, error: toggleError }] = useSetStoreGoogleSendingMutation();
@@ -114,10 +157,7 @@ function GoogleBlock({ c, accounts, canEdit, isOwner, organizationId }) {
         <div className="mt-2 flex flex-col gap-2">
           <p data-google-action className="text-xs text-gray-600">Reporting into “{g.actionName}”{g.primary ? ' (Google bids on it)' : ' (secondary)'}.</p>
           {canEdit && (
-            <label className="flex items-center gap-2 text-sm text-gray-700">
-              <input type="checkbox" checked={c.sendToGoogle} disabled={toggling} onChange={(e) => setSending({ organizationId, connectionId: c.id, sendToGoogle: e.target.checked })} />
-              Send purchases to Google Ads
-            </label>
+            <SendSwitch platform="google" label="Send purchases to Google Ads" on={c.sendToGoogle} consent={c.consent} busy={toggling} onChange={(on, confirmed) => setSending({ organizationId, connectionId: c.id, sendToGoogle: on, ...(confirmed ? { confirmed: true } : {}) }).unwrap().then(() => true, () => false)} />
           )}
           <p className="text-xs text-gray-500">{g.primary ? GOOGLE_PRIMARY_WARNING : GOOGLE_SECONDARY_NOTE}</p>
           {isOwner && (
@@ -148,10 +188,7 @@ function StoreCard({ c, canEdit, isOwner, accounts, metaAccounts, organizationId
       {c.lastError && <p data-store-error className="mt-1 text-xs text-danger-600">{c.lastError}</p>}
       {live && canEdit && (
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm text-gray-700">
-            <input type="checkbox" checked={c.sendToMeta} disabled={toggling} onChange={(e) => setSending({ organizationId, connectionId: c.id, sendToMeta: e.target.checked })} />
-            Send purchases to Meta
-          </label>
+          <SendSwitch platform="meta" label="Send purchases to Meta" on={c.sendToMeta} consent={c.consent} busy={toggling} onChange={(on, confirmed) => setSending({ organizationId, connectionId: c.id, sendToMeta: on, ...(confirmed ? { confirmed: true } : {}) }).unwrap().then(() => true, () => false)} />
           <span className="flex-1" />
           {!sure ? <button type="button" onClick={() => setSure(true)} className="text-xs font-medium text-gray-500 hover:text-danger-600">Disconnect</button> : (
             <span className="flex items-center gap-2 text-xs">
@@ -275,7 +312,14 @@ export default function StoresPanel() {
         </Section>
       )}
       {isOwner && <PrivacyRequests organizationId={organizationId} />}
-      <Notice message={PRIVACY_LINE} />
+      <Section title="What is shared with Meta and Google">
+        <div id="store-sharing" className="flex flex-col gap-3">
+          <p className="text-xs text-gray-600">{PRIVACY_LINE}</p>
+          <SharingDetails platform="meta" />
+          <SharingDetails platform="google" />
+          <p className="text-xs text-gray-500">More in our <Link href="/privacy-policy#store-reporting" className="font-medium text-primary-600 underline">privacy policy</Link>.</p>
+        </div>
+      </Section>
       {live.length > 0 && <p id="google-explainer" className="text-xs text-gray-500">{GOOGLE_EXPLAINER}</p>}
     </div>
   );

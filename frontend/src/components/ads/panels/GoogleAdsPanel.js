@@ -128,9 +128,9 @@ export default function GoogleAdsPanel() {
 
   useEffect(() => {
     if (!router.isReady) return;
-    const { connected, error } = router.query;
+    const { connected, error, notice } = router.query;
     if (connected) {
-      setBannerMessage('Google Ads account connected. Click "Sync now" to import campaigns.');
+      setBannerMessage(`Google Ads account connected. Click "Sync now" to import campaigns.${notice ? ` ${String(notice)}` : ''}`);
       setBannerIsError(false);
       router.replace('/ads/campaigns?view=manage&platform=google', undefined, { shallow: true });
     } else if (error) {

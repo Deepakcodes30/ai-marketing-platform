@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import Head from 'next/head';
 
-const LAST_UPDATED = 'September 22, 2026';
+const LAST_UPDATED = 'December 13, 2026';
 
 function Section({ id, title, children }) {
   return (
@@ -52,6 +52,7 @@ export default function PrivacyPolicyPage() {
               {[
                 ['information-we-collect', 'Information we collect'],
                 ['connected-platforms', 'Connected platforms (Meta, Google)'],
+                ['store-reporting', 'Online store purchase reporting'],
                 ['how-we-use-information', 'How we use information'],
                 ['ai-processing', 'AI-generated content'],
                 ['sharing', 'How we share information'],
@@ -161,6 +162,49 @@ export default function PrivacyPolicyPage() {
                   Meta&rsquo;s Data Policy
                 </a>
                 , in addition to this Privacy Policy.
+              </p>
+            </Section>
+
+            <Section id="store-reporting" title="2a. Online store purchase reporting (Shopify)">
+              <p>
+                If a business connects its online store (for example a Shopify store), we receive its orders so the
+                business can report real purchases to Meta and Google Ads. We act on the business&rsquo;s instructions: the
+                business (the workspace owner) decides whether to turn reporting on, separately for Meta and for Google,
+                and confirms when it does. Nothing is sent to either platform until it does, and it can switch either off
+                at any time.
+              </p>
+              <p>When reporting to Meta is on, for each order we send Meta:</p>
+              <ul className="list-disc pl-5">
+                <li>the shopper&rsquo;s email, phone, name, city, state, postcode, country and the store&rsquo;s customer id, each hashed (scrambled);</li>
+                <li>the shopper&rsquo;s IP address and browser details (user agent), unhashed;</li>
+                <li>Meta&rsquo;s ad-click id, when the shopper came from a Meta ad;</li>
+                <li>the order total and currency, each product&rsquo;s id, quantity and price, the order number and time, and the page address of the order.</li>
+              </ul>
+              <p>When reporting to Google Ads is on, for each order that came from a Google ad click we send Google:</p>
+              <ul className="list-disc pl-5">
+                <li>Google&rsquo;s ad-click id (gclid, gbraid or wbraid);</li>
+                <li>the order total and currency, the order number and the time of the order;</li>
+                <li>the shopper&rsquo;s email and phone, hashed.</li>
+              </ul>
+              <p>
+                Hashing is not anonymization: Meta and Google can match a hash to their own users, so we treat all of
+                this as personal data. We use it only to report purchases for conversion measurement and ad
+                optimization, and for nothing else.
+              </p>
+              <p>
+                We erase a shopper&rsquo;s personal details from our systems 30 days after the order is reported, at
+                once if reporting is switched off, and when a shopper asks (through Shopify) for their data to be erased.
+                The order number, total and date remain so the business&rsquo;s order list still adds up. Data already sent
+                to Meta or Google is held by them under their own policies (
+                <a href="https://www.facebook.com/privacy/policy/" target="_blank" rel="noopener noreferrer" className="text-primary-600 hover:underline">Meta</a>
+                ,{' '}
+                <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className="text-primary-600 hover:underline">Google</a>
+                ) and we cannot recall it.
+              </p>
+              <p>
+                The business is responsible for having a lawful basis, and any consent the law or the store platform
+                requires, to share its shoppers&rsquo; information with Meta and Google, and for telling its shoppers.
+                Shoppers who want to see or erase their data should ask the store, or Shopify, which passes the request to us.
               </p>
             </Section>
 

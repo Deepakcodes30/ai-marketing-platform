@@ -61,7 +61,7 @@ const handleCallback = async (providerName, query) => {
     // a store that moves to another workspace brings nothing of the previous one: not its orders, not its choices, not its link to that workspace's Google Ads account
     if (moved) await StoreOrder.destroy({ where: { storeConnectionId: existing.id } });
     await existing.update(moved
-      ? { ...values, sendToMeta: true, sendToGoogle: true, metaAdAccountId: null, metaPixelId: null, metaPixelName: null, googleAdAccountId: null, googleConversionAction: null, googleActionName: null, googleActionPrimary: null, lastOrderAt: null }
+      ? { ...values, sendToMeta: false, sendToGoogle: false, metaConsentAt: null, metaConsentByUserId: null, googleConsentAt: null, googleConsentByUserId: null, metaAdAccountId: null, metaPixelId: null, metaPixelName: null, googleAdAccountId: null, googleConversionAction: null, googleActionName: null, googleActionPrimary: null, lastOrderAt: null }
       : values);
     connection = existing;
   }
@@ -78,6 +78,7 @@ const handleCallback = async (providerName, query) => {
 
 const present = (c) => ({
   id: c.id, provider: c.provider, shopDomain: c.shopDomain, shopName: c.shopName, status: c.status, sendToMeta: c.sendToMeta, sendToGoogle: c.sendToGoogle,
+  consent: { meta: c.metaConsentAt ? { at: c.metaConsentAt, byUserId: c.metaConsentByUserId } : null, google: c.googleConsentAt ? { at: c.googleConsentAt, byUserId: c.googleConsentByUserId } : null },
   meta: { adAccountId: c.metaAdAccountId, pixelId: c.metaPixelId, pixelName: c.metaPixelName },
   google: { adAccountId: c.googleAdAccountId, actionName: c.googleActionName, ready: Boolean(c.googleConversionAction), primary: c.googleActionPrimary },
   lastOrderAt: c.lastOrderAt, lastError: c.lastError, createdAt: c.createdAt,
@@ -130,19 +131,23 @@ const mine = async (organizationId, connectionId) => {
   return c;
 };
 
-const setSendToMeta = async (organizationId, userId, connectionId, sendToMeta) => {
+// Reporting to a platform is the owner's explicit choice: turning it ON needs their confirmation (they read what is sent) and is recorded with who and when; turning it OFF takes
+// effect at once, and orders that were still waiting to be reported are not reported (so their personal details can be erased on the normal schedule, not kept waiting).
+const setSending = async (platform, organizationId, userId, connectionId, on, { confirmed } = {}) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const c = await mine(organizationId, connectionId);
-  await c.update({ sendToMeta: Boolean(sendToMeta) });
+  const P = platform === 'google' ? { flag: 'sendToGoogle', at: 'googleConsentAt', by: 'googleConsentByUserId', name: 'Google' } : { flag: 'sendToMeta', at: 'metaConsentAt', by: 'metaConsentByUserId', name: 'Meta' };
+  if (on) {
+    if (confirmed !== true) throw new AppError(`Confirm that you have read what is sent to ${P.name}, and that you may share it, to turn this on.`, 422, 'CONSENT_REQUIRED');
+    await c.update({ [P.flag]: true, [P.at]: new Date(), [P.by]: userId });
+  } else {
+    await c.update({ [P.flag]: false });
+    await orders.holdBackPlatform(c.id, platform, `Sending to ${P.name} was switched off before this order was sent.`);
+  }
   return present(c);
 };
-
-const setSendToGoogle = async (organizationId, userId, connectionId, sendToGoogle) => {
-  await assertMembership(organizationId, userId, EDITOR_ROLES);
-  const c = await mine(organizationId, connectionId);
-  await c.update({ sendToGoogle: Boolean(sendToGoogle) });
-  return present(c);
-};
+const setSendToMeta = (organizationId, userId, connectionId, on, opts) => setSending('meta', organizationId, userId, connectionId, on, opts);
+const setSendToGoogle = (organizationId, userId, connectionId, on, opts) => setSending('google', organizationId, userId, connectionId, on, opts);
 
 // The owner's choice of where this store's purchases go on Meta: one connected ad account and one of the Pixels Meta lists for it.
 const setupMeta = async (organizationId, userId, connectionId, { adAccountId, pixelId }) => {

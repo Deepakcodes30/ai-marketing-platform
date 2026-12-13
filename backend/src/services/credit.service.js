@@ -57,6 +57,13 @@ const effectivePlan = async (organizationId, account, t, now = clock.now()) => {
   return { plan, comp: false, org };
 };
 
+// The plan a business is on right now (a granted trial/comp plan counts), or null. Read-only.
+const planOf = async (organizationId) => {
+  const account = await BillingAccount.findByPk(organizationId);
+  const { plan } = await effectivePlan(organizationId, account || {}, undefined);
+  return plan;
+};
+
 // Writes the lot + its transaction row unless this idempotency key was already used. Returns { lot, created }.
 const addLot = async (t, { organizationId, source, amount, expiresAt = null, idempotencyKey, note = null, createdBy = null }) => {
   const existing = await CreditLot.findOne({ where: { idempotencyKey }, transaction: t });
@@ -343,6 +350,6 @@ const sweepExpired = async () => {
 };
 
 module.exports = {
-  clock, MODES, getMode, resolveMode, priceOf, prices, balance, history,
+  clock, MODES, getMode, resolveMode, withLock, planOf, priceOf, prices, balance, history,
   reserve, commit, release, touch, attachOperation, recordAdminEvent, refund, grant, debit, setMode, setComp, revokeComp, setPrice, ensurePeriodGrant, syncPlanCredits, revokeLot, sweepStaleHolds, sweepExpired,
 };

@@ -12,6 +12,7 @@ const {
 const { syncAssetGroupsForCampaign } = require('./googleAssetGroupSync.service');
 const { syncGranularReporting } = require('./googleReportingSync.service');
 const { assertMembership } = require('./organizationAccess.service');
+const entitlements = require('./entitlements.service');
 const { googleAdsHeaders } = require('../utils/googleAdsHeaders.util');
 const { isGoogleRevokedTokenError } = require('../utils/googleErrors.util');
 const { encrypt, decrypt } = require('../utils/tokenEncryption.util');
@@ -155,32 +156,35 @@ const handleCallback = async (code, state) => {
     }
   }
 
-  const connected = [];
-  for (const [customerId, { info: accountInfo, loginCustomerId }] of toConnect) {
-    const [account] = await GoogleAdAccount.findOrCreate({
-      where: { organizationId, googleCustomerId: customerId },
-      defaults: {
-        organizationId,
-        googleCustomerId: customerId,
+  const { connected, skipped, limit } = await entitlements.connectWithinLimit(organizationId, [...toConnect.entries()], {
+    consumes: async ([customerId]) => (await GoogleAdAccount.findOne({ where: { organizationId, googleCustomerId: customerId }, attributes: ['status'] }))?.status !== 'connected',
+    connect: async ([customerId, { info: accountInfo, loginCustomerId }]) => {
+      const [account] = await GoogleAdAccount.findOrCreate({
+        where: { organizationId, googleCustomerId: customerId },
+        defaults: {
+          organizationId,
+          googleCustomerId: customerId,
+          name: accountInfo.descriptiveName,
+          currencyCode: accountInfo.currencyCode,
+          timeZone: accountInfo.timeZone,
+          refreshToken: encryptedRefreshToken,
+          connectedByUserId: userId,
+          status: 'connected',
+          loginCustomerId,
+        },
+      });
+      await account.update({
+        refreshToken: encryptedRefreshToken,
+        status: 'connected',
         name: accountInfo.descriptiveName,
         currencyCode: accountInfo.currencyCode,
         timeZone: accountInfo.timeZone,
-        refreshToken: encryptedRefreshToken,
-        connectedByUserId: userId,
-        status: 'connected',
         loginCustomerId,
-      },
-    });
-    await account.update({
-      refreshToken: encryptedRefreshToken,
-      status: 'connected',
-      name: accountInfo.descriptiveName,
-      currencyCode: accountInfo.currencyCode,
-      timeZone: accountInfo.timeZone,
-      loginCustomerId,
-    });
-    connected.push(account);
-  }
+      });
+      return account;
+    },
+  });
+  connected.limitNotice = entitlements.adAccountNotice(skipped, limit);
 
   return connected;
 };

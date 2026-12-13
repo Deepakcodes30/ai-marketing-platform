@@ -1,3 +1,4 @@
+const entitlements = require('./entitlements.service');
 const { Organization, OrganizationMember, Plan, sequelize } = require('../models');
 const env = require('../config/env');
 const AppError = require('../errors/AppError');
@@ -9,6 +10,7 @@ const createOrganization = async (userId, data) => {
   const payload = { ...data, website: normalizeWebsite(data.website) };
 
   return sequelize.transaction(async (transaction) => {
+    await entitlements.assertCanCreateWorkspace(userId, transaction); // how many businesses one person may own, under their plan
     // A business with no plan is denied every plan-gated feature (access fails closed), so a new one starts on the configured default plan (DEFAULT_PLAN_NAME).
     // Not set, or no active plan of that name: unchanged behaviour (no plan).
     const plan = env.defaultPlanName ? await Plan.findOne({ where: { name: env.defaultPlanName, isActive: true }, transaction }) : null;

@@ -12,6 +12,7 @@ const {
   MetaAdInsight,
 } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
+const entitlements = require('./entitlements.service');
 const { isMetaRevokedTokenError } = require('../utils/metaErrors.util');
 const { encrypt, decrypt } = require('../utils/tokenEncryption.util');
 const { signState, verifyState } = require('../utils/oauthState.util');
@@ -75,34 +76,39 @@ const handleCallback = async (code, state) => {
   });
 
   const encryptedToken = encrypt(userAccessToken);
-  const connected = [];
-  for (const acc of accountsResponse.data.data || []) {
-    const [account] = await MetaAdAccount.findOrCreate({
-      where: { organizationId, metaAdAccountId: acc.id },
-      defaults: {
-        organizationId,
-        metaAdAccountId: acc.id,
+  // as many of the accounts as the plan has room for; a refresh of one that is already connected takes no new place
+  const found = accountsResponse.data.data || [];
+  const { connected, skipped, limit } = await entitlements.connectWithinLimit(organizationId, found, {
+    consumes: async (acc) => (await MetaAdAccount.findOne({ where: { organizationId, metaAdAccountId: acc.id }, attributes: ['status'] }))?.status !== 'connected',
+    connect: async (acc) => {
+      const [account] = await MetaAdAccount.findOrCreate({
+        where: { organizationId, metaAdAccountId: acc.id },
+        defaults: {
+          organizationId,
+          metaAdAccountId: acc.id,
+          name: acc.name,
+          currency: acc.currency,
+          timezoneName: acc.timezone_name,
+          accountStatus: String(acc.account_status),
+          accessToken: encryptedToken,
+          connectedByUserId: userId,
+          status: 'connected',
+        },
+      });
+      // Re-connecting refreshes the token and reactivates a previously
+      // revoked account, rather than silently ignoring the new auth.
+      await account.update({
+        accessToken: encryptedToken,
+        status: 'connected',
         name: acc.name,
         currency: acc.currency,
         timezoneName: acc.timezone_name,
         accountStatus: String(acc.account_status),
-        accessToken: encryptedToken,
-        connectedByUserId: userId,
-        status: 'connected',
-      },
-    });
-    // Re-connecting refreshes the token and reactivates a previously
-    // revoked account, rather than silently ignoring the new auth.
-    await account.update({
-      accessToken: encryptedToken,
-      status: 'connected',
-      name: acc.name,
-      currency: acc.currency,
-      timezoneName: acc.timezone_name,
-      accountStatus: String(acc.account_status),
-    });
-    connected.push(account);
-  }
+      });
+      return account;
+    },
+  });
+  connected.limitNotice = entitlements.adAccountNotice(skipped, limit);
 
   if (connected.length === 0) {
     throw new AppError(

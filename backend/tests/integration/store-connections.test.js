@@ -190,7 +190,7 @@ describe('connecting a store', () => {
     const state = stateOf((await connectUrl(ws, ws.owner.token, shop)).json.data.url);
     const r = await stores.handleCallback('fake', { state, shop, sig: 'ok' });
     const [c] = await q('SELECT * FROM store_connections WHERE id = ?', [r.connectionId]);
-    assert.equal(c.organization_id, ws.org); assert.equal(c.status, 'connected'); assert.equal(c.send_to_meta, 1); assert.equal(c.connected_by_user_id, ws.owner.id);
+    assert.equal(c.organization_id, ws.org); assert.equal(c.status, 'connected'); assert.equal(c.send_to_meta, 0, 'reporting starts off'); assert.equal(c.send_to_google, 0); assert.equal(c.meta_consent_at, null); assert.equal(c.connected_by_user_id, ws.owner.id);
     assert.notEqual(c.access_token, 'fake-token'); assert.equal(decrypt(c.access_token), 'fake-token');
     assert.deepEqual(fakeStore.registered.filter((x) => x.shop === shop).map((x) => x.callbackUrl), [`${env.appUrl}/api/v1/stores/webhooks/fake`]);
   });
@@ -462,7 +462,14 @@ describe('reporting purchases to Meta', () => {
     assert.equal((await srv.call('PATCH', url, { token: ws.owner.token, body: { sendToMeta: 'maybe' } })).status, 422);
     assert.equal((await srv.call('PATCH', url, { token: ws.owner.token, body: { sendToMeta: false } })).json.data.connection.sendToMeta, false);
     assert.equal((await conversions.processDue()).processed, 0); assert.equal(sentEvents().length, 0);
-    await srv.call('PATCH', url, { token: ws.owner.token, body: { sendToMeta: true } });
+    assert.match((await q('SELECT meta_note n FROM store_orders WHERE store_connection_id = ?', [st.id]))[0].n, /switched off before this order was sent/, 'the waiting order is held back, not kept waiting');
+    // on again: the owner must confirm, it is recorded, and it covers new orders only
+    assert.equal((await srv.call('PATCH', url, { token: ws.owner.token, body: { sendToMeta: true } })).status, 422);
+    assert.equal((await srv.call('PATCH', url, { token: ws.owner.token, body: { sendToMeta: true, confirmed: false } })).status, 422);
+    const on = await srv.call('PATCH', url, { token: ws.owner.token, body: { sendToMeta: true, confirmed: true } });
+    assert.equal(on.json.data.connection.sendToMeta, true); assert.ok(on.json.data.connection.consent.meta.at); assert.equal(on.json.data.connection.consent.meta.byUserId, ws.owner.id);
+    assert.equal((await conversions.processDue()).sent, 0, 'the order from while it was off is not sent');
+    await post({ kind: 'order_created', shop: st.shop, order: anOrder() });
     assert.equal((await conversions.processDue()).sent, 1);
     await post({ kind: 'order_created', shop: st.shop, order: anOrder() });
     assert.equal((await srv.call('DELETE', `/organizations/${ws.org}/stores/${st.id}`, { token: viewer.token })).status, 403);

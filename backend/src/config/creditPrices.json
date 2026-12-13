@@ -54,10 +54,10 @@
     "content_dna_refresh":      { "credits": 5,  "label": "Refresh Content DNA" }
   },
   "plans": {
-    "trial":   { "name": "Trial",   "monthlyCredits": 100,  "trialDays": 14, "billingPeriod": "one_time", "limits": { "seats": 2,  "adAccounts": 1,  "workspaces": 1 } },
-    "starter": { "name": "Starter", "monthlyCredits": 300,  "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 2,  "adAccounts": 2,  "workspaces": 1 } },
-    "growth":  { "name": "Growth",  "monthlyCredits": 600,  "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 3,  "adAccounts": 3,  "workspaces": 1 } },
-    "pro":     { "name": "Pro",     "monthlyCredits": 1000, "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 5,  "adAccounts": 5,  "workspaces": 3 } },
-    "agency":  { "name": "Agency",  "monthlyCredits": 4000, "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 15, "adAccounts": 25, "workspaces": 15 } }
+    "trial":   { "name": "Trial",   "monthlyCredits": 100,  "trialDays": 14, "billingPeriod": "one_time", "limits": { "seats": 2,  "adAccounts": 1,  "workspaces": 1, "productImport": 5 } },
+    "starter": { "name": "Starter", "monthlyCredits": 300,  "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 2,  "adAccounts": 2,  "workspaces": 1, "productImport": 5 } },
+    "growth":  { "name": "Growth",  "monthlyCredits": 600,  "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 3,  "adAccounts": 3,  "workspaces": 1, "productImport": 10 } },
+    "pro":     { "name": "Pro",     "monthlyCredits": 1000, "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 5,  "adAccounts": 5,  "workspaces": 3, "productImport": 15 } },
+    "agency":  { "name": "Agency",  "monthlyCredits": 4000, "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 15, "adAccounts": 25, "workspaces": 15, "productImport": 20 } }
   }
 }

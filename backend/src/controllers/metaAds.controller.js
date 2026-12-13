@@ -15,8 +15,9 @@ const callback = catchAsync(async (req, res) => {
     return res.redirect(`${env.clientUrl}/ads/campaigns?view=manage&platform=meta&error=${encodeURIComponent(error)}`);
   }
   try {
-    await metaAdsService.handleCallback(code, state);
-    return res.redirect(`${env.clientUrl}/ads/campaigns?view=manage&platform=meta&connected=1`);
+    const connected = await metaAdsService.handleCallback(code, state);
+    const notice = connected && connected.limitNotice ? `&notice=${encodeURIComponent(connected.limitNotice)}` : '';
+    return res.redirect(`${env.clientUrl}/ads/campaigns?view=manage&platform=meta&connected=1${notice}`);
   } catch (err) {
     return res.redirect(`${env.clientUrl}/ads/campaigns?view=manage&platform=meta&error=${encodeURIComponent(err.message)}`);
   }

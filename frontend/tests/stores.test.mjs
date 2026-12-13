@@ -58,9 +58,24 @@ describe('what the owner is told', () => {
     assert.equal(u.lastOrderText('2026-12-12T11:30:00Z', now), 'Last order 30 minutes ago'); assert.equal(u.lastOrderText('2026-12-12T10:00:00Z', now), 'Last order 2 hours ago'); assert.equal(u.lastOrderText('2026-12-08T12:00:00Z', now), 'Last order 4 days ago');
   });
   test('money survives a currency code it does not know', () => { assert.match(u.money(1499, 'INR'), /1,499/); assert.equal(u.money(5, 'ZZZZ'), '5 ZZZZ'); });
-  test('the duplicate warning names the thing to turn off, and the privacy line says nothing readable is kept', () => {
+  test('the duplicate warning names the thing to turn off', () => {
     assert.match(u.DUPLICATE_WARNING, /turn that sharing off in Shopify/); assert.match(u.DUPLICATE_WARNING, /order number/);
-    assert.match(u.PRIVACY_LINE, /no readable name, email or phone/);
+  });
+  test('the notice never calls the data anonymous or says Meta only gets the scrambled version, and covers both platforms', () => {
+    const all = [u.PRIVACY_LINE, u.RETENTION_LINE, u.PURPOSE_LINE, u.RESPONSIBILITY_LINE, ...u.SENT_TO.meta.items, ...u.SENT_TO.google.items].join(' ');
+    assert.doesNotMatch(all, /only receives the scrambled/i); assert.doesNotMatch(u.PRIVACY_LINE, /no readable name/);
+    assert.match(u.PRIVACY_LINE, /not anonymous/);
+    const meta = u.SENT_TO.meta.items.join(' | '); const google = u.SENT_TO.google.items.join(' | ');
+    for (const w of [/email, phone, name, city, state, postcode, country/, /IP address/, /user agent/, /fbc/, /order total and currency/, /product's id, quantity and price/, /page address/]) assert.match(meta, w);
+    for (const w of [/gclid, gbraid or wbraid/, /order total and currency/, /hashed/, /Only orders that came from a Google ad click/]) assert.match(google, w);
+    assert.match(u.RETENTION_LINE, /30 days/); assert.match(u.RETENTION_LINE, /switch sending off/); assert.match(u.RETENTION_LINE, /cannot be recalled/);
+    assert.match(u.PURPOSE_LINE, /only to report purchases/); assert.match(u.RESPONSIBILITY_LINE, /lawful basis/); assert.match(u.RESPONSIBILITY_LINE, /privacy professional/);
+  });
+  test('the connected banner says nothing is reported until each platform is turned on', () => { assert.match(u.CONNECTED_BANNER, /Nothing is reported to Meta or Google yet/); });
+  test('the consent date line', () => {
+    assert.equal(u.consentLine(null, 'meta'), null); assert.equal(u.consentLine({ meta: null }, 'meta'), null);
+    assert.match(u.consentLine({ meta: { at: '2026-12-13T10:00:00Z' } }, 'meta'), /^Turned on 13 Dec 2026$/);
+    assert.equal(u.consentTitle('google'), 'What Google Ads receives for each order');
   });
 });
 
@@ -106,7 +121,7 @@ describe('the screen is wired to everything the server offers', () => {
   });
   test('the panel uses all four endpoints, hides changes from viewers, and shows both notices', () => {
     for (const h of ['useGetStoresQuery', 'useGetStoreConnectUrlMutation', 'useSetStoreSendingMutation', 'useSetStoreGoogleSendingMutation', 'useSetupStoreGoogleMutation', 'useDisconnectStoreMutation']) assert.ok(panel.includes(h), h);
-    assert.match(panel, /role !== 'viewer'/); assert.match(panel, /role === 'owner'/); assert.match(panel, /GOOGLE_PRIMARY_WARNING/); assert.match(panel, /canEdit && provider/); assert.match(panel, /DUPLICATE_WARNING/); assert.match(panel, /PRIVACY_LINE/);
+    assert.match(panel, /role !== 'viewer'/); assert.match(panel, /role === 'owner'/); assert.match(panel, /GOOGLE_PRIMARY_WARNING/); assert.match(panel, /data-consent-confirm/); assert.match(panel, /confirmed: true/); assert.match(panel, /canEdit && provider/); assert.match(panel, /DUPLICATE_WARNING/); assert.match(panel, /PRIVACY_LINE/);
     assert.ok(!/AppLayout|<PageHeader|min-h-screen/.test(panel), 'a panel carries only the body');
   });
   test('the page opens the panel for ?view=stores and the overview lists stores', () => { assert.match(page, /stores: <StoresPanel \/>/); assert.match(page, /useGetStoresQuery/); });
@@ -115,9 +130,9 @@ describe('the screen is wired to everything the server offers', () => {
 
 describe('what the store screen promises, and why an order was not sent', () => {
   test('the intro states what each platform needs and no longer says every sale is reported', () => {
-    assert.doesNotMatch(u.STORES_INTRO, /every (real )?sale/i);
+    assert.doesNotMatch(u.STORES_INTRO, /every (real )?sale/i); assert.match(u.STORES_INTRO, /Nothing is sent until you switch it on for each platform/);
     assert.match(u.STORES_INTRO, /Meta needs a Pixel/); assert.match(u.STORES_INTRO, /Google can only credit a sale that came from a Google ad click/); assert.match(u.STORES_INTRO, /other sales are not sent to Google/);
-    assert.doesNotMatch(u.CONNECTED_BANNER, /will now be reported/); assert.match(u.CONNECTED_BANNER, /once you choose a Pixel/); assert.match(u.CONNECTED_BANNER, /Google ad click/);
+    assert.doesNotMatch(u.CONNECTED_BANNER, /will now be reported/); assert.match(u.CONNECTED_BANNER, /choose a Pixel/); assert.match(u.CONNECTED_BANNER, /Google ad click/);
     assert.match(u.GOOGLE_EXPLAINER, /click id/); assert.match(u.GOOGLE_EXPLAINER, /conversion action/);
   });
   test('the reasons are one line each, with the count, the platform and the stored reason', () => {

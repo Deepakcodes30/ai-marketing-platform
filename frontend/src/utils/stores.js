@@ -72,7 +72,40 @@ export const lastOrderText = (iso, now = Date.now()) => {
 };
 
 export const DUPLICATE_WARNING = 'If your Shopify store already sends purchases to Meta itself (through the Facebook & Instagram sales channel\'s data sharing, also called the Conversions API), turn that sharing off in Shopify. Otherwise Meta may count some sales twice. We label every sale with its order number, which lets Meta recognise the same sale, but running only one sender is the safest.';
-export const PRIVACY_LINE = 'Customer details are scrambled (hashed) before they are stored or sent, so no readable name, email or phone number is kept here. Meta only receives the scrambled version.';
+// What each ad platform receives for a reported order, in plain words. Hashing (scrambling) is not the same as anonymous: the platform can match a hash to its own users, so this is still personal data.
+export const SENT_TO = {
+  meta: {
+    name: 'Meta',
+    items: [
+      'The shopper\'s email, phone, name, city, state, postcode, country and your store\'s customer id, each scrambled (hashed)',
+      'The shopper\'s IP address and browser details (user agent), as they are',
+      'Meta\'s ad-click id (fbc), when the shopper came from a Meta ad',
+      'The order total and currency, and each product\'s id, quantity and price',
+      'The order number (to avoid counting it twice), the time of the order and the page address it was made on',
+    ],
+  },
+  google: {
+    name: 'Google Ads',
+    items: [
+      'Google\'s ad-click id (gclid, gbraid or wbraid). Only orders that came from a Google ad click are sent',
+      'The order total and currency, the order number and the time of the order',
+      'The shopper\'s email and phone, scrambled (hashed), only when the order has a Google click id',
+    ],
+  },
+};
+export const RETENTION_LINE = 'The shopper\'s personal details are erased from here 30 days after the order is reported, straight away if you switch sending off, and when a shopper asks Shopify to erase their data. The order number, total and date stay so your order list still adds up. Data already sent to Meta or Google is held by them under their own policies and cannot be recalled from here.';
+export const PURPOSE_LINE = 'Used only to report purchases back to the ad platform so it can measure and improve your ads. Not used for anything else.';
+export const RESPONSIBILITY_LINE = 'You decide whether to share this. Shoppers\' details are only yours to share if you have a lawful basis for it and, where the law or Shopify\'s terms require it, their consent (for example through a cookie or privacy banner on your store and a privacy policy that names Meta and Google). If you are not sure, ask a privacy professional before you turn this on.';
+export const CONSENT_CHECK = 'I have read this, and I am allowed to share this shopper information with this platform.';
+export const consentTitle = (platform) => `What ${SENT_TO[platform] ? SENT_TO[platform].name : 'the platform'} receives for each order`;
+export const consentLine = (consent, platform) => {
+  const c = consent && consent[platform];
+  if (!c || !c.at) return null;
+  const d = new Date(c.at);
+  return `Turned on ${Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`.trim();
+};
+// Kept so older callers keep working: a single honest sentence, never "anonymous".
+export const PRIVACY_LINE = 'Shopper details are scrambled (hashed) before they are stored, but scrambled is not anonymous. Nothing is sent to Meta or Google until you turn it on for that platform and confirm what is shared.';
 
 // Google: what is missing before sales can reach it. { key, text, href? , action? } - an item with `action: 'setup'` is done with a button, not a link.
 export const googleSteps = (accounts, connection) => {
@@ -93,8 +126,8 @@ export const destinationsLine = (c) => {
 
 // What the screen promises, and on what condition. Meta needs a chosen Pixel; Google can only credit a sale that came from a Google ad click (its click id), and needs a conversion
 // action. A sale that does not meet this is not sent, and the store list says which and why.
-export const STORES_INTRO = 'Connect your online store and its real sales can be reported to Meta and Google Ads, even when a browser blocks tracking, so the ad platforms learn which ads bring paying customers. Meta needs a Pixel chosen below. Google can only credit a sale that came from a Google ad click, and needs reporting set up below; other sales are not sent to Google.';
-export const CONNECTED_BANNER = 'Store connected. New orders will be reported to Meta once you choose a Pixel for this store, and to Google once you set that up (only orders that came from a Google ad click can be sent to Google).';
+export const STORES_INTRO = 'Connect your online store and its real sales can be reported to Meta and Google Ads, even when a browser blocks tracking, so the ad platforms learn which ads bring paying customers. Meta needs a Pixel chosen below. Google can only credit a sale that came from a Google ad click, and needs reporting set up below; other sales are not sent to Google. Nothing is sent until you switch it on for each platform and confirm what is shared.';
+export const CONNECTED_BANNER = 'Store connected. Nothing is reported to Meta or Google yet: choose a Pixel and set up Google below, then switch on each platform and confirm what is shared. Only orders that came from a Google ad click can be sent to Google.';
 
 // "Why were some orders not sent?" - the reasons stored on the orders, as one line each. `reasons` is what the server sends for a store.
 const STATUS_WORDS = { waiting: 'waiting', failed: 'failed', skipped: 'not sent' };

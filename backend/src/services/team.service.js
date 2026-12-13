@@ -5,6 +5,7 @@ const env = require('../config/env');
 const { assertMembership } = require('./organizationAccess.service');
 const { generateRawToken, hashToken } = require('../utils/generateToken.util');
 const emailService = require('./email.service');
+const entitlements = require('./entitlements.service');
 
 // Who may do what with the team:
 //   owner  invites anyone (admin, editor, viewer), changes anyone's role (but not another owner's), removes anyone but an owner.
@@ -64,7 +65,8 @@ const invite = async (organizationId, userId, { email, role }) => {
   else {
     const pending = await OrganizationInvitation.count({ where: { organizationId, status: 'pending', expiresAt: { [Op.gt]: new Date() } } });
     if (pending >= MAX_PENDING) throw new AppError(`There are already ${MAX_PENDING} open invitations. Cancel some before inviting more.`, 400, 'TOO_MANY_INVITATIONS');
-    inv = await OrganizationInvitation.scope('withSecrets').create({ organizationId, email: address, ...fresh });
+    // a waiting invitation holds a seat under the plan (checked and created under one lock)
+    inv = await entitlements.withSeat(organizationId, { includePending: true }, () => OrganizationInvitation.scope('withSecrets').create({ organizationId, email: address, ...fresh }));
   }
   const emailSent = await send(inv, organization, inviter ? inviter.name : 'A teammate', rawToken);
   return { invitation: publicInvitation(await OrganizationInvitation.findByPk(inv.id)), emailSent };
@@ -154,11 +156,12 @@ const accept = async (userId, rawToken) => {
   const existing = await OrganizationMember.findOne({ where: { organizationId: inv.organizationId, userId } });
   if (state === 'accepted' && !existing) throw new AppError('This invitation was already used.', 410, 'INVITATION_USED');
   if (!existing) {
-    await sequelize.transaction(async (transaction) => {
+    // the seat is checked against the people already in the business, and taken, under one lock: two people accepting at once cannot both take the last seat
+    await entitlements.withSeat(inv.organizationId, { includePending: false }, () => sequelize.transaction(async (transaction) => {
       const claimed = await OrganizationInvitation.update({ status: 'accepted', acceptedBy: userId, acceptedAt: new Date() }, { where: { id: inv.id, status: 'pending' }, transaction });
       if (!claimed[0]) throw new AppError('This invitation was already used.', 410, 'INVITATION_USED');
       await OrganizationMember.create({ organizationId: inv.organizationId, userId, role: inv.role }, { transaction });
-    });
+    }));
   }
   return { organizationId: inv.organizationId, organizationName: inv.organization ? inv.organization.name : '', role: existing ? existing.role : inv.role, alreadyMember: !!existing };
 };

@@ -22,11 +22,11 @@ export const storesApi = baseApi.injectEndpoints({
       query: ({ organizationId, provider, shop }) => `/organizations/${organizationId}/stores/connect-url?provider=${encodeURIComponent(provider)}&shop=${encodeURIComponent(shop)}`,
     }),
     setStoreSending: builder.mutation({
-      query: ({ organizationId, connectionId, sendToMeta }) => ({ url: `/organizations/${organizationId}/stores/${connectionId}/sending`, method: 'PATCH', body: { sendToMeta } }),
+      query: ({ organizationId, connectionId, sendToMeta, confirmed }) => ({ url: `/organizations/${organizationId}/stores/${connectionId}/sending`, method: 'PATCH', body: confirmed ? { sendToMeta, confirmed: true } : { sendToMeta } }),
       invalidatesTags: ['Stores'],
     }),
     setStoreGoogleSending: builder.mutation({
-      query: ({ organizationId, connectionId, sendToGoogle }) => ({ url: `/organizations/${organizationId}/stores/${connectionId}/google-sending`, method: 'PATCH', body: { sendToGoogle } }),
+      query: ({ organizationId, connectionId, sendToGoogle, confirmed }) => ({ url: `/organizations/${organizationId}/stores/${connectionId}/google-sending`, method: 'PATCH', body: confirmed ? { sendToGoogle, confirmed: true } : { sendToGoogle } }),
       invalidatesTags: ['Stores'],
     }),
     // Which Meta ad account and Pixel this store's purchases go to (one explicit choice per store).

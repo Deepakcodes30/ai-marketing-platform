@@ -27,7 +27,7 @@ const webhook = (topic, body, { shop, sig, header } = {}) => {
   return srv.call('POST', '/stores/webhooks/shopify', { raw, headers: { 'Content-Type': 'application/json', 'X-Shopify-Hmac-Sha256': sig === undefined ? sign(raw) : sig, 'X-Shopify-Topic': topic, 'X-Shopify-Shop-Domain': header || shop } });
 };
 const makeStore = async (ws, shop = shopDomain(), vals = {}) => {
-  const id = await h.row('store_connections', { organization_id: ws.org, provider: 'shopify', shop_domain: shop, access_token: encrypt('t'), status: 'connected', connected_by_user_id: ws.owner.id, ...vals });
+  const id = await h.row('store_connections', { organization_id: ws.org, provider: 'shopify', shop_domain: shop, access_token: encrypt('t'), status: 'connected', send_to_meta: 1, send_to_google: 1, connected_by_user_id: ws.owner.id, ...vals });
   return { id, shop };
 };
 const CUSTOMER = { id: 9001, email: 'Asha.Rao@Example.com', phone: '+919811122233', firstName: 'Asha', lastName: 'Rao', city: 'Pune', state: 'MH', zip: '411001', country: 'IN' };

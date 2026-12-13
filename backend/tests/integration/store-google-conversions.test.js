@@ -308,13 +308,18 @@ describe('switches, cancellations, and the stores list', () => {
     const viewer = await ws.withRole('viewer'); const editor = await ws.withRole('editor'); const url = `/organizations/${ws.org}/stores/${st.id}/google-sending`;
     assert.equal((await srv.call('PATCH', url, { token: viewer.token, body: { sendToGoogle: false } })).status, 403);
     assert.equal((await srv.call('PATCH', url, { token: editor.token, body: { sendToGoogle: 'x' } })).status, 422);
-    const o1 = anOrder(); const o2 = anOrder();
-    await post({ kind: 'order_created', shop: st.shop, order: o1 }); await post({ kind: 'order_created', shop: st.shop, order: o2 });
+    const early = anOrder(); await post({ kind: 'order_created', shop: st.shop, order: early });
     assert.equal((await srv.call('PATCH', url, { token: editor.token, body: { sendToGoogle: false } })).json.data.connection.sendToGoogle, false);
     assert.equal((await google.processDue()).processed, 0);
-    await srv.call('PATCH', url, { token: editor.token, body: { sendToGoogle: true } });
+    assert.match((await q('SELECT google_note n FROM store_orders WHERE external_order_id = ?', [early.externalId]))[0].n, /switched off before this order was sent/, 'what was waiting is not reported once sending is off');
+    // turning it back on needs the owner's confirmation, and is not retroactive
+    assert.equal((await srv.call('PATCH', url, { token: editor.token, body: { sendToGoogle: true } })).status, 422);
+    const on = await srv.call('PATCH', url, { token: editor.token, body: { sendToGoogle: true, confirmed: true } });
+    assert.equal(on.json.data.connection.sendToGoogle, true); assert.ok(on.json.data.connection.consent.google.at);
+    const o1 = anOrder(); const o2 = anOrder();
+    await post({ kind: 'order_created', shop: st.shop, order: o1 }); await post({ kind: 'order_created', shop: st.shop, order: o2 });
     await post({ kind: 'order_cancelled', shop: st.shop, externalOrderId: o1.externalId });
-    assert.equal((await google.processDue()).sent, 1, 'the cancelled order is not sent');
+    assert.equal((await google.processDue()).sent, 1, 'the cancelled order is not sent, and the one from while sending was off is not either');
     assert.equal(g.state.uploads[0].body.conversions[0].orderId, o2.externalId);
     const o3 = anOrder(); await post({ kind: 'order_created', shop: st.shop, order: o3 });
     await srv.call('DELETE', `/organizations/${ws.org}/stores/${st.id}`, { token: ws.owner.token });

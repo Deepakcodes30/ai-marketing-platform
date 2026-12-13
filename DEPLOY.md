@@ -207,3 +207,15 @@ No extra keys: it uses the Google Ads account already connected under Ads → Ma
 3. Only orders that carry a Google ad click (a `gclid`, `wbraid` or `gbraid` in the page the shopper landed on) can be credited to an ad, so only those are uploaded. Google accepts clicks up to 90 days old.
 4. If the Google Ads account's conversion tracking is owned by a manager account, setup is refused with an explanation (the conversion action must be created in the owning account).
 5. Customer details (hashed email/phone) are attached when the account has enhanced conversions turned on; if not, the sale is still counted without them.
+
+### Consent and what is shared (migration 171)
+
+- Reporting to Meta and to Google is **off** for every store until the workspace owner or an editor turns it on, one platform at a time, after reading what is sent and ticking a confirmation. The server refuses to turn it on without that confirmation, and records who confirmed and when.
+- **Migration 171 switches every existing store connection to off** (there is no confirmation on record for them). After deploying, each store's owner must turn reporting back on. Orders that arrive while a platform is off are not reported afterwards, and nothing about the shopper is kept for a platform that is off.
+- The wording (Settings → Online store, and section 2a of the privacy policy page) lists what each platform receives, how long it is kept (personal details erased 30 days after reporting, at once if switched off or on a shopper's erase request) and that the business must have a lawful basis and any consent required. **Have a privacy professional review this wording and your lawful basis before relying on it**, and check it against what Shopify's app review expects.
+
+## Plan limits (migration 171)
+
+- Seats, ad accounts, workspaces and product-import size are now enforced from the plan (`creditPrices.json` / the `plans.limits` column), **only for a business whose billing mode is `enforce`**. In `off` or `shadow` mode nothing is limited. A plan that does not state a limit is unlimited.
+- Seats: a waiting invitation holds a seat; the count is checked again when the invitation is accepted. Ad accounts: Meta and Google count together; connecting adds as many as the plan allows and says which were left out. Workspaces: the number a person may own is the largest workspaces allowance among the businesses they already own; a first workspace is always allowed.
+- `productImport` per plan (5 / 5 / 10 / 15 / 20 for trial / starter / growth / pro / agency) is provisional and capped at 20; change it in the Plans table, not in code.

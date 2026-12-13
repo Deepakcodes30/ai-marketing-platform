@@ -26,7 +26,7 @@ const onPlan = async (features) => {
   const ws = await h.makeWorkspace({ plan_id: plan.id });
   return ws;
 };
-const store = async (ws) => StoreConnection.findByPk(await h.row('store_connections', { organization_id: ws.org, provider: 'shopify', shop_domain: `s${h.unique()}.myshopify.com`, access_token: encrypt('t'), status: 'connected', send_to_meta: 1, connected_by_user_id: ws.owner.id }));
+const store = async (ws) => StoreConnection.findByPk(await h.row('store_connections', { organization_id: ws.org, provider: 'shopify', shop_domain: `s${h.unique()}.myshopify.com`, access_token: encrypt('t'), status: 'connected', send_to_meta: 1, send_to_google: 1, connected_by_user_id: ws.owner.id }));
 const call = (ws, method, path, body) => srv.call(method, `/organizations/${ws.org}${path}`, { token: ws.owner.token, body });
 
 describe('which plan may do what with a store', () => {

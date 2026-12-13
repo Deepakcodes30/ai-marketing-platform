@@ -427,9 +427,9 @@ export default function MetaAdsPanel() {
 
   useEffect(() => {
     if (!router.isReady) return;
-    const { connected, error } = router.query;
+    const { connected, error, notice } = router.query;
     if (connected) {
-      setBannerMessage('Ad account connected. Click "Sync now" to import campaigns.');
+      setBannerMessage(`Ad account connected. Click "Sync now" to import campaigns.${notice ? ` ${String(notice)}` : ''}`);
       setBannerIsError(false);
       router.replace('/ads/campaigns?view=manage&platform=meta', undefined, { shallow: true });
     } else if (error) {

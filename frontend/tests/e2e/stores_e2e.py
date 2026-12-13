@@ -35,7 +35,10 @@ def setup(b, state):
         if mm and m == 'PATCH':
             body = json.loads(r.post_data)
             for c in state['data']['connections']:
-                if str(c['id']) == mm.group(1): c['sendToMeta'] = body['sendToMeta']
+                if str(c['id']) == mm.group(1):
+                    if state.get('consent_refuse') and body['sendToMeta']: return err(route, 'Confirm that you have read what is sent, and that you may share it, to turn this on.')
+                    c['sendToMeta'] = body['sendToMeta']
+                    if body['sendToMeta']: c['consent'] = {**(c.get('consent') or {}), 'meta': {'at': '2026-12-13T10:00:00Z', 'byUserId': 1}}
             return ok(route, {'connection': {'id': int(mm.group(1))}})
         if sub == '/stores/privacy-requests' and m == 'GET': return ok(route, {'requests': state.get('privacy', [])})
         mm = re.match(r'^/stores/privacy-requests/(\d+)/data$', sub)
@@ -55,7 +58,9 @@ def setup(b, state):
         if mm and m == 'PATCH':
             body = json.loads(r.post_data)
             for c in state['data']['connections']:
-                if str(c['id']) == mm.group(1): c['sendToGoogle'] = body['sendToGoogle']
+                if str(c['id']) == mm.group(1):
+                    c['sendToGoogle'] = body['sendToGoogle']
+                    if body['sendToGoogle']: c['consent'] = {**(c.get('consent') or {}), 'google': {'at': '2026-12-13T10:00:00Z', 'byUserId': 1}}
             return ok(route, {'connection': {'id': int(mm.group(1))}})
         mm = re.match(r'^/stores/(\d+)/google-setup$', sub)
         if mm and m == 'POST':
@@ -135,6 +140,34 @@ with sync_playwright() as p:
     page.click('[data-google-primary]'); page.wait_for_timeout(800)
     c = calls(st, 'POST', r'/stores/1/google-setup'); check(c[-1][2]['makePrimary'] is True, 'making it primary is an explicit, separate choice')
     check('Google bids on it' in text(page, '[data-google-action]'), 'and is shown once it is on')
+    check(noscroll(page), 'no horizontal scroll'); check(not errs, f'no page errors {errs[:2]}'); ctx.close()
+
+    print('Turning reporting on needs a read-and-confirm step, per platform')
+    off = conn(send=False, sendToGoogle=False, consent={'meta': None, 'google': None}, google={'adAccountId': 7, 'actionName': 'AI Marketing - Store purchases', 'ready': True, 'primary': False})
+    st = {'data': stores_data(connections=[off])}; ctx = setup(b, st); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
+    page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-send-switch="meta"]', timeout=12000)
+    check(not page.locator('[data-send-switch="meta"] input[type=checkbox]').is_checked() and not page.locator('[data-send-switch="google"] input[type=checkbox]').is_checked(), 'a new connection has both switches off')
+    check(page.locator('[data-consent-box]').count() == 0, 'no consent box until someone tries to turn one on')
+    page.click('[data-send-switch="meta"] input[type=checkbox]'); page.wait_for_selector('[data-consent-box="meta"]')
+    box = text(page, '[data-consent-box="meta"]')
+    check(all(w in box for w in ['IP address', 'user agent', 'fbc', 'order total and currency', 'product', 'page address', 'hashed', '30 days', 'lawful basis', 'privacy professional']), f'the box lists what is sent, how long it is kept and who is responsible {box[:90]!r}')
+    check('anonymous' not in box.lower().replace('not anonymous', '') and 'only receives the scrambled' not in box, 'it does not claim the data is anonymous')
+    check(not calls(st, 'PATCH', r'/stores/1/sending'), 'nothing is sent to the server yet'); check(page.locator('[data-consent-turn-on]').is_disabled(), 'Turn on is disabled until the confirmation is ticked')
+    page.click('[data-consent-box="meta"] button:has-text("Cancel")'); check(page.locator('[data-consent-box]').count() == 0 and not calls(st, 'PATCH', r'/stores/1/sending'), 'Cancel changes nothing')
+    page.click('[data-send-switch="meta"] input[type=checkbox]'); page.wait_for_selector('[data-consent-box="meta"]'); page.check('[data-consent-box="meta"] [data-consent-confirm]')
+    st['consent_refuse'] = True; page.click('[data-consent-turn-on]'); page.wait_for_timeout(800)
+    check(page.locator('[data-consent-box="meta"]').count() == 1 and 'Confirm that you have read' in text(page, '[data-store="1"]'), 'if the server refuses, the box stays open and says why'); st['consent_refuse'] = False
+    page.click('[data-consent-turn-on]'); page.wait_for_selector('[data-consent-when]', timeout=8000)
+    c = calls(st, 'PATCH', r'/stores/1/sending'); check(c[-1][2] == {'sendToMeta': True, 'confirmed': True}, f'turning on sends the confirmation {c[-1][2]}')
+    check(page.locator('[data-consent-box]').count() == 0 and page.locator('[data-send-switch="meta"] input[type=checkbox]').is_checked(), 'the box closes and the switch is on')
+    check('Turned on 13 Dec 2026' in text(page, '[data-send-switch="meta"]'), 'the date it was turned on is shown')
+    n = len(calls(st, 'PATCH', r'/stores/1/sending')); page.click('[data-send-switch="meta"] input[type=checkbox]'); page.wait_for_timeout(700)
+    c = calls(st, 'PATCH', r'/stores/1/sending'); check(len(c) == n + 1 and c[-1][2] == {'sendToMeta': False}, f'turning off is one click with no confirmation {c[-1][2]}')
+    page.click('[data-send-switch="google"] input[type=checkbox]'); page.wait_for_selector('[data-consent-box="google"]')
+    gbox = text(page, '[data-consent-box="google"]'); check(all(w in gbox for w in ['gclid', 'order total and currency', 'hashed', 'Only orders that came from a Google ad click']), 'the Google box lists what Google gets')
+    check(page.locator('[data-consent-box="meta"]').count() == 0, 'each platform has its own box'); page.check('[data-consent-box="google"] [data-consent-confirm]'); page.click('[data-consent-turn-on]'); page.wait_for_timeout(800)
+    c = calls(st, 'PATCH', r'/stores/1/google-sending'); check(c[-1][2] == {'sendToGoogle': True, 'confirmed': True}, f'Google turning on sends the confirmation {c[-1][2]}')
+    sh = text(page, '#store-sharing'); check('What is shared' in text(page, '#stores-panel') and 'not anonymous' in sh and 'gclid' in sh and 'fbc' in sh and 'privacy policy' in sh, 'the notice at the bottom covers both platforms')
     check(noscroll(page), 'no horizontal scroll'); check(not errs, f'no page errors {errs[:2]}'); ctx.close()
 
     print('Google: not connected, several accounts, editor, viewer')
