@@ -500,6 +500,7 @@ function AutoGenerateModal({ organizationId, onClose }) {
             </div>
           </div>
           <FormError message={generateError?.data?.message} />
+          <p id="batch-video-note" className="text-right text-xs text-gray-500">A post that gets a real video is charged for the video as well (up to 5 videos a batch).</p>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
             <CreditCost action="content_batch_item" units={dayCount} className="self-center" />

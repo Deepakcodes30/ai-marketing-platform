@@ -250,7 +250,9 @@ const VALID_VIDEO_STYLES = ['ugc', 'cinematic', 'voiceover'];
 // model) grounded in a real product photo, matching whichever style
 // (ugc/cinematic/voiceover) the caller's content plan decided fits.
 // `dna`: a Content DNA guidance object the caller already has (undefined = load it here). Only its visual side reaches the video prompt.
-const generateReel = async (organizationId, userId, { topic, contentConcept, videoStyle, productName, dna: givenDna }) => {
+// `hold`: a credit hold the CALLER took for this one reel (a batch takes one per reel, because one request can make several); the reel ties itself to it, and the caller settles it from the
+// returned video's status (completed: keep, failed: give back, pending: leave it - recoverVideos settles it). Without it, the hold of the request this runs in is used (see below).
+const generateReel = async (organizationId, userId, { topic, contentConcept, videoStyle, productName, dna: givenDna, hold = null }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const style = VALID_VIDEO_STYLES.includes(videoStyle) ? videoStyle : 'cinematic';
@@ -289,8 +291,10 @@ const generateReel = async (organizationId, userId, { topic, contentConcept, vid
   // Long-running work: the provider job can outlive this request. Its id is saved as soon as the provider accepts it (so a restart can find it), and the credit hold
   // is tied to it (so the cleanup job leaves it alone). Until the outcome is known the hold is neither kept nor given back; see creditGate and recoverVideos.
   const req = getRequest();
-  const holdInfo = req && req.creditHold && req.creditHold.actionKey === 'content_item_video' ? req.creditHold : null;
-  const op = holdInfo ? { active: false } : null;
+  const REQUEST_HOLD_ACTIONS = ['content_item_video', 'content_item_switch']; // the routes whose single request makes exactly one reel
+  const requestHold = req && req.creditHold && REQUEST_HOLD_ACTIONS.includes(req.creditHold.actionKey) ? req.creditHold : null;
+  const holdInfo = hold || requestHold;
+  const op = requestHold && !hold ? { active: false } : null;
   if (op) req.creditOp = op;
   let enqueuedId = null;
   const onEnqueue = async (id) => {

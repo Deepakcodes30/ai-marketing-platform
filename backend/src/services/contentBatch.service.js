@@ -1,3 +1,5 @@
+const { Op } = require('sequelize');
+const credits = require('./credit.service');
 const { ContentBatch, ContentBatchItem, CalendarEntry, Hook, Caption, Creative, Video, Carousel, Product } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { generateCalendarEntries } = require('./calendarGeneration.service');
@@ -168,7 +170,42 @@ const resolveBestProductForEntry = async (organizationId, entry, explicitProduct
   return decision.bestProductName;
 };
 
-const generateBatchItem = async (organizationId, userId, batchId, entry, platforms, productName, availableProducts = []) => {
+// Real AI videos inside a batch are the costly part of it. One request can make several, so each one is checked and paid for on its own, here, not only at the route:
+//   - a cap per batch and a cap per workspace per hour (counted from the videos themselves, so repeated batches cannot get around it);
+//   - when credits are enforced, its own hold at the video price (content_item_video) taken BEFORE the provider is called, tied to that one video, and settled by what happened to it.
+//     The batch's per-item price covers the text and picture work; a video is paid for on top, the same as asking for a video on its own.
+// A post that cannot get a video (a limit, not enough credits) is still made, without one, and says why.
+const REELS_PER_BATCH = Math.max(0, Number(process.env.BATCH_MAX_REELS ?? 5));
+const REELS_PER_HOUR = Math.max(0, Number(process.env.WORKSPACE_REELS_PER_HOUR ?? 10));
+
+const reelPermit = async (organizationId, userId, state) => {
+  if (state.made >= REELS_PER_BATCH) return { ok: false, note: `A batch makes at most ${REELS_PER_BATCH} real videos. This post has no video: use Regenerate video on it.` };
+  const lastHour = await Video.count({ where: { organizationId, generationMethod: 'ai_reel', createdAt: { [Op.gt]: new Date(Date.now() - 60 * 60 * 1000) } } });
+  if (lastHour >= REELS_PER_HOUR) return { ok: false, note: `Video limit reached for now (${REELS_PER_HOUR} an hour for this workspace). This post has no video: try Regenerate video later.` };
+  let hold = null;
+  if ((await credits.getMode(organizationId)) === 'enforce') {
+    const price = await credits.priceOf('content_item_video');
+    if (price) {
+      try {
+        ({ hold } = await credits.reserve({ organizationId, actionKey: 'content_item_video', amount: price, userId, route: 'content-batches (video)' }));
+      } catch (err) {
+        if (err && err.code === 'INSUFFICIENT_CREDITS') return { ok: false, note: `Not enough credits for a video on this post (${price} credits). Add credits, then use Regenerate video on it.` };
+        throw err;
+      }
+    }
+  }
+  state.made += 1;
+  return { ok: true, hold };
+};
+
+// What the reel's outcome means for its hold. A video still pending keeps the hold: it is tied to the provider job, and recovery keeps or gives back the credits when the job's result is known.
+const settleReelHold = async (hold, video) => {
+  if (!hold) return;
+  if (video && video.status === 'completed') await credits.commit(hold.id);
+  else if (!video || video.status === 'failed') await credits.release(hold.id, 'video not delivered');
+};
+
+const generateBatchItem = async (organizationId, userId, batchId, entry, platforms, productName, availableProducts = [], reelState = { made: 0 }) => {
   const calendarEntry = await CalendarEntry.create({
     organizationId,
     scheduledDate: entry.date,
@@ -268,16 +305,29 @@ const generateBatchItem = async (organizationId, userId, batchId, entry, platfor
       // a real product photo - genuinely different output from the
       // static-image path below, matching whichever style the plan
       // itself decided fits this piece of content.
+      let permit = { ok: false, note: 'Video generation did not start - add one manually.' };
       try {
-        const video = await generateReel(organizationId, userId, {
-          topic: entry.topic,
-          contentConcept: entry.contentConcept,
-          videoStyle: videoPlan.videoStyle,
-          productName: resolvedEntryProductName || undefined,
-          dna,
-        });
-        if (video.status === 'completed') videoId = video.id;
-        else creativeNote = video.errorMessage || 'Video generation did not complete - add one manually.';
+        permit = await reelPermit(organizationId, userId, reelState);
+        if (!permit.ok) creativeNote = permit.note;
+        else {
+          let video = null;
+          try {
+            video = await generateReel(organizationId, userId, {
+              topic: entry.topic,
+              contentConcept: entry.contentConcept,
+              videoStyle: videoPlan.videoStyle,
+              productName: resolvedEntryProductName || undefined,
+              dna,
+              hold: permit.hold,
+            });
+          } finally {
+            // threw before any video existed (no product, no photos): nothing was made, so nothing is charged; otherwise by the video's own outcome
+            await settleReelHold(permit.hold, video).catch((e) => console.error(`[contentBatch] could not settle the video credits for item ${item.id}:`, e.message));
+          }
+          if (video.status === 'completed') videoId = video.id;
+          else if (video.status === 'pending') creativeNote = 'The video is still being rendered. It will appear in your Videos library when ready, and is only charged if delivered.';
+          else creativeNote = video.errorMessage || 'Video generation did not complete - add one manually.';
+        }
       } catch (err) {
         console.error(`[contentBatch] reel generation skipped for item ${item.id}:`, err.message);
         creativeNote = err.message?.includes('has no photos')
@@ -388,8 +438,9 @@ const generateBatch = async (organizationId, userId, { count, platforms, startDa
     attributes: ['name', 'category', 'usp', 'targetAudience', 'images'],
   }).then((products) => products.filter((p) => p.images?.length > 0));
 
+  const reelState = { made: 0 }; // real videos made so far in THIS batch
   for (const entry of entries) {
-    await generateBatchItem(organizationId, userId, batch.id, entry, requestedPlatforms, productName, availableProducts);
+    await generateBatchItem(organizationId, userId, batch.id, entry, requestedPlatforms, productName, availableProducts, reelState);
   }
 
   await batch.update({ status: 'ready' });
@@ -609,9 +660,11 @@ const switchContentType = async (organizationId, userId, itemId, { targetType, v
         productName: resolvedProductName || undefined,
         dna: await dnaForEntry(organizationId, entry.id),
       });
+      if (video.status === 'pending') throw new AppError('Your video is still being rendered. It will appear in your Videos library when it is ready, and you are only charged if it is delivered.', 409, 'VIDEO_PENDING');
       if (video.status !== 'completed') throw new AppError(video.errorMessage || 'Video generation did not complete.', 502, 'AI_PROVIDER_ERROR');
       await item.update({ videoId: video.id, creativeId: null, carouselId: null, errorMessage: null });
     } catch (err) {
+      if (err.code === 'VIDEO_PENDING') throw err;
       throw new AppError(
         err.message?.includes('has no photos') ? 'No product photos available yet - add a product with photos to generate a video.' : err.message,
         400,

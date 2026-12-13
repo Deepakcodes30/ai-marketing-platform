@@ -108,6 +108,7 @@ function GenerateForm({ organizationId, onGenerated }) {
           <Sparkles size={15} /> Generate
         </Button>
         <CreditCost action="content_batch_item" units={Math.min(Math.max(Number(count) || 1, 1), 20)} />
+        <span id="batch-video-note" className="self-center text-xs text-gray-500">A post that gets a real video is charged for the video as well (up to 5 videos a batch).</span>
       </div>
       <FormError message={error?.data?.message} />
     </div>

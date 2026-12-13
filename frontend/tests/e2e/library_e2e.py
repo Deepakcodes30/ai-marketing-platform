@@ -34,6 +34,7 @@ with sync_playwright() as p:
     t = open_kind('videos'); check('Your videos' in t, 'videos: panel with saved videos')
     t = open_kind('images'); check('Your creative library' in t, 'images: panel renders')
     t = open_kind('batches'); check('Generate real, complete posts' in t, f'batches: the batch generator is here ({t[:60]!r})')
+    check(page.locator('#batch-video-note').count() == 1 and 'charged for the video as well' in page.locator('#batch-video-note').inner_text(), 'batches: the cost area says a real video is charged on top')
     t = open_kind('past-posts'); check('An old launch post' in t, 'past posts: saved posts listed')
     t = open_kind('posts'); check('Your posts' in t and 'A draft post' in t, 'posts: the scheduler list is here')
     check(page.locator('#library-panel button:has-text("Approve")').count() >= 1, 'posts: a post awaiting approval can be approved here')
