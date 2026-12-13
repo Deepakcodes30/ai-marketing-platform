@@ -248,6 +248,7 @@ describe('sending sales to Google', () => {
   test('Meta and Google are independent: one failing does not hold up the other', async () => {
     const ws = await h.makeWorkspace(); const st = await makeStore(ws); m = fakeMeta.create(); g = fakeGoogle.create(); await ready(ws, st); // (each fake passes on what is not its own)
     const b = await h.makeMetaBasics(ws.org, ws.owner.id); await q('UPDATE meta_ad_accounts SET primary_pixel_id = ? WHERE id = ?', ['PX1', b.acct]);
+    await q('UPDATE store_connections SET meta_ad_account_id = ?, meta_pixel_id = ? WHERE id = ?', [b.acct, 'PX1', st.id]);
     await post({ kind: 'order_created', shop: st.shop, order: anOrder() });
     g.state.uploadPlan.push({ codes: ['EXPIRED_EVENT'] });
     assert.equal((await meta.processDue()).sent, 1); assert.equal((await google.processDue()).failed, 1);

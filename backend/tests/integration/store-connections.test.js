@@ -343,9 +343,13 @@ describe('orders arriving from a store', () => {
 
 // ------------------------------------------------------------- Meta
 
+// an ad account with a Pixel chosen, and (as the owner would do on the Stores screen) every store of the workspace pointed at it
 const withPixel = async (ws, pixel = 'PX123') => {
   const b = await h.makeMetaBasics(ws.org, ws.owner.id);
-  if (pixel) await q('UPDATE meta_ad_accounts SET primary_pixel_id = ? WHERE id = ?', [pixel, b.acct]);
+  if (pixel) {
+    await q('UPDATE meta_ad_accounts SET primary_pixel_id = ? WHERE id = ?', [pixel, b.acct]);
+    await q('UPDATE store_connections SET meta_ad_account_id = ?, meta_pixel_id = ? WHERE organization_id = ?', [b.acct, pixel, ws.org]);
+  }
   return b;
 };
 // every test here counts what was sent, so orders left over from earlier tests must not be picked up
@@ -397,8 +401,9 @@ describe('reporting purchases to Meta', () => {
     const b = await withPixel(ws, null);
     assert.equal((await conversions.processDue({ now: new Date(Date.now() + 16 * 60000) })).waiting, 1);
     await q('UPDATE meta_ad_accounts SET primary_pixel_id = ? WHERE id = ?', ['PX9', b.acct]);
-    assert.equal((await conversions.processDue()).processed, 0, 'not due yet, so not retried early');
-    assert.equal((await conversions.processDue({ now: new Date(Date.now() + 32 * 60000) })).sent, 1);
+    assert.equal((await conversions.processDue({ now: new Date(Date.now() + 32 * 60000) })).waiting, 1, 'a Pixel on the account is not a choice for this store');
+    await stores.setupMeta(ws.org, ws.owner.id, st.id, { adAccountId: b.acct, pixelId: 'PX9' });
+    assert.equal((await conversions.processDue()).sent, 1, 'choosing the Pixel releases the waiting order at once');
     [r] = await orderRows(st.id); assert.equal(r.meta_status, 'sent'); assert.match(sentEvents()[0].url, /PX9\/events/);
   });
 
@@ -468,7 +473,7 @@ describe('reporting purchases to Meta', () => {
   });
 
   test('one business\'s purchases only ever use that business\'s Pixel', async () => {
-    const a = await h.makeWorkspace(); const b = await h.makeWorkspace(); meta = fake.create();
+    const a = await h.makeWorkspace(); const b = await h.makeWorkspace(); meta = fake.create({ pixels: ['PIX_A', 'PIX_B'] });
     const sa = await makeStore(a); const sb = await makeStore(b); await withPixel(a, 'PIX_A'); await withPixel(b, 'PIX_B');
     await post({ kind: 'order_created', shop: sa.shop, order: anOrder() }); await post({ kind: 'order_created', shop: sb.shop, order: anOrder() });
     await conversions.processDue();

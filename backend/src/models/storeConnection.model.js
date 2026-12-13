@@ -19,6 +19,10 @@ module.exports = (sequelize, DataTypes) => {
       googleConversionAction: { type: DataTypes.STRING, allowNull: true, field: 'google_conversion_action' },
       googleActionName: { type: DataTypes.STRING, allowNull: true, field: 'google_action_name' },
       googleActionPrimary: { type: DataTypes.BOOLEAN, allowNull: true, field: 'google_action_primary' },
+      // where this store's purchases go on Meta: one ad account and one Pixel of it, chosen by the owner (never inferred)
+      metaAdAccountId: { type: DataTypes.INTEGER, allowNull: true, field: 'meta_ad_account_id' },
+      metaPixelId: { type: DataTypes.STRING(64), allowNull: true, field: 'meta_pixel_id' },
+      metaPixelName: { type: DataTypes.STRING, allowNull: true, field: 'meta_pixel_name' },
       lastOrderAt: { type: DataTypes.DATE, allowNull: true, field: 'last_order_at' },
       lastError: { type: DataTypes.STRING, allowNull: true, field: 'last_error' },
     },

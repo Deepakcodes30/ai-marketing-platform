@@ -1,5 +1,8 @@
 const { StoreConnection, StoreOrder, MetaAdAccount, GoogleAdAccount, sequelize } = require('../models');
 const googleConversions = require('./googleConversions.service');
+const metaConversions = require('./metaConversions.service');
+const { decrypt } = require('../utils/tokenEncryption.util');
+const { logHttpError } = require('../utils/httpErrorLog.util');
 const { assertMembership } = require('./organizationAccess.service');
 const stores = require('./stores');
 const orders = require('./storeOrders.service');
@@ -56,7 +59,7 @@ const handleCallback = async (providerName, query) => {
     // a store that moves to another workspace brings nothing of the previous one: not its orders, not its choices, not its link to that workspace's Google Ads account
     if (moved) await StoreOrder.destroy({ where: { storeConnectionId: existing.id } });
     await existing.update(moved
-      ? { ...values, sendToMeta: true, sendToGoogle: true, googleAdAccountId: null, googleConversionAction: null, googleActionName: null, googleActionPrimary: null, lastOrderAt: null }
+      ? { ...values, sendToMeta: true, sendToGoogle: true, metaAdAccountId: null, metaPixelId: null, metaPixelName: null, googleAdAccountId: null, googleConversionAction: null, googleActionName: null, googleActionPrimary: null, lastOrderAt: null }
       : values);
     connection = existing;
   }
@@ -73,6 +76,7 @@ const handleCallback = async (providerName, query) => {
 
 const present = (c) => ({
   id: c.id, provider: c.provider, shopDomain: c.shopDomain, shopName: c.shopName, status: c.status, sendToMeta: c.sendToMeta, sendToGoogle: c.sendToGoogle,
+  meta: { adAccountId: c.metaAdAccountId, pixelId: c.metaPixelId, pixelName: c.metaPixelName },
   google: { adAccountId: c.googleAdAccountId, actionName: c.googleActionName, ready: Boolean(c.googleConversionAction), primary: c.googleActionPrimary },
   lastOrderAt: c.lastOrderAt, lastError: c.lastError, createdAt: c.createdAt,
 });
@@ -91,17 +95,20 @@ const list = async (organizationId, userId) => {
   const recent = ids.length
     ? await StoreOrder.findAll({ attributes: ['id', 'storeConnectionId', 'orderNumber', 'total', 'currency', 'placedAt', 'metaStatus', 'metaNote', 'metaSentAt', 'googleStatus', 'googleNote'], where: { storeConnectionId: ids }, order: [['placedAt', 'DESC'], ['id', 'DESC']], limit: 20 })
     : [];
-  const accounts = await MetaAdAccount.findAll({ where: { organizationId, status: 'connected' }, attributes: ['id', 'primaryPixelId'] });
+  const accounts = await MetaAdAccount.findAll({ where: { organizationId, status: 'connected' }, attributes: ['id', 'name', 'metaAdAccountId', 'primaryPixelId'], order: [['id', 'ASC']] });
   const gAccounts = await GoogleAdAccount.findAll({ where: { organizationId, status: 'connected' }, attributes: ['id', 'googleCustomerId', 'name'], order: [['id', 'ASC']] });
   return {
     providers: listProviders(),
     connections: connections.map((c) => ({
       ...present(c),
+      // ready only when the owner chose an account and Pixel for this store AND that account is still connected
+      meta: { ...present(c).meta, ready: Boolean(c.metaPixelId && c.metaAdAccountId && accounts.some((a) => a.id === c.metaAdAccountId)) },
       counts: counts.filter((r) => r.storeConnectionId === c.id).reduce((a, r) => ({ ...a, [r.metaStatus]: Number(r.n) }), { pending: 0, waiting: 0, sent: 0, failed: 0, skipped: 0 }),
       googleCounts: gCounts.filter((r) => r.storeConnectionId === c.id).reduce((a, r) => ({ ...a, [r.googleStatus]: Number(r.n) }), { pending: 0, waiting: 0, sent: 0, failed: 0, skipped: 0 }),
     })),
     recentOrders: recent.map((o) => ({ id: o.id, storeConnectionId: o.storeConnectionId, orderNumber: o.orderNumber, total: Number(o.total), currency: o.currency, placedAt: o.placedAt, metaStatus: o.metaStatus, metaNote: o.metaNote, metaSentAt: o.metaSentAt, googleStatus: o.googleStatus, googleNote: o.googleNote })),
     meta: { hasAdAccount: accounts.length > 0, hasPixel: accounts.some((a) => a.primaryPixelId) },
+    metaAccounts: accounts.map((a) => ({ id: a.id, name: a.name || a.metaAdAccountId, metaAdAccountId: a.metaAdAccountId })),
     googleAccounts: gAccounts.map((a) => ({ id: a.id, name: a.name || a.googleCustomerId, customerId: a.googleCustomerId })),
   };
 };
@@ -123,6 +130,25 @@ const setSendToGoogle = async (organizationId, userId, connectionId, sendToGoogl
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const c = await mine(organizationId, connectionId);
   await c.update({ sendToGoogle: Boolean(sendToGoogle) });
+  return present(c);
+};
+
+// The owner's choice of where this store's purchases go on Meta: one connected ad account and one of the Pixels Meta lists for it.
+const setupMeta = async (organizationId, userId, connectionId, { adAccountId, pixelId }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const c = await mine(organizationId, connectionId);
+  const account = await MetaAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
+  if (!account) throw new AppError('That Meta ad account is not connected to this workspace.', 404, 'NOT_FOUND');
+  let pixels;
+  try { pixels = await metaConversions.fetchPixels(account, decrypt(account.accessToken)); } catch (err) {
+    logHttpError('[stores] could not list the Pixels', err);
+    throw new AppError("Couldn't read this ad account's Pixels from Meta just now. Try again in a moment.", 502, 'META_API_ERROR');
+  }
+  const pixel = pixels.find((p) => p.id === String(pixelId));
+  if (!pixel) throw new AppError('That Pixel does not belong to this ad account. Choose one from the list Meta gives for it.', 400, 'VALIDATION_ERROR');
+  await c.update({ metaAdAccountId: account.id, metaPixelId: pixel.id, metaPixelName: pixel.name });
+  // orders that have not been pinned to anything yet (they were waiting for this) follow the new choice at their next try; pinned ones stay where they were pinned
+  await StoreOrder.update({ metaNextAttemptAt: null }, { where: { storeConnectionId: c.id, metaStatus: 'waiting', metaPixelId: null } });
   return present(c);
 };
 
@@ -166,4 +192,4 @@ const handleWebhook = async (providerName, rawBody, headers) => {
   return { handled: false, reason: 'ignored' };
 };
 
-module.exports = { listProviders, buildConnectUrl, handleCallback, list, setSendToMeta, setSendToGoogle, setupGoogle, disconnect, handleWebhook, redirectUriFor, webhookUrlFor };
+module.exports = { listProviders, buildConnectUrl, handleCallback, list, setSendToMeta, setSendToGoogle, setupMeta, setupGoogle, disconnect, handleWebhook, redirectUriFor, webhookUrlFor };

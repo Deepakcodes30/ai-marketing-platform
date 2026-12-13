@@ -9,4 +9,6 @@ const sendingSchema = Joi.object({ sendToMeta: Joi.boolean().required() });
 const googleSendingSchema = Joi.object({ sendToGoogle: Joi.boolean().required() });
 const googleSetupSchema = Joi.object({ adAccountId: Joi.number().integer().positive().allow(null), makePrimary: Joi.boolean().default(false) });
 
-module.exports = { connectQuerySchema, sendingSchema, googleSendingSchema, googleSetupSchema };
+const metaSetupSchema = Joi.object({ adAccountId: Joi.number().integer().positive().required(), pixelId: Joi.string().trim().pattern(/^\d{5,30}$/).required() });
+
+module.exports = { metaSetupSchema, connectQuerySchema, sendingSchema, googleSendingSchema, googleSetupSchema };

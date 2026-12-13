@@ -31,6 +31,20 @@ export const metaSteps = (meta) => {
   return [];
 };
 
+// Where one store's purchases go on Meta. The owner picks an ad account and one of its Pixels for each store; nothing is guessed, so a store with no choice is "not set up".
+// -> { key: 'ready' | 'no-account' | 'choose' | 'account-gone', text }
+export const metaStoreStatus = (connection, accounts) => {
+  const m = (connection && connection.meta) || {};
+  const list = Array.isArray(accounts) ? accounts : [];
+  if (m.ready) {
+    const acct = list.find((a) => a.id === m.adAccountId);
+    return { key: 'ready', text: `Reporting into Pixel “${m.pixelName || m.pixelId}”${acct ? ` on ${acct.name}` : ''}.` };
+  }
+  if (m.pixelId && m.adAccountId) return { key: 'account-gone', text: 'The Meta ad account chosen for this store is no longer connected. Reconnect it, or choose another.' };
+  if (!list.length) return { key: 'no-account', text: 'Connect your Meta ad account first.' };
+  return { key: 'choose', text: 'Not set up: choose which Meta ad account and Pixel receive this store\'s purchases. Until then its orders wait.' };
+};
+
 // One short line per store: how its orders are doing.
 export const countsLine = (counts, where = 'Meta') => {
   const c = counts || {};

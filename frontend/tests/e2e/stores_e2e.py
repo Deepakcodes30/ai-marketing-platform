@@ -8,11 +8,11 @@ exec(src); __file__ = _here  # BASE, check, mock, noscroll, text, fails, checks,
 def conn(i=1, shop='mystore.myshopify.com', status='connected', send=True, **kw):
     d = {'id': i, 'provider': 'shopify', 'shopDomain': shop, 'shopName': shop, 'status': status, 'sendToMeta': send, 'lastOrderAt': '2026-12-12T11:00:00Z', 'lastError': None,
          'counts': {'pending': 1, 'waiting': 0, 'sent': 5, 'failed': 1, 'skipped': 0}, 'sendToGoogle': True, 'google': {'adAccountId': None, 'actionName': None, 'ready': False, 'primary': None},
-         'googleCounts': {'pending': 0, 'waiting': 1, 'sent': 3, 'failed': 0, 'skipped': 2}}; d.update(kw); return d
+         'googleCounts': {'pending': 0, 'waiting': 1, 'sent': 3, 'failed': 0, 'skipped': 2}, 'meta': {'adAccountId': 3, 'pixelId': '111111', 'pixelName': 'Shop pixel', 'ready': True}}; d.update(kw); return d
 def order(i, status='sent', note=None): return {'id': i, 'storeConnectionId': 1, 'orderNumber': f'#10{i}', 'total': 1499, 'currency': 'INR', 'placedAt': '2026-12-12T10:00:00Z', 'metaStatus': status, 'metaNote': note, 'googleStatus': 'sent' if i == 1 else 'skipped', 'googleNote': None}
 def stores_data(**kw):
     d = {'providers': [{'provider': 'shopify', 'label': 'Shopify', 'available': True}], 'connections': [conn()], 'recentOrders': [order(1), order(2, 'failed', 'Meta did not accept this order: Invalid parameter'), order(3, 'waiting', 'Waiting for a connected Meta ad account with a Pixel chosen.')],
-         'meta': {'hasAdAccount': True, 'hasPixel': True}, 'googleAccounts': [{'id': 7, 'name': 'G Acct', 'customerId': '1234567890'}]}; d.update(kw); return d
+         'meta': {'hasAdAccount': True, 'hasPixel': True}, 'metaAccounts': [{'id': 3, 'name': 'Brand A', 'metaAdAccountId': 'act_1'}, {'id': 4, 'name': 'Brand B', 'metaAdAccountId': 'act_2'}], 'googleAccounts': [{'id': 7, 'name': 'G Acct', 'customerId': '1234567890'}]}; d.update(kw); return d
 
 def setup(b, state):
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True); mock(ctx, {}); state.setdefault('calls', [])
@@ -37,6 +37,13 @@ def setup(b, state):
             for c in state['data']['connections']:
                 if str(c['id']) == mm.group(1): c['sendToMeta'] = body['sendToMeta']
             return ok(route, {'connection': {'id': int(mm.group(1))}})
+        mm = re.match(r'^/stores/(\d+)/meta-setup$', sub)
+        if mm and m == 'POST':
+            if state.get('meta_fail'): return err(route, 'That Pixel does not belong to this ad account. Choose one from the list Meta gives for it.', 400)
+            body = json.loads(r.post_data)
+            for c in state['data']['connections']:
+                if str(c['id']) == mm.group(1): c['meta'] = {'adAccountId': body['adAccountId'], 'pixelId': body['pixelId'], 'pixelName': 'Shop pixel', 'ready': True}
+            return ok(route, {'connection': {'id': int(mm.group(1))}})
         mm = re.match(r'^/stores/(\d+)/google-sending$', sub)
         if mm and m == 'PATCH':
             body = json.loads(r.post_data)
@@ -55,6 +62,7 @@ def setup(b, state):
             for c in state['data']['connections']:
                 if str(c['id']) == mm.group(1): c['status'] = 'revoked'
             return ok(route, {'connection': {'id': int(mm.group(1))}})
+        if re.match(r'^/meta-ads/ad-accounts/\d+/pixels$', sub): return ok(route, {'pixels': [{'id': '111111', 'name': 'Shop pixel'}, {'id': '222222', 'name': 'Old pixel'}]})
         for pre in ('/meta-ads/ad-accounts', '/google-ads/ad-accounts', '/social-accounts'):
             if sub.startswith(pre): return ok(route, {'adAccounts': [], 'accounts': []})
         route.fallback()
@@ -160,6 +168,33 @@ with sync_playwright() as p:
     check('view=stores' in page.get_attribute('#store-accounts a', 'href'), 'and opens the store view'); ctx.close()
     st = {'data': stores_data(connections=[], recentOrders=[])}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts'); page.wait_for_selector('#store-accounts [data-account="store"]', timeout=12000)
     check('Connect' in text(page, '#store-accounts'), 'no store offers Connect'); ctx.close()
-    b.close()
 
+    print('Which Meta ad account and Pixel a store reports to')
+    st = {'data': stores_data()}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-meta-block="1"]', timeout=12000)
+    check(page.get_attribute('[data-meta-block="1"]', 'data-meta-status') == 'ready' and 'Shop pixel' in text(page, '[data-meta-line]') and 'Brand A' in text(page, '[data-meta-line]'), f'a set-up store says where it reports ({text(page, "[data-meta-line]")!r})')
+    check(page.locator('[data-meta-block="1"] select').count() == 0, 'no pickers while it is set up')
+    page.locator('[data-meta-block="1"] button:has-text("Change")').click(); page.wait_for_timeout(300)
+    check(page.locator('[data-meta-block="1"] select').count() == 2, 'Change opens the account and Pixel pickers'); ctx.close()
+    unset = stores_data(connections=[conn(meta={'adAccountId': None, 'pixelId': None, 'pixelName': None, 'ready': False})])
+    st = {'data': unset}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-meta-block="1"]', timeout=12000)
+    check(page.get_attribute('[data-meta-block="1"]', 'data-meta-status') == 'choose' and 'Not set up' in text(page, '[data-meta-line]') and 'orders wait' in text(page, '[data-meta-line]'), 'an unset store says it is not set up and that orders wait')
+    check(page.locator('[data-meta-block="1"] button:has-text("Save")').is_disabled(), 'Save is off until an account and a Pixel are chosen')
+    page.locator('select[aria-label="Meta ad account"]').select_option('4'); page.wait_for_timeout(700)
+    check(page.locator('select[aria-label="Meta Pixel"] option').count() == 3, 'the Pixels Meta lists for the chosen account appear')
+    page.locator('select[aria-label="Meta Pixel"]').select_option('111111'); page.locator('[data-meta-block="1"] button:has-text("Save")').click(); page.wait_for_timeout(800)
+    hit = calls(st, 'POST', r'/stores/1/meta-setup$')
+    check(len(hit) == 1 and hit[0][2] == {'adAccountId': 4, 'pixelId': '111111'}, f'the choice goes to the store\'s endpoint {hit[:1]}')
+    check(page.get_attribute('[data-meta-block="1"]', 'data-meta-status') == 'ready', 'after saving it shows as set up'); ctx.close()
+    st = {'data': unset, 'meta_fail': True}; unset['connections'][0]['meta'] = {'adAccountId': None, 'pixelId': None, 'pixelName': None, 'ready': False}
+    ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-meta-block="1"]', timeout=12000)
+    page.locator('select[aria-label="Meta ad account"]').select_option('3'); page.wait_for_timeout(600); page.locator('select[aria-label="Meta Pixel"]').select_option('222222'); page.locator('[data-meta-block="1"] button:has-text("Save")').click(); page.wait_for_timeout(700)
+    check('does not belong' in text(page, '[data-meta-block="1"]'), 'a refusal is shown in words'); ctx.close()
+    gone = stores_data(connections=[conn(meta={'adAccountId': 9, 'pixelId': '111111', 'pixelName': 'Shop pixel', 'ready': False})])
+    st = {'data': gone}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-meta-block="1"]', timeout=12000)
+    check(page.get_attribute('[data-meta-block="1"]', 'data-meta-status') == 'account-gone' and 'no longer connected' in text(page, '[data-meta-line]'), 'a store whose chosen account was disconnected says so'); ctx.close()
+    st = {'data': stores_data(connections=[conn(meta={'adAccountId': None, 'pixelId': None, 'pixelName': None, 'ready': False})]), 'role': 'viewer'}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-meta-block="1"]', timeout=12000)
+    check(page.locator('[data-meta-block="1"] select').count() == 0 and 'Ask someone who can edit' in text(page, '[data-meta-block="1"]'), 'a viewer sees it but cannot choose'); ctx.close()
+    st = {'data': stores_data(connections=[conn(meta={'adAccountId': None, 'pixelId': None, 'pixelName': None, 'ready': False})], metaAccounts=[])}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-meta-block="1"]', timeout=12000)
+    check(page.get_attribute('[data-meta-block="1"]', 'data-meta-status') == 'no-account' and 'Connect your Meta ad account' in text(page, '[data-meta-block="1"]'), 'with no ad account it points to connecting one'); ctx.close()
+    b.close()
 print(f'\n{checks} checks, {len(fails)} failed')

@@ -12,6 +12,9 @@ module.exports = (sequelize, DataTypes) => {
       placedAt: { type: DataTypes.DATE, allowNull: false, field: 'placed_at' },
       signals: { type: DataTypes.JSON, allowNull: false },
       metaStatus: { type: DataTypes.ENUM('pending', 'waiting', 'sent', 'failed', 'skipped'), allowNull: false, defaultValue: 'pending', field: 'meta_status' },
+      // the ad account and Pixel this order is pinned to (set when it arrives, or just before its first send): later changes to the store's choice do not move it
+      metaAdAccountId: { type: DataTypes.INTEGER, allowNull: true, field: 'meta_ad_account_id' },
+      metaPixelId: { type: DataTypes.STRING(64), allowNull: true, field: 'meta_pixel_id' },
       metaEventId: { type: DataTypes.STRING, allowNull: true, field: 'meta_event_id' },
       metaAttempts: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0, field: 'meta_attempts' },
       metaNextAttemptAt: { type: DataTypes.DATE, allowNull: true, field: 'meta_next_attempt_at' },

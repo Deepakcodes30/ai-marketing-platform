@@ -46,6 +46,9 @@ const ingest = async (connection, order) => {
       metaStatus: sending ? 'pending' : 'skipped',
       metaNote: sending ? null : 'Sending to Meta was switched off when this order came in.',
       metaEventId: eventIdFor(order.externalId),
+      // pinned to where the store sends purchases right now (none yet = it waits for the owner to choose)
+      metaAdAccountId: connection.metaPixelId ? connection.metaAdAccountId : null,
+      metaPixelId: connection.metaPixelId && connection.metaAdAccountId ? connection.metaPixelId : null,
     },
   });
   if (created) await StoreConnection.update({ lastOrderAt: new Date(), lastError: null }, { where: { id: connection.id } });

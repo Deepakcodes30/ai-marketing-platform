@@ -40,8 +40,8 @@ const checkBiddingRules = (params) => {
   if (params.targeting) { const t = JSON.parse(params.targeting); if (t.locales && !(Array.isArray(t.locales) && t.locales.every(Number.isInteger))) refuse('targeting.locales must be a list of numbers'); }
 };
 
-const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, eventCheckFails = false, pixelHosts = null, statsFails = false, localeFails = false, locales = null, catalogs = null, catalogFails = false } = {}) => {
-  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages, firedEvents, eventCheckFails, pixelHosts, statsFails, localeFails, locales, catalogs, catalogFails };
+const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, eventCheckFails = false, pixelHosts = null, statsFails = false, localeFails = false, locales = null, catalogs = null, catalogFails = false, pixels = ['PX123', 'PX9', 'PX1', 'PX2', 'PXB', 'PXC'], pixelsFail = false } = {}) => {
+  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages, firedEvents, eventCheckFails, pixelHosts, statsFails, localeFails, locales, catalogs, catalogFails, pixels, pixelsFail };
   const origGet = axios.get;
   const origPost = axios.post;
   const origDelete = axios.delete;
@@ -58,6 +58,11 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
 
   axios.get = async (url, opts = {}) => {
     state.gets.push({ url, params: opts.params });
+    // the Pixels an ad account lists (`pixels`: ids; `pixelsFail` makes the lookup itself error)
+    if (url.endsWith('/adspixels')) {
+      if (state.pixelsFail) { const err = new Error('Meta unavailable'); err.response = { status: 503, data: { error: { message: 'Meta unavailable' } } }; throw err; }
+      return { data: { data: state.pixels.map((id) => ({ id, name: `Pixel ${id}` })) } };
+    }
     if (url.endsWith('/event_last_fired_time')) {
       if (state.eventCheckFails) { const err = new Error('Meta unavailable'); err.response = { data: { error: { message: 'Meta unavailable' } } }; throw err; }
       const fired = state.firedEvents === null || state.firedEvents.includes(opts.params?.event);

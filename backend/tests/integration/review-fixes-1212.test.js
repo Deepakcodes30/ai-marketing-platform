@@ -39,7 +39,7 @@ describe('a store that moves to another workspace', () => {
     const shop = `s${h.unique()}.fake-shop.test`;
     const acct = await h.row('google_ad_accounts', { organization_id: old.org, connected_by_user_id: old.owner.id, status: 'connected', google_customer_id: '1112223333', refresh_token: encrypt('r'), currency_code: 'INR' });
     const conn = await h.row('store_connections', { organization_id: old.org, provider: 'fake', shop_domain: shop, access_token: encrypt('t'), status: 'revoked', send_to_meta: 0, send_to_google: 0, connected_by_user_id: old.owner.id,
-      google_ad_account_id: acct, google_conversion_action: 'customers/1112223333/conversionActions/9', google_action_name: 'Store sales', google_action_primary: 1 });
+      google_ad_account_id: acct, google_conversion_action: 'customers/1112223333/conversionActions/9', google_action_name: 'Store sales', google_action_primary: 1, meta_ad_account_id: 424242, meta_pixel_id: 'OLD_PIXEL', meta_pixel_name: 'Old' });
     await StoreOrder.create({ organizationId: old.org, storeConnectionId: conn, externalOrderId: '1', total: 10, currency: 'INR', placedAt: new Date(), signals: {}, metaEventId: 'order_1' });
     const url = await stores.buildConnectUrl(next.org, next.owner.id, 'fake', shop);
     await stores.handleCallback('fake', { state: new URL(url).searchParams.get('state'), shop, sig: 'ok' });
@@ -47,6 +47,7 @@ describe('a store that moves to another workspace', () => {
     assert.equal(c.organization_id, next.org); assert.equal(c.status, 'connected');
     assert.equal(c.google_ad_account_id, null); assert.equal(c.google_conversion_action, null); assert.equal(c.google_action_name, null);
     assert.equal(c.send_to_meta, 1); assert.equal(c.send_to_google, 1);
+    assert.equal(c.meta_ad_account_id, null); assert.equal(c.meta_pixel_id, null); assert.equal(c.meta_pixel_name, null, 'no Meta account or Pixel of the old workspace is kept');
     assert.equal((await q('SELECT COUNT(*) n FROM store_orders WHERE store_connection_id = ?', [conn]))[0].n, 0);
   });
   test('the same workspace reconnecting keeps its own history and choices', async () => {

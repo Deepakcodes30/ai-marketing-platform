@@ -29,6 +29,16 @@ describe('what the owner is told', () => {
     assert.equal(u.metaSteps(undefined)[0].key, 'ad-account');
     assert.ok(u.metaSteps(undefined)[0].href.startsWith('/ads/'));
   });
+  test('where one store reports on Meta: never guessed, and the account must still be connected', () => {
+    const accts = [{ id: 3, name: 'Brand A' }, { id: 4, name: 'Brand B' }];
+    const ready = u.metaStoreStatus({ meta: { adAccountId: 4, pixelId: '9', pixelName: 'Shop pixel', ready: true } }, accts);
+    assert.equal(ready.key, 'ready'); assert.match(ready.text, /Shop pixel/); assert.match(ready.text, /Brand B/);
+    assert.equal(u.metaStoreStatus({ meta: { adAccountId: 4, pixelId: '9', ready: true } }, accts).text.includes('9'), true, 'falls back to the Pixel id when it has no name');
+    assert.equal(u.metaStoreStatus({ meta: { adAccountId: 9, pixelId: '9', ready: false } }, accts).key, 'account-gone');
+    const choose = u.metaStoreStatus({ meta: { adAccountId: null, pixelId: null, ready: false } }, accts);
+    assert.equal(choose.key, 'choose'); assert.match(choose.text, /Not set up/); assert.match(choose.text, /wait/);
+    assert.equal(u.metaStoreStatus({}, []).key, 'no-account'); assert.equal(u.metaStoreStatus(undefined, undefined).key, 'no-account');
+  });
   test('the counts line and the last-order line', () => {
     assert.equal(u.countsLine({ sent: 4, pending: 1, waiting: 1, failed: 2, skipped: 3 }), '4 sent to Meta · 2 on the way · 2 need attention · 3 not sent');
     assert.equal(u.countsLine({}), 'No orders yet'); assert.equal(u.countsLine(null), 'No orders yet');

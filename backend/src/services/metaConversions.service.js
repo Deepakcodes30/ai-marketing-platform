@@ -49,10 +49,32 @@ const buildEvent = (order) => {
   return event;
 };
 
-// The ad account whose Pixel receives this business's purchases: connected, with a Pixel the owner chose.
-const pickAccount = (organizationId) => MetaAdAccount.unscoped().findOne({
-  where: { organizationId, status: 'connected', primaryPixelId: { [Op.ne]: null } }, order: [['id', 'ASC']],
-});
+// The Pixels Meta lists for an ad account, as { id, name }. Throws when Meta cannot be reached.
+const fetchPixels = async (account, token) => {
+  const res = await axios.get(`${MARKETING_BASE}/${account.metaAdAccountId}/adspixels`, { params: { fields: 'id,name', access_token: token }, timeout: 15000 });
+  return ((res.data && res.data.data) || []).map((p) => ({ id: String(p.id), name: p.name || null }));
+};
+
+// Is this Pixel still one of the ad account's Pixels (and the connection still able to see it)? Asked just before sending, not trusted from the day it was chosen. Remembered for a few
+// minutes so a burst of orders asks Meta once. Returns 'ok', 'missing' (Meta answered and it is not there) or 'unknown' (Meta could not be asked: try again later).
+const VERIFY_TTL_MS = 5 * 60 * 1000;
+const verified = new Map();
+const verifyPixel = async (account, token, pixelId, now) => {
+  const key = `${account.id}:${pixelId}`;
+  const hit = verified.get(key);
+  if (hit && now.getTime() - hit.at < VERIFY_TTL_MS) return hit.result;
+  let result;
+  try { result = (await fetchPixels(account, token)).some((p) => p.id === String(pixelId)) ? 'ok' : 'missing'; } catch (err) { logHttpError('[metaConversions] could not check the Pixel', err); return 'unknown'; }
+  if (verified.size > 200) verified.clear();
+  verified.set(key, { at: now.getTime(), result });
+  return result;
+};
+const clearVerified = () => verified.clear();
+
+const waiting = async (order, note, now) => {
+  await order.update({ metaStatus: 'waiting', metaNote: note, metaNextAttemptAt: later(WAIT_MINUTES, now) });
+  return 'waiting';
+};
 
 const later = (minutes, now) => new Date(now.getTime() + minutes * 60 * 1000);
 
@@ -61,21 +83,27 @@ const sendOne = async (order, now) => {
     await order.update({ metaStatus: 'skipped', metaNote: 'Too old to send: Meta only accepts purchases from the last 7 days.', metaNextAttemptAt: null });
     return 'skipped';
   }
-  const account = await pickAccount(order.organizationId);
-  if (!account) {
-    await order.update({ metaStatus: 'waiting', metaNote: 'Waiting for a connected Meta ad account with a Pixel chosen.', metaNextAttemptAt: later(WAIT_MINUTES, now) });
-    return 'waiting';
+  // Where this purchase goes: the account and Pixel it was pinned to, or - for an order that arrived before the store was set up - the store's choice, pinned now. Never a guess.
+  let accountId = order.metaAdAccountId;
+  let pixelId = order.metaPixelId;
+  if (!accountId || !pixelId) {
+    const conn = await StoreConnection.findByPk(order.storeConnectionId);
+    if (!conn || !conn.metaAdAccountId || !conn.metaPixelId) return waiting(order, 'Choose which Meta ad account and Pixel receive this store\'s purchases (Settings > Online store).', now);
+    accountId = conn.metaAdAccountId; pixelId = conn.metaPixelId;
+    await order.update({ metaAdAccountId: accountId, metaPixelId: pixelId });
   }
+  const account = await MetaAdAccount.unscoped().findOne({ where: { id: accountId, organizationId: order.organizationId, status: 'connected' } });
+  if (!account) return waiting(order, 'The Meta ad account chosen for this store is not connected. Reconnect it to send this order.', now);
   let token;
   try { token = decrypt(account.accessToken); } catch { token = null; }
-  if (!token) {
-    await order.update({ metaStatus: 'waiting', metaNote: 'Meta connection needs to be reconnected.', metaNextAttemptAt: later(WAIT_MINUTES, now) });
-    return 'waiting';
-  }
+  if (!token) return waiting(order, 'Meta connection needs to be reconnected.', now);
+  const check = await verifyPixel(account, token, pixelId, now);
+  if (check === 'missing') return waiting(order, 'The Pixel chosen for this store is no longer available on its Meta ad account. Choose it again in Settings > Online store.', now);
+  if (check === 'unknown') return waiting(order, 'Could not reach Meta to check the Pixel. Will try again.', now);
   const body = { data: [buildEvent(order)], access_token: token };
   if (env.meta.conversionsTestEventCode) body.test_event_code = env.meta.conversionsTestEventCode;
   try {
-    const res = await axios.post(`${MARKETING_BASE}/${account.primaryPixelId}/events`, body, { timeout: 20000 });
+    const res = await axios.post(`${MARKETING_BASE}/${pixelId}/events`, body, { timeout: 20000 });
     const received = Number(res.data && res.data.events_received);
     if (Number.isFinite(received) && received < 1) throw Object.assign(new Error('Meta did not accept the event'), { response: { status: 200, data: { error: { message: 'Meta did not accept the event' } } } });
     await order.update({ metaStatus: 'sent', metaSentAt: now, metaNote: null, metaNextAttemptAt: null, metaAttempts: order.metaAttempts + 1 });
@@ -123,4 +151,4 @@ const processDue = async ({ limit = 50, now = new Date() } = {}) => {
   return tally;
 };
 
-module.exports = { processDue, buildEvent, MAX_AGE_MS };
+module.exports = { processDue, buildEvent, fetchPixels, clearVerified, MAX_AGE_MS };

@@ -7,8 +7,9 @@ import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Section from '../../home/Section';
 import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
-import { useGetStoresQuery, useGetStoreConnectUrlMutation, useSetStoreSendingMutation, useSetStoreGoogleSendingMutation, useSetupStoreGoogleMutation, useDisconnectStoreMutation } from '../../../store/api/storesApi';
-import { orderStatus, checkShop, metaSteps, googleSteps, countsLine, money, lastOrderText, DUPLICATE_WARNING, PRIVACY_LINE, GOOGLE_EXPLAINER, GOOGLE_SECONDARY_NOTE, GOOGLE_PRIMARY_WARNING } from '../../../utils/stores';
+import { useGetStoresQuery, useGetStoreConnectUrlMutation, useSetStoreSendingMutation, useSetStoreGoogleSendingMutation, useSetupStoreMetaMutation, useSetupStoreGoogleMutation, useDisconnectStoreMutation } from '../../../store/api/storesApi';
+import { useGetMetaPixelsQuery } from '../../../store/api/metaAdsApi';
+import { orderStatus, checkShop, metaSteps, metaStoreStatus, googleSteps, countsLine, money, lastOrderText, DUPLICATE_WARNING, PRIVACY_LINE, GOOGLE_EXPLAINER, GOOGLE_SECONDARY_NOTE, GOOGLE_PRIMARY_WARNING } from '../../../utils/stores';
 
 const TONE = { good: 'bg-emerald-50 text-emerald-700', info: 'bg-primary-50 text-primary-700', warn: 'bg-amber-50 text-amber-700', bad: 'bg-danger-50 text-danger-600', muted: 'bg-gray-100 text-gray-600' };
 const msgOf = (e) => e?.data?.error?.message || e?.data?.message;
@@ -36,6 +37,45 @@ function ConnectBox({ organizationId, provider }) {
       <p className="mt-1.5 text-xs text-gray-500">It ends in .myshopify.com. You can find it in Shopify under Settings → Domains. You will be taken to Shopify to approve; we only ask to read your orders.</p>
       <FormError message={problem || msgOf(error)} />
     </form>
+  );
+}
+
+// The Meta half of a store card: which ad account and Pixel this store's purchases go to. One explicit choice per store (editors); nothing is picked for them.
+function MetaBlock({ c, accounts, canEdit, organizationId }) {
+  const status = metaStoreStatus(c, accounts);
+  const m = c.meta || {};
+  const [changing, setChanging] = useState(false);
+  const [acct, setAcct] = useState(m.adAccountId ? String(m.adAccountId) : accounts.length === 1 ? String(accounts[0].id) : '');
+  const [pixel, setPixel] = useState(m.pixelId || '');
+  const pixels = useGetMetaPixelsQuery({ organizationId, adAccountId: acct }, { skip: !acct || !(changing || status.key !== 'ready') });
+  const list = pixels.data?.pixels || pixels.data || [];
+  const [setup, { isLoading: saving, error }] = useSetupStoreMetaMutation();
+  useEffect(() => { if (Array.isArray(list) && list.length === 1 && !pixel) setPixel(String(list[0].id)); }, [list, pixel]);
+  const open = status.key === 'choose' || status.key === 'account-gone' || changing;
+  const save = async () => { const r = await setup({ organizationId, connectionId: c.id, adAccountId: Number(acct), pixelId: pixel }); if (!r.error) setChanging(false); };
+  return (
+    <div data-meta-block={c.id} data-meta-status={status.key} className="mt-4 border-t border-gray-100 pt-3">
+      <p className="text-sm font-medium text-ink-900">Meta Ads</p>
+      <p data-meta-line className={`mt-0.5 text-xs ${status.key === 'ready' ? 'text-gray-600' : 'text-amber-800'}`}>{status.text}</p>
+      {status.key === 'no-account' && <Link href="/ads/campaigns?view=manage&platform=meta" className="mt-1 inline-block text-sm font-medium text-primary-600 underline">Connect your Meta ad account</Link>}
+      {canEdit && status.key !== 'no-account' && !open && <button type="button" onClick={() => setChanging(true)} className="mt-1 text-xs font-medium text-primary-600 hover:underline">Change</button>}
+      {canEdit && status.key !== 'no-account' && open && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <select aria-label="Meta ad account" value={acct} onChange={(e) => { setAcct(e.target.value); setPixel(''); }} className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm">
+            <option value="">Choose ad account</option>
+            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+          <select aria-label="Meta Pixel" value={pixel} disabled={!acct || pixels.isFetching} onChange={(e) => setPixel(e.target.value)} className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm disabled:opacity-60">
+            <option value="">{pixels.isFetching ? 'Loading Pixels…' : 'Choose Pixel'}</option>
+            {(Array.isArray(list) ? list : []).map((p) => <option key={p.id} value={p.id}>{p.name || p.id}</option>)}
+          </select>
+          <Button type="button" isLoading={saving} disabled={!acct || !pixel} onClick={save}>Save</Button>
+          {changing && <button type="button" onClick={() => setChanging(false)} className="text-xs font-medium text-gray-500">Cancel</button>}
+        </div>
+      )}
+      {!canEdit && status.key !== 'ready' && <p className="mt-1 text-xs text-gray-500">Ask someone who can edit this workspace to choose it.</p>}
+      <FormError message={msgOf(error) || (pixels.error ? "Couldn't load this ad account's Pixels." : '')} />
+    </div>
   );
 }
 
@@ -92,7 +132,7 @@ function GoogleBlock({ c, accounts, canEdit, isOwner, organizationId }) {
   );
 }
 
-function StoreCard({ c, canEdit, isOwner, accounts, organizationId }) {
+function StoreCard({ c, canEdit, isOwner, accounts, metaAccounts, organizationId }) {
   const [setSending, { isLoading: toggling, error: toggleError }] = useSetStoreSendingMutation();
   const [disconnect, { isLoading: leaving, error: leaveError }] = useDisconnectStoreMutation();
   const [sure, setSure] = useState(false);
@@ -123,6 +163,7 @@ function StoreCard({ c, canEdit, isOwner, accounts, organizationId }) {
         </div>
       )}
       <FormError message={msgOf(toggleError) || msgOf(leaveError)} />
+      {live && <MetaBlock c={c} accounts={metaAccounts} canEdit={canEdit} organizationId={organizationId} />}
       {live && <GoogleBlock c={c} accounts={accounts} canEdit={canEdit} isOwner={isOwner} organizationId={organizationId} />}
     </li>
   );
@@ -159,7 +200,7 @@ export default function StoresPanel() {
       {banner && <p id="stores-banner" data-error={banner.error ? '1' : '0'} className={`rounded-lg px-3.5 py-2.5 text-sm ${banner.error ? 'bg-danger-50 text-danger-600' : 'bg-emerald-50 text-emerald-700'}`}>{banner.text}</p>}
 
       <Section id="your-stores" title="Your stores" state={stores} lines={2}>
-        {connections.length > 0 && <ul className="flex flex-col gap-3">{connections.map((c) => <StoreCard key={c.id} c={c} canEdit={canEdit} isOwner={isOwner} accounts={data.googleAccounts || []} organizationId={organizationId} />)}</ul>}
+        {connections.length > 0 && <ul className="flex flex-col gap-3">{connections.map((c) => <StoreCard key={c.id} c={c} canEdit={canEdit} isOwner={isOwner} accounts={data.googleAccounts || []} metaAccounts={data.metaAccounts || []} organizationId={organizationId} />)}</ul>}
         {connections.length === 0 && <p id="no-stores" className="text-sm text-gray-500">No store is connected yet.</p>}
         {canEdit && provider && <div className="mt-3"><ConnectBox organizationId={organizationId} provider={provider} /></div>}
         {data && !provider && <p id="not-available" className="mt-3 text-sm text-gray-500">Connecting a store is not switched on yet.</p>}
