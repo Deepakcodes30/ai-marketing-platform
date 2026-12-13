@@ -39,8 +39,11 @@ const platform = ({ onPublish = () => ({ id: 'IGPOST1' }), containerStatus = 'FI
   return s;
 };
 
+// the checks look at this test's own business only: posts other tests (or earlier runs on this database) left unsettled are not its concern
+let lastOrg = null;
+const reconcileMine = () => postService.reconcileUncertainPublishes({ organizationId: lastOrg });
 const setup = async (platformName = 'instagram', vals = {}) => {
-  const ws = await h.makeWorkspace();
+  const ws = await h.makeWorkspace(); lastOrg = ws.org;
   const acct = await h.row('social_accounts', { organization_id: ws.org, platform: platformName, platform_account_id: `A${h.unique()}`, account_name: 'x', access_token: encrypt('TOKEN'), connected_by_user_id: ws.owner.id, status: 'connected', connection_method: platformName === 'instagram' ? 'instagram_login' : 'facebook_login' });
   const id = await h.row('social_posts', { organization_id: ws.org, social_account_id: acct, platform: platformName, caption: 'Fresh drop today', media_type: platformName === 'instagram' ? 'image' : null, media_urls: JSON.stringify(['https://img.example/a.png']), status: 'scheduled', approval_status: 'approved', created_by_user_id: ws.owner.id, ...vals });
   return { ws, id };
@@ -85,7 +88,7 @@ describe('Instagram: an unknown outcome is never published again on its own', ()
     await assert.rejects(() => postService.publishNow(ws.org, ws.owner.id, id));
     await ago(id, 11);
     platform({ containerStatus: 'PUBLISHED', recent: [{ id: 'IGMEDIA9', caption: 'Fresh drop today', timestamp: new Date().toISOString() }] });
-    const r = await postService.reconcileUncertainPublishes();
+    const r = await reconcileMine();
     assert.equal(r.published, 1);
     const post = await get(id);
     assert.equal(post.status, 'published'); assert.equal(post.platformPostId, 'IGMEDIA9'); assert.equal(post.needsPublishCheck, false); assert.equal(post.publishAttemptAt, null);
@@ -108,7 +111,7 @@ describe('Instagram: an unknown outcome is never published again on its own', ()
     await assert.rejects(() => postService.publishNow(ws.org, ws.owner.id, id));
     await ago(id, 11);
     platform({ containerStatus: 'FINISHED' });
-    assert.equal((await postService.reconcileUncertainPublishes()).not_published, 1);
+    assert.equal((await reconcileMine()).not_published, 1);
     let post = await get(id);
     assert.equal(post.needsPublishCheck, false); assert.equal(post.status, 'failed'); assert.match(post.errorMessage, /did not appear on Instagram/);
     const p = platform({ onPublish: () => ({ id: 'IGPOST3' }) });
@@ -119,9 +122,9 @@ describe('Instagram: an unknown outcome is never published again on its own', ()
   test('too early to ask, or the platform cannot be asked: still blocked; the person decides, either way', async () => {
     const a = await setup(); platform({ onPublish: () => timeoutErr() });
     await assert.rejects(() => postService.publishNow(a.ws.org, a.ws.owner.id, a.id));
-    assert.equal((await postService.reconcileUncertainPublishes()).published, 0, 'under ten minutes: not even asked');
+    assert.equal((await reconcileMine()).published, 0, 'under ten minutes: not even asked');
     await ago(a.id, 20); platform({ lookupFails: true });
-    assert.equal((await postService.reconcileUncertainPublishes()).unknown, 1);
+    assert.equal((await reconcileMine()).unknown, 1);
     await expectCheck(postService.publishNow(a.ws.org, a.ws.owner.id, a.id));
     const said = await postService.resolvePublish(a.ws.org, a.ws.owner.id, a.id, 'published');
     assert.equal(said.status, 'published'); assert.equal(said.needsPublishCheck, false); assert.equal(said.platformPostId, null);
@@ -142,7 +145,7 @@ describe('Instagram: an unknown outcome is never published again on its own', ()
     assert.equal(p.publishCalls, 0); assert.equal(p.creates, 0);
     assert.equal((await get(id)).status, 'scheduled');
     await ago(id, 15); platform({ containerStatus: 'PUBLISHED' });
-    await postService.reconcileUncertainPublishes();
+    await reconcileMine();
     assert.equal((await get(id)).status, 'published');
   });
 
@@ -150,7 +153,7 @@ describe('Instagram: an unknown outcome is never published again on its own', ()
     const { id } = await setup();
     await SocialPost.update({ publishAttemptAt: new Date(Date.now() - 15 * 60000), publishContainerId: 'CONT1', scheduledAt: new Date(Date.now() - 60000) }, { where: { id } });
     platform({ containerStatus: 'FINISHED' });
-    await postService.reconcileUncertainPublishes();
+    await reconcileMine();
     const p = platform({ onPublish: () => ({ id: 'IGPOST5' }) });
     for (const post of (await postService.findDuePosts()).filter((x) => x.id === id)) await postService.autoPublishDuePost(post);
     assert.equal(p.publishCalls, 1); assert.equal((await get(id)).platformPostId, 'IGPOST5');
@@ -182,7 +185,7 @@ describe('Facebook: the same protection', () => {
     await expectCheck(postService.publishNow(ws.org, ws.owner.id, id));
     await ago(id, 11);
     platform({ publishedPosts: [{ id: 'PAGE_1', message: 'Something else', created_time: new Date().toISOString() }, { id: 'PAGE_2', message: 'Fresh drop today', created_time: new Date().toISOString() }] });
-    await postService.reconcileUncertainPublishes();
+    await reconcileMine();
     const post = await get(id); assert.equal(post.status, 'published'); assert.equal(post.platformPostId, 'PAGE_2'); assert.equal(p.publishCalls, 1);
   });
   test('a Page post with our text from long before the attempt does not count; with nothing new the post can be tried again', async () => {
@@ -190,7 +193,7 @@ describe('Facebook: the same protection', () => {
     await assert.rejects(() => postService.publishNow(ws.org, ws.owner.id, id));
     await ago(id, 30);
     platform({ publishedPosts: [{ id: 'OLD', message: 'Fresh drop today', created_time: new Date(Date.now() - 3 * 86400000).toISOString() }] });
-    assert.equal((await postService.reconcileUncertainPublishes()).not_published, 1);
+    assert.equal((await reconcileMine()).not_published, 1);
     const p = platform({ onPublish: () => ({ id: 'FB_NEW' }) });
     assert.equal((await postService.publishNow(ws.org, ws.owner.id, id)).platformPostId, 'FB_NEW'); assert.equal(p.publishCalls, 1);
   });

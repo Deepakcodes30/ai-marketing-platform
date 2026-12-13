@@ -27,7 +27,7 @@ export const accountsOverview = ({ social, meta, google, stores }) => {
   // Online stores (optional: the caller passes the connections, null while loading, or leaves it out)
   if (stores === null) rows.push({ key: 'store', label: 'Online store', group: 'store', state: 'unknown', detail: '', href: '/settings/accounts?view=stores', action: 'Manage' });
   else if (Array.isArray(stores)) {
-    if (stores.length === 0) rows.push({ key: 'store', label: 'Online store', group: 'store', state: 'none', detail: 'No store is connected. Connect one so real sales are reported to Meta and Google.', href: '/settings/accounts?view=stores', action: 'Connect' });
+    if (stores.length === 0) rows.push({ key: 'store', label: 'Online store', group: 'store', state: 'none', detail: 'No store is connected. Connect one so its sales can be reported to Meta and Google.', href: '/settings/accounts?view=stores', action: 'Connect' });
     else for (const c of stores) rows.push({ key: `store:${c.id}`, label: c.shopDomain, group: 'store', state: c.status === 'connected' ? 'connected' : 'reconnect', detail: c.status === 'connected' ? destinationsLine(c) : 'Disconnected', href: '/settings/accounts?view=stores', action: c.status === 'connected' ? 'Manage' : 'Reconnect' });
   }
   return rows;

@@ -219,5 +219,20 @@ with sync_playwright() as p:
     check(page.locator('#privacy-requests').count() == 0, 'only the owner sees the privacy requests'); ctx.close()
     st = {'data': stores_data(), 'privacy': []}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('#stores-panel', timeout=12000); page.wait_for_timeout(800)
     check(page.locator('#privacy-requests').count() == 0, 'nothing is shown when there are no requests'); ctx.close()
+    print('What is promised, and why an order was not sent')
+    NOCLICK = 'No Google ad click came with this order, so Google cannot credit an ad for it.'
+    reasons = [{'target': 'google', 'status': 'skipped', 'count': 12, 'note': NOCLICK}, {'target': 'meta', 'status': 'waiting', 'count': 1, 'note': 'Waiting for a connected Meta ad account with a Pixel chosen.'}]
+    o2 = order(2, 'sent'); o2['googleNote'] = NOCLICK
+    st = {'data': stores_data(connections=[conn(reasons=reasons)], recentOrders=[order(1), o2])}; ctx = setup(b, st); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
+    page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('#stores-panel', timeout=12000); page.wait_for_selector('[data-store="1"]')
+    intro = text(page, '#stores-intro'); check('every real sale' not in intro and 'every sale' not in intro, 'it no longer says every sale is reported')
+    check('Meta needs a Pixel' in intro and 'came from a Google ad click' in intro and 'other sales are not sent to Google' in intro, f'it says what each platform needs ({intro[:90]!r})')
+    check('12 orders not sent for Google: No Google ad click came with this order' in text(page, '[data-reasons]'), f'the store lists why orders were not sent ({text(page, "[data-reasons]")[:140]!r})')
+    check('1 order waiting for Meta: Waiting for a connected Meta ad account' in text(page, '[data-reasons]'), 'a waiting reason is listed too')
+    check(NOCLICK in text(page, '[data-order="2"] [data-google-status]'), 'the order row shows why Google did not get it (it used to be hidden)')
+    check('click id' in text(page, '#google-explainer'), 'the Google note says the click id and conversion action are needed')
+    check(not errs, f'no page errors {errs[:2]}'); ctx.close()
+    st = {'data': stores_data(connections=[conn(reasons=[])], recentOrders=[order(1)])}; ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/settings/accounts?view=stores'); page.wait_for_selector('[data-store="1"]')
+    check(page.locator('[data-reasons]').count() == 0, 'a store with nothing wrong shows no reasons box'); ctx.close()
     b.close()
 print(f'\n{checks} checks, {len(fails)} failed')

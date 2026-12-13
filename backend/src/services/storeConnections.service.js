@@ -1,3 +1,4 @@
+const { Op } = require('sequelize');
 const { StoreConnection, StoreOrder, MetaAdAccount, GoogleAdAccount, sequelize } = require('../models');
 const googleConversions = require('./googleConversions.service');
 const metaConversions = require('./metaConversions.service');
@@ -96,6 +97,14 @@ const list = async (organizationId, userId) => {
   const recent = ids.length
     ? await StoreOrder.findAll({ attributes: ['id', 'storeConnectionId', 'orderNumber', 'total', 'currency', 'placedAt', 'metaStatus', 'metaNote', 'metaSentAt', 'googleStatus', 'googleNote'], where: { storeConnectionId: ids }, order: [['placedAt', 'DESC'], ['id', 'DESC']], limit: 20 })
     : [];
+  // Why orders were not sent, in the words stored on the orders themselves: the same reason on many orders is one line with a count
+  const reasonRows = async (target) => (ids.length
+    ? StoreOrder.findAll({ attributes: ['storeConnectionId', `${target}Status`, `${target}Note`, [sequelize.fn('COUNT', sequelize.col('id')), 'n']], where: { storeConnectionId: ids, [`${target}Status`]: ['waiting', 'failed', 'skipped'], [`${target}Note`]: { [Op.ne]: null } }, group: ['storeConnectionId', `${target}Status`, `${target}Note`], order: [[sequelize.literal('n'), 'DESC']], limit: 60, raw: true })
+    : []);
+  const reasons = [
+    ...(await reasonRows('meta')).map((r) => ({ storeConnectionId: r.storeConnectionId, target: 'meta', status: r.metaStatus, note: String(r.metaNote).slice(0, 240), count: Number(r.n) })),
+    ...(await reasonRows('google')).map((r) => ({ storeConnectionId: r.storeConnectionId, target: 'google', status: r.googleStatus, note: String(r.googleNote).slice(0, 240), count: Number(r.n) })),
+  ].sort((a, b) => b.count - a.count);
   const accounts = await MetaAdAccount.findAll({ where: { organizationId, status: 'connected' }, attributes: ['id', 'name', 'metaAdAccountId', 'primaryPixelId'], order: [['id', 'ASC']] });
   const gAccounts = await GoogleAdAccount.findAll({ where: { organizationId, status: 'connected' }, attributes: ['id', 'googleCustomerId', 'name'], order: [['id', 'ASC']] });
   return {
@@ -105,6 +114,7 @@ const list = async (organizationId, userId) => {
       // ready only when the owner chose an account and Pixel for this store AND that account is still connected
       meta: { ...present(c).meta, ready: Boolean(c.metaPixelId && c.metaAdAccountId && accounts.some((a) => a.id === c.metaAdAccountId)) },
       counts: counts.filter((r) => r.storeConnectionId === c.id).reduce((a, r) => ({ ...a, [r.metaStatus]: Number(r.n) }), { pending: 0, waiting: 0, sent: 0, failed: 0, skipped: 0 }),
+      reasons: reasons.filter((r) => r.storeConnectionId === c.id).slice(0, 6).map(({ storeConnectionId, ...rest }) => rest),
       googleCounts: gCounts.filter((r) => r.storeConnectionId === c.id).reduce((a, r) => ({ ...a, [r.googleStatus]: Number(r.n) }), { pending: 0, waiting: 0, sent: 0, failed: 0, skipped: 0 }),
     })),
     recentOrders: recent.map((o) => ({ id: o.id, storeConnectionId: o.storeConnectionId, orderNumber: o.orderNumber, total: Number(o.total), currency: o.currency, placedAt: o.placedAt, metaStatus: o.metaStatus, metaNote: o.metaNote, metaSentAt: o.metaSentAt, googleStatus: o.googleStatus, googleNote: o.googleNote })),

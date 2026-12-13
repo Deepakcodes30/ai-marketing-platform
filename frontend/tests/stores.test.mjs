@@ -112,3 +112,22 @@ describe('the screen is wired to everything the server offers', () => {
   test('the page opens the panel for ?view=stores and the overview lists stores', () => { assert.match(page, /stores: <StoresPanel \/>/); assert.match(page, /useGetStoresQuery/); });
   test('the page the store sends people back to is this view', () => { assert.match(read('../../backend/src/controllers/storeConnection.controller.js'), /\/settings\/accounts\?view=stores/); });
 });
+
+describe('what the store screen promises, and why an order was not sent', () => {
+  test('the intro states what each platform needs and no longer says every sale is reported', () => {
+    assert.doesNotMatch(u.STORES_INTRO, /every (real )?sale/i);
+    assert.match(u.STORES_INTRO, /Meta needs a Pixel/); assert.match(u.STORES_INTRO, /Google can only credit a sale that came from a Google ad click/); assert.match(u.STORES_INTRO, /other sales are not sent to Google/);
+    assert.doesNotMatch(u.CONNECTED_BANNER, /will now be reported/); assert.match(u.CONNECTED_BANNER, /once you choose a Pixel/); assert.match(u.CONNECTED_BANNER, /Google ad click/);
+    assert.match(u.GOOGLE_EXPLAINER, /click id/); assert.match(u.GOOGLE_EXPLAINER, /conversion action/);
+  });
+  test('the reasons are one line each, with the count, the platform and the stored reason', () => {
+    const lines = u.reasonLines([{ target: 'google', status: 'skipped', count: 12, note: 'No Google ad click came with this order.' }, { target: 'meta', status: 'waiting', count: 1, note: 'Waiting for a Pixel.' }, { target: 'meta', status: 'failed', count: 2, note: '' }]);
+    assert.deepEqual(lines.map((l) => l.text), ['12 orders not sent for Google: No Google ad click came with this order.', '1 order waiting for Meta: Waiting for a Pixel.']);
+    assert.deepEqual(u.reasonLines(undefined), []); assert.deepEqual(u.reasonLines(null), []);
+  });
+  test('the screen shows the reasons and no longer hides the Google reason on a not-sent order', () => {
+    const panel = read('../src/components/settings/panels/StoresPanel.js');
+    assert.match(panel, /data-reasons/); assert.match(panel, /reasonLines\(c\.reasons\)/); assert.doesNotMatch(panel, /googleStatus !== 'skipped'/);
+    assert.match(read('../src/utils/settingsViews.js'), /sales can be reported to Meta and Google/);
+  });
+});

@@ -6,7 +6,7 @@ const path = require('path');
 const stub = (name, exports) => { const p = require.resolve(path.join('../../src/middlewares', `${name}.middleware`)); require.cache[p] = { id: p, filename: p, loaded: true, exports }; };
 const pass = (req, res, next) => next();
 stub('validate', () => pass);
-stub('requireFeature', () => pass);
+stub('requireFeature', Object.assign(() => pass, { any: () => pass }));
 stub('creditGate', Object.assign(() => pass, { preflight: () => pass }));
 const limiters = require('../../src/middlewares/rateLimiter.middleware');
 stub('rateLimiter', new Proxy(limiters, { get: (t, k) => (k in t ? pass : undefined) }));

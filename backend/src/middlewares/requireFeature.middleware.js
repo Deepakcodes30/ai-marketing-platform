@@ -25,4 +25,17 @@ const requireFeature = (featureKey) => async (req, res, next) => {
   }
 };
 
+// For a screen or action that several features open (online stores serve both Meta and Google reporting): any ONE of them is enough.
+// Usage: router.get('/:organizationId/stores/connect-url', requireFeature.any(['meta_ads', 'google_ads']), controller.connectUrl)
+requireFeature.any = (featureKeys) => async (req, res, next) => {
+  try {
+    for (const key of featureKeys) {
+      if (await organizationHasFeature(req.params.organizationId, key)) return next();
+    }
+    return next(new AppError('This feature isn\'t included in your current plan. Upgrade to access it.', 403, 'FEATURE_NOT_INCLUDED'));
+  } catch (err) {
+    return next(err);
+  }
+};
+
 module.exports = requireFeature;

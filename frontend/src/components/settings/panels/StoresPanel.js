@@ -9,7 +9,7 @@ import Section from '../../home/Section';
 import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
 import { useGetStoresQuery, useGetStorePrivacyRequestsQuery, useDownloadStorePrivacyDataMutation, useGetStoreConnectUrlMutation, useSetStoreSendingMutation, useSetStoreGoogleSendingMutation, useSetupStoreMetaMutation, useSetupStoreGoogleMutation, useDisconnectStoreMutation } from '../../../store/api/storesApi';
 import { useGetMetaPixelsQuery } from '../../../store/api/metaAdsApi';
-import { orderStatus, checkShop, metaSteps, metaStoreStatus, privacyRequestLine, PRIVACY_INTRO, googleSteps, countsLine, money, lastOrderText, DUPLICATE_WARNING, PRIVACY_LINE, GOOGLE_EXPLAINER, GOOGLE_SECONDARY_NOTE, GOOGLE_PRIMARY_WARNING } from '../../../utils/stores';
+import { orderStatus, checkShop, metaSteps, metaStoreStatus, privacyRequestLine, PRIVACY_INTRO, googleSteps, countsLine, money, lastOrderText, DUPLICATE_WARNING, PRIVACY_LINE, GOOGLE_EXPLAINER, STORES_INTRO, CONNECTED_BANNER, reasonLines, GOOGLE_SECONDARY_NOTE, GOOGLE_PRIMARY_WARNING } from '../../../utils/stores';
 
 const TONE = { good: 'bg-emerald-50 text-emerald-700', info: 'bg-primary-50 text-primary-700', warn: 'bg-amber-50 text-amber-700', bad: 'bg-danger-50 text-danger-600', muted: 'bg-gray-100 text-gray-600' };
 const msgOf = (e) => e?.data?.error?.message || e?.data?.message;
@@ -162,6 +162,12 @@ function StoreCard({ c, canEdit, isOwner, accounts, metaAccounts, organizationId
           )}
         </div>
       )}
+      {reasonLines(c.reasons).length > 0 && (
+        <div data-reasons className="mt-2 rounded-lg bg-gray-50 px-3 py-2">
+          <p className="text-xs font-medium text-gray-600">Why some orders were not sent</p>
+          <ul className="mt-1 list-disc pl-4 text-xs text-gray-600">{reasonLines(c.reasons).map((r) => <li key={r.key} data-reason={r.key}>{r.text}</li>)}</ul>
+        </div>
+      )}
       <FormError message={msgOf(toggleError) || msgOf(leaveError)} />
       {live && <MetaBlock c={c} accounts={metaAccounts} canEdit={canEdit} organizationId={organizationId} />}
       {live && <GoogleBlock c={c} accounts={accounts} canEdit={canEdit} isOwner={isOwner} organizationId={organizationId} />}
@@ -200,7 +206,7 @@ function PrivacyRequests({ organizationId }) {
   );
 }
 
-// Settings > Connected accounts > Online store. Connect a store, and every real sale is reported to Meta so ads learn from what actually sells.
+// Settings > Connected accounts > Online store. Connect a store and its sales are reported to Meta (once a Pixel is chosen) and to Google (sales from a Google ad click, once set up).
 export default function StoresPanel() {
   const router = useRouter();
   const organizationId = useSelector((state) => state.workspace.activeOrganizationId);
@@ -214,7 +220,7 @@ export default function StoresPanel() {
   useEffect(() => {
     if (!router.isReady) return;
     const { connected, error } = router.query;
-    if (connected) setBanner({ error: false, text: 'Store connected. New orders will now be reported to Meta, and to Google once you set that up.' });
+    if (connected) setBanner({ error: false, text: CONNECTED_BANNER });
     else if (error) setBanner({ error: true, text: String(Array.isArray(error) ? error[0] : error) });
     if (connected || error) router.replace('/settings/accounts?view=stores', undefined, { shallow: true });
   }, [router.isReady, router.query]);
@@ -227,7 +233,7 @@ export default function StoresPanel() {
 
   return (
     <div id="stores-panel" className="mt-2 flex flex-col gap-6">
-      <p className="text-sm text-gray-600">Connect your online store and every real sale is reported to Meta and Google Ads, even when a browser blocks tracking. The ad platforms then learn which ads bring paying customers.</p>
+      <p id="stores-intro" className="text-sm text-gray-600">{STORES_INTRO}</p>
       {banner && <p id="stores-banner" data-error={banner.error ? '1' : '0'} className={`rounded-lg px-3.5 py-2.5 text-sm ${banner.error ? 'bg-danger-50 text-danger-600' : 'bg-emerald-50 text-emerald-700'}`}>{banner.text}</p>}
 
       <Section id="your-stores" title="Your stores" state={stores} lines={2}>
@@ -259,8 +265,8 @@ export default function StoresPanel() {
                     <td className="px-4 py-2 text-ink-900">{o.orderNumber || `#${o.id}`}</td>
                     <td className="px-4 py-2">{money(o.total, o.currency)}</td>
                     <td className="px-4 py-2 text-gray-500">{new Date(o.placedAt).toLocaleString()}</td>
-                    <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE[st.tone]}`}>{st.label}</span>{o.metaNote && <span className="mt-0.5 block text-xs text-gray-500">{o.metaNote}</span>}</td>
-                    <td className="px-4 py-2" data-google-status={o.googleStatus}>{(() => { const gs = orderStatus(o.googleStatus, 'Google'); return <><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE[gs.tone]}`}>{gs.label}</span>{o.googleNote && o.googleStatus !== 'skipped' && <span className="mt-0.5 block text-xs text-gray-500">{o.googleNote}</span>}</>; })()}</td>
+                    <td className="px-4 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE[st.tone]}`}>{st.label}</span>{o.metaNote && o.metaStatus !== 'sent' && <span className="mt-0.5 block text-xs text-gray-500">{o.metaNote}</span>}</td>
+                    <td className="px-4 py-2" data-google-status={o.googleStatus}>{(() => { const gs = orderStatus(o.googleStatus, 'Google'); return <><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${TONE[gs.tone]}`}>{gs.label}</span>{o.googleNote && o.googleStatus !== 'sent' && <span className="mt-0.5 block text-xs text-gray-500">{o.googleNote}</span>}</>; })()}</td>
                   </tr>
                 ); })}
               </tbody>

@@ -437,9 +437,9 @@ const autoPublishDuePost = async (post) => {
 };
 
 // The background check: posts whose outcome is unknown and old enough to ask the platform about. Never publishes anything itself.
-const reconcileUncertainPublishes = async () => {
+const reconcileUncertainPublishes = async ({ organizationId = null } = {}) => {
   const posts = await SocialPost.findAll({
-    where: { publishAttemptAt: { [Op.ne]: null, [Op.lt]: new Date(Date.now() - RECONCILE_AFTER_MS) }, platformPostId: null, status: { [Op.in]: ['scheduled', 'failed'] } },
+    where: { ...(organizationId ? { organizationId } : {}), publishAttemptAt: { [Op.ne]: null, [Op.lt]: new Date(Date.now() - RECONCILE_AFTER_MS) }, platformPostId: null, status: { [Op.in]: ['scheduled', 'failed'] } },
     limit: 50,
   });
   const counts = { published: 0, not_published: 0, unknown: 0 };

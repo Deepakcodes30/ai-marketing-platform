@@ -91,7 +91,23 @@ export const destinationsLine = (c) => {
   return 'Purchases are not being sent';
 };
 
-export const GOOGLE_EXPLAINER = 'Google can only credit a sale to an ad when the order came from a Google ad click. Orders without one are shown as "Not sent". Customer details are scrambled the same way before they go to Google.';
+// What the screen promises, and on what condition. Meta needs a chosen Pixel; Google can only credit a sale that came from a Google ad click (its click id), and needs a conversion
+// action. A sale that does not meet this is not sent, and the store list says which and why.
+export const STORES_INTRO = 'Connect your online store and its real sales can be reported to Meta and Google Ads, even when a browser blocks tracking, so the ad platforms learn which ads bring paying customers. Meta needs a Pixel chosen below. Google can only credit a sale that came from a Google ad click, and needs reporting set up below; other sales are not sent to Google.';
+export const CONNECTED_BANNER = 'Store connected. New orders will be reported to Meta once you choose a Pixel for this store, and to Google once you set that up (only orders that came from a Google ad click can be sent to Google).';
+
+// "Why were some orders not sent?" - the reasons stored on the orders, as one line each. `reasons` is what the server sends for a store.
+const STATUS_WORDS = { waiting: 'waiting', failed: 'failed', skipped: 'not sent' };
+export const reasonLines = (reasons) => (Array.isArray(reasons) ? reasons : []).filter((r) => r && r.note).map((r, i) => ({
+  key: `${r.target}-${r.status}-${i}`,
+  target: r.target === 'google' ? 'Google' : 'Meta',
+  status: STATUS_WORDS[r.status] || r.status,
+  count: r.count,
+  note: r.note,
+  text: `${r.count} order${r.count === 1 ? '' : 's'} ${STATUS_WORDS[r.status] || r.status} for ${r.target === 'google' ? 'Google' : 'Meta'}: ${r.note}`,
+}));
+
+export const GOOGLE_EXPLAINER = 'Google can only credit a sale to an ad when the order came from a Google ad click (the store has to capture its click id), and when a conversion action is set up here. Orders without a click are shown as "Not sent", with the reason. Customer details are scrambled the same way before they go to Google.';
 export const GOOGLE_SECONDARY_NOTE = 'Sales are reported to Google as a separate "secondary" conversion, so they do not change how your existing campaigns bid or double-count with your Google tag. Campaigns made here can use it as their goal.';
 export const GOOGLE_PRIMARY_WARNING = 'Only turn this on if your website does not already report purchases to Google with its own tag. Otherwise Google counts each sale twice.';
 
