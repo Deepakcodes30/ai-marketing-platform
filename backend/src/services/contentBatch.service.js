@@ -938,16 +938,32 @@ const regenerateAudioSuggestion = async (organizationId, userId, itemId) => {
 const PAST_GRACE_MS = 60 * 1000; // a minute of slack for a clock a little behind, or a time chosen as "now"
 const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt, accountsByPlatform }) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
-  if (scheduledAt && new Date(scheduledAt).getTime() <= Date.now() - PAST_GRACE_MS) throw new AppError('That time has already passed, and an approved post goes out at its time. Choose a later time.', 422, 'SCHEDULE_IN_PAST');
   const item = await ContentBatchItem.findOne({
     where: { id: itemId, organizationId },
-    include: [{ model: Caption, as: 'captions' }],
+    include: [{ model: Caption, as: 'captions' }, { model: CalendarEntry, as: 'calendarEntry' }],
   });
   if (!item) throw new AppError('Content item not found.', 404, 'NOT_FOUND');
   await settlePendingVideos({ organizationId, itemId: item.id });
   await item.reload();
   if (item.status !== 'ready') throw new AppError('This item is not ready to schedule.', 400, 'VALIDATION_ERROR');
   if (item.pendingVideoId) throw new AppError('This post is still waiting for its video. Schedule it when the video is ready (a minute or two).', 409, 'VIDEO_PENDING');
+
+  // When it goes out. Nothing chosen (or only a date) means the day's planned time, read in the business's own time zone, exactly as "Approve & schedule" for the whole batch does.
+  // A time that has already passed is refused: an approved post goes out at its time, so a past time would publish it at once.
+  const chosen = scheduledAt && !/^\d{4}-\d{2}-\d{2}$/.test(String(scheduledAt)) ? new Date(scheduledAt) : null;
+  if (chosen && Number.isNaN(chosen.getTime())) throw new AppError('That is not a valid date and time.', 422, 'VALIDATION_ERROR');
+  let when = chosen;
+  let zone = null;
+  if (!when) {
+    const tz = await businessTimezone.resolve(organizationId);
+    if (!tz) throw new AppError('Choose your business time zone first (Settings > Workspace > Edit details), so a post planned for 9:00 AM goes out at 9:00 AM where you are. Or pick the exact time yourself.', 422, 'TIMEZONE_REQUIRED');
+    const day = (scheduledAt && String(scheduledAt)) || item.calendarEntry?.scheduledDate;
+    if (!day) throw new AppError('This post has no planned day. Pick a date and time.', 422, 'VALIDATION_ERROR');
+    const { hours, minutes } = parseBestTime(item.calendarEntry?.bestTime);
+    when = zonedToUtc(day, hours, minutes, tz.zone); zone = tz.zone;
+  }
+  if (when.getTime() <= Date.now() - PAST_GRACE_MS) throw new AppError(`That time has already passed${zone ? ` (${formatInZone(when, zone)} in your time zone)` : ''}, and an approved post goes out at its time. Choose a later date and time.`, 422, 'SCHEDULE_IN_PAST');
+  scheduledAt = when.toISOString();
 
   // Copy that promises something the business never said cannot be scheduled until it is edited (editing re-checks it).
   const blocked = item.captions.filter((c) => c.qualityStatus === 'failed' && accountsByPlatform[c.platform]);
@@ -984,7 +1000,7 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
   }
 
   await item.update({ status: 'scheduled' });
-  return { item, createdPosts };
+  return { item, createdPosts, scheduledAt, timezone: zone };
 };
 
 // Parses the AI's free-text "best time to post" suggestion (e.g. "7pm",

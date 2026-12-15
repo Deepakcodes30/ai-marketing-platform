@@ -154,3 +154,52 @@ describe('a day that is already over is never sent late', () => {
     const ok = await call(new Date(Date.now() + 3600 * 1000).toISOString()); assert.equal(ok.status, 200, ok.text);
   });
 });
+
+describe('approving one post: the time', () => {
+  const approve = (w, i, body) => api.call('POST', `/organizations/${w.ws.org}/content-batch-items/${w.items[i]}/approve`, { token: w.ws.owner.token, body: { accountsByPlatform: { instagram: w.acct }, ...body } });
+  test('no time chosen: the planned day and time, in the business time zone, is used', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9:00 AM' }]); await setZone(w, 'Asia/Kolkata');
+    const r = await approve(w, 0, {}); assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.data.scheduledAt, `${Y}-12-20T03:30:00.000Z`); assert.equal(r.json.data.timezone, 'Asia/Kolkata');
+    const p = await postFor(w, 0); assert.equal(p.status, 'scheduled'); assert.equal(p.approvalStatus, 'approved'); assert.equal(new Date(p.scheduledAt).toISOString(), `${Y}-12-20T03:30:00.000Z`);
+  });
+  test('only a date sent (what the screen used to send): the same, never midnight UTC', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '7pm' }]); await setZone(w, 'Asia/Kolkata');
+    const r = await approve(w, 0, { scheduledAt: `${Y}-12-20` }); assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.data.scheduledAt, `${Y}-12-20T13:30:00.000Z`);
+  });
+  test('no time chosen and no time zone known: asked, nothing scheduled; a chosen time needs no zone', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9am' }], { country: 'United States' });
+    const r = await approve(w, 0, {}); assert.equal(r.status, 422); assert.equal(r.json.error.code, 'TIMEZONE_REQUIRED'); assert.equal(await SocialPost.count({ where: { organizationId: w.ws.org } }), 0);
+    const at = new Date(Date.now() + 86400000).toISOString(); const ok = await approve(w, 0, { scheduledAt: at }); assert.equal(ok.status, 200, ok.text); assert.equal(ok.json.data.scheduledAt, at);
+  });
+  test('a planned day that is already over is refused with the time named', async () => {
+    const w = await world([{ date: '2026-01-05', bestTime: '9am' }]); await setZone(w, 'UTC');
+    const r = await approve(w, 0, {}); assert.equal(r.status, 422); assert.equal(r.json.error.code, 'SCHEDULE_IN_PAST'); assert.match(r.json.error.message, /2026-01-05 09:00/);
+  });
+  test('a nonsense time is a 422, not a crash', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9am' }]); const r = await approve(w, 0, { scheduledAt: 'tomorrow-ish' }); assert.equal(r.status, 422, r.text);
+  });
+});
+
+describe('a post approved from a batch really goes out', () => {
+  test('approve one post (no time picked) -> it is scheduled and approved -> when its time comes the scheduler publishes it, once, with its caption and picture, and the plan day becomes published', async () => {
+    const axios = require('axios'); const postService = require('../../src/services/socialPost.service');
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9:00 AM' }]); await setZone(w, 'Asia/Kolkata');
+    const r = await api.call('POST', `/organizations/${w.ws.org}/content-batch-items/${w.items[0]}/approve`, { token: w.ws.owner.token, body: { accountsByPlatform: { instagram: w.acct } } });
+    assert.equal(r.status, 200, r.text);
+    const post = await postFor(w, 0); assert.equal(post.status, 'scheduled'); assert.equal(post.approvalStatus, 'approved');
+    assert.ok(!(await postService.findDuePosts()).some((x) => x.id === post.id), 'not due before its time');
+    await SocialPost.update({ scheduledAt: new Date(Date.now() - 60000) }, { where: { id: post.id } }); // its time has come
+    const real = { post: axios.post, get: axios.get, log: console.log }; const sent = [];
+    axios.post = async (url, body, cfg = {}) => { sent.push({ url: String(url), params: cfg.params || body }); return { data: { id: /media_publish/.test(url) ? 'IGPOST_B' : 'CONT_B' } }; };
+    axios.get = async () => ({ data: { status_code: 'FINISHED' } }); console.log = () => {};
+    try {
+      for (const due of (await postService.findDuePosts()).filter((x) => x.id === post.id)) await postService.autoPublishDuePost(due);
+    } finally { axios.post = real.post; axios.get = real.get; console.log = real.log; }
+    const done = await SocialPost.findByPk(post.id); assert.equal(done.status, 'published'); assert.equal(done.platformPostId, 'IGPOST_B');
+    const create = sent.find((x) => /\/media$/.test(x.url)); assert.ok(create, 'a media container was made'); assert.equal(create.params.image_url, 'https://img.example.test/c.png'); assert.match(create.params.caption, /Caption for the day/);
+    assert.equal(sent.filter((x) => /media_publish/.test(x.url)).length, 1, 'published once');
+    assert.equal((await h.models.CalendarEntry.findByPk(post.calendarEntryId)).status, 'published', 'the plan day is marked published');
+  });
+});

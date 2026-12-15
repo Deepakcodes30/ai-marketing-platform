@@ -119,3 +119,42 @@ test('the Content overview has a Connect social accounts button that opens Setti
   assert.match(t, /link=\{\{ label: 'Connect social accounts', href: '\/settings\/accounts\?view=social'/);
   assert.match(readFileSync(new URL('../src/components/common/PageHeader.js', import.meta.url), 'utf8'), /data-header-link/);
 });
+
+describe('the calendar says where each day stands', () => {
+  const E = (posts, extra = {}) => ({ id: 1, topic: 'Monday tip', platform: 'instagram', format: 'Reel', approvalStatus: 'approved', status: 'planned', posts, ...extra });
+  test('a day with no post is only planned; a rejected day is rejected whatever its posts say', () => {
+    assert.equal(c.entryState(E([])), 'planned'); assert.equal(c.entryState(E(undefined)), 'planned');
+    assert.equal(c.entryState(E([{ status: 'scheduled', approvalStatus: 'approved' }], { approvalStatus: 'rejected' })), 'rejected');
+  });
+  test('published beats scheduled beats waiting for approval beats failed', () => {
+    const sched = { status: 'scheduled', approvalStatus: 'approved' }; const wait = { status: 'scheduled', approvalStatus: 'pending' };
+    assert.equal(c.entryState(E([sched, { status: 'published', approvalStatus: 'approved' }])), 'published');
+    assert.equal(c.entryState(E([wait, sched])), 'scheduled');
+    assert.equal(c.entryState(E([wait, { status: 'failed', approvalStatus: 'approved' }])), 'awaiting');
+    assert.equal(c.entryState(E([{ status: 'failed', approvalStatus: 'approved' }])), 'failed');
+    assert.equal(c.entryState(E([], { status: 'published' })), 'published');
+  });
+  test('a chip names the topic, and the time once scheduled; without a topic it falls back to platform and format', () => {
+    const at = new Date(2026, 11, 20, 9, 30).toISOString();
+    const t = c.chipText(E([{ status: 'scheduled', approvalStatus: 'approved', scheduledAt: at }]));
+    assert.match(t, /^Monday tip · /); assert.match(t, /9:30/);
+    assert.equal(c.chipText(E([])), 'Monday tip'); assert.equal(c.chipText(E([], { topic: null })), 'instagram Reel');
+  });
+  test('posts with no planned day still get a place on the calendar: the day they go out, on the person\'s own clock', () => {
+    const at = new Date(2026, 11, 20, 23, 30).toISOString();
+    const list = c.postsWithoutEntry([{ id: 1, status: 'scheduled', scheduledAt: at }, { id: 2, status: 'draft', scheduledAt: at }, { id: 3, status: 'scheduled', scheduledAt: at, calendarEntryId: 9 }, { id: 4, status: 'published', publishedAt: new Date(2026, 11, 1, 8).toISOString() }]);
+    assert.deepEqual(list.map((p) => [p.id, p.day]), [[1, '2026-12-20'], [4, '2026-12-01']]);
+  });
+  test('the calendar page uses them, and no longer says nothing publishes by itself', () => {
+    const page = read('pages/content-calendar/index.js');
+    assert.match(page, /entryState/); assert.match(page, /data-loose-post/); assert.match(page, /id="calendar-legend"/); assert.doesNotMatch(page, /no automatic publishing/);
+  });
+  test('approving or scheduling a batch post refreshes Scheduled, Drafts and the Calendar; capturing followers refreshes the accounts', () => {
+    const api = read('store/api/contentBatchApi.js');
+    for (const name of ['approveBatchItem', 'autoScheduleContentBatch']) {
+      const block = api.slice(api.indexOf(`${name}: builder.mutation`)); const tags = block.slice(block.indexOf('invalidatesTags'), block.indexOf('invalidatesTags') + 120);
+      assert.match(tags, /'SocialPost'/, name); assert.match(tags, /'CalendarEntry'/, name);
+    }
+    assert.match(read('store/api/socialAccountApi.js').split('captureFollowerSnapshots')[1].slice(0, 500), /invalidatesTags: \['SocialAccount'/);
+  });
+});

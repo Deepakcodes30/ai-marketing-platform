@@ -78,7 +78,8 @@ export const contentBatchApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['ContentBatch'],
+      // the posts it made appear in Drafts/Scheduled and on the Calendar, and Home counts change
+      invalidatesTags: ['ContentBatch', 'SocialPost', 'CalendarEntry', 'HomeSummary'],
     }),
     autoScheduleContentBatch: builder.mutation({
       query: ({ organizationId, batchId, ...body }) => ({
@@ -86,7 +87,8 @@ export const contentBatchApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: ['ContentBatch'],
+      // the posts it made appear in Drafts/Scheduled and on the Calendar, and Home counts change
+      invalidatesTags: ['ContentBatch', 'SocialPost', 'CalendarEntry', 'HomeSummary'],
     }),
   }),
 });

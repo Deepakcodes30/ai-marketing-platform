@@ -15,6 +15,8 @@ import useBatchPolling from '../../hooks/useBatchPolling';
 import { isBatchActive, isBatchBusy, progressLine, progressOf, itemState, canRetry, waitingForVideo, schedulableCount, readFirstCount, videoWaitingCount, SCHEDULE_NOTE, needsTimezone, scheduleSummary } from '../../utils/contentBatch';
 import { useGetProductsQuery } from '../../store/api/productApi';
 import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
+import { useGetSocialPostsQuery } from '../../store/api/socialPostApi';
+import { entryState, ENTRY_STATE_LABEL, chipText, postsWithoutEntry, clockOf } from '../../utils/content';
 import EntryPostPanel from '../../components/calendar/EntryPostPanel';
 import AppLayout from '../../components/layout/AppLayout';
 import PageHeader from '../../components/common/PageHeader';
@@ -41,14 +43,20 @@ const FORMATS_BY_PLATFORM = {
 const pad = (n) => String(n).padStart(2, '0');
 const toDateStr = (year, month, day) => `${year}-${pad(month + 1)}-${pad(day)}`;
 
-// Chip color reflects approval status first (rejected always shows greyed
-// out regardless of publish status, pending shows amber as a "needs review"
-// signal), then publish status for anything already approved.
+// Chip color says where the day stands: grey and struck through when rejected, amber when something waits for approval, blue once a post is scheduled (it will go out),
+// green once published, red when publishing failed, and a plain dashed outline for a day that is only PLANNED (nothing made from it yet).
+const CHIP_STYLE = {
+  rejected: 'bg-gray-100 text-gray-400 line-through',
+  awaiting: 'bg-amber-50 text-amber-700',
+  published: 'bg-emerald-50 text-emerald-700',
+  scheduled: 'bg-primary-100 text-primary-800',
+  failed: 'bg-danger-50 text-danger-600',
+  planned: 'border border-dashed border-gray-300 bg-white text-gray-500',
+};
 function getChipStyle(entry) {
-  if (entry.approvalStatus === 'rejected') return 'bg-gray-100 text-gray-400 line-through';
-  if (entry.approvalStatus === 'pending') return 'bg-amber-50 text-amber-700';
-  if (entry.status === 'published') return 'bg-emerald-50 text-emerald-700';
-  return 'bg-primary-50 text-primary-700';
+  const state = entryState(entry);
+  if (state === 'planned' && entry.approvalStatus === 'pending') return CHIP_STYLE.awaiting;
+  return CHIP_STYLE[state];
 }
 
 function getMonthGrid(year, month) {
@@ -262,6 +270,7 @@ function EntryDetailModal({ entry, onClose, organizationId }) {
             {entry.scheduledDate}
             {entry.pillarName && ` · ${entry.pillarName}`}
           </p>
+          <div className="flex items-center gap-2">
           <span
             className={`rounded-full px-2 py-0.5 text-xs font-medium ${
               entry.approvalStatus === 'approved'
@@ -273,6 +282,8 @@ function EntryDetailModal({ entry, onClose, organizationId }) {
           >
             {entry.approvalStatus}
           </span>
+          <span data-entry-modal-state className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">{ENTRY_STATE_LABEL[entryState(entry)]}</span>
+          </div>
         </div>
 
         {entry.topic && (
@@ -762,6 +773,7 @@ export default function ContentCalendarPage() {
   const { data, isLoading: entriesLoading } = useGetCalendarEntriesQuery(activeOrganizationId, {
     skip: !activeOrganizationId,
   });
+  const postsQuery = useGetSocialPostsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const [updateEntry] = useUpdateCalendarEntryMutation();
   const [clearMonth, { isLoading: clearingMonth }] = useClearCalendarMonthMutation();
 
@@ -774,6 +786,13 @@ export default function ContentCalendarPage() {
     });
     return map;
   }, [entries]);
+
+  // posts that did not come from a planned day (written or uploaded directly) still show, on the day they go out
+  const looseByDate = useMemo(() => {
+    const map = {};
+    postsWithoutEntry(postsQuery.data?.posts).forEach((p) => { (map[p.day] = map[p.day] || []).push(p); });
+    return map;
+  }, [postsQuery.data]);
 
   const currentMonthEntryCount = useMemo(
     () => entries.filter((e) => e.scheduledDate.startsWith(`${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`)).length,
@@ -929,44 +948,51 @@ export default function ContentCalendarPage() {
               <div className="mt-1 flex flex-1 flex-col gap-1 overflow-y-auto">
                 {dayEntries.map((entry) => {
                   const hasRealContent = !!(entry.batchItem?.hook || entry.batchItem?.creative || entry.batchItem?.video || entry.batchItem?.carousel);
+                  const state = entryState(entry);
                   return (
                     <div
                       key={entry.id}
                       draggable
+                      data-entry-state={state}
                       onDragStart={(e) => handleDragStart(e, entry.id)}
                       onClick={() => setSelectedEntry(entry)}
                       className={`cursor-grab truncate rounded-lg px-2 py-1 text-xs font-medium shadow-sm transition active:cursor-grabbing ${getChipStyle(entry)}`}
-                      title={`${entry.platform} · ${entry.format}${hasRealContent ? ' - content generated' : ' - planned only'}`}
+                      title={`${ENTRY_STATE_LABEL[state]} · ${entry.platform} ${entry.format}${entry.topic ? ` · ${entry.topic}` : ''}${hasRealContent ? ' - content made' : ' - planned only'}`}
                     >
-                      {hasRealContent && <span className="mr-1" title="Real content generated">●</span>}
-                      {entry.platform} · {entry.format}
+                      {hasRealContent && <span className="mr-1" title="Content has been made for this day">●</span>}
+                      {chipText(entry)}
                     </div>
                   );
                 })}
+                {(looseByDate[cell.dateStr] || []).map((p) => (
+                  <Link
+                    key={`post-${p.id}`}
+                    href={p.status === 'published' ? '/content/published' : '/content/scheduled'}
+                    data-entry-state={p.status} data-loose-post
+                    className={`truncate rounded-lg px-2 py-1 text-xs font-medium shadow-sm ${p.status === 'published' ? CHIP_STYLE.published : CHIP_STYLE.scheduled}`}
+                    title={`${p.status === 'published' ? 'Published' : 'Scheduled'} · ${p.platform}`}
+                  >
+                    {p.platform} · {(p.caption || 'Post').slice(0, 40)}{p.status === 'scheduled' ? ` · ${clockOf(p.scheduledAt)}` : ''}
+                  </Link>
+                ))}
               </div>
             </div>
           );
         })}
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-gray-400">
-        <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Pending review
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-primary-400" /> Approved / planned
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" /> Published
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-gray-300" /> Rejected
-        </span>
+      <div id="calendar-legend" className="mt-4 flex flex-wrap items-center gap-4 text-sm text-gray-400">
+        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border border-dashed border-gray-400" /> Planned (nothing made yet)</span>
+        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Needs your approval</span>
+        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-primary-400" /> Scheduled (goes out by itself)</span>
+        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-emerald-400" /> Published</span>
+        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-danger-500" /> Failed to publish</span>
+        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-gray-300" /> Rejected</span>
       </div>
 
       <p className="mt-6 text-sm text-gray-400">
-        Statuses update as you actually publish — there&apos;s no automatic publishing or
-        performance-based adjustment yet, since no social accounts are connected.
+        Every day the AI plans for you (when you generate a plan or a batch) is added here as a <strong>planned</strong> day, so a plan you did not use still shows. Open a day to see what it is, then
+        approve it, change it or delete it. Posts you schedule go out by themselves at their time; the calendar shows them once scheduled and again once published.
       </p>
 
       <QuickAddModal date={quickAddDate} onClose={() => setQuickAddDate(null)} organizationId={activeOrganizationId} />

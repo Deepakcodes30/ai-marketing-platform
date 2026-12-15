@@ -1,4 +1,5 @@
 // Moved here from its own page (/content-batches): the batches panel of Content > Library. The page body is unchanged apart from the page frame, so nothing it did is lost.
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Sparkles, RefreshCw, Music, Image as ImageIcon, Check } from 'lucide-react';
@@ -131,7 +132,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
   const [regenAudio, { isLoading: rAudio }] = useRegenerateBatchItemAudioMutation();
   const [approve, { isLoading: approving, error: approveError }] = useApproveBatchItemMutation();
   const [accountsByPlatform, setAccountsByPlatform] = useState({});
-  const [scheduledAt, setScheduledAt] = useState(() => item.calendarEntry?.scheduledDate || '');
+  const [scheduledAt, setScheduledAt] = useState(''); // empty = the day's planned time, in the business time zone (the server works it out)
 
   const [retry, { isLoading: retrying, error: retryError }] = useRetryBatchItemMutation();
 
@@ -289,6 +290,12 @@ function ItemCard({ item, organizationId, socialAccounts }) {
       )}
       <FormError message={switchError?.data?.message} />
 
+      {item.status === 'scheduled' && (
+        <p data-scheduled-links className="mt-3 text-xs text-gray-500">
+          Approved and scheduled. See it in <Link href="/content/scheduled" className="font-medium text-primary-600 hover:underline">Scheduled</Link> or on the <Link href="/content-calendar" className="font-medium text-primary-600 hover:underline">Calendar</Link>.
+        </p>
+      )}
+
       {item.status !== 'scheduled' && (
         <div className="mt-4 border-t border-gray-100 pt-4">
           <div className="flex flex-wrap items-end gap-3">
@@ -311,13 +318,14 @@ function ItemCard({ item, organizationId, socialAccounts }) {
               <label className="text-xs text-gray-500">When to post</label>
               <input
                 type="datetime-local"
+                value={scheduledAt}
                 onChange={(e) => setScheduledAt(e.target.value)}
                 className="mt-1 block rounded-lg border border-gray-200 px-2 py-1.5 text-xs"
               />
             </div>
             <Button
               type="button"
-              onClick={() => approve({ organizationId, itemId: item.id, scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : scheduledAt, accountsByPlatform })}
+              onClick={() => approve({ organizationId, itemId: item.id, ...(scheduledAt ? { scheduledAt: new Date(scheduledAt).toISOString() } : {}), accountsByPlatform })}
               isLoading={approving}
               disabled={waitingForVideo(item)}
               title={waitingForVideo(item) ? 'Waiting for the video to finish' : 'Approves this post and schedules it: it goes out by itself at the time you choose'}
@@ -326,7 +334,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
               Approve & schedule
             </Button>
           </div>
-          <p data-approve-note className="mt-1 text-xs text-gray-400">Approving schedules this post and approves it: it goes out by itself at the time you choose.</p>
+          <p data-approve-note className="mt-1 text-xs text-gray-400">Approving schedules this post and approves it: it goes out by itself at the time you choose{scheduledAt ? '.' : `, or, if you leave the time empty, at its planned time (${entry?.scheduledDate}${entry?.bestTime ? `, ${entry.bestTime}` : ''}).`}</p>
           <FormError message={approveError?.data?.message} />
         </div>
       )}
@@ -344,9 +352,11 @@ export default function BatchesPanel() {
   const listPoll = useBatchPolling(listActive || batchActive);
   const batchPoll = useBatchPolling(batchActive);
   const { data: batchesData, isLoading: batchesLoading } = useGetContentBatchesQuery(activeOrganizationId, { skip: !activeOrganizationId, pollingInterval: listPoll });
+  // the newest batch is open until another is picked (its pill already looks selected, so its posts must be showing too)
+  const shownBatchId = activeBatchId || batchesData?.batches?.[0]?.id || null;
   const { data: batchData, isLoading: batchLoading } = useGetContentBatchQuery(
-    { organizationId: activeOrganizationId, batchId: activeBatchId },
-    { skip: !activeBatchId, pollingInterval: batchPoll }
+    { organizationId: activeOrganizationId, batchId: shownBatchId },
+    { skip: !shownBatchId, pollingInterval: batchPoll }
   );
   const batchIsActive = isBatchBusy(batchData?.batch); // still being made, or a video is still joining a post
   const listHasActive = (batchesData?.batches || []).some(isBatchBusy);
@@ -359,7 +369,6 @@ export default function BatchesPanel() {
 
   const batches = batchesData?.batches || [];
   const socialAccounts = accountsData?.accounts || [];
-  const displayBatch = batchData?.batch || (activeBatchId ? null : batches[0] ? { id: batches[0].id } : null);
 
   return (
     <>
@@ -385,7 +394,7 @@ export default function BatchesPanel() {
               type="button"
               onClick={() => setActiveBatchId(b.id)}
               className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ${
-                (activeBatchId || batches[0]?.id) === b.id ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500'
+                shownBatchId === b.id ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-500'
               }`}
             >
               {b.startDate} · {b.requestedCount} days · {batchStatusLabel(b.status)}
@@ -409,7 +418,7 @@ export default function BatchesPanel() {
         {batchData?.batch?.items?.map((item) => (
           <ItemCard key={item.id} item={item} organizationId={activeOrganizationId} socialAccounts={socialAccounts} />
         ))}
-        {!activeBatchId && batches.length === 0 && <p className="text-sm text-gray-400">Generate your first batch above.</p>}
+        {!shownBatchId && batches.length === 0 && <p className="text-sm text-gray-400">Generate your first batch above.</p>}
       </div>
     </>
   );

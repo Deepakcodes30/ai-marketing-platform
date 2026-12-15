@@ -41,6 +41,8 @@ with sync_playwright() as p:
     page.fill('#website', ''); page.fill('#targetMarket', 'Frequent flyers')
     page.click('button:has-text("Save changes")'); page.wait_for_selector('#details-saved')
     check(st['patches'] == [{'name': 'Acme Luggage', 'website': '', 'currency': 'USD', 'targetMarket': 'Frequent flyers'}], f'only the changed fields were sent: {st["patches"]}')
+    try: page.wait_for_function("document.querySelector('#org-name') && document.querySelector('#org-name').innerText === 'Acme Luggage'", timeout=5000)
+    except Exception: pass  # the check below says what it saw
     check(page.locator('#business-details-form').count() == 0 and text(page, '#org-name') == 'Acme Luggage' and text(page, '#org-currency') == 'USD', 'the form closes and the page shows the new details'); check(not errs, f'no page errors {errs[:2]}'); ctx.close()
 
     print('the time zone')

@@ -11,6 +11,8 @@ export const socialAccountApi = baseApi.injectEndpoints({
         url: `/organizations/${organizationId}/social-accounts/capture-snapshots`,
         method: 'POST',
       }),
+      // the account cards and the growth numbers read the snapshots just saved
+      invalidatesTags: ['SocialAccount', 'HomeSummary'],
     }),
     // The ways to connect (Facebook Pages, Instagram directly, later TikTok, LinkedIn ...), and whether the server has the keys for each.
     getSocialProviders: builder.query({

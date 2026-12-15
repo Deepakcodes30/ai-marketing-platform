@@ -39,6 +39,16 @@ const syncNow = catchAsync(async (req, res) => {
   return success(res, result);
 });
 
+const getDashboard = catchAsync(async (req, res) => {
+  const summary = await googleAdsService.getGoogleDashboardSummary(req.params.organizationId, req.user.id);
+  return success(res, { summary });
+});
+
+const getSpendTrend = catchAsync(async (req, res) => {
+  const trend = await googleAdsService.getGoogleSpendTrend(req.params.organizationId, req.user.id, req.query.days);
+  return success(res, { trend });
+});
+
 const listCampaigns = catchAsync(async (req, res) => {
   const campaigns = await googleAdsService.listCampaigns(req.params.organizationId, req.user.id);
   return success(res, { campaigns });
@@ -49,4 +59,4 @@ const listCampaignAdGroups = catchAsync(async (req, res) => {
   return success(res, { adGroups });
 });
 
-module.exports = { listCampaignAdGroups, getConnectUrl, callback, list, disconnect, syncNow, listCampaigns };
+module.exports = { getDashboard, getSpendTrend, listCampaignAdGroups, getConnectUrl, callback, list, disconnect, syncNow, listCampaigns };

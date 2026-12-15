@@ -56,11 +56,12 @@ const captureSnapshotsNow = async (organizationId, userId) => {
   await assertMembership(organizationId, userId, ['owner', 'admin', 'editor']);
   const accounts = await SocialAccount.unscoped().findAll({ where: { organizationId, status: 'connected' } });
   let captured = 0;
+  const results = []; // what each account answered, so the screen can show the numbers (and say which one could not be read)
 
   for (const account of accounts) {
     try {
       const followerCount = await fetchFollowerCount(account);
-      if (followerCount === null || followerCount === undefined) continue;
+      if (followerCount === null || followerCount === undefined) { results.push({ id: account.id, platform: account.platform, accountName: account.accountName, followerCount: null }); continue; }
       await SocialAccountSnapshot.create({
         organizationId,
         socialAccountId: account.id,
@@ -68,12 +69,14 @@ const captureSnapshotsNow = async (organizationId, userId) => {
         capturedAt: new Date(),
       });
       captured++;
+      results.push({ id: account.id, platform: account.platform, accountName: account.accountName, followerCount });
     } catch (err) {
       logHttpError(`[socialGrowth] manual snapshot failed for account ${account.id}:`, err);
+      results.push({ id: account.id, platform: account.platform, accountName: account.accountName, followerCount: null });
     }
   }
 
-  return { capturedCount: captured, accountsChecked: accounts.length };
+  return { capturedCount: captured, accountsChecked: accounts.length, accounts: results };
 };
 
 // Growth = (sum of each account's most recent follower count) minus (sum

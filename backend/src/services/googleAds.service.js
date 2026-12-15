@@ -7,6 +7,7 @@ const {
   GoogleAdGroup,
   GoogleAd,
   GoogleAdInsight,
+  GoogleCampaignDailyInsight,
   GoogleAssetGroup,
 } = require('../models');
 const { syncAssetGroupsForCampaign } = require('./googleAssetGroupSync.service');
@@ -447,6 +448,26 @@ const getGoogleDashboardSummary = async (organizationId, userId) => {
   };
 };
 
+// Daily spend over the last `days` days, summed across the business's Google campaigns, in the same shape as the Meta spend trend ([{ date, spend }]) so the two Manage pages
+// draw the same chart. The daily history is used when it exists (it has one row per campaign per day); before that, the once-a-day snapshots are used.
+const getGoogleSpendTrend = async (organizationId, userId, days = 30) => {
+  await assertMembership(organizationId, userId);
+  const span = Math.min(90, Math.max(1, Number(days) || 30));
+  const since = new Date(Date.now() - span * 24 * 60 * 60 * 1000);
+  const campaigns = await GoogleCampaign.findAll({ where: { organizationId }, attributes: ['id'] });
+  const ids = campaigns.map((c) => c.id);
+  if (!ids.length) return [];
+  const byDay = {};
+  const daily = await GoogleCampaignDailyInsight.findAll({ where: { campaignId: { [Op.in]: ids }, date: { [Op.gte]: since.toISOString().slice(0, 10) } }, order: [['date', 'ASC']] });
+  if (daily.length) {
+    for (const r of daily) byDay[r.date] = (byDay[r.date] || 0) + Number(r.spend || 0);
+  } else {
+    const rows = await GoogleAdInsight.findAll({ where: { campaignId: { [Op.in]: ids }, syncedAt: { [Op.gte]: since } }, order: [['syncedAt', 'ASC']] });
+    for (const r of rows) { const day = r.syncedAt.toISOString().slice(0, 10); byDay[day] = (byDay[day] || 0) + Number(r.spend || 0); }
+  }
+  return Object.entries(byDay).sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, spend]) => ({ date, spend }));
+};
+
 // Mirrors getCampaignMonitoringInternal in metaAds.service.js exactly -
 // same comparison logic, same MONITORED_METRICS shape (minus frequency,
 // which genuinely doesn't apply to Search campaigns), so Anomaly
@@ -511,6 +532,7 @@ module.exports = {
   syncAllAdAccounts,
   listCampaigns,
   getGoogleDashboardSummary,
+  getGoogleSpendTrend,
   getGoogleCampaignMonitoringInternal,
   microsToUnits,
 };

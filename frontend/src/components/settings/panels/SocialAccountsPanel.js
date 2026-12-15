@@ -148,6 +148,15 @@ function AccountRow({ platform, account, organizationId, onReconnect, connecting
   );
 }
 
+// What the capture said, with the numbers: "Facebook (Acme): 1,204 followers. Instagram (acme): could not be read."
+const PLATFORM_NAME = { facebook: 'Facebook', instagram: 'Instagram' };
+export const followerMessage = (data) => {
+  const rows = Array.isArray(data.accounts) ? data.accounts : [];
+  const line = (a) => `${PLATFORM_NAME[a.platform] || a.platform}${a.accountName ? ` (${a.accountName})` : ''}: ${a.followerCount == null ? 'could not be read' : `${Number(a.followerCount).toLocaleString()} followers`}`;
+  if (rows.length) return `${data.capturedCount > 0 ? 'Follower counts saved. ' : 'No follower count could be read right now. '}${rows.map(line).join('. ')}.`;
+  return data.capturedCount > 0 ? `Captured current follower counts for ${data.capturedCount} of ${data.accountsChecked} account(s).` : `Couldn't reach ${data.accountsChecked} account(s) right now — check back shortly.`;
+};
+
 export default function SocialAccountsPanel() {
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
   const router = useRouter();
@@ -204,13 +213,7 @@ export default function SocialAccountsPanel() {
 
   const handleCaptureSnapshots = async () => {
     const result = await captureSnapshots(activeOrganizationId);
-    if (result.data) {
-      setSnapshotMessage(
-        result.data.capturedCount > 0
-          ? `Captured current follower counts for ${result.data.capturedCount} of ${result.data.accountsChecked} account(s).`
-          : `Couldn't reach ${result.data.accountsChecked} account(s) right now — check back shortly.`
-      );
-    }
+    if (result.data) setSnapshotMessage(followerMessage(result.data));
   };
 
   return (

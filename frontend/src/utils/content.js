@@ -56,3 +56,37 @@ export const snippet = (text, max = 140) => {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
+
+// ---- Calendar: what each planned day and each post looks like --------------------------------------------------------------------------------------------------
+// A planned day (calendar entry) can have posts made from it. The chip says where that stands, so a day that was only PLANNED by the AI reads differently from one that is
+// scheduled or already published. Order of importance: published, scheduled (approved: it will go out), waiting for approval, failed, otherwise just planned.
+export const entryState = (entry) => {
+  const posts = Array.isArray(entry && entry.posts) ? entry.posts : [];
+  if (entry && entry.approvalStatus === 'rejected') return 'rejected';
+  if (posts.some((p) => p.status === 'published')) return 'published';
+  if (posts.some((p) => p.status === 'scheduled' && p.approvalStatus === 'approved')) return 'scheduled';
+  if (posts.some((p) => (p.status === 'draft' || p.status === 'scheduled') && p.approvalStatus === 'pending')) return 'awaiting';
+  if (posts.some((p) => p.status === 'failed')) return 'failed';
+  if (entry && entry.status === 'published') return 'published';
+  return 'planned';
+};
+export const ENTRY_STATE_LABEL = { planned: 'Planned', scheduled: 'Scheduled', published: 'Published', awaiting: 'Needs approval', failed: 'Failed', rejected: 'Rejected' };
+
+// The local calendar day (YYYY-MM-DD) of a moment, so a post scheduled for 11pm shows on the day the person sees it.
+export const dayOf = (iso) => { const t = time(iso); if (t === null) return null; return ymd(new Date(t)); };
+export const clockOf = (iso) => { const t = time(iso); return t === null ? '' : new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+
+// Posts with no planned day behind them (written or uploaded directly) still belong on the calendar, on the day they go out or went out.
+export const postsWithoutEntry = (posts = []) => (Array.isArray(posts) ? posts : [])
+  .filter((p) => !p.calendarEntryId && ['scheduled', 'published'].includes(p.status))
+  .map((p) => ({ ...p, day: dayOf(p.status === 'published' ? (p.publishedAt || p.scheduledAt) : p.scheduledAt) }))
+  .filter((p) => p.day);
+
+// The one-line text of a chip: the topic first (the thing a person recognises), with the time when it is scheduled.
+export const chipText = (entry) => {
+  const state = entryState(entry);
+  const post = (entry.posts || []).find((p) => p.status === 'scheduled' && p.approvalStatus === 'approved');
+  const when = state === 'scheduled' && post ? ` · ${clockOf(post.scheduledAt)}` : '';
+  const what = entry.topic || `${entry.platform} ${entry.format}`;
+  return `${what}${when}`;
+};

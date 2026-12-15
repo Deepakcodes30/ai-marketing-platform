@@ -25,11 +25,11 @@ import SelectField from '../../common/SelectField';
 import CreditCost from '../../common/CreditCost';
 import { forAccount, kindLabel, sizeLabel, isAutoManaged, countLabel } from '../../../utils/metaAudiences';
 
-function formatCurrency(value, currency) {
+export function formatCurrency(value, currency) {
   if (value == null) return '—';
   return new Intl.NumberFormat(undefined, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 0 }).format(value);
 }
-function formatNumber(value) {
+export function formatNumber(value) {
   if (value == null) return '—';
   return new Intl.NumberFormat().format(Math.round(value));
 }
@@ -37,7 +37,7 @@ function formatNumber(value) {
 // Lightweight, dependency-free bar chart - avoids pulling in a full
 // charting library for one spend trend view, especially while the daily
 // insight history is still short for a newly-connected account.
-function SpendTrendChart({ trend, currency }) {
+export function SpendTrendChart({ trend, currency }) {
   if (!trend || trend.length === 0) {
     return <p className="text-sm text-gray-400">No spend history yet — check back after a day of syncing.</p>;
   }
@@ -59,7 +59,7 @@ function SpendTrendChart({ trend, currency }) {
   );
 }
 
-function KpiCard({ label, value }) {
+export function KpiCard({ label, value }) {
   return (
     <div className="rounded-xl bg-white p-4 shadow-sm">
       <p className="text-xs text-gray-400">{label}</p>
@@ -288,7 +288,7 @@ const ACTION_LABELS = {
 };
 // "Holding off" is a no-action decision made by the evidence gate, not by the AI's judgement of the numbers.
 
-function AnomaliesPanel({ organizationId }) {
+export function AnomaliesPanel({ organizationId }) {
   const { data, isLoading } = useGetAnomaliesQuery(organizationId, { skip: !organizationId });
   const [detect, { isLoading: detecting, data: detectResult }] = useDetectAnomaliesMutation();
   const [dismiss] = useDismissAnomalyMutation();

@@ -24,6 +24,15 @@ export const googleAdsApi = baseApi.injectEndpoints({
       // The Analytics page, the home summary and the health score are all worked out from this synced data, so they refresh too.
       invalidatesTags: ['GoogleCampaign', 'GoogleAdAccount', 'MarketingDashboard', 'HomeSummary', 'HealthScore'],
     }),
+    // The overview totals and the daily spend chart on the Manage page (the same two the Meta page has).
+    getGoogleAdsDashboard: builder.query({
+      query: (organizationId) => `/organizations/${organizationId}/google-ads/dashboard`,
+      providesTags: ['GoogleCampaign'],
+    }),
+    getGoogleAdsSpendTrend: builder.query({
+      query: ({ organizationId, days = 30 }) => `/organizations/${organizationId}/google-ads/spend-trend?days=${days}`,
+      providesTags: ['GoogleCampaign'],
+    }),
     getGoogleCampaignAdGroups: builder.query({
       query: ({ organizationId, campaignId }) => `/organizations/${organizationId}/google-ads/campaigns/${campaignId}/ad-groups`,
       providesTags: ['GoogleCampaign'],
@@ -41,5 +50,7 @@ export const {
   useDisconnectGoogleAdAccountMutation,
   useSyncGoogleAdsNowMutation,
   useGetGoogleCampaignsQuery,
+  useGetGoogleAdsDashboardQuery,
+  useGetGoogleAdsSpendTrendQuery,
   useGetGoogleCampaignAdGroupsQuery,
 } = googleAdsApi;
