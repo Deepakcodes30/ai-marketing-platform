@@ -36,8 +36,9 @@ export const publishLabel = (count, when) => {
   return when ? `Schedule for ${n}` : `Publish to ${n} now`;
 };
 
-export const publishBody = ({ carouselId, accountIds, caption, when }) => ({
-  sourceType: 'carousel', sourceId: carouselId, accountIds: accountIds.map(Number), caption: caption || '', ...(when ? { scheduledAt: new Date(when).toISOString() } : {}),
+// `sourceType` is 'carousel' (the default) or 'video'; `sourceId` (or the older `carouselId`) is its id.
+export const publishBody = ({ carouselId, sourceId, sourceType = 'carousel', accountIds, caption, when }) => ({
+  sourceType, sourceId: sourceId !== undefined ? sourceId : carouselId, accountIds: accountIds.map(Number), caption: caption || '', ...(when ? { scheduledAt: new Date(when).toISOString() } : {}),
 });
 
 // One line for the whole attempt, from the server's per-account results.
@@ -56,3 +57,12 @@ export const carouselFromParts = (parts) => {
   const images = (parts && parts.images) || [];
   return { id: parts && parts.id, status: 'completed', coverImageUrl: images[0] || null, slides: images.slice(1).map((imageUrl) => ({ imageUrl })) };
 };
+
+// A finished video, as the publish panel reads it: one file to post (a Reel on Instagram, a video on Facebook).
+export const canPublishVideo = (video) => !!video && video.status === 'completed' && typeof video.videoUrl === 'string' && !!video.videoUrl;
+
+// Lists that hold things still being made (a carousel or video that is "pending") are asked again every few seconds, so the finished one appears without a reload.
+// A row that has been pending for more than half an hour is not waited for (it is stuck, not slow), so the page never asks forever.
+export const PENDING_POLL_MS = 5000;
+export const hasPendingWithin = (items, now = Date.now(), maxAgeMs = 30 * 60 * 1000) =>
+  (items || []).some((i) => i && i.status === 'pending' && (!i.createdAt || now - new Date(i.createdAt).getTime() < maxAgeMs));

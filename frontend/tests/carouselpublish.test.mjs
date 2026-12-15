@@ -63,3 +63,24 @@ describe('the screens', () => {
     assert.match(read('../src/store/api/socialPostApi.js'), /social-posts\/publish-source/);
   });
 });
+
+describe('videos', () => {
+  test('only a finished video with a file can be posted; the request names it as a video', () => {
+    assert.equal(u.canPublishVideo({ status: 'completed', videoUrl: 'v.mp4' }), true);
+    for (const bad of [null, { status: 'pending', videoUrl: 'v' }, { status: 'completed' }, { status: 'failed', videoUrl: 'v' }]) assert.equal(u.canPublishVideo(bad), false);
+    assert.deepEqual(u.publishBody({ sourceType: 'video', sourceId: 5, accountIds: ['3'], caption: 'c', when: '' }), { sourceType: 'video', sourceId: 5, accountIds: [3], caption: 'c' });
+  });
+  test('a list is asked again only while something recent is still being made', () => {
+    const now = Date.parse('2026-12-15T10:00:00Z');
+    assert.equal(u.hasPendingWithin([{ status: 'pending', createdAt: '2026-12-15T09:50:00Z' }], now), true);
+    assert.equal(u.hasPendingWithin([{ status: 'pending', createdAt: '2026-12-15T08:00:00Z' }], now), false, 'stuck for hours: not waited for');
+    assert.equal(u.hasPendingWithin([{ status: 'completed' }, { status: 'failed' }], now), false); assert.equal(u.hasPendingWithin(undefined, now), false);
+    assert.equal(u.hasPendingWithin([{ status: 'pending' }], now), true, 'no date: treated as recent');
+  });
+  test('screens: the video card posts, "Open the video" scrolls, a failed video is not called "being made", both lists poll', () => {
+    const v = read('../src/components/content/library/VideosPanel.js'); assert.match(v, /data-post-video/); assert.match(v, /pollingInterval: pollMs/); assert.match(v, /id=\{`video-\$\{video\.id\}`\}/);
+    assert.match(read('../src/components/content/library/CarouselsPanel.js'), /pollingInterval: pollMs/);
+    const r = read('../src/components/content/create/Results.js'); assert.match(r, /data-open-video/); assert.match(r, /Your video is ready/);
+    const f = read('../src/components/content/create/CreateFlow.js'); assert.match(f, /made\.status === 'failed'/); assert.match(f, /Nothing was charged/);
+  });
+});

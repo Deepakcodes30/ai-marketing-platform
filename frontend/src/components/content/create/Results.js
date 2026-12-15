@@ -204,15 +204,29 @@ export function CarouselGenerated({ parts, caption, captionError, captionQuality
   );
 }
 
-// Shown once a video has been handed to the video generator.
-export function MadeCard({ type, onAgain, onEdit }) {
+// Shown once a video has been handed to the video generator. A video made on the spot is finished: it is shown, with the panel to post it. One still being made says so.
+export function MadeCard({ type, video = null, organizationId, onAgain, onEdit }) {
   const link = resultLink(type);
+  const router = useRouter();
+  const done = !!video && video.status === 'completed' && !!video.videoUrl;
+  // "Open the video": on the Videos screen already, that is a scroll to its card (a link to the page you are on does nothing)
+  const openVideo = () => {
+    const el = typeof document !== 'undefined' && video && video.id ? document.getElementById(`video-${video.id}`) : null;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el.classList.add('ring-2', 'ring-primary-300'); setTimeout(() => el.classList.remove('ring-2', 'ring-primary-300'), 2500);
+    } else router.push(`${link.href}${video && video.id ? `#video-${video.id}` : ''}`);
+  };
   return (
     <section aria-label="Created" className="rounded-2xl bg-white p-6 shadow-sm">
-      <p className="flex items-center gap-1.5 font-display text-lg font-semibold text-ink-900" role="status"><Check size={18} className="text-emerald-600" />Your video is being made.</p>
-      <p className="mt-1 text-sm text-gray-500">It can take a few minutes. It will appear in Videos when it is done.</p>
+      <p className="flex items-center gap-1.5 font-display text-lg font-semibold text-ink-900" role="status"><Check size={18} className="text-emerald-600" />{done ? 'Your video is ready.' : 'Your video is being made.'}</p>
+      {done ? (
+        // eslint-disable-next-line jsx-a11y/media-has-caption
+        <video data-made-video src={video.videoUrl} controls className="mt-3 w-full max-w-md rounded-xl bg-black" />
+      ) : <p className="mt-1 text-sm text-gray-500">It can take a few minutes. It will appear in Videos when it is done.</p>}
+      {done && video.id && <PublishCarousel key={video.id} kind="video" video={video} organizationId={organizationId} idPrefix="made-video" />}
       <div className="mt-4 flex flex-wrap items-center gap-4">
-        <Link href={link.href} className={btn}>{link.label}</Link>
+        <button type="button" data-open-video onClick={openVideo} className={btn}>{link.label}</button>
         <button type="button" onClick={onEdit} className={linkBtn}>Change the brief</button>
         <button type="button" onClick={onAgain} className={linkBtn}>Create something else</button>
       </div>

@@ -856,7 +856,9 @@ const regenerateCreative = async (organizationId, userId, itemId) => {
       pillarName: entry.pillarName,
       productName: resolvedProductName || undefined,
     }, undefined, postPipeline(entry, entry.pillarName, undefined, undefined, await dnaForEntry(organizationId, entry.id)));
-    if (creative?.status === 'completed') await item.update({ creativeId: creative.id, errorMessage: null });
+    // a picture that did not come out is said so (and its credits go back), instead of answering "done" with the old picture still in place
+    if (creative?.status !== 'completed') throw new AppError(creative?.errorMessage || 'The picture could not be made this time. Nothing was charged; try again.', 502, 'AI_PROVIDER_ERROR');
+    await item.update({ creativeId: creative.id, errorMessage: null });
   } catch (err) {
     throw new AppError(
       err.message?.includes('reference image') ? 'No product photos available yet - add a product or upload a creative manually.' : err.message,

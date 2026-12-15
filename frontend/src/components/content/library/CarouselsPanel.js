@@ -1,5 +1,5 @@
 // Moved here from its own page (/carousels): the carousels panel of Content > Library. The page body is unchanged apart from the page frame, so nothing it did is lost.
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useSelector } from 'react-redux';
 import { useGetCarouselsQuery, useDeleteCarouselMutation } from '../../../store/api/carouselApi';
 import Spinner from '../../common/Spinner';
@@ -7,6 +7,7 @@ import CreateFlow from '../create/CreateFlow';
 import JumpToList from '../create/JumpToList';
 import AdUseControl from '../AdUseControl';
 import PublishCarousel from '../PublishCarousel';
+import { hasPendingWithin, PENDING_POLL_MS } from '../../../utils/carouselPublish';
 
 function CarouselCard({ carousel, organizationId }) {
   const [slideIndex, setSlideIndex] = useState(0);
@@ -117,8 +118,11 @@ const ARCHETYPE_LABELS = {
 
 export default function CarouselsPanel() {
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
-  const { data, isLoading: carouselsLoading } = useGetCarouselsQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  // a carousel still being made is asked about again every few seconds, so it appears when it is done without reloading the page
+  const [pollMs, setPollMs] = useState(0);
+  const { data, isLoading: carouselsLoading } = useGetCarouselsQuery(activeOrganizationId, { skip: !activeOrganizationId, pollingInterval: pollMs });
   const carousels = data?.carousels || [];
+  useEffect(() => { setPollMs(hasPendingWithin(data?.carousels) ? PENDING_POLL_MS : 0); }, [data]);
 
   return (
     <>

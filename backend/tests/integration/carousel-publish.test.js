@@ -90,3 +90,16 @@ describe('post a carousel to chosen accounts', () => {
     const kept = await SocialPost.findByPk(by[w.ig].postId); assert.equal(kept.status, 'failed'); assert.equal(kept.approvalStatus, 'approved');
   });
 });
+
+describe('post a video', () => {
+  test('a finished video goes to Instagram as a Reel and to Facebook as a video, once each; an unfinished one is refused', async () => {
+    const w = await world(2); const done = await h.models.Video.create({ organizationId: w.ws.org, status: 'completed', videoUrl: 'https://img.example.test/v.mp4', topic: 'v' }); const pend = await h.models.Video.create({ organizationId: w.ws.org, status: 'pending', topic: 'p' });
+    let r; const sent = await stubMeta(async () => { r = await api.call('POST', `/organizations/${w.ws.org}/social-posts/publish-source`, { token: w.ws.owner.token, body: { sourceType: 'video', sourceId: done.id, accountIds: [w.ig, w.fb], caption: 'watch' } }); });
+    assert.equal(r.status, 201, r.text); assert.deepEqual(r.json.data.results.map((x) => x.outcome).sort(), ['published', 'published']);
+    assert.ok(sent.some((x) => x.params && x.params.media_type === 'REELS' && x.params.video_url === 'https://img.example.test/v.mp4'), 'Instagram got a Reel');
+    assert.ok(sent.some((x) => x.params && (x.params.file_url === 'https://img.example.test/v.mp4')), 'Facebook got the video');
+    const posts = await SocialPost.findAll({ where: { organizationId: w.ws.org } }); assert.ok(posts.every((p) => p.mediaType === 'video' && p.mediaUrls.length === 1));
+    r = await api.call('POST', `/organizations/${w.ws.org}/social-posts/publish-source`, { token: w.ws.owner.token, body: { sourceType: 'video', sourceId: pend.id, accountIds: [w.ig] } }); assert.equal(r.status, 400); assert.match(r.json.error.message, /not finished/);
+    await h.models.Video.destroy({ where: { organizationId: w.ws.org } });
+  });
+});

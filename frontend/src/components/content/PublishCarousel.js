@@ -1,4 +1,4 @@
-// "Post this carousel": pick the accounts, write or edit the caption, choose now or a time, press the button. Same idea as the Social Post form, but the picture is the finished
+// "Post this carousel" (or video): pick the accounts, write or edit the caption, choose now or a time, press the button. Same idea as the Social Post form, but the picture is the finished
 // carousel, so there is no file to upload. One request posts to every chosen account; the answer says what happened to each.
 import { useState } from 'react';
 import Link from 'next/link';
@@ -7,11 +7,15 @@ import { useGetSocialAccountsQuery } from '../../store/api/socialAccountApi';
 import { usePublishFromSourceMutation } from '../../store/api/socialPostApi';
 import { publishTargets, defaultTargets, whenProblem, publishLabel, publishBody, summarizeResults, carouselFrames } from '../../utils/carouselPublish';
 
+const NOUN = { carousel: 'carousel', video: 'video' };
+
 const field = 'mt-1 block rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm';
 
 // `caption` + `onCaptionChange` let a screen that already shows the caption keep it in one place (`hideCaption` then leaves the box out here).
-export default function PublishCarousel({ carousel, organizationId, initialCaption = '', caption: controlled, onCaptionChange, hideCaption = false, hashtags = '', idPrefix = 'pc' }) {
-  const frames = carouselFrames(carousel);
+export default function PublishCarousel({ kind = 'carousel', video = null, carousel, organizationId, initialCaption = '', caption: controlled, onCaptionChange, hideCaption = false, hashtags = '', idPrefix = 'pc' }) {
+  const noun = NOUN[kind] || 'carousel';
+  const sourceId = kind === 'video' ? video?.id : carousel?.id;
+  const frames = kind === 'video' ? (video?.videoUrl ? [video.videoUrl] : []) : carouselFrames(carousel);
   const { data } = useGetSocialAccountsQuery(organizationId, { skip: !organizationId });
   const targets = publishTargets(data?.accounts, frames.length);
   const [picked, setPicked] = useState(null); // null until the person touches the list: then the first account of each platform is used
@@ -28,7 +32,7 @@ export default function PublishCarousel({ carousel, organizationId, initialCapti
   const problem = mode === 'later' ? (when ? whenProblem(when) : 'Choose the date and time.') : '';
   const toggle = (id) => setPicked(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
   const go = async () => {
-    const res = await publish({ organizationId, body: publishBody({ carouselId: carousel.id, accountIds: chosen, caption: [caption, hashtags].filter((x) => x && x.trim()).join('\n\n'), when: at }) });
+    const res = await publish({ organizationId, body: publishBody({ sourceType: kind, sourceId, accountIds: chosen, caption: [caption, hashtags].filter((x) => x && x.trim()).join('\n\n'), when: at }) });
     if (res.data) setOutcome(res.data.results);
   };
 
@@ -53,12 +57,12 @@ export default function PublishCarousel({ carousel, organizationId, initialCapti
   }
 
   return (
-    <div id={`${idPrefix}-publish`} data-publish-carousel className="mt-3 rounded-xl border border-gray-100 bg-gray-50 p-4">
-      <p className="text-sm font-medium text-ink-900">Post this carousel</p>
-      <p className="mt-0.5 text-xs text-gray-500">{frames.length} slides, posted in this order. Pressing the button is the approval: it is posted right away, or goes out by itself at the time you choose.</p>
+    <div id={`${idPrefix}-publish`} data-publish-panel={kind} {...(kind === 'carousel' ? { 'data-publish-carousel': true } : {})} className="mt-3 rounded-xl border border-gray-100 bg-gray-50 p-4">
+      <p className="text-sm font-medium text-ink-900">Post this {noun}</p>
+      <p className="mt-0.5 text-xs text-gray-500">{kind === 'video' ? 'One video, posted as a Reel on Instagram and as a video on Facebook.' : `${frames.length} slides, posted in this order.`} Pressing the button is the approval: it is posted right away, or goes out by itself at the time you choose.</p>
 
       {targets.length === 0 ? (
-        <p data-no-account className="mt-3 text-xs text-gray-600">No connected Instagram or Facebook account. <Link href="/settings/accounts?view=social" className="font-medium text-primary-600 hover:underline">Connect one</Link> to post this carousel.</p>
+        <p data-no-account className="mt-3 text-xs text-gray-600">No connected Instagram or Facebook account. <Link href="/settings/accounts?view=social" className="font-medium text-primary-600 hover:underline">Connect one</Link> to post this {noun}.</p>
       ) : (
         <fieldset className="mt-3">
           <legend className="text-xs font-medium text-gray-500">Post to</legend>

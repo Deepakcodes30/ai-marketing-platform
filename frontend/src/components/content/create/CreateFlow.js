@@ -61,6 +61,7 @@ export default function CreateFlow({ type }) {
   const [quality, setQuality] = useState(null);
   const [notes, setNotes] = useState([]);
   const [script, setScript] = useState(null);
+  const [madeVideo, setMadeVideo] = useState(null); // the video the last "Make the video" produced
   const [carousel, setCarousel] = useState(null);
   const [carouselCaption, setCarouselCaption] = useState({ caption: null, failed: false, quality: null });
   const [genHooks, h] = useGenerateHooksMutation();
@@ -182,7 +183,10 @@ export default function CreateFlow({ type }) {
     if (music) fd.append('music', music);
     const res = await genVideo({ organizationId, formData: fd });
     if (res.error) { setError(`The script is saved, but the video could not be started${res.error?.data?.message ? `: ${res.error.data.message}` : '. Try again in a moment.'}`); return; }
-    setStep('made');
+    const made = res.data?.video || null;
+    // The request answers "created" even when the video itself could not be made; say so, and do not call it "being made" (the credits go back for a failed video)
+    if (made && made.status === 'failed') { setError(`The video could not be made${made.errorMessage ? `: ${made.errorMessage}` : ''}. Nothing was charged. Change the script or try again.`); return; }
+    setMadeVideo(made); setStep('made');
   };
 
   // a post (or caption for the person's own media) shows the caption result; otherwise the kind's own result
@@ -196,7 +200,7 @@ export default function CreateFlow({ type }) {
       {step === 'result' && captionResult && <PostGenerated captions={captions} hookText={hookText} defaultCta={form.cta} accounts={accounts} organizationId={organizationId} meta={meta} quality={quality} notes={notes} onHook={hooks.length > 0 && type === 'post' ? () => setStep('hook') : null} onAgain={restart} onEdit={() => setStep('details')} media={postMedia} source={sent.source} image={image} onRemakeImage={remakeImage} onRemoveImage={removeImage} />}
       {step === 'result' && !captionResult && type === 'video' && script && <VideoGenerated parts={script} setParts={setScript} notes={notes} review={scriptReview} busy={ss.isLoading || v.isLoading} error={error} onMake={makeVideo} onAgain={restart} onEdit={() => setStep('details')} />}
       {step === 'result' && !captionResult && type === 'carousel' && carousel && <CarouselGenerated parts={carousel} caption={carouselCaption.caption} captionError={carouselCaption.failed} captionQuality={carouselCaption.quality} notes={notes} organizationId={organizationId} meta={meta} onAgain={restart} onEdit={() => setStep('details')} />}
-      {step === 'made' && <MadeCard type="video" onAgain={restart} onEdit={() => setStep('result')} />}
+      {step === 'made' && <MadeCard type="video" video={madeVideo} organizationId={organizationId} onAgain={restart} onEdit={() => setStep('result')} />}
       {step === 'details' && <p className="mt-6 text-sm text-gray-500">Need a week of posts at once? <Link href="/content/library?type=batches" className="font-medium text-primary-600 hover:underline">Plan a week of content</Link>.</p>}
     </div>
   );

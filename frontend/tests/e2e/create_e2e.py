@@ -159,7 +159,7 @@ with sync_playwright() as p:
     cs = body(bodies, '/scripts'); check(cs and cs['hook'] == 'Stop scrolling now' and cs['scenes'] == [{'visual': 'Close-up of stitching', 'voiceover': 'Built to last for years', 'duration': '3-9s'}] and cs['cta'] == 'Shop now' and cs['scriptType'] == 'tiktok', f'the EDITED script is saved: {cs}')
     raw = body(bodies, '/videos/generate') or ''
     check(all(x in raw for x in ['name="scriptId"', '8', 'name="includeVoiceover"', 'true']) and 'name="topic"' not in raw, 'the video is made from the saved script id')
-    check('being made' in text(page, 'section[aria-label="Created"]') and page.locator('a[href="/content/library?type=videos"]').count() >= 1, 'says it is being made and links to Videos'); ctx.close()
+    check('being made' in text(page, 'section[aria-label="Created"]') and page.locator('[data-open-video]').count() == 1, 'says it is being made and has "Open the video"'); ctx.close()
     ctx, calls, bodies = new(b, fail=('videos/generate',)); page = ctx.new_page(); start(page, 'video'); fill(page, 'Awareness', 'Our brand story in 30 seconds'); page.click('button:has-text("Create video")'); page.wait_for_selector('#part-hook'); page.click('button:has-text("Make the video")'); page.wait_for_selector('[role=alert]:has-text("script is saved")', timeout=15000)
     check('script is saved' in text(page, '[role=alert]:has-text("script is saved")') and page.locator('#part-hook').input_value() == 'Stop scrolling', 'if the video cannot start, the script is kept and the message says so'); ctx.close()
 
