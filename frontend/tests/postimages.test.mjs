@@ -44,7 +44,7 @@ describe('the finished image for a post', () => {
   test('every case says what will happen', () => { for (const mode of ['reference', 'asis', 'existing', 'off', 'nophoto']) assert.ok(c.postImageNote({ mode }).length > 10, mode); assert.match(c.postImageNote({ mode: 'product', product: withPhotos }), /Trail Pack/); assert.match(c.postImageNote({ mode: 'nophoto' }), /product photo/); });
   test('the request: Creative Studio post pipeline, the hook as the headline, the product, the goal', () => {
     const r = c.postImageFields(form({ productId: '4', direction: 'Monsoon sale' }), { product: withPhotos, hookText: 'Your bag is badly balanced. Here is why.', pillarName: 'Education' });
-    assert.equal(r.creativeType, 'social_post'); assert.equal(r.aspectRatio, '1:1'); assert.equal(r.useBriefPipeline, 'true'); assert.equal(r.productName, 'Trail Pack'); assert.equal(r.pillarName, 'Education');
+    assert.equal(r.candidates, '1', 'one picture for one post: no extra pictures made unseen'); assert.equal(r.creativeType, 'social_post'); assert.equal(r.aspectRatio, '1:1'); assert.equal(r.useBriefPipeline, 'true'); assert.equal(r.productName, 'Trail Pack'); assert.equal(r.pillarName, 'Education');
     assert.equal(r.headline, 'Your bag is badly balanced.'); assert.match(r.prompt, /leather backpack/); assert.match(r.prompt, /Goal: drive sales/); assert.match(r.prompt, /Monsoon sale/); assert.ok(r.prompt.length <= 1000 && r.prompt.length >= 5);
   });
   test('a hook too long to read on a picture is left off it', () => { assert.equal(c.headlineFrom('x'.repeat(130)), ''); assert.equal(c.headlineFrom('  '), ''); assert.equal(c.headlineFrom('Short hook'), 'Short hook'); assert.ok(!('headline' in c.postImageFields(form(), { hookText: 'y'.repeat(200) }))); });

@@ -8,12 +8,13 @@ const list = catchAsync(async (req, res) => {
 });
 
 const generate = catchAsync(async (req, res) => {
-  const { useBriefPipeline, headline, subline, ...rest } = req.body;
+  const { useBriefPipeline, headline, subline, candidates, ...rest } = req.body;
   const data = { ...rest, includeLogo: req.body.includeLogo !== 'false' };
   // the pipeline is opt-in, and only through these three validated fields
   const options = useBriefPipeline === 'true'
     ? { composeBrief: true, concept: { topic: data.prompt, pillarName: data.pillarName }, overlay: { headline: headline || '', subline: subline || '' } }
     : {};
+  if (candidates) options.candidates = Number(candidates); // can only lower the number of pictures made (the service caps it at 3)
   const creatives = await creativeGeneration.generateCreative(
     req.params.organizationId,
     req.user.id,

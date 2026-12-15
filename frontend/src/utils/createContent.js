@@ -161,7 +161,8 @@ export const postImageFields = (form, { product = null, hookText = '', pillarNam
     creativeType: 'social_post', aspectRatio: '1:1', prompt,
     ...(product && product.name ? { productName: product.name } : {}),
     ...(pillarName ? { pillarName } : {}),
-    includeLogo: 'true', useBriefPipeline: 'true', ...(headline ? { headline } : {}),
+    includeLogo: 'true', useBriefPipeline: 'true', candidates: '1', // one picture for one post: "Make a different image" is how to get another, so nothing is made unseen
+    ...(headline ? { headline } : {}),
   };
 };
 

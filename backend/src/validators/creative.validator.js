@@ -38,6 +38,8 @@ const generateCreativeSchema = Joi.object({
   // `headline` and `subline` are the text to print; without a headline the picture gets the brief and the checks but no text.
   useBriefPipeline: Joi.string().valid('true', 'false'),
   headline: Joi.string().max(120).allow('', null),
+  // How many candidate pictures to make (1 to 3). Left out, the Images screen's usual 3 options are made. A post asks for 1: it uses one picture, and the rest would be paid for and never seen.
+  candidates: Joi.number().integer().min(1).max(3),
   subline: Joi.string().max(200).allow('', null),
 });
 

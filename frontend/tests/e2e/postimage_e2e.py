@@ -51,6 +51,7 @@ with sync_playwright() as p:
     for r in held: r.fulfill(status=200, content_type='application/json', body=json.dumps(OK), headers=CORS_H)
     page.wait_for_selector('#post-image-result[data-image-status="done"]'); check(page.locator('#post-image-result img').get_attribute('src') == 'https://img.test/post.png', 'the finished image is shown')
     cg = hit(seen, '/creatives/generate'); check(len(cg) == 1 and cg[0][1].startswith('multipart/form-data') and b'name="creativeType"' in cg[0][2] and b'social_post' in cg[0][2] and b'name="useBriefPipeline"' in cg[0][2] and b'name="productName"' in cg[0][2] and b'Leather Backpack' in cg[0][2] and b'name="referenceImages"' not in cg[0][2], 'one request: a social post, brief pipeline, the product, no uploaded file')
+    check(re.search(rb'name="candidates"\r\n\r\n1\r\n', cg[0][2]) is not None, 'and it asks for ONE picture, so no extra pictures are made unseen')
     check(b'name="headline"' in cg[0][2], 'the hook text is offered as the picture headline')
     card = page.locator('#results li').first; card.locator('button:has-text("Save as draft")').click(); card.locator('[role=status]').wait_for(); fc = [s for s in seen if '/social-posts/from-caption/' in s[0]]
     check(len(fc) == 1 and b'creative' in fc[0][2] and b'31' in fc[0][2] and b'name="media"' not in fc[0][2], f'the post is saved with the made image as its source ({fc[0][1][:20] if fc else None})')
