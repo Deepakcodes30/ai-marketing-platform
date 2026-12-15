@@ -195,7 +195,7 @@ describe('regenerate and revise keep the pipeline', () => {
 describe('calendar posts use it', () => {
   test('the batch builder asks for the pipeline with the entry\'s topic, concept and hook', () => {
     const o = contentBatch.postPipeline({ topic: 'T', contentConcept: 'C', hook: 'H line' }, 'Pillar');
-    assert.deepEqual(o, { composeBrief: true, concept: { topic: 'T', contentConcept: 'C', hook: 'H line', pillarName: 'Pillar' }, overlay: { headline: 'H line' }, candidates: 3, stopWhenPassed: true });
+    assert.deepEqual(o, { composeBrief: true, concept: { topic: 'T', contentConcept: 'C', hook: 'H line', pillarName: 'Pillar' }, overlay: { headline: 'H line' }, candidates: 1 }); // one picture per post: no unseen extras
   });
 });
 

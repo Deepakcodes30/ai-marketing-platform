@@ -870,8 +870,8 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
             Also generate fresh creatives for this campaign
           </label>
           <p className="mt-1 text-xs text-gray-500">
-            Without this, the draft reuses your existing Creative Studio assets. With it on, real new ad images are generated for
-            you — needs a real product with photos in your catalogue.
+            Without this, the draft reuses your existing Creative Studio assets. With it on, 3 new ad images are generated for
+            you (they are kept in Images, and the draft picks the best fit from them) — needs a real product with photos in your catalogue.
           </p>
           {generateFreshCreatives && (
             <div className="mt-2 w-64">

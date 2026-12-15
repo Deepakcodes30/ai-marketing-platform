@@ -66,9 +66,9 @@ const postPipeline = (entry, pillarName, memoryText, memory, dna) => ({
   composeBrief: true,
   concept: { topic: entry.topic, contentConcept: entry.contentConcept, hook: entry.hook, pillarName, ...(memoryText !== undefined ? { memoryText, memory } : {}), ...(dna !== undefined ? { dna } : {}) },
   overlay: { headline: entry.hook },
-  // the batch builder uses one creative per post: stop at the first that passes every check instead of always making three
-  candidates: 3,
-  stopWhenPassed: true,
+  // One picture per post, never more: extra candidates would be paid for and saved to the Images library without anyone asking for them. A picture that did not pass every
+  // check is kept and flagged on its post (see creativeNote), and the person can regenerate it from the post.
+  candidates: 1,
 });
 
 // What this brand's own published posts showed works, for ONE planned piece. Every Nth piece (by its calendar entry's id, so it holds across batches of any size) is an

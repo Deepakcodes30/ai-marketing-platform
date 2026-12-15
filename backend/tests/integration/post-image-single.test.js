@@ -36,3 +36,18 @@ describe('how many pictures one request makes', () => {
     assert.equal(seen.length, 2, 'refused requests made nothing');
   });
 });
+
+describe('the content batch makes one picture per post too', () => {
+  test('a batch post asks for one candidate, so even a picture that fails its checks leaves one row in the library, not three', async () => {
+    const contentBatch = require('../../src/services/contentBatch.service');
+    const ws = await h.makeWorkspace(); const name = `Pack ${h.unique()}`; stub();
+    await h.row('products', { organization_id: ws.org, name, images: JSON.stringify(['https://img.example.test/p.png']) });
+    const batchId = await h.row('content_batches', { organization_id: ws.org, created_by_user_id: ws.owner.id, requested_count: 1, platforms: JSON.stringify(['instagram']), start_date: '2026-11-01', status: 'ready', product_name: name });
+    const entry = await h.row('calendar_entries', { organization_id: ws.org, scheduled_date: '2026-11-02', platform: 'instagram', format: 'image', topic: 'A topic worth posting', approval_status: 'pending' });
+    const item = await h.row('content_batch_items', { batch_id: batchId, organization_id: ws.org, calendar_entry_id: entry, status: 'ready' });
+    const realLog = console.log; const realErr = console.error; console.log = () => {}; console.error = () => {};
+    try { await assert.rejects(contentBatch.regenerateCreative(ws.org, ws.owner.id, item)); } finally { console.log = realLog; console.error = realErr; } // the stub's "image" is not a real picture, so it fails its checks
+    assert.equal(await count(ws.org), 1, 'one row, not three');
+    const o = contentBatch.postPipeline({ topic: 'T' }, 'P'); assert.equal(o.candidates, 1); assert.equal(o.stopWhenPassed, undefined);
+  });
+});
