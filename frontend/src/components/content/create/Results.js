@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import { Check } from 'lucide-react';
 import { useBulkCreateCaptionsMutation } from '../../../store/api/captionApi';
 import { useCreateSocialPostFromCaptionMutation } from '../../../store/api/socialPostApi';
 import { accountsFor, captionToSave, resultLink } from '../../../utils/createContent';
 import { captionWithCta, editScene, removeScene, scriptReady } from '../../../utils/generated';
 import Part from './Part';
+import PublishCarousel from '../PublishCarousel';
+import { carouselFromParts } from '../../../utils/carouselPublish';
 import QualityBadge, { Notes, isBlocked } from '../QualityBadge';
 
 const errText = (e) => e?.data?.message || (e ? 'That did not go through. Try again.' : '');
@@ -149,8 +152,18 @@ export function VideoGenerated({ parts, setParts, busy, error, notes, review, on
 // A finished carousel: its parts, plus a caption to go with it. The slides are designed images, so their wording is shown rather than edited.
 export function CarouselGenerated({ parts, caption, captionError, captionQuality, notes, organizationId, meta, onAgain, onEdit }) {
   const [text, setText] = useState(caption?.text || '');
+  const tags = (caption?.hashtags || []).join(' ');
   const [saveCaption, { isLoading: saving, isSuccess: saved, error: saveError }] = useBulkCreateCaptionsMutation();
   const link = resultLink('carousel');
+  const router = useRouter();
+  // "Open the carousel": take the person to it in the list. On the Carousels screen already, that is a scroll to its card (a link to the page you are on does nothing).
+  const openCarousel = () => {
+    const el = typeof document !== 'undefined' && parts.id ? document.getElementById(`carousel-${parts.id}`) : null;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el.classList.add('ring-2', 'ring-primary-300'); setTimeout(() => el.classList.remove('ring-2', 'ring-primary-300'), 2500);
+    } else router.push(`/content/library?type=carousels${parts.id ? `#carousel-${parts.id}` : ''}`);
+  };
   return (
     <section aria-label="Generated content" className="rounded-2xl bg-white p-6 shadow-sm">
       <p className="flex items-center gap-1.5 font-display text-lg font-semibold text-ink-900" role="status"><Check size={18} className="text-emerald-600" />Your carousel is ready.</p>
@@ -181,10 +194,10 @@ export function CarouselGenerated({ parts, caption, captionError, captionQuality
       <Notes notes={notes} />
       {parts.warnings.length > 0 && <ul className="mt-4 list-disc pl-5 text-xs text-amber-700" id="warnings">{parts.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
       {saveError && <p role="alert" className="mt-2 text-xs text-danger-500">{errText(saveError)}</p>}
+      {parts.id && parts.images.length > 0 && <PublishCarousel key={parts.id} carousel={carouselFromParts(parts)} organizationId={organizationId} caption={text} onCaptionChange={setText} hideCaption={!captionError} hashtags={tags} idPrefix="made" />}
       <div className="mt-5 flex flex-wrap items-center gap-4">
-        <Link href={link.href} className={btn}>{link.label}</Link>
+        <button type="button" data-open-carousel onClick={openCarousel} className={btn}>{link.label}</button>
         {!captionError && (saved ? <span className="text-sm text-emerald-700" role="status">Caption saved to your captions.</span> : <button type="button" disabled={saving || !text.trim()} onClick={() => saveCaption({ organizationId, captions: [{ platform: caption.platform, text, hashtags: caption.hashtags || [], topic: meta.topic, pillarName: meta.pillarName || undefined }] })} className={linkBtn}>{saving ? 'Saving…' : 'Save caption'}</button>)}
-        <Link href="/content/library?type=posts" className={linkBtn}>Post it from the Library</Link>
         <button type="button" onClick={onEdit} className={linkBtn}>Change the brief</button><button type="button" onClick={onAgain} className={linkBtn}>Create something else</button>
       </div>
     </section>

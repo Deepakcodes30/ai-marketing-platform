@@ -73,5 +73,5 @@ export const carouselParts = (carousel) => {
   const slides = (Array.isArray(c.slides) ? c.slides : []).map((s, i) => ({ n: i + 2, role: clean(s && s.role), headline: clean(s && (s.heading || s.headline)), body: clean(s && s.body), isCta: !!(s && s.isCta) }));
   // every finished frame in order: the cover, the slides, the closing call to action (the designed pictures the person will post)
   const frames = [c.coverImageUrl, ...(Array.isArray(c.slides) ? c.slides : []).map((s) => s && s.imageUrl)].filter((u) => typeof u === 'string' && u);
-  return { hook: clean(c.coverHeadline), hookSubtext: clean(c.coverSubtext), slides: slides.filter((s) => !s.isCta), cta: clean(c.cta), warnings: Array.isArray(c.plan && c.plan.warnings) ? c.plan.warnings : [], images: frames, failed: c.status === 'failed', errorMessage: clean(c.errorMessage) };
+  return { id: c.id || null, hook: clean(c.coverHeadline), hookSubtext: clean(c.coverSubtext), slides: slides.filter((s) => !s.isCta), cta: clean(c.cta), warnings: Array.isArray(c.plan && c.plan.warnings) ? c.plan.warnings : [], images: frames, failed: c.status === 'failed', errorMessage: clean(c.errorMessage) };
 };

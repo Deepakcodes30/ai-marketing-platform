@@ -5,7 +5,7 @@ const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { uploadRateLimiter } = require('../middlewares/rateLimiter.middleware');
 const { uploadSocialMedia } = require('../middlewares/upload.middleware');
-const { createSocialPostSchema, updateSocialPostSchema, fromCaptionSchema, resolvePublishSchema } = require('../validators/socialPost.validator');
+const { publishSourceSchema, createSocialPostSchema, updateSocialPostSchema, fromCaptionSchema, resolvePublishSchema } = require('../validators/socialPost.validator');
 
 const router = express.Router();
 
@@ -32,6 +32,9 @@ router.post('/:organizationId/social-posts/from-caption/:captionId', requireFeat
   validate(fromCaptionSchema),
   controller.createFromCaption
 );
+
+// a finished picture, carousel or video posted to chosen accounts now or at a time: makes, approves and (when no time is given) publishes in one request
+router.post('/:organizationId/social-posts/publish-source', requireFeature('social_scheduler'), validate(publishSourceSchema), controller.publishSource);
 
 router.patch('/:organizationId/social-posts/:postId', requireFeature('social_scheduler'),
   uploadRateLimiter,

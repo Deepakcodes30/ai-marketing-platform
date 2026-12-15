@@ -36,6 +36,11 @@ const createFromCaption = catchAsync(async (req, res) => {
   return success(res, { post }, null, 201);
 });
 
+const publishSource = catchAsync(async (req, res) => {
+  const out = await socialPostService.publishFromSource(req.params.organizationId, req.user.id, req.body);
+  return success(res, out, null, 201);
+});
+
 const update = catchAsync(async (req, res) => {
   const post = await socialPostService.updatePost(req.params.organizationId, req.user.id, req.params.postId, req.body, req.files);
   return success(res, { post });
@@ -66,4 +71,4 @@ const resolvePublish = catchAsync(async (req, res) => {
   return success(res, { post });
 });
 
-module.exports = { resolvePublish, list, create, createFromCalendar, createFromCaption, update, remove, approve, reject, publishNow };
+module.exports = { publishSource, resolvePublish, list, create, createFromCalendar, createFromCaption, update, remove, approve, reject, publishNow };

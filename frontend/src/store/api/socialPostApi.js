@@ -29,6 +29,11 @@ export const socialPostApi = baseApi.injectEndpoints({
       },
       invalidatesTags: ['SocialPost', 'HomeSummary'],
     }),
+    // A finished picture, carousel or video posted to the chosen accounts now (no scheduledAt) or at a time: one request makes, approves and publishes or schedules. The answer is one result per account.
+    publishFromSource: builder.mutation({
+      query: ({ organizationId, body }) => ({ url: `/organizations/${organizationId}/social-posts/publish-source`, method: 'POST', body }),
+      invalidatesTags: ['SocialPost', 'HomeSummary'],
+    }),
     // A planned calendar entry becomes a draft post: its text comes from the plan, its picture from the entry or the person's own upload
     createSocialPostFromCalendar: builder.mutation({
       query: ({ organizationId, entryId, socialAccountId, scheduledAt, files }) => {
@@ -93,6 +98,7 @@ export const {
   useCreateSocialPostMutation,
   useCreateSocialPostFromCaptionMutation,
   useCreateSocialPostFromCalendarMutation,
+  usePublishFromSourceMutation,
   useUpdateSocialPostMutation,
   useApproveSocialPostMutation,
   useRejectSocialPostMutation,

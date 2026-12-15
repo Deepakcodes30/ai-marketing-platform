@@ -6,10 +6,12 @@ import Spinner from '../../common/Spinner';
 import CreateFlow from '../create/CreateFlow';
 import JumpToList from '../create/JumpToList';
 import AdUseControl from '../AdUseControl';
+import PublishCarousel from '../PublishCarousel';
 
 function CarouselCard({ carousel, organizationId }) {
   const [slideIndex, setSlideIndex] = useState(0);
   const [deleteCarousel, { isLoading: deleting }] = useDeleteCarouselMutation();
+  const [posting, setPosting] = useState(false);
 
   const allSlides = carousel.coverImageUrl
     ? [{ heading: carousel.coverHeadline, imageUrl: carousel.coverImageUrl, isCover: true, role: carousel.plan?.slides?.[0]?.role }, ...(carousel.slides || [])]
@@ -17,7 +19,7 @@ function CarouselCard({ carousel, organizationId }) {
   const current = allSlides[slideIndex];
 
   return (
-    <div className="rounded-2xl bg-white p-4 shadow-sm">
+    <div id={`carousel-${carousel.id}`} data-carousel-card={carousel.id} className="scroll-mt-24 rounded-2xl bg-white p-4 shadow-sm">
       <div className="mb-2 flex items-center justify-between">
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-ink-900">{carousel.topic}</p>
@@ -90,6 +92,14 @@ function CarouselCard({ carousel, organizationId }) {
               ›
             </button>
           </div>
+          {posting ? (
+            <>
+              <PublishCarousel carousel={carousel} organizationId={organizationId} idPrefix={`carousel-${carousel.id}`} />
+              <button type="button" onClick={() => setPosting(false)} className="mt-2 text-xs text-gray-400 hover:text-gray-600">Close</button>
+            </>
+          ) : (
+            <button type="button" data-post-carousel onClick={() => setPosting(true)} className="mt-3 w-full rounded-lg bg-primary-500 px-3 py-2 text-sm font-medium text-white hover:bg-primary-600">Post this carousel</button>
+          )}
           <AdUseControl assetType="carousel" assetId={carousel.id} />
           {carousel.plan?.warnings?.length > 0 && (
             <p className="mt-2 text-xs text-gray-400">{carousel.plan.warnings[carousel.plan.warnings.length - 1]}</p>

@@ -458,7 +458,57 @@ const resolvePublish = async (organizationId, userId, postId, outcome) => {
   return post;
 };
 
+// "Post this picture, carousel or video now, or at a time": one request that makes the post for each chosen account, approves it (pressing the button is the approval) and then
+// either publishes it at once or leaves it scheduled to go out by itself. Each account is its own post, so one failing (an expired connection, a platform refusal) never stops
+// the others; the answer says what happened to each. A post whose publishing failed is kept (it can be tried again from Drafts) rather than lost.
+const PAST_GRACE_MS = 60 * 1000;
+const INSTAGRAM_CAROUSEL_MAX = 10;
+
+const publishFromSource = async (organizationId, userId, { sourceType, sourceId, caption, accountIds, scheduledAt }) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+
+  const ids = [...new Set((accountIds || []).map(Number).filter(Boolean))];
+  if (!ids.length) throw new AppError('Choose at least one account to post to.', 422, 'ACCOUNT_REQUIRED');
+  const accounts = await SocialAccount.findAll({ where: { id: ids, organizationId } });
+  if (accounts.length !== ids.length) throw new AppError('One of the chosen accounts was not found.', 404, 'NOT_FOUND');
+
+  let when = null;
+  if (scheduledAt) {
+    when = new Date(scheduledAt);
+    if (Number.isNaN(when.getTime())) throw new AppError('That is not a valid date and time.', 422, 'VALIDATION_ERROR');
+    if (when.getTime() <= Date.now() - PAST_GRACE_MS) {
+      throw new AppError('That time has already passed, and an approved post goes out at its time. Choose a later date and time, or publish it now.', 422, 'SCHEDULE_IN_PAST');
+    }
+  }
+
+  const { mediaUrls } = await resolveMediaFromSource(organizationId, sourceType, sourceId); // also proves the picture/carousel/video is finished and belongs to this workspace
+  if (accounts.some((a) => a.platform === 'instagram') && mediaUrls.length > INSTAGRAM_CAROUSEL_MAX) {
+    throw new AppError(`Instagram carousels can have at most ${INSTAGRAM_CAROUSEL_MAX} slides; this one has ${mediaUrls.length}. Post it to Facebook only, or make a shorter carousel.`, 422, 'TOO_MANY_SLIDES');
+  }
+
+  const results = [];
+  for (const account of accounts) {
+    const base = { accountId: account.id, platform: account.platform, accountName: account.accountName };
+    if (account.status && account.status !== 'connected') {
+      results.push({ ...base, outcome: 'failed', message: `${account.accountName || account.platform} is not connected right now. Reconnect it in Settings > Connected accounts.` });
+      continue;
+    }
+    let post = null;
+    try {
+      post = await createPost(organizationId, userId, { socialAccountId: account.id, caption: caption || '', scheduledAt: when ? when.toISOString() : null, sourceType, sourceId });
+      await post.update({ approvalStatus: 'approved' });
+      if (when) { results.push({ ...base, outcome: 'scheduled', postId: post.id, scheduledAt: when.toISOString() }); continue; }
+      await publishNow(organizationId, userId, post.id);
+      results.push({ ...base, outcome: 'published', postId: post.id });
+    } catch (err) {
+      results.push({ ...base, outcome: 'failed', postId: post ? post.id : null, message: err.message || 'It did not go through.', kept: !!post });
+    }
+  }
+  return { results, slides: mediaUrls.length };
+};
+
 module.exports = {
+  publishFromSource,
   reconcileUncertainPublishes,
   resolvePublish,
   createPost,
