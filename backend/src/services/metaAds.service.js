@@ -184,9 +184,18 @@ const setPrimaryPixel = async (organizationId, userId, adAccountId, pixelId) => 
 // reports whether/when it has fired - a direct, targeted answer to
 // exactly this question, rather than parsing a broader stats
 // aggregation this app has no confirmed response shape for.
+// The campaign settings name a conversion by Meta's optimization enum (LEAD, COMPLETE_REGISTRATION ...), but a Pixel records events under their standard names
+// (Lead, CompleteRegistration ...). Asking the Pixel about the enum spelling is an invalid parameter (error 100), so the name is translated first.
+const PIXEL_EVENT_NAMES = {
+  LEAD: 'Lead', CONTACT: 'Contact', SCHEDULE: 'Schedule', SUBMIT_APPLICATION: 'SubmitApplication', COMPLETE_REGISTRATION: 'CompleteRegistration', PURCHASE: 'Purchase',
+  ADD_TO_CART: 'AddToCart', INITIATED_CHECKOUT: 'InitiateCheckout', CONTENT_VIEW: 'ViewContent', SEARCH: 'Search', SUBSCRIBE: 'Subscribe', START_TRIAL: 'StartTrial',
+  DONATE: 'Donate', FIND_LOCATION: 'FindLocation', CUSTOMIZE_PRODUCT: 'CustomizeProduct', ADD_PAYMENT_INFO: 'AddPaymentInfo', ADD_TO_WISHLIST: 'AddToWishlist',
+};
+const pixelEventName = (eventName) => PIXEL_EVENT_NAMES[eventName] || eventName;
+
 const hasEventFiredOnPixel = async (metaPixelId, accessToken, eventName) => {
   const response = await axios.get(`${MARKETING_BASE}/${metaPixelId}/event_last_fired_time`, {
-    params: { event: eventName, access_token: accessToken },
+    params: { event: pixelEventName(eventName), access_token: accessToken },
   });
   return (response.data.data || []).length > 0;
 };
@@ -647,6 +656,7 @@ module.exports = {
   listAvailablePixels,
   setPrimaryPixel,
   hasEventFiredOnPixel,
+  pixelEventName,
   syncNow,
   syncAllAdAccounts,
   listCampaigns,

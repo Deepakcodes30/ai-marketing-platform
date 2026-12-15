@@ -65,7 +65,10 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
     }
     if (url.endsWith('/event_last_fired_time')) {
       if (state.eventCheckFails) { const err = new Error('Meta unavailable'); err.response = { data: { error: { message: 'Meta unavailable' } } }; throw err; }
-      const fired = state.firedEvents === null || state.firedEvents.includes(opts.params?.event);
+      // Like Meta: the Pixel only knows events by their standard names (Lead, Purchase ...); the optimization enum spelling (LEAD) is an invalid parameter (100).
+      const known = { LEAD: 'Lead', CONTACT: 'Contact', SCHEDULE: 'Schedule', SUBMIT_APPLICATION: 'SubmitApplication', COMPLETE_REGISTRATION: 'CompleteRegistration', PURCHASE: 'Purchase', PageView: 'PageView' };
+      if (!Object.values(known).includes(opts.params?.event)) { const err = new Error('Request failed with status code 400'); err.response = { status: 400, data: { error: { code: 100, message: 'Invalid parameter' } } }; throw err; }
+      const fired = state.firedEvents === null || state.firedEvents.map((e) => known[e] || e).includes(opts.params?.event);
       return { data: { data: fired ? [{ event: opts.params?.event, last_fired_time: new Date().toISOString() }] : [] } };
     }
     if (url.endsWith('/stats')) {

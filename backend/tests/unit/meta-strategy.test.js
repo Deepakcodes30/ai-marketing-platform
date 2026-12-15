@@ -81,3 +81,10 @@ describe('conversion event check: a failed check says what Meta said', () => {
     assert.match((await run(null)).message, /did not answer/);
   });
 });
+
+describe('the Pixel is asked about events by the names it records', () => {
+  test('optimization enum names are translated to the Pixel\'s standard event names', () => {
+    const { pixelEventName } = require('../../src/services/metaAds.service');
+    assert.deepEqual(['LEAD', 'COMPLETE_REGISTRATION', 'PURCHASE', 'SUBMIT_APPLICATION', 'PageView', 'MyCustomEvent'].map(pixelEventName), ['Lead', 'CompleteRegistration', 'Purchase', 'SubmitApplication', 'PageView', 'MyCustomEvent']);
+  });
+});
