@@ -135,6 +135,28 @@ const claimFactsFor = async (organizationId, provenance) => {
   return { product, brandProfile, organization, ownWords: (provenance && provenance.ownWords) || '' };
 };
 
+// Is a caption that is marked "failed" really blocked, and why, in plain words. It is blocked when
+//   - its OWN text makes a promise the business never stated (a price, a discount, a guarantee, a deadline), or
+//   - the quality reviewer rejected the post as a whole (its reasons were kept with the post).
+// A caption marked failed only because it sat next to a problem (the other platform's caption or the opening line, which older batches stamped on every caption) has nothing wrong with
+// it, so it is not blocked. Worked out from the caption's current text, so it stays right after the person edits it. `cache` (a Map) lets a caller checking many captions read the
+// business facts once per product instead of once per caption.
+const captionBlock = async (organizationId, caption, cache = null) => {
+  if (!caption || caption.qualityStatus !== 'failed') return { blocked: false, reasons: [] };
+  const provenance = caption.generationProvenance || {};
+  const key = String((provenance.selection && provenance.selection.productId) || '');
+  let facts = cache && cache.get(key);
+  if (!facts) { facts = await claimFactsFor(organizationId, provenance); if (cache) cache.set(key, facts); }
+  const claims = checkClaims(caption.text || '', { ...facts, ownWords: provenance.ownWords || '' });
+  if (claims.blocked.length) return { blocked: true, reasons: claims.blocked.map((c) => c.reason) };
+  const q = provenance.quality || {};
+  if (q.verdict === 'reject' && !provenance.editedAfterCheck) {
+    const why = (q.reasons || []).filter(Boolean);
+    return { blocked: true, reasons: why.length ? why.map((r) => `The quality reviewer rejected this post: ${r}`) : ['The quality reviewer rated this post too weak to post as written.'] };
+  }
+  return { blocked: false, reasons: [] };
+};
+
 // The fields to store on a caption or post when saving text that came back from the browser. A valid token for the SAME text keeps the verdict; the same token
 // with edited text keeps the provenance but must be re-read (and is re-checked for unsupported promises); no valid token means the person wrote it.
 const squash = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
@@ -170,4 +192,4 @@ const statusAfterEdit = async ({ organizationId, previousStatus, provenance, tex
 // Saving the same words again (a stray space or line break aside) is not an edit: it must not change what was decided about the text.
 const sameWords = (a, b) => squash(a) === squash(b);
 
-module.exports = { onlyCtaAdded, sameWords, statusForCaption, reviewPost, createPostCopy, stampFromToken, statusAfterEdit, claimFactsFor, statusFor, reasonsFor, PIPELINE, STATUSES };
+module.exports = { captionBlock, onlyCtaAdded, sameWords, statusForCaption, reviewPost, createPostCopy, stampFromToken, statusAfterEdit, claimFactsFor, statusFor, reasonsFor, PIPELINE, STATUSES };

@@ -160,6 +160,13 @@ describe('the verdict follows the text: saving, editing, approving', () => {
     const ok = await srv.call('PATCH', `/organizations/${ctx.ws.org}/social-posts/${post.id}/approve`, { token: ctx.ws.owner.token });
     assert.equal(ok.status, 200, ok.text);
   });
+  test('a caption marked failed only because of what sat next to it (older batches) is posted as "needs a read" and can be approved', async () => {
+    const ctx = await setup(); const acct = await account(ctx.ws);
+    const caption = await h.models.Caption.create({ organizationId: ctx.ws.org, platform: 'facebook', text: 'The Roam Backpack keeps your laptop dry.', hashtags: [], source: 'ai_generated', qualityStatus: 'failed', generationProvenance: { quality: { verdict: 'revise', reasons: ['"50% off" is a discount that is not in the product facts.'] } } });
+    const made = await srv.call('POST', `/organizations/${ctx.ws.org}/social-posts/from-caption/${caption.id}`, { token: ctx.ws.owner.token, body: { socialAccountId: acct.id } });
+    assert.equal(made.status, 201, made.text); assert.equal(made.json.data.post.qualityStatus, 'needs_review');
+    assert.equal((await srv.call('PATCH', `/organizations/${ctx.ws.org}/social-posts/${made.json.data.post.id}/approve`, { token: ctx.ws.owner.token })).status, 200);
+  });
   test('posts without a status (written by a person, or made before this existed) approve exactly as before', async () => {
     const ctx = await setup(); const acct = await account(ctx.ws);
     const mk = await srv.call('POST', `/organizations/${ctx.ws.org}/social-posts`, { token: ctx.ws.owner.token, body: { socialAccountId: acct.id, caption: 'Hello' } });

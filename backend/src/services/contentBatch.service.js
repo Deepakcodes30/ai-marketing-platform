@@ -436,25 +436,7 @@ const inflight = new Set();
 const newToken = () => crypto.randomBytes(12).toString('hex');
 
 
-// Is a caption that is marked "failed" really blocked, and why, in plain words. It is blocked when
-//   - its OWN text makes a promise the business never stated (a price, a discount, a guarantee, a deadline), or
-//   - the quality reviewer rejected the post as a whole (its reasons were kept with the post).
-// A caption marked failed only because it sat next to a problem (the other platform's caption or the opening line, which older batches stamped on every caption) has nothing wrong with
-// it, so it is not blocked. Worked out from the caption's current text, so it stays right after the person edits it.
-const captionBlock = async (organizationId, caption) => {
-  if (!caption || caption.qualityStatus !== 'failed') return { blocked: false, reasons: [] };
-  const { checkClaims } = require('./qualityJudge/claims');
-  const { claimFactsFor } = require('./contentPipeline.service');
-  const provenance = caption.generationProvenance || {};
-  const claims = checkClaims(caption.text || '', await claimFactsFor(organizationId, provenance));
-  if (claims.blocked.length) return { blocked: true, reasons: claims.blocked.map((c) => c.reason) };
-  const q = provenance.quality || {};
-  if (q.verdict === 'reject' && !provenance.editedAfterCheck) {
-    const why = (q.reasons || []).filter(Boolean);
-    return { blocked: true, reasons: why.length ? why.map((r) => `The quality reviewer rejected this post: ${r}`) : ['The quality reviewer rated this post too weak to post as written.'] };
-  }
-  return { blocked: false, reasons: [] };
-};
+const { captionBlock } = require('./contentPipeline.service');
 const captionProblems = async (organizationId, caption) => (await captionBlock(organizationId, caption)).reasons;
 
 const publicBatch = (batch, counts) => { const { runnerToken, runnerUntil, ...rest } = batch.toJSON(); return { ...rest, counts }; };
@@ -784,10 +766,11 @@ const getBatch = async (organizationId, userId, batchId) => {
   });
   if (!batch) throw new AppError('Batch not found.', 404, 'NOT_FOUND');
   const out = publicBatch(batch, countsOf(batch.items || []));
-  // a caption that failed its check says why, so the person can fix it right there
+  // a caption that failed its check says why, so the person can fix it right there (the business facts are read once for the whole batch, not once per caption)
+  const factsCache = new Map();
   for (const item of out.items || []) for (const c of item.captions || []) {
     if (c.qualityStatus !== 'failed') continue;
-    const b = await captionBlock(organizationId, c);
+    const b = await captionBlock(organizationId, c, factsCache);
     if (b.blocked) c.qualityReasons = b.reasons;
     else c.qualityStatus = 'needs_review'; // marked failed only because of what sat next to it: nothing is wrong with this caption
   }
@@ -890,6 +873,7 @@ const regenerateCreative = async (organizationId, userId, itemId) => {
     if (creative?.status !== 'completed') throw new AppError(creative?.errorMessage || 'The picture could not be made this time. Nothing was charged; try again.', 502, 'AI_PROVIDER_ERROR');
     await item.update({ creativeId: creative.id, errorMessage: null });
   } catch (err) {
+    if (err.code === 'AI_PROVIDER_ERROR') throw err; // a picture that did not come out keeps its own status and wording
     throw new AppError(
       err.message?.includes('reference image') ? 'No product photos available yet - add a product or upload a creative manually.' : err.message,
       400,

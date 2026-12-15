@@ -12,7 +12,7 @@ const { decrypt } = require('../utils/tokenEncryption.util');
 const { isVideoMimeType, storedExtension } = require('../middlewares/upload.middleware');
 const storage = require('./storage');
 const env = require('../config/env');
-const { statusAfterEdit, sameWords } = require('./contentPipeline.service');
+const { statusAfterEdit, sameWords, captionBlock } = require('./contentPipeline.service');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -194,9 +194,11 @@ const createFromCaption = async (organizationId, userId, captionId, socialAccoun
   }
 
   const text = caption.hashtags?.length ? `${caption.text}\n\n${caption.hashtags.join(' ')}` : caption.text;
+  // a caption marked failed only because of what sat next to it (older batches) has nothing wrong with it: it is posted as "needs a read", not blocked
+  const status = caption.qualityStatus === 'failed' && !(await captionBlock(organizationId, caption)).blocked ? 'needs_review' : caption.qualityStatus;
   return createPost(organizationId, userId, {
     socialAccountId, caption: text, scheduledAt, sourceType: media.sourceType || undefined, sourceId: media.sourceId || undefined,
-    qualityStatus: caption.qualityStatus || undefined, qualityEvaluationId: caption.qualityEvaluationId || undefined, generationProvenance: caption.generationProvenance || undefined,
+    qualityStatus: status || undefined, qualityEvaluationId: caption.qualityEvaluationId || undefined, generationProvenance: caption.generationProvenance || undefined,
   }, media.files);
 };
 
