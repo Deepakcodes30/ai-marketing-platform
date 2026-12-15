@@ -1132,6 +1132,27 @@ const generateCreativesForCampaign = async (organizationId, userId, { goalDescri
   }
   return completed;
 };
+// The account's own currency is saved when it is connected, together with its name. If it is missing, it is read from Meta now and saved - a budget is in the ACCOUNT's currency,
+// so a draft must never show one that was assumed. A currency that still cannot be found refuses the draft (retryable) rather than guessing.
+const ensureMetaAccountCurrency = async (adAccount) => {
+  if (adAccount.currency) return;
+  try {
+    const res = await axios.get(`${MARKETING_BASE}/${adAccount.metaAdAccountId}`, { params: { fields: 'currency,name,timezone_name', access_token: decrypt(adAccount.accessToken) }, timeout: 15000 });
+    const c = res.data || {};
+    if (/^[A-Z]{3}$/.test(String(c.currency || ''))) {
+      const fill = { currency: c.currency };
+      if (!adAccount.name && c.name) fill.name = c.name;
+      if (!adAccount.timezoneName && c.timezone_name) fill.timezoneName = c.timezone_name;
+      await adAccount.update(fill);
+    }
+  } catch (err) {
+    logHttpError("[campaignBuilder] could not read the ad account's currency:", err);
+  }
+  if (!adAccount.currency) {
+    throw new AppError("Couldn't read this Meta ad account's currency just now, so the budget can't be shown in the right currency. Try again in a moment.", 502, 'META_API_ERROR');
+  }
+};
+
 const generateDraftCore = async (organizationId, userId, data, learning = null) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
@@ -1151,6 +1172,7 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
 
   const adAccount = await MetaAdAccount.unscoped().findOne({ where: { id: data.adAccountId, organizationId, status: 'connected' } });
   if (!adAccount) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
+  await ensureMetaAccountCurrency(adAccount);
 
   // Closes the real bug this used to have: the Page used to create ads
   // was always whichever connected Facebook Page happened to be found
@@ -2877,6 +2899,7 @@ const generateDraft = async (organizationId, userId, data) => {
 };
 
 module.exports = {
+  ensureMetaAccountCurrency,
   generateDraft,
   getDecisionRecord,
   generateCreativesForCampaign,

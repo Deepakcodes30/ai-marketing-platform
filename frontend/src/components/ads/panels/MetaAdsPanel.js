@@ -27,7 +27,8 @@ import { forAccount, kindLabel, sizeLabel, isAutoManaged, countLabel } from '../
 
 export function formatCurrency(value, currency) {
   if (value == null) return '—';
-  return new Intl.NumberFormat(undefined, { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 0 }).format(value);
+  // No known currency: the plain number, never a guessed dollar sign.
+  return new Intl.NumberFormat(undefined, currency ? { style: 'currency', currency, maximumFractionDigits: 0 } : { maximumFractionDigits: 0 }).format(value);
 }
 export function formatNumber(value) {
   if (value == null) return '—';

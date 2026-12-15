@@ -40,6 +40,26 @@ const totals = () => ({
 const FULL = { budgets: 1, campaigns: 1, adGroups: 2, keywords: 6, ads: 4 };
 
 describe('Google Search creation is resumable', () => {
+  test('an account whose time zone was never saved: it is read from Google, saved, and the campaign starts in the future there (not "in the past")', async () => {
+    const c = await setup(); await approve(c);
+    assert.deepEqual(totals(), FULL);
+    const started = g.account.objects.find((o) => o.path === 'campaigns').body.startDateTime;
+    assert.ok(started > new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Calcutta' }), `start ${started} is after now in the customer's zone`);
+    const [row] = await h.sequelize.query('SELECT time_zone, name, currency_code FROM google_ad_accounts WHERE id = ?', { replacements: [c.acct], type: h.sequelize.QueryTypes.SELECT });
+    assert.equal(row.time_zone, 'Asia/Calcutta'); assert.equal(row.name, 'Berce'); assert.equal(row.currency_code, 'INR');
+  });
+  test('a saved time zone is used as it is, without asking Google', async () => {
+    const c = await setup(); await h.sequelize.query("UPDATE google_ad_accounts SET time_zone = 'Asia/Calcutta' WHERE id = ?", { replacements: [c.acct] });
+    await approve(c);
+    assert.equal(g.state.queries.filter((q) => /SELECT customer\.time_zone/.test(JSON.stringify(q))).length, 0);
+    assert.deepEqual(totals(), FULL);
+  });
+  test('if the time zone can be neither found nor read, nothing is created and the person is told to try again', async () => {
+    const c = await setup(); g.state.timeZoneFails = true;
+    await assert.rejects(() => approve(c), (e) => e.statusCode === 502 && /time zone/.test(e.message) && /Nothing was created/.test(e.message));
+    assert.deepEqual(totals(), { budgets: 0, campaigns: 0, adGroups: 0, keywords: 0, ads: 0 });
+    g.state.timeZoneFails = false; await approve(c); assert.deepEqual(totals(), FULL);
+  });
   test('a clean approval creates each object once and saves every real id', async () => {
     const c = await setup(); await approve(c);
     assert.deepEqual(totals(), FULL);

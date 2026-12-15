@@ -180,4 +180,14 @@ describe('campaign dates in the v25 form', () => {
     assert.equal(dates.todayInTimeZone(null, at), '2026-11-25');
     assert.equal(dates.todayInTimeZone('Not/AZone', at), '2026-11-25', 'an unknown zone falls back to UTC instead of failing');
   });
+  test('the start is a few minutes from now in the customer\'s zone, never earlier today (the case that failed just after midnight in India)', () => {
+    const now = Date.parse('2026-12-15T19:28:00Z'); // 00:58 on the 16th in India, still the 15th in UTC
+    assert.equal(dates.startNowInTimeZone('Asia/Calcutta', now), '2026-12-16 01:08:00');
+    assert.equal(dates.startNowInTimeZone('Asia/Calcutta', Date.parse('2026-12-15T18:20:00Z')), '2026-12-16 00:00:00', 'midnight is 00, never 24');
+    assert.equal(dates.startNowInTimeZone('America/New_York', now), '2026-12-15 14:38:00');
+    assert.throws(() => dates.startNowInTimeZone('Not/AZone', now), 'an unknown zone is refused, never guessed');
+  });
+  test('a time zone is only valid when it is a real one', () => {
+    assert.equal(dates.isValidTimeZone('Asia/Calcutta'), true); assert.equal(dates.isValidTimeZone('Not/AZone'), false); assert.equal(dates.isValidTimeZone(null), false); assert.equal(dates.isValidTimeZone(''), false);
+  });
 });

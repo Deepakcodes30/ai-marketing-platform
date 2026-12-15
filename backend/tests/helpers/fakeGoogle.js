@@ -15,6 +15,13 @@ const makeAccount = () => {
   const nth = (path) => acct.mutations.filter((m) => m.path === path).length;
   const fault = (path) => { const i = acct.plan.findIndex((f) => f.path === path && f.at === nth(path)); return i >= 0 ? acct.plan[i] : null; };
   const err = (msg) => { const e = new Error(msg); e.response = { data: { error: { message: msg } } }; return e; };
+  // Like Google: a campaign cannot start in the past, judged in the CUSTOMER's time zone (this fake account lives in India).
+  const FAKE_TZ = 'Asia/Calcutta';
+  const refusePastStart = (c) => {
+    if (!c || !c.startDateTime) return;
+    const nowLocal = new Date().toLocaleString('sv-SE', { timeZone: FAKE_TZ }); // yyyy-MM-dd HH:mm:ss
+    if (String(c.startDateTime) < nowLocal) throw err('Trying to modify a date into the past. (field: operations.create.start_date_time)');
+  };
 
   // SPEND SAFEGUARD. A campaign is only ever created PAUSED and never switched on by this platform; a person does that in Google Ads. Anything else would start real spending,
   // so the fake refuses it and the test that caused it fails.
@@ -37,6 +44,7 @@ const makeAccount = () => {
     if (f?.mode === 'never-landed') throw new Error('socket hang up');
     const results = ops.map((c) => {
       // Google refuses a second campaign or ad group with a name already in use.
+      if (path === 'campaigns') refusePastStart(c);
       if (path === 'campaigns' && live('campaigns').some((x) => x.body.name === c.name)) throw err('DUPLICATE_CAMPAIGN_NAME');
       if (path === 'adGroups' && live('adGroups').some((x) => x.body.name === c.name && x.body.campaign === c.campaign)) throw err('DUPLICATE_ADGROUP_NAME');
       if (path === 'campaignBudgets' && live('campaignBudgets').some((x) => x.body.name === c.name)) throw err('DUPLICATE_NAME');
@@ -115,6 +123,7 @@ const makeAccount = () => {
     let campaignRn = null; const budget = (body.mutateOperations || []).find((o) => o.campaignBudgetOperation)?.campaignBudgetOperation.create;
     const campaign = (body.mutateOperations || []).find((o) => o.campaignOperation)?.campaignOperation.create;
     if (campaign && String(campaign.status || '').toUpperCase() !== 'PAUSED') throw new Error(`SPEND BLOCKED in tests: a Performance Max campaign was created with status "${campaign.status}". This platform must create campaigns PAUSED.`);
+    if (campaign) refusePastStart(campaign);
     if (campaign && live('campaigns').some((x) => x.body.name === campaign.name)) throw err('DUPLICATE_CAMPAIGN_NAME');
     // What Google requires of a retail Performance Max campaign: a Merchant Center id on the campaign, and a listing group on the asset group (and none without a Merchant Center).
     const listing = (body.mutateOperations || []).filter((o) => o.assetGroupListingGroupFilterOperation).map((o) => o.assetGroupListingGroupFilterOperation.create);
@@ -146,7 +155,7 @@ const makeAccount = () => {
 
 const create = () => {
   const account = makeAccount();
-  const state = { queries: [], ads: {}, failFor: new Set(), campaignDaily: [], failDaily: false, existingActions: [], actionUpdates: [], usedNames: new Set(), uploads: [], uploadPlan: [], seenOrders: new Set(), trackingStatus: null, conversionCustomer: null, conversionMutateFails: false, merchantLinks: [], merchantFails: false };
+  const state = { queries: [], ads: {}, failFor: new Set(), campaignDaily: [], failDaily: false, existingActions: [], actionUpdates: [], usedNames: new Set(), uploads: [], uploadPlan: [], seenOrders: new Set(), trackingStatus: null, conversionCustomer: null, conversionMutateFails: false, merchantLinks: [], merchantFails: false, timeZoneFails: false };
   const origPost = axios.post;
   const sandbox = { testAccount: true };
   axios.post = async (url, body, opts = {}) => {
@@ -162,6 +171,12 @@ const create = () => {
     if (String(url).endsWith('googleAds:search') && /FROM product_link/.test(body?.query || '')) {
       if (state.merchantFails) { const err = new Error('Google is down'); err.response = { data: { error: { message: 'Google is down' } } }; throw err; }
       return { data: { results: (state.merchantLinks || []).map((l) => ({ productLink: { merchantCenter: { merchantCenterId: l.id } } })) } };
+    }
+    // The account's time zone (and name and currency), as the approval reads them when they were never saved. state.timeZoneFails makes the read error.
+    if (String(url).endsWith('googleAds:search') && /SELECT customer\.time_zone/.test(body?.query || '')) {
+      state.queries.push(body.query);
+      if (state.timeZoneFails) { const e = new Error('Google is down'); e.response = { data: { error: { message: 'Google is down' } } }; throw e; }
+      return { data: { results: [{ customer: { timeZone: 'Asia/Calcutta', descriptiveName: 'Berce', currencyCode: 'INR' } }] } };
     }
     if (String(url).endsWith('googleAds:search') && /FROM customer LIMIT 1/.test(body?.query || '')) return { data: { results: [{ customer: { id: '1234567890', descriptiveName: 'Fake test client', currencyCode: 'INR', testAccount: sandbox.testAccount } }] } };
     if (/campaigns:mutate$/.test(String(url)) && (body?.operations || []).some((o) => o.remove)) { for (const o of body.operations) if (o.remove) { account.mutations.push({ path: 'campaigns:remove', ops: [o] }); account.remove(o.remove); } return { data: { results: body.operations.map((o) => ({ resourceName: o.remove })) } }; }

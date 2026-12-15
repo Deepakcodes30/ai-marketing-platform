@@ -1,5 +1,5 @@
 const aiLog = require('../utils/aiLog.util');
-const { todayInTimeZone, startDateTime, endDateTime } = require('../utils/googleDates.util');
+const { endDateTime, startNowInTimeZone, isValidTimeZone } = require('../utils/googleDates.util');
 const axios = require('axios');
 const {
   GoogleCampaignDraft,
@@ -205,11 +205,35 @@ const saveGoogleDecisionRecord = async ({ organizationId, userId, draft, data, a
 
 const getDecisionRecord = async (organizationId, userId, draftId) => decisionRecords.presentRecord(await decisionRecords.requireRecord(organizationId, userId, 'google', draftId), {});
 
+// The account's own currency, time zone and name, which are saved when it is connected. That read can fail (a Test-access Cloud project, for one) and leave them empty -
+// and a draft used to call an unknown currency "USD". The budget a campaign is created with is in the ACCOUNT's currency, so the draft must show that one: when any is missing
+// it is read from Google now and saved. A currency that still cannot be found refuses the draft (retryable) rather than guessing.
+const ensureAccountDetails = async (adAccount) => {
+  if (adAccount.currencyCode && adAccount.timeZone && adAccount.name) return;
+  try {
+    const full = await GoogleAdAccount.unscoped().findByPk(adAccount.id);
+    const headers = googleHeaders(await getAccessToken(decrypt(full.refreshToken)), full.loginCustomerId);
+    const res = await gaqlPost(headers, full.googleCustomerId)({ query: 'SELECT customer.time_zone, customer.descriptive_name, customer.currency_code FROM customer' });
+    const c = res.results?.[0]?.customer || {};
+    const fill = {};
+    if (!adAccount.currencyCode && /^[A-Z]{3}$/.test(String(c.currencyCode || ''))) fill.currencyCode = c.currencyCode;
+    if (!adAccount.timeZone && isValidTimeZone(c.timeZone)) fill.timeZone = c.timeZone;
+    if (!adAccount.name && c.descriptiveName) fill.name = c.descriptiveName;
+    if (Object.keys(fill).length) await adAccount.update(fill);
+  } catch (err) {
+    console.error("[googleCampaignBuilder] could not read the account's details (currency, time zone, name):", extractGoogleAdsErrorMessage(err));
+  }
+  if (!adAccount.currencyCode) {
+    throw new AppError("Couldn't read this Google Ads account's currency just now, so the budget can't be shown in the right currency. Try again in a moment.", 502, 'GOOGLE_API_ERROR');
+  }
+};
+
 const generateDraftCore = async (organizationId, userId, data, learning = null) => {
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
   const adAccount = await GoogleAdAccount.findOne({ where: { id: data.adAccountId, organizationId, status: 'connected' } });
   if (!adAccount) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
+  await ensureAccountDetails(adAccount);
 
   let plan = null;
   if (data.campaignPlanId) {
@@ -1155,6 +1179,7 @@ const createConversionActionForAccount = async (organizationId, userId, { adAcco
   await assertMembership(organizationId, userId, OWNER_ROLE);
   const account = await GoogleAdAccount.unscoped().findOne({ where: { id: adAccountId, organizationId, status: 'connected' } });
   if (!account) throw new AppError('Google Ads account not found.', 404, 'NOT_FOUND');
+  await ensureAccountDetails(account); // a conversion value is in the account's currency: never "USD" by default
   const customerId = account.googleCustomerId;
   let headers;
   let setup;
@@ -1174,7 +1199,7 @@ const createConversionActionForAccount = async (organizationId, userId, { adAcco
       goalType,
       name,
       defaultValue,
-      currency: account.currencyCode || 'USD',
+      currency: account.currencyCode,
       makePrimary: !!makePrimary,
     });
     return { ...result, goalType };
@@ -1705,6 +1730,26 @@ const findExistingPerformanceMax = async ({ headers, customerId, draft }) => {
   return { budget, campaign, assetGroup };
 };
 
+// The account's time zone, which a campaign's start time is written in. It is stored when the account is connected - but that read can fail (a Test-access Cloud project,
+// for one), leaving none. Then it is asked of Google now and saved. Never guessed: with no zone the person is told to retry, before anything is created.
+const customerTimeZone = async (adAccount, post) => {
+  if (isValidTimeZone(adAccount.timeZone)) return adAccount.timeZone;
+  try {
+    const res = await post({ query: 'SELECT customer.time_zone, customer.descriptive_name, customer.currency_code FROM customer' });
+    const c = res.results?.[0]?.customer || {};
+    if (isValidTimeZone(c.timeZone)) {
+      const fill = { timeZone: c.timeZone };
+      if (!adAccount.name && c.descriptiveName) fill.name = c.descriptiveName;
+      if (!adAccount.currencyCode && c.currencyCode) fill.currencyCode = c.currencyCode;
+      await adAccount.update(fill).catch((err) => console.error('[googleCampaignBuilder] could not save the account details read from Google:', err.message));
+      return c.timeZone;
+    }
+  } catch (err) {
+    console.error("[googleCampaignBuilder] could not read the account's time zone:", extractGoogleAdsErrorMessage(err));
+  }
+  throw new AppError("Couldn't read this Google Ads account's time zone just now, which a campaign's start time needs. Nothing was created on your Google Ads account. Try again in a moment.", 502, 'GOOGLE_API_ERROR');
+};
+
 const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => {
   const assetGroup = draft.assetGroups?.[0];
   if (!assetGroup) throw new AppError('This Performance Max draft has no asset group to create. Reject it and generate a new one.', 400, 'VALIDATION_ERROR');
@@ -1718,6 +1763,7 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
   let languageConstant = null;
   let biddingFields = null;
   let conversionGoalPlan = null;
+  let pmaxTimeZone = null;
   let images;
   try {
     const accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken));
@@ -1733,6 +1779,7 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
     // Re-checks the reviewed strategy's prerequisites before anything is created (see resolveCampaignBidding).
     conversionGoalPlan = await prepareConversionGoal({ draft, headers, customerId });
     biddingFields = await resolveCampaignBidding({ draft, headers, customerId, plan: conversionGoalPlan });
+    pmaxTimeZone = await customerTimeZone(draft.adAccount, gaqlPost(headers, customerId));
     // The audiences and videos chosen at review must still be there: re-checked BEFORE anything is created. A video the account already holds as an asset
     // is linked instead of created (creating it again can be refused, which would fail the whole all-or-nothing request).
     audiencePlan = await reverifyAudiences({ assetGroup, post: gaqlPost(headers, customerId) });
@@ -1772,7 +1819,7 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
     draft,
     assetGroup,
     budgetMicros: Math.round(Number(draft.dailyBudget) * MICROS_PER_UNIT),
-    startDate: todayInTimeZone(draft.adAccount?.timeZone),
+    startAt: startNowInTimeZone(pmaxTimeZone),
     endDate: toGoogleDate(draft.endDate),
     locationPlan,
     languageConstant,
@@ -1959,6 +2006,8 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
     // so approving again simply continues from the first missing piece.
     const q = googleLookup(headers, customerId);
     const mutate = gadsMutate(headers, customerId);
+    // Asked FIRST, before the budget exists on Google: a campaign start time is written in the account's time zone, and with none known nothing is created.
+    const searchTimeZone = await customerTimeZone(draft.adAccount, gaqlPost(headers, customerId));
     // What this creation has already applied; saved as it goes, so a retry never re-applies what the person has since edited or removed on Google.
     // A copy of what was saved, never the saved object itself: saving compares the new record with the old one, and if they were the same object a change made during a
     // resumed attempt (an item adopted or created this time) would look like "nothing changed" and never be written.
@@ -1996,7 +2045,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
 
     // A real, enforced stop date; the start date is today in the CUSTOMER's time zone (Google refuses a start in the past, and today in UTC can be yesterday there).
     const toGoogleDate = (d) => new Date(d).toISOString().slice(0, 10);
-    const startDate = todayInTimeZone(draft.adAccount.timeZone);
+    const startAt = startNowInTimeZone(searchTimeZone);
     const endDate = toGoogleDate(draft.endDate);
 
     // 2. Campaign, created PAUSED - never enabled automatically. Found again by name AND by this draft's own budget, so a campaign the person already
@@ -2024,7 +2073,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
             // Required by Google on every API-created campaign. The advertiser's own answer, stored on the draft - never assumed.
             containsEuPoliticalAdvertising: draft.containsEuPoliticalAdvertising ? 'CONTAINS_EU_POLITICAL_ADVERTISING' : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
             // v25 has no start_date / end_date on a campaign: these are date-times in the customer's time zone (see googleDates.util).
-            startDateTime: startDateTime(startDate),
+            startDateTime: startAt,
             endDateTime: endDateTime(endDate),
             // Explicit rather than left to an undocumented default. Search Partners on (same intent as Search); Display Expansion off (text-only ads).
             networkSettings: { targetGoogleSearch: true, targetSearchNetwork: true, targetContentNetwork: false, targetPartnerSearchNetwork: false },

@@ -46,7 +46,7 @@ function CoverageBanner({ overview }) {
 
 function TermRows({ rows, currency }) {
   if (!rows.length) return <p className="text-xs text-gray-500">Nothing here yet.</p>;
-  const money = (v) => (v == null ? '—' : new Intl.NumberFormat(undefined, { style: 'currency', currency: currency || 'USD' }).format(v));
+  const money = (v) => (v == null ? '—' : new Intl.NumberFormat(undefined, currency ? { style: 'currency', currency } : {}).format(v));
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs">
@@ -70,7 +70,7 @@ function TermRows({ rows, currency }) {
 function ProposalCard({ p, currency, onApply, onDismiss, busy }) {
   const e = p.evidence || {};
   const pl = p.payload || {};
-  const money = (v) => (v == null ? '—' : new Intl.NumberFormat(undefined, { style: 'currency', currency: currency || 'USD' }).format(v));
+  const money = (v) => (v == null ? '—' : new Intl.NumberFormat(undefined, currency ? { style: 'currency', currency } : {}).format(v));
   const isChange = p.type === 'ADD_KEYWORD' || p.type === 'ADD_NEGATIVE';
   return (
     <div className="rounded-lg border border-gray-200 bg-white p-3">
@@ -192,7 +192,7 @@ export default function GoogleSearchIntelligencePanel() {
                     <div key={c} className="rounded-lg bg-gray-50 p-3"><Badge cls={CLASS_STYLE[c]}>{CLASS_LABEL[c]}</Badge><p className="mt-1 text-2xl font-semibold text-ink-900">{overview.summary.counts[c]}</p></div>
                   ))}
                 </div>
-                <p className="text-sm text-ink-900">Searches that cost money and never converted: <b>{new Intl.NumberFormat(undefined, { style: 'currency', currency: account?.currencyCode || 'USD' }).format(overview.summary.wastedCost)}</b></p>
+                <p className="text-sm text-ink-900">Searches that cost money and never converted: <b>{new Intl.NumberFormat(undefined, account?.currencyCode ? { style: 'currency', currency: account.currencyCode } : {}).format(overview.summary.wastedCost)}</b></p>
                 <div><p className="mb-1 text-sm font-medium text-ink-900">Top winning searches</p><TermRows rows={overview.topWinners} currency={account?.currencyCode} /></div>
                 <div><p className="mb-1 text-sm font-medium text-ink-900">Most expensive searches that never converted</p><TermRows rows={overview.topWaste} currency={account?.currencyCode} /></div>
                 <div>

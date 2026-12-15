@@ -28,7 +28,8 @@ export const planBuildHref = (platform, plan) => {
 const num = (v) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
 export const money = (value, currency) => {
   const n = num(value); if (n === null) return null;
-  try { return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency || 'USD', maximumFractionDigits: n >= 100 ? 0 : 2 }).format(n); } catch (e) { return String(Math.round(n * 100) / 100); }
+  // An account whose currency is not known shows the plain number: calling it dollars would be a guess, and a wrong one for most of the world.
+  try { return new Intl.NumberFormat('en-US', currency ? { style: 'currency', currency, maximumFractionDigits: n >= 100 ? 0 : 2 } : { maximumFractionDigits: n >= 100 ? 0 : 2 }).format(n); } catch (e) { return String(Math.round(n * 100) / 100); }
 };
 const count = (v) => { const n = num(v); return n === null ? null : new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(n); };
 

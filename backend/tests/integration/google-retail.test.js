@@ -98,7 +98,7 @@ const IMG = Buffer.from('R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=', 'bas
 const ops = (draft, extra = {}) => pmax.buildPerformanceMaxOperations({
   customerId: '1234567890', draft: { id: 7, name: 'Retail PMax', dailyBudget: 500, ...draft },
   assetGroup: { name: 'Group 1', finalUrl: 'https://shop.test/', headlines: ['a', 'b', 'c'], longHeadlines: ['long one'], descriptions: ['d1', 'd2'], businessName: 'Roam' },
-  budgetMicros: 500000000, startDate: '2026-12-13', endDate: '2027-01-12', locationPlan: null, languageConstant: null, images: { landscape: [IMG], square: [IMG], logo: IMG }, ...extra,
+  budgetMicros: 500000000, startDate: '2026-12-13', startAt: '2099-01-01 00:00:00', endDate: '2027-01-12', locationPlan: null, languageConstant: null, images: { landscape: [IMG], square: [IMG], logo: IMG }, ...extra,
 }).operations;
 const campaignOp = (o) => o.find((x) => x.campaignOperation).campaignOperation.create;
 

@@ -336,7 +336,7 @@ const withFinalUrlExpansion = (settings, optedOut) => {
 // Unique to the draft, so an interrupted creation can be recognised on Google and adopted instead of repeated.
 const pmaxBudgetName = (draft) => `${draft.name} Budget #${draft.id}`.slice(0, 120);
 
-const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMicros, startDate, endDate, locationPlan, languageConstant, images, bidding = null, brandGuidelines = brandGuidelinesEnabled() , videos = null, assetAutomationSettings = null}) => {
+const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMicros, startDate, startAt = null, endDate, locationPlan, languageConstant, images, bidding = null, brandGuidelines = brandGuidelinesEnabled() , videos = null, assetAutomationSettings = null}) => {
   const resource = (type, id) => `customers/${customerId}/${type}/${id}`;
   const BUDGET = resource('campaignBudgets', -1);
   const CAMPAIGN = resource('campaigns', -2);
@@ -374,7 +374,7 @@ const buildPerformanceMaxOperations = ({ customerId, draft, assetGroup, budgetMi
         brandGuidelinesEnabled: brandGuidelines,
         containsEuPoliticalAdvertising: draft.containsEuPoliticalAdvertising ? 'CONTAINS_EU_POLITICAL_ADVERTISING' : 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
         // v25 has no start_date / end_date on a campaign: these are date-times in the customer's time zone (see googleDates.util).
-        startDateTime: startDateTime(startDate),
+        startDateTime: startAt || startDateTime(startDate),
         endDateTime: endDateTime(endDate),
       },
     },

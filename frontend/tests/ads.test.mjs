@@ -127,3 +127,13 @@ describe('ad account pickers', () => {
     for (const f of ['components/ads/panels/CampaignBuilderPanel.js', 'components/ads/panels/CampaignPlannerPanel.js']) assert.ok(!/a\.name \|\| a\.(metaAdAccountId|googleCustomerId)\)/.test(read(f)), f);
   });
 });
+
+describe('money with an unknown currency', () => {
+  test('an account whose currency is not known shows the plain number, never a guessed dollar sign', () => {
+    assert.equal(a.money(1000, null), '1,000'); assert.equal(a.money(1000, ''), '1,000'); assert.equal(a.money(1000, undefined), '1,000');
+    assert.ok(a.money(1000, 'INR').includes('1,000') && a.money(1000, 'INR') !== '1,000'); assert.ok(!a.money(1000, 'INR').includes('$'));
+  });
+  test('no screen falls back to USD any more', () => {
+    for (const f of ['utils/ads.js', 'components/ads/panels/MetaAdsPanel.js', 'components/ads/panels/GoogleSearchIntelligencePanel.js']) assert.ok(!/\|\| 'USD'/.test(read(f)), f);
+  });
+});
