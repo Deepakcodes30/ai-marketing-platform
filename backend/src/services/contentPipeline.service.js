@@ -30,6 +30,12 @@ const statusFor = ({ judged, sheet, claims }) => {
   return 'passed';
 };
 
+// The status of one caption, given the verdict for the whole post. Only a post that failed is split up: its promise-makers stay failed, the rest need a read.
+const statusForCaption = ({ status, rejected, text, facts }) => {
+  if (status !== 'failed' || rejected) return status;
+  return checkClaims(text || '', facts).blocked.length ? 'failed' : 'needs_review';
+};
+
 // A short, plain reason for the person, in the order that matters: a promise that cannot be backed, then what the judge found weakest.
 const reasonsFor = ({ status, sheet, claims, reason }) => {
   const out = [];
@@ -81,7 +87,10 @@ const reviewPost = async ({ organizationId, userId, pack, entry, platforms, draf
     evaluationId,
   };
   const provenance = provenanceFor({ pack, source, quality, platforms });
-  return { draft: judged.draft, quality, provenance, notes: pack.notes || [] };
+  // The verdict above is for the post as a whole (the opening line and every platform's caption together). A caption's own status says what is wrong with THAT caption: it is blocked
+  // when it makes a promise nobody backed, or when the reviewer rejected the post; a caption that only sits next to a problem (another platform's caption, the opening line) is not blocked.
+  const captionStatuses = judged.draft.captions.map((c) => statusForCaption({ status, rejected: !!(judged.sheet && judged.sheet.verdict === 'reject'), text: c.text, facts: pack.facts }));
+  return { draft: judged.draft, quality, provenance, notes: pack.notes || [], captionStatuses };
 };
 
 // The manual Create Content step that writes the captions: the same pipeline the batch uses. The hook the person picked is theirs and is never rewritten.
@@ -106,10 +115,10 @@ const createPostCopy = async ({ organizationId, userId, params }) => {
   });
   // the idea is spent once copy has been written from it
   if (pack.opportunity && ['suggested', 'approved'].includes(pack.opportunity.status)) await ContentOpportunity.update({ status: 'used' }, { where: { id: pack.opportunity.id, organizationId } }).catch(() => null);
-  const captions = reviewed.draft.captions.map((c) => ({
+  const captions = reviewed.draft.captions.map((c, i) => ({
     ...c,
     hookId: params.hookId || null,
-    qualityToken: qualityToken.sign({ organizationId, text: c.text, hashtags: c.hashtags, status: reviewed.quality.status, evaluationId: reviewed.quality.evaluationId, provenance: reviewed.provenance }),
+    qualityToken: qualityToken.sign({ organizationId, text: c.text, hashtags: c.hashtags, status: reviewed.captionStatuses[i], evaluationId: reviewed.quality.evaluationId, provenance: reviewed.provenance }),
   }));
   return { captions, hookText: reviewed.draft.hookText, quality: reviewed.quality, provenance: reviewed.provenance, notes: reviewed.notes };
 };
@@ -158,4 +167,7 @@ const statusAfterEdit = async ({ organizationId, previousStatus, provenance, tex
   return claims.blocked.length ? 'failed' : 'needs_review';
 };
 
-module.exports = { onlyCtaAdded, reviewPost, createPostCopy, stampFromToken, statusAfterEdit, claimFactsFor, statusFor, reasonsFor, PIPELINE, STATUSES };
+// Saving the same words again (a stray space or line break aside) is not an edit: it must not change what was decided about the text.
+const sameWords = (a, b) => squash(a) === squash(b);
+
+module.exports = { onlyCtaAdded, sameWords, statusForCaption, reviewPost, createPostCopy, stampFromToken, statusAfterEdit, claimFactsFor, statusFor, reasonsFor, PIPELINE, STATUSES };

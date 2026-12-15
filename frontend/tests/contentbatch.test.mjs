@@ -136,6 +136,7 @@ describe('captions: fix them in place, pillars are chosen not typed', () => {
   test('posts with a caption that failed its check are counted, only while ready', () => {
     const b = { items: [{ status: 'ready', captions: [{ qualityStatus: 'failed' }] }, { status: 'ready', captions: [{ qualityStatus: 'passed' }] }, { status: 'scheduled', captions: [{ qualityStatus: 'failed' }] }, { status: 'ready' }] };
     assert.equal(u.captionFixCount(b), 1); assert.equal(u.captionFixCount(null), 0);
+    assert.equal(u.sameWords('Hello  world\n', 'Hello world'), true); assert.equal(u.sameWords('Hello world', 'Hello there'), false); assert.equal(u.sameWords(null, ''), true);
   });
   test('the batch card edits a caption, shows why one is blocked, and the approve button waits for the fix', () => {
     const t = read('../src/components/content/library/BatchesPanel.js');

@@ -12,7 +12,7 @@ const { decrypt } = require('../utils/tokenEncryption.util');
 const { isVideoMimeType, storedExtension } = require('../middlewares/upload.middleware');
 const storage = require('./storage');
 const env = require('../config/env');
-const { statusAfterEdit } = require('./contentPipeline.service');
+const { statusAfterEdit, sameWords } = require('./contentPipeline.service');
 const AppError = require('../errors/AppError');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -220,7 +220,7 @@ const updatePost = async (organizationId, userId, postId, data, files) => {
 
   const updates = { caption: data.caption };
   // Edited copy is no longer the text that was quality-checked: it must be read again, and is re-checked for promises the business never made.
-  if (post.qualityStatus && typeof data.caption === 'string' && data.caption !== post.caption) {
+  if (post.qualityStatus && typeof data.caption === 'string' && !sameWords(data.caption, post.caption)) {
     updates.qualityStatus = await statusAfterEdit({ organizationId, previousStatus: post.qualityStatus, provenance: post.generationProvenance, text: data.caption });
     updates.generationProvenance = { ...(post.generationProvenance || {}), editedAfterCheck: true };
   }

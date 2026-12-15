@@ -59,6 +59,11 @@ with sync_playwright() as p:
     btn = page.locator('#batch-item-1 button:text-is("Approve & schedule")'); check(btn.is_disabled() and page.locator('[data-caption-blocks]').count() == 1, 'the post cannot be approved until the caption is fixed')
     check(page.locator('[data-caption-fix]').count() == 1, 'the schedule-all box says one post has a caption to fix')
     page.click('[data-caption-edit]'); page.wait_for_selector('[data-caption-text]'); check(page.input_value('[data-caption-text]').startswith('Grab it today'), 'the editor starts with the caption')
+    # Edit, then Save without changing anything: nothing is sent, the block stays, and it says why nothing happened
+    page.click('[data-caption-save]'); page.wait_for_selector('[data-caption-unchanged]')
+    check(st['saved'] == [] and page.get_attribute('[data-caption="11"]', 'data-caption-status') == 'failed' and page.locator('[data-caption-blocked]').count() == 1, 'Save with no change sends nothing and the caption stays blocked')
+    check('did not change the words' in text(page, '[data-caption-unchanged]') and btn.is_disabled(), 'it says so, and the post still cannot be approved')
+    page.click('[data-caption-edit]'); page.wait_for_selector('[data-caption-text]'); check(page.locator('[data-caption-unchanged]').count() == 0, 'the note goes away when editing again')
     page.fill('[data-caption-text]', 'A bag built for the daily commute.'); page.click('[data-caption-save]')
     page.wait_for_selector('[data-caption="11"][data-caption-status="needs_review"]', timeout=8000)
     check(st['saved'] == [{'text': 'A bag built for the daily commute.'}], f'the new text was saved ({st["saved"]})')

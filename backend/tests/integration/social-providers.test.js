@@ -348,17 +348,19 @@ describe('a directly connected Instagram account works everywhere an Instagram a
     const ws = await h.makeWorkspace();
     const account = await makeIg(ws, 'instagram_login');
     const post = await makePost(ws, account);
-    fake((url) => (/\/media$/.test(url) ? { id: 'CONTAINER' } : { id: 'PUBLISHED-1' }));
+    // create the container, check it is ready (Instagram says FINISHED), publish it
+    fake((url, params, method) => (method === 'get' ? { status_code: 'FINISHED' } : /\/media$/.test(url) ? { id: 'CONTAINER' } : { id: 'PUBLISHED-1' }));
     await postService.publishNow(ws.org, ws.owner.id, post.id);
     assert.equal((await SocialPost.findByPk(post.id)).platformPostId, 'PUBLISHED-1');
-    assert.equal(calls.length, 2);
-    for (const c of calls) { assert.match(c.url, new RegExp(`^https://graph\\.instagram\\.com/v[\\d.]+/${account.platformAccountId}/`)); assert.equal(c.params.access_token, 'IG-TOKEN'); }
+    assert.deepEqual(calls.map((c) => c.method), ['post', 'get', 'post']);
+    for (const c of calls) { assert.match(c.url, /^https:\/\/graph\.instagram\.com\/v[\d.]+\//); assert.equal(c.params.access_token, 'IG-TOKEN'); }
+    for (const c of calls.filter((x) => x.method === 'post')) assert.match(c.url, new RegExp(`/${account.platformAccountId}/`));
   });
   test('the same publish for a Facebook-login Instagram account still goes to graph.facebook.com', async () => {
     const ws = await h.makeWorkspace();
     const account = await makeIg(ws, 'facebook_login');
     const post = await makePost(ws, account);
-    fake((url) => (/\/media$/.test(url) ? { id: 'C' } : { id: 'P' }));
+    fake((url, params, method) => (method === 'get' ? { status_code: 'FINISHED' } : /\/media$/.test(url) ? { id: 'C' } : { id: 'P' }));
     await postService.publishNow(ws.org, ws.owner.id, post.id);
     for (const c of calls) assert.match(c.url, /^https:\/\/graph\.facebook\.com\//);
   });

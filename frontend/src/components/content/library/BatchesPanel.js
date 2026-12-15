@@ -32,7 +32,7 @@ import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
 import CreditCost, { useCostLookup } from '../../common/CreditCost';
 import useBatchPolling from '../../../hooks/useBatchPolling';
-import { isBatchActive, isBatchBusy, isBatchPaused, batchActions, progressLine, progressOf, batchStatusLabel, itemState, canRetry, waitingForVideo, defaultAccounts, platformsWithoutAccount, schedulableCount, isSchedulable, captionFixCount, readFirstCount, videoWaitingCount, SCHEDULE_NOTE, needsTimezone, scheduleSummary } from '../../../utils/contentBatch';
+import { isBatchActive, isBatchBusy, isBatchPaused, batchActions, progressLine, progressOf, batchStatusLabel, itemState, canRetry, waitingForVideo, defaultAccounts, platformsWithoutAccount, schedulableCount, isSchedulable, captionFixCount, sameWords, readFirstCount, videoWaitingCount, SCHEDULE_NOTE, needsTimezone, scheduleSummary } from '../../../utils/contentBatch';
 
 const MiniSpinner = () => <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" role="status" aria-label="Working" />;
 
@@ -133,8 +133,12 @@ function CaptionEditor({ caption, organizationId, locked }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(caption.text || '');
   const [save, { isLoading: saving, error }] = useUpdateCaptionMutation();
+  const [unchanged, setUnchanged] = useState(false);
   const failed = caption.qualityStatus === 'failed';
   const done = async () => {
+    // the same words again is not an edit: nothing is sent, and a blocked caption stays blocked (it says so rather than looking as if the save did something)
+    if (sameWords(text, caption.text)) { setUnchanged(true); setEditing(false); return; }
+    setUnchanged(false);
     const res = await save({ organizationId, captionId: caption.id, text: text.trim() });
     if (res.data) setEditing(false);
   };
@@ -143,7 +147,7 @@ function CaptionEditor({ caption, organizationId, locked }) {
       <div className="flex items-start justify-between gap-2">
         <span className="font-medium capitalize text-gray-500">{caption.platform}:</span>
         {!editing && !locked && (
-          <button type="button" data-caption-edit onClick={() => { setText(caption.text || ''); setEditing(true); }} className="shrink-0 font-medium text-primary-600 hover:underline">Edit</button>
+          <button type="button" data-caption-edit onClick={() => { setText(caption.text || ''); setUnchanged(false); setEditing(true); }} className="shrink-0 font-medium text-primary-600 hover:underline">Edit</button>
         )}
       </div>
       {editing ? (
@@ -160,6 +164,7 @@ function CaptionEditor({ caption, organizationId, locked }) {
         <p className="mt-0.5 whitespace-pre-wrap text-ink-900">{caption.text}</p>
       )}
       {caption.hashtags?.length > 0 && !editing && <p className="mt-0.5 text-primary-600">{caption.hashtags.map((h) => `#${String(h).replace(/^#/, '')}`).join(' ')}</p>}
+      {unchanged && failed && !editing && <p data-caption-unchanged className="mt-1 font-medium text-danger-600">You did not change the words, so this caption is still blocked. Change what is listed below, then save.</p>}
       {failed && !editing && (
         <div data-caption-blocked className="mt-1.5 text-danger-600">
           <p className="font-medium">This caption cannot be scheduled yet. Edit it, then approve the post.</p>

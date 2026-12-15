@@ -24,8 +24,10 @@ const updateCaption = async (organizationId, userId, captionId, data) => {
   if (!caption) throw new AppError('Caption not found.', 404, 'NOT_FOUND');
   const updates = { ...data };
   // Edited copy must be read again, and is re-checked for promises the business never made (see contentPipeline.statusAfterEdit).
-  if (caption.qualityStatus && typeof data.text === 'string' && data.text !== caption.text) {
-    updates.qualityStatus = await require('./contentPipeline.service').statusAfterEdit({ organizationId, previousStatus: caption.qualityStatus, provenance: caption.generationProvenance, text: data.text });
+  const pipeline = require('./contentPipeline.service');
+  // Saving the same words again is not an edit: a caption that was blocked stays blocked until its text really changes.
+  if (caption.qualityStatus && typeof data.text === 'string' && !pipeline.sameWords(data.text, caption.text)) {
+    updates.qualityStatus = await pipeline.statusAfterEdit({ organizationId, previousStatus: caption.qualityStatus, provenance: caption.generationProvenance, text: data.text });
     updates.generationProvenance = { ...(caption.generationProvenance || {}), editedAfterCheck: true };
   }
   await caption.update(updates);

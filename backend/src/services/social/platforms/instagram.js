@@ -6,16 +6,17 @@ const { looksLikeOurs } = require('../publishOutcome');
 // (through a Facebook Page, or directly with Instagram Login). The publish routine is the one that used to live in
 // socialPost.service.js, unchanged except for the Graph host, which now comes from the account (graphBaseFor).
 
-// Instagram prepares a video (or a carousel) after the container is created, in the background. Publishing before it says FINISHED fails with "media is not ready", so the
-// container is checked first: FINISHED publishes; ERROR and EXPIRED stop with Instagram's own explanation; IN_PROGRESS is waited on, with growing gaps, until a deadline.
+// Instagram prepares every post after its container is created, in the background: it downloads the picture or video from our link and checks it. Publishing before the container
+// says FINISHED fails with "Media ID is not available" (error 9007, subcode 2207027), so the container is checked first (for a single picture too, which is usually ready in a second or
+// two but not always, and for each slide of a carousel before the carousel is built from them): FINISHED publishes; ERROR and EXPIRED stop with Instagram's own explanation; IN_PROGRESS is waited on, with growing gaps, until a deadline.
 // A short network or server hiccup on the check is just checked again. Past the deadline nothing is published and the post is marked failed with a message saying it was
 // still processing, so pressing Publish again later is safe (an unpublished container is never a post, and Instagram discards it after a day).
 const wait = { deadlineMs: 120 * 1000, firstDelayMs: 3000, maxDelayMs: 10000 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const processingError = (message, code) => Object.assign(new Error(message), { code });
 
-const waitUntilReady = async (base, containerId, accessToken, what) => {
-  const started = Date.now();
+const waitUntilReady = async (base, containerId, accessToken, what, startedAt = Date.now()) => {
+  const started = startedAt;
   let delay = wait.firstDelayMs;
   for (;;) {
     let data = null;
@@ -41,6 +42,28 @@ const waitUntilReady = async (base, containerId, accessToken, what) => {
   }
 };
 
+// Instagram's own "not ready yet" refusal of the publish call (a definite no: nothing was published). It is answered by waiting for the container and asking again, a few times at most.
+const isNotReadyYet = (err) => {
+  const e = err && err.response && err.response.data && err.response.data.error;
+  return !!e && (Number(e.code) === 9007 || Number(e.error_subcode) === 2207027);
+};
+const PUBLISH_TRIES = 3;
+const publishContainer = async (base, account, containerId, accessToken, what, startedAt) => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const response = await axios.post(`${base}/${account.platformAccountId}/media_publish`, null, { params: { creation_id: containerId, access_token: accessToken } });
+      return response.data.id;
+    } catch (err) {
+      if (!isNotReadyYet(err) || attempt >= PUBLISH_TRIES) {
+        if (isNotReadyYet(err)) throw processingError(`Instagram was not done preparing the ${what}, so it was not published. Try Publish again in a minute.`, 'MEDIA_STILL_PROCESSING');
+        throw err;
+      }
+      await waitUntilReady(base, containerId, accessToken, what, startedAt);
+      await sleep(wait.firstDelayMs);
+    }
+  }
+};
+
 const publish = async (post, account, accessToken, hooks = {}) => {
   // Called right before the one call that makes the post public, with the prepared container, so the app can record that it is about to publish it.
   const beforeFinalStep = hooks.beforeFinalStep || (async () => {});
@@ -56,12 +79,10 @@ const publish = async (post, account, accessToken, hooks = {}) => {
         access_token: accessToken,
       },
     });
-    await waitUntilReady(base, createResponse.data.id, accessToken, 'video');
+    const startedAt = Date.now();
+    await waitUntilReady(base, createResponse.data.id, accessToken, 'video', startedAt);
     await beforeFinalStep({ containerId: createResponse.data.id });
-    const publishResponse = await axios.post(`${base}/${account.platformAccountId}/media_publish`, null, {
-      params: { creation_id: createResponse.data.id, access_token: accessToken },
-    });
-    return publishResponse.data.id;
+    return publishContainer(base, account, createResponse.data.id, accessToken, 'video', startedAt);
   }
 
   if (isCarousel) {
@@ -69,6 +90,7 @@ const publish = async (post, account, accessToken, hooks = {}) => {
     // parent CAROUSEL container references them all in order via
     // "children" - Meta's real, documented (and only) way to build an IG
     // carousel, distinct from a single image post below.
+    const startedAt = Date.now();
     const itemIds = [];
     for (const url of post.mediaUrls) {
       const response = await axios.post(`${base}/${account.platformAccountId}/media`, null, {
@@ -76,6 +98,8 @@ const publish = async (post, account, accessToken, hooks = {}) => {
       });
       itemIds.push(response.data.id);
     }
+    // The carousel is built from its slides, so each slide has to be ready first (all of them were created above, so they download side by side and this mostly checks once each).
+    for (const [i, id] of itemIds.entries()) await waitUntilReady(base, id, accessToken, `slide ${i + 1}`, startedAt);
     const carouselResponse = await axios.post(`${base}/${account.platformAccountId}/media`, null, {
       params: {
         media_type: 'CAROUSEL',
@@ -84,22 +108,18 @@ const publish = async (post, account, accessToken, hooks = {}) => {
         access_token: accessToken,
       },
     });
-    await waitUntilReady(base, carouselResponse.data.id, accessToken, 'carousel');
+    await waitUntilReady(base, carouselResponse.data.id, accessToken, 'carousel', startedAt);
     await beforeFinalStep({ containerId: carouselResponse.data.id });
-    const publishResponse = await axios.post(`${base}/${account.platformAccountId}/media_publish`, null, {
-      params: { creation_id: carouselResponse.data.id, access_token: accessToken },
-    });
-    return publishResponse.data.id;
+    return publishContainer(base, account, carouselResponse.data.id, accessToken, 'carousel', startedAt);
   }
 
   const createResponse = await axios.post(`${base}/${account.platformAccountId}/media`, null, {
     params: { image_url: post.mediaUrls[0], caption: post.caption || '', access_token: accessToken },
   });
+  const startedAt = Date.now();
+  await waitUntilReady(base, createResponse.data.id, accessToken, 'image', startedAt);
   await beforeFinalStep({ containerId: createResponse.data.id });
-  const publishResponse = await axios.post(`${base}/${account.platformAccountId}/media_publish`, null, {
-    params: { creation_id: createResponse.data.id, access_token: accessToken },
-  });
-  return publishResponse.data.id;
+  return publishContainer(base, account, createResponse.data.id, accessToken, 'image', startedAt);
 };
 
 // After a lost answer: was the prepared container published? Instagram keeps a status on the container itself (PUBLISHED once it went out), which is exact, unlike searching the

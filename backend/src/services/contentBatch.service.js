@@ -274,7 +274,7 @@ const fillBatchItem = async (organizationId, userId, item, calendarEntry, entry,
       pillarName: entry.pillar,
       source: 'ai_generated',
     });
-    for (const variant of judged.draft.captions) {
+    for (const [i, variant] of judged.draft.captions.entries()) {
       await createCaption(organizationId, userId, {
         platform: variant.platform,
         topic: entry.topic,
@@ -284,7 +284,7 @@ const fillBatchItem = async (organizationId, userId, item, calendarEntry, entry,
         hookId: hook.id,
         contentBatchItemId: item.id,
         source: 'ai_generated',
-        qualityStatus: reviewed.quality.status,
+        qualityStatus: reviewed.captionStatuses[i],
         qualityEvaluationId: reviewed.quality.evaluationId,
         generationProvenance: reviewed.provenance,
       });
@@ -436,16 +436,26 @@ const inflight = new Set();
 const newToken = () => crypto.randomBytes(12).toString('hex');
 
 
-// Why a caption that failed its quality check failed, in plain words: the promises in it that the business never stated (a price, a discount, a guarantee, a deadline).
-// Worked out from the caption's own text, so it stays right after the person edits it. A caption the reviewer rejected for being too weak has no such promise.
-const captionProblems = async (organizationId, caption) => {
-  if (!caption || caption.qualityStatus !== 'failed') return [];
+// Is a caption that is marked "failed" really blocked, and why, in plain words. It is blocked when
+//   - its OWN text makes a promise the business never stated (a price, a discount, a guarantee, a deadline), or
+//   - the quality reviewer rejected the post as a whole (its reasons were kept with the post).
+// A caption marked failed only because it sat next to a problem (the other platform's caption or the opening line, which older batches stamped on every caption) has nothing wrong with
+// it, so it is not blocked. Worked out from the caption's current text, so it stays right after the person edits it.
+const captionBlock = async (organizationId, caption) => {
+  if (!caption || caption.qualityStatus !== 'failed') return { blocked: false, reasons: [] };
   const { checkClaims } = require('./qualityJudge/claims');
   const { claimFactsFor } = require('./contentPipeline.service');
-  const claims = checkClaims(caption.text || '', await claimFactsFor(organizationId, caption.generationProvenance));
-  const reasons = claims.blocked.map((c) => c.reason);
-  return reasons.length ? reasons : ['The quality reviewer rated this caption too weak to post as written.'];
+  const provenance = caption.generationProvenance || {};
+  const claims = checkClaims(caption.text || '', await claimFactsFor(organizationId, provenance));
+  if (claims.blocked.length) return { blocked: true, reasons: claims.blocked.map((c) => c.reason) };
+  const q = provenance.quality || {};
+  if (q.verdict === 'reject' && !provenance.editedAfterCheck) {
+    const why = (q.reasons || []).filter(Boolean);
+    return { blocked: true, reasons: why.length ? why.map((r) => `The quality reviewer rejected this post: ${r}`) : ['The quality reviewer rated this post too weak to post as written.'] };
+  }
+  return { blocked: false, reasons: [] };
 };
+const captionProblems = async (organizationId, caption) => (await captionBlock(organizationId, caption)).reasons;
 
 const publicBatch = (batch, counts) => { const { runnerToken, runnerUntil, ...rest } = batch.toJSON(); return { ...rest, counts }; };
 
@@ -775,7 +785,12 @@ const getBatch = async (organizationId, userId, batchId) => {
   if (!batch) throw new AppError('Batch not found.', 404, 'NOT_FOUND');
   const out = publicBatch(batch, countsOf(batch.items || []));
   // a caption that failed its check says why, so the person can fix it right there
-  for (const item of out.items || []) for (const c of item.captions || []) if (c.qualityStatus === 'failed') c.qualityReasons = await captionProblems(organizationId, c);
+  for (const item of out.items || []) for (const c of item.captions || []) {
+    if (c.qualityStatus !== 'failed') continue;
+    const b = await captionBlock(organizationId, c);
+    if (b.blocked) c.qualityReasons = b.reasons;
+    else c.qualityStatus = 'needs_review'; // marked failed only because of what sat next to it: nothing is wrong with this caption
+  }
   return out;
 };
 
@@ -840,7 +855,7 @@ const regenerateCaptions = async (organizationId, userId, itemId) => {
   const pack = await buildPack({ organizationId, task: 'social_post', request: { topic: entry.topic, pillarName: entry.pillarName, cta: entry.cta, productName: batch.productName || undefined, platforms: batch.platforms } });
   const first = { hookText: hook ? hook.text : null, captions: await generateCaptions(organizationId, userId, { topic: entry.topic, pillarName: entry.pillarName, hookId: item.hookId, hookText: hook ? hook.text : undefined, platforms: batch.platforms, dna, memoryText: loaded.text, pack }) };
   const reviewed = await reviewPost({ organizationId, userId, pack, entry: { topic: entry.topic, pillar: entry.pillarName, cta: entry.cta, contentConcept: entry.contentConcept }, platforms: batch.platforms, draft: first, memoryText: loaded.text, memory: loaded.memory, lockHook: true, source: 'batch', subjectType: 'batch_item', subjectId: item.id });
-  for (const variant of reviewed.draft.captions) {
+  for (const [i, variant] of reviewed.draft.captions.entries()) {
     await createCaption(organizationId, userId, {
       platform: variant.platform,
       topic: entry.topic,
@@ -850,7 +865,7 @@ const regenerateCaptions = async (organizationId, userId, itemId) => {
       hookId: item.hookId,
       contentBatchItemId: item.id,
       source: 'ai_generated',
-      qualityStatus: reviewed.quality.status,
+      qualityStatus: reviewed.captionStatuses[i],
       qualityEvaluationId: reviewed.quality.evaluationId,
       generationProvenance: reviewed.provenance,
     });
@@ -1069,10 +1084,13 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
   scheduledAt = when.toISOString();
 
   // Copy that promises something the business never said cannot be scheduled until it is edited (editing re-checks it).
-  const blocked = item.captions.filter((c) => c.qualityStatus === 'failed' && accountsByPlatform[c.platform]);
+  const blocked = [];
+  const found = [];
+  for (const c of item.captions.filter((x) => x.qualityStatus === 'failed' && accountsByPlatform[x.platform])) {
+    const b = await captionBlock(organizationId, c);
+    if (b.blocked) { blocked.push(c); found.push({ captionId: c.id, platform: c.platform, reasons: b.reasons }); }
+  }
   if (blocked.length) {
-    const found = [];
-    for (const c of blocked) found.push({ captionId: c.id, platform: c.platform, reasons: await captionProblems(organizationId, c) });
     const why = found.map((f) => `${f.platform}: ${f.reasons.join(' ')}`).join(' ');
     throw new AppError(`The ${found.map((f) => f.platform).join(' and ')} caption cannot be scheduled yet. ${why} Edit the caption under "Captions" on this post (Edit), then approve it again.`, 422, 'QUALITY_BLOCKED', { captions: found });
   }
@@ -1096,7 +1114,8 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
       sourceId,
       // the link back to the plan: without it a result could never be traced to the hook, carousel or picture that produced it
       calendarEntryId: item.calendarEntryId || undefined,
-      qualityStatus: caption.qualityStatus || undefined,
+      // a caption still marked failed here was cleared by the check above (nothing wrong with it itself): it goes out as "needs a read", which the person just did
+      qualityStatus: (caption.qualityStatus === 'failed' ? 'needs_review' : caption.qualityStatus) || undefined,
       qualityEvaluationId: caption.qualityEvaluationId || undefined,
       generationProvenance: caption.generationProvenance || undefined,
     });
@@ -1202,6 +1221,7 @@ const autoScheduleBatch = async (organizationId, userId, batchId, { accountsByPl
 
 module.exports = {
   captionProblems,
+  captionBlock,
   pauseBatch,
   resumeBatch,
   deleteBatch,

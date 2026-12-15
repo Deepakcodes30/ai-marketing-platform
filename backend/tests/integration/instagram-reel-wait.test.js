@@ -12,6 +12,7 @@ beforeEach(() => { Object.assign(instagram.wait, { deadlineMs: 400, firstDelayMs
 
 const account = { connectionMethod: 'facebook_login', platformAccountId: '1789' };
 const reel = { mediaType: 'video', mediaUrls: ['https://cdn.example.com/r.mp4'], caption: 'hi' };
+const single = { mediaType: 'image', mediaUrls: ['https://cdn.example.com/1.jpg'], caption: 'x' };
 const carousel = { mediaType: 'image', mediaUrls: ['https://cdn.example.com/1.jpg', 'https://cdn.example.com/2.jpg'], caption: 'hi' };
 
 // a fake Instagram: `statuses` is what the container check answers, one entry per check (the last one repeats); an Error entry is thrown
@@ -75,13 +76,52 @@ describe('Instagram Reels wait for processing before publishing', () => {
     assert.equal(f.checks(), 1); assert.ok(!f.log.includes('publish'));
   });
 
-  test('a carousel waits for its parent container the same way; a single image does not check at all', async () => {
-    const f = fakeInstagram([{ status_code: 'IN_PROGRESS' }, { status_code: 'FINISHED' }]);
+  test('a carousel waits for each slide and then its parent container; a single picture waits too', async () => {
+    const f = fakeInstagram([{ status_code: 'FINISHED' }, { status_code: 'IN_PROGRESS' }, { status_code: 'FINISHED' }, { status_code: 'FINISHED' }]);
     await instagram.publish(carousel, account, 'tok');
-    assert.deepEqual(f.log, ['create', 'create', 'create', 'check', 'check', 'publish']);
-    const g = fakeInstagram([{ status_code: 'FINISHED' }]);
-    await instagram.publish({ mediaType: 'image', mediaUrls: ['https://cdn.example.com/1.jpg'], caption: 'x' }, account, 'tok');
-    assert.deepEqual(g.log, ['create', 'publish']);
+    // two slides created, parent created after both, but each slide is checked before the parent is built
+    assert.deepEqual(f.log, ['create', 'create', 'check', 'check', 'check', 'create', 'check', 'publish']);
+    const g = fakeInstagram([{ status_code: 'IN_PROGRESS' }, { status_code: 'FINISHED' }]);
+    await instagram.publish(single, account, 'tok');
+    assert.deepEqual(g.log, ['create', 'check', 'check', 'publish']);
+  });
+
+  test('a single picture Instagram has not finished with is never published early (the "Media ID is not available" bug)', async () => {
+    const f = fakeInstagram([{ status_code: 'IN_PROGRESS' }, { status_code: 'IN_PROGRESS' }, { status_code: 'FINISHED' }]);
+    await instagram.publish(single, account, 'tok');
+    assert.equal(f.checks(), 3, 'checked until FINISHED');
+    assert.ok(f.log.indexOf('publish') > f.log.lastIndexOf('check'));
+  });
+
+  test('a single picture that Instagram rejects stops with Instagram\'s own reason instead of a vague publish error', async () => {
+    const f = fakeInstagram([{ status_code: 'ERROR', status: 'Error: The image aspect ratio is not supported' }]);
+    await assert.rejects(() => instagram.publish(single, account, 'tok'), (e) => e.code === 'MEDIA_PROCESSING_FAILED' && /could not process the image: Error: The image aspect ratio/.test(e.message));
+    assert.ok(!f.log.includes('publish'));
+  });
+
+  test('if Instagram still answers "not ready" (9007 / 2207027) when publishing, it waits for the container and asks again', async () => {
+    const f = fakeInstagram([{ status_code: 'FINISHED' }]);
+    let tries = 0; const inner = axios.post;
+    axios.post = async (url, body, cfg) => {
+      if (url.endsWith('/media_publish')) { tries += 1; f.log.push('publish'); if (tries < 3) throw Object.assign(new Error('400'), { response: { status: 400, data: { error: { code: 9007, error_subcode: 2207027, message: 'Media ID is not available' } } } }); return { data: { id: 'POST1' } }; }
+      return inner(url, body, cfg);
+    };
+    assert.equal(await instagram.publish(single, account, 'tok'), 'POST1');
+    assert.equal(tries, 3);
+  });
+
+  test('"not ready" on every try gives up with a try-again message, not the raw Meta error; other publish errors pass through untouched', async () => {
+    const f = fakeInstagram([{ status_code: 'FINISHED' }]);
+    const inner = axios.post; let mode = 'notready';
+    axios.post = async (url, body, cfg) => {
+      if (url.endsWith('/media_publish')) { f.log.push('publish'); throw Object.assign(new Error('400'), { response: { status: 400, data: { error: mode === 'notready' ? { code: 9007, error_subcode: 2207027, message: 'Media ID is not available' } : { code: 190, message: 'Invalid token' } } } }); }
+      return inner(url, body, cfg);
+    };
+    await assert.rejects(() => instagram.publish(single, account, 'tok'), (e) => e.code === 'MEDIA_STILL_PROCESSING' && /Try Publish again/.test(e.message));
+    assert.equal(f.log.filter((x) => x === 'publish').length, 3, 'bounded: three publish calls, no more');
+    mode = 'other'; f.log.length = 0;
+    await assert.rejects(() => instagram.publish(single, account, 'tok'), (e) => e.response && e.response.data.error.code === 190);
+    assert.equal(f.log.filter((x) => x === 'publish').length, 1, 'an unrelated refusal is not retried');
   });
 
   test('through the app: a Reel still processing at the deadline leaves the post failed with that message, and publishing it again later works', async () => {

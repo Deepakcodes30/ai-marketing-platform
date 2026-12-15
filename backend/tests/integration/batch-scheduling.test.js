@@ -113,6 +113,7 @@ describe('approval and review', () => {
   });
   test('a caption that failed the quality check still blocks scheduling, and a viewer cannot schedule or approve', async () => {
     const w = await world([{ date: `${Y}-12-20`, bestTime: '10am', captionStatus: 'failed' }]); await setZone(w, 'UTC');
+    await h.models.Caption.update({ text: 'Only today: 50% off every bag.' }, { where: { content_batch_item_id: w.items[0] } }); // a promise nobody backed
     const r = await schedule(w); assert.equal(r.json.data.scheduled.length, 0); assert.match(r.json.data.skipped[0].reason, /instagram caption cannot be scheduled yet/);
     assert.equal(await postFor(w, 0), null);
     const viewer = await w.ws.withRole('viewer'); assert.equal((await schedule(w, viewer.token)).status, 403);
@@ -267,10 +268,40 @@ describe('a caption that failed its quality check says why, and can be fixed in 
     assert.equal(r.status, 200, r.text); const p = await SocialPost.findOne({ where: { organizationId: w.ws.org } }); assert.match(p.caption, /daily commute/); assert.equal(p.status, 'scheduled');
   });
 
-  test('a caption the reviewer rejected without any promise in it still gets a plain reason; viewers cannot edit', async () => {
-    const w = await failedWorld('Plain words with nothing to flag.'); const c = (await batchJson(w)).items[0].captions[0];
-    assert.deepEqual(c.qualityReasons, ['The quality reviewer rated this caption too weak to post as written.']);
+  test('a caption the reviewer rejected shows the reviewer\'s reasons; viewers cannot edit', async () => {
+    const w = await failedWorld('Plain words with nothing to flag.');
+    await h.models.Caption.update({ generationProvenance: { quality: { verdict: 'reject', reasons: ['Brand fit 4/10: sounds generic'] } } }, { where: { content_batch_item_id: w.items[0] } });
+    const c = (await batchJson(w)).items[0].captions[0];
+    assert.equal(c.qualityStatus, 'failed'); assert.deepEqual(c.qualityReasons, ['The quality reviewer rejected this post: Brand fit 4/10: sounds generic']);
     const viewer = await w.ws.withRole('viewer'); const cap = await captionOf(w);
     assert.equal((await api.call('PATCH', `/organizations/${w.ws.org}/captions/${cap.id}`, { token: viewer.token, body: { text: 'x' } })).status, 403);
+  });
+
+  test('pressing Edit then Save without changing anything does not lift the block (a stray space or line break is not a change)', async () => {
+    const w = await failedWorld('Grab it today: 50% off and a lifetime guarantee on every bag.'); const cap = await captionOf(w);
+    const same = await api.call('PATCH', `/organizations/${w.ws.org}/captions/${cap.id}`, { token: w.ws.owner.token, body: { text: 'Grab it today: 50% off and a lifetime guarantee on every bag.\n' } });
+    assert.equal(same.status, 200, same.text);
+    assert.equal((await captionOf(w)).qualityStatus, 'failed');
+    // same for a post the reviewer rejected, which has no promise of its own to find: the old code cleared this on any save
+    const w2 = await failedWorld('Plain words with nothing to flag.\n');
+    await h.models.Caption.update({ generationProvenance: { quality: { verdict: 'reject', reasons: ['Clarity 3/10'] } } }, { where: { content_batch_item_id: w2.items[0] } });
+    const cap2 = await captionOf(w2);
+    assert.equal((await api.call('PATCH', `/organizations/${w2.ws.org}/captions/${cap2.id}`, { token: w2.ws.owner.token, body: { text: 'Plain words with nothing to flag.' } })).status, 200);
+    assert.equal((await captionOf(w2)).qualityStatus, 'failed', 'unchanged words keep the verdict');
+    const r = await api.call('POST', `/organizations/${w2.ws.org}/content-batch-items/${w2.items[0]}/approve`, { token: w2.ws.owner.token, body: { accountsByPlatform: { instagram: w2.acct } } });
+    assert.equal(r.status, 422); assert.equal(r.json.error.code, 'QUALITY_BLOCKED'); assert.match(r.json.error.message, /Clarity 3\/10/);
+    // a real change does lift it
+    await api.call('PATCH', `/organizations/${w2.ws.org}/captions/${cap2.id}`, { token: w2.ws.owner.token, body: { text: 'Rewritten with a real point of view.' } });
+    assert.equal((await captionOf(w2)).qualityStatus, 'needs_review');
+  });
+
+  test('a caption marked failed only because of what sat next to it (older batches) is not blocked, is shown as needing a read, and schedules', async () => {
+    const w = await failedWorld('A bag built for the daily commute.');
+    await h.models.Caption.update({ generationProvenance: { quality: { verdict: 'revise', reasons: ['"50% off" is a discount that is not in the product facts, brand profile or what you wrote for this piece.'] } } }, { where: { content_batch_item_id: w.items[0] } });
+    const c = (await batchJson(w)).items[0].captions[0];
+    assert.equal(c.qualityStatus, 'needs_review'); assert.equal(c.qualityReasons, undefined);
+    const r = await api.call('POST', `/organizations/${w.ws.org}/content-batch-items/${w.items[0]}/approve`, { token: w.ws.owner.token, body: { accountsByPlatform: { instagram: w.acct } } });
+    assert.equal(r.status, 200, r.text);
+    const p = await SocialPost.findOne({ where: { organizationId: w.ws.org } }); assert.equal(p.approvalStatus, 'approved'); assert.equal(p.qualityStatus, 'needs_review');
   });
 });
