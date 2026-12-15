@@ -6,6 +6,7 @@ import { useGetHooksQuery } from '../../../store/api/hookApi';
 import TextField from '../../common/TextField';
 import SelectField from '../../common/SelectField';
 import Button from '../../common/Button';
+import PillarSelect from '../PillarSelect';
 import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
@@ -162,7 +163,7 @@ export default function ScriptsPanel() {
               />
             </div>
             <div className="w-48">
-              <TextField id="pillarName" label="Pillar (optional)" value={pillarName} onChange={(e) => setPillarName(e.target.value)} />
+              <PillarSelect value={pillarName} onChange={setPillarName} />
             </div>
           </div>
 

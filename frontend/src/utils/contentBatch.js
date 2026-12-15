@@ -52,6 +52,8 @@ export const hasAsset = (item) => !!item && !!(item.creativeId || item.videoId |
 export const isSchedulable = (item) => !!item && item.status === 'ready' && hasAsset(item) && !item.needsReview && !item.pendingVideoId;
 export const schedulableCount = (batch) => ((batch && batch.items) || []).filter(isSchedulable).length;
 // posts the person must look at on their own: made and usable but flagged, or waiting for a video
+// Posts that have a caption which failed its quality check: they are skipped when everything is scheduled at once, until that caption is edited.
+export const captionFixCount = (batch) => ((batch && batch.items) || []).filter((i) => i.status === 'ready' && (i.captions || []).some((c) => c.qualityStatus === 'failed')).length;
 export const readFirstCount = (batch) => ((batch && batch.items) || []).filter((i) => i.status === 'ready' && hasAsset(i) && i.needsReview).length;
 export const videoWaitingCount = (batch) => ((batch && batch.items) || []).filter((i) => i.status === 'ready' && waitingForVideo(i)).length;
 

@@ -23,6 +23,7 @@ import {
   useAutoScheduleContentBatchMutation,
 } from '../../../store/api/contentBatchApi';
 import { useGetSocialAccountsQuery } from '../../../store/api/socialAccountApi';
+import { useUpdateCaptionMutation } from '../../../store/api/captionApi';
 import { useGetReelSpendSummaryQuery } from '../../../store/api/videoApi';
 import { useGetProductsQuery } from '../../../store/api/productApi';
 import Button from '../../common/Button';
@@ -31,7 +32,7 @@ import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
 import CreditCost, { useCostLookup } from '../../common/CreditCost';
 import useBatchPolling from '../../../hooks/useBatchPolling';
-import { isBatchActive, isBatchBusy, isBatchPaused, batchActions, progressLine, progressOf, batchStatusLabel, itemState, canRetry, waitingForVideo, defaultAccounts, platformsWithoutAccount, schedulableCount, isSchedulable, readFirstCount, videoWaitingCount, SCHEDULE_NOTE, needsTimezone, scheduleSummary } from '../../../utils/contentBatch';
+import { isBatchActive, isBatchBusy, isBatchPaused, batchActions, progressLine, progressOf, batchStatusLabel, itemState, canRetry, waitingForVideo, defaultAccounts, platformsWithoutAccount, schedulableCount, isSchedulable, captionFixCount, readFirstCount, videoWaitingCount, SCHEDULE_NOTE, needsTimezone, scheduleSummary } from '../../../utils/contentBatch';
 
 const MiniSpinner = () => <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" role="status" aria-label="Working" />;
 
@@ -126,6 +127,49 @@ function GenerateForm({ organizationId, onGenerated }) {
   );
 }
 
+// One generated caption: read it, and change it right here. Saving re-checks it (a caption that promised something the business never stated is blocked from being scheduled until
+// that is edited out), and the post is refreshed with the new verdict. Hashtags are kept as they are.
+function CaptionEditor({ caption, organizationId, locked }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(caption.text || '');
+  const [save, { isLoading: saving, error }] = useUpdateCaptionMutation();
+  const failed = caption.qualityStatus === 'failed';
+  const done = async () => {
+    const res = await save({ organizationId, captionId: caption.id, text: text.trim() });
+    if (res.data) setEditing(false);
+  };
+  return (
+    <div data-caption={caption.id} data-caption-status={caption.qualityStatus || ''} className={`mt-1 rounded-lg p-2 text-xs ${failed ? 'bg-danger-50' : 'bg-gray-50'}`}>
+      <div className="flex items-start justify-between gap-2">
+        <span className="font-medium capitalize text-gray-500">{caption.platform}:</span>
+        {!editing && !locked && (
+          <button type="button" data-caption-edit onClick={() => { setText(caption.text || ''); setEditing(true); }} className="shrink-0 font-medium text-primary-600 hover:underline">Edit</button>
+        )}
+      </div>
+      {editing ? (
+        <div className="mt-1">
+          <textarea aria-label={`${caption.platform} caption`} data-caption-text value={text} onChange={(e) => setText(e.target.value)} rows={5} maxLength={3000} className="block w-full rounded-lg border border-gray-200 bg-white p-2 text-xs text-ink-900" />
+          <div className="mt-1.5 flex items-center gap-3">
+            <button type="button" data-caption-save disabled={saving || !text.trim()} onClick={done} className="rounded-lg bg-primary-500 px-3 py-1 font-medium text-white hover:bg-primary-600 disabled:opacity-50">{saving ? 'Saving…' : 'Save caption'}</button>
+            <button type="button" onClick={() => setEditing(false)} className="text-gray-500 hover:underline">Cancel</button>
+            <span className="ml-auto text-gray-400">{text.length}/3000</span>
+          </div>
+          {error && <p role="alert" className="mt-1 text-danger-500">{error?.data?.message || 'That did not save. Try again.'}</p>}
+        </div>
+      ) : (
+        <p className="mt-0.5 whitespace-pre-wrap text-ink-900">{caption.text}</p>
+      )}
+      {caption.hashtags?.length > 0 && !editing && <p className="mt-0.5 text-primary-600">{caption.hashtags.map((h) => `#${String(h).replace(/^#/, '')}`).join(' ')}</p>}
+      {failed && !editing && (
+        <div data-caption-blocked className="mt-1.5 text-danger-600">
+          <p className="font-medium">This caption cannot be scheduled yet. Edit it, then approve the post.</p>
+          <ul className="mt-0.5 list-disc pl-4">{(caption.qualityReasons || ['It did not pass the quality check.']).map((r, i) => <li key={i}>{r}</li>)}</ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ItemCard({ item, organizationId, socialAccounts, paused = false }) {
   const [regenHook, { isLoading: rHook }] = useRegenerateBatchItemHookMutation();
   const [regenCaptions, { isLoading: rCaptions }] = useRegenerateBatchItemCaptionsMutation();
@@ -143,6 +187,8 @@ function ItemCard({ item, organizationId, socialAccounts, paused = false }) {
   const accountsByPlatform = Object.fromEntries(platformList.map((p) => [p, p in picked ? (picked[p] || undefined) : defaults[p]]).filter(([, v]) => v));
   const missingAccount = platformsWithoutAccount(item.captions, socialAccounts);
   const noAccountChosen = Object.keys(accountsByPlatform).length === 0;
+  // a caption that failed its quality check has to be edited before the post can be scheduled to that platform
+  const blockedCaptions = (item.captions || []).filter((c) => c.qualityStatus === 'failed' && accountsByPlatform[c.platform]);
   const [scheduledAt, setScheduledAt] = useState(''); // empty = the day's planned time, in the business time zone (the server works it out)
 
   const [retry, { isLoading: retrying, error: retryError }] = useRetryBatchItemMutation();
@@ -208,11 +254,7 @@ function ItemCard({ item, organizationId, socialAccounts, paused = false }) {
             </button>
           </div>
           {item.captions?.map((c) => (
-            <div key={c.id} className="mt-1 rounded-lg bg-gray-50 p-2 text-xs">
-              <span className="font-medium capitalize text-gray-500">{c.platform}: </span>
-              <span className="text-ink-900">{c.text}</span>
-              {c.hashtags?.length > 0 && <p className="mt-0.5 text-primary-600">{c.hashtags.map((h) => `#${h}`).join(' ')}</p>}
-            </div>
+            <CaptionEditor key={c.id} caption={c} organizationId={organizationId} locked={item.status === 'scheduled'} />
           ))}
 
           <div className="mb-1 mt-3 flex items-center justify-between">
@@ -347,7 +389,7 @@ function ItemCard({ item, organizationId, socialAccounts, paused = false }) {
               type="button"
               onClick={() => approve({ organizationId, itemId: item.id, ...(scheduledAt ? { scheduledAt: new Date(scheduledAt).toISOString() } : {}), accountsByPlatform })}
               isLoading={approving}
-              disabled={waitingForVideo(item) || noAccountChosen}
+              disabled={waitingForVideo(item) || noAccountChosen || blockedCaptions.length > 0}
               title={waitingForVideo(item) ? 'Waiting for the video to finish' : noAccountChosen ? 'Choose an account to post from' : 'Approves this post and schedules it: it goes out by itself at the time you choose'}
               className="text-xs"
             >
@@ -355,6 +397,9 @@ function ItemCard({ item, organizationId, socialAccounts, paused = false }) {
             </Button>
           </div>
           <p data-approve-note className="mt-1 text-xs text-gray-400">Approving schedules this post and approves it: it goes out by itself at the time you choose{scheduledAt ? '.' : `, or, if you leave the time empty, at its planned time (${entry?.scheduledDate}${entry?.bestTime ? `, ${entry.bestTime}` : ''}).`}</p>
+          {blockedCaptions.length > 0 && (
+            <p data-caption-blocks className="mt-1 text-xs text-danger-600">Edit the {blockedCaptions.map((c) => c.platform).join(' and ')} caption above first: it did not pass the quality check.</p>
+          )}
           {missingAccount.length > 0 && (
             <p data-no-account className="mt-1 text-xs text-amber-700">No connected {missingAccount.join(' / ')} account. <Link href="/settings/accounts?view=social" className="font-medium underline">Connect one</Link> to post there.</p>
           )}
@@ -435,6 +480,7 @@ function ScheduleAll({ batch, organizationId, socialAccounts }) {
       )}
       <div id="schedule-note" className="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
         <p>{SCHEDULE_NOTE}</p>
+        {captionFixCount(batch) > 0 && <p data-caption-fix className="mt-1 text-danger-600">{captionFixCount(batch)} post{captionFixCount(batch) === 1 ? ' has' : 's have'} a caption to fix first (press Edit under the caption). {captionFixCount(batch) === 1 ? 'It is' : 'They are'} skipped until then.</p>}
         {readFirst > 0 && <p data-read-first className="mt-1 text-amber-700">{readFirst} post{readFirst === 1 ? '' : 's'} marked "Read first".</p>}
         {videos > 0 && <p data-videos-waiting className="mt-1 text-amber-700">{videos} post{videos === 1 ? ' is' : 's are'} waiting for a video; {videos === 1 ? 'it' : 'they'} can be scheduled when {videos === 1 ? 'it is' : 'they are'} ready.</p>}
       </div>

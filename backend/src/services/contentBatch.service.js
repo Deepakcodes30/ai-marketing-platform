@@ -435,6 +435,18 @@ const MAX_ATTEMPTS = 3;
 const inflight = new Set();
 const newToken = () => crypto.randomBytes(12).toString('hex');
 
+
+// Why a caption that failed its quality check failed, in plain words: the promises in it that the business never stated (a price, a discount, a guarantee, a deadline).
+// Worked out from the caption's own text, so it stays right after the person edits it. A caption the reviewer rejected for being too weak has no such promise.
+const captionProblems = async (organizationId, caption) => {
+  if (!caption || caption.qualityStatus !== 'failed') return [];
+  const { checkClaims } = require('./qualityJudge/claims');
+  const { claimFactsFor } = require('./contentPipeline.service');
+  const claims = checkClaims(caption.text || '', await claimFactsFor(organizationId, caption.generationProvenance));
+  const reasons = claims.blocked.map((c) => c.reason);
+  return reasons.length ? reasons : ['The quality reviewer rated this caption too weak to post as written.'];
+};
+
 const publicBatch = (batch, counts) => { const { runnerToken, runnerUntil, ...rest } = batch.toJSON(); return { ...rest, counts }; };
 
 const bucketOf = (status) => (['ready', 'approved', 'scheduled'].includes(status) ? 'ready' : status);
@@ -761,7 +773,10 @@ const getBatch = async (organizationId, userId, batchId) => {
     order: [['createdAt', 'DESC']],
   });
   if (!batch) throw new AppError('Batch not found.', 404, 'NOT_FOUND');
-  return publicBatch(batch, countsOf(batch.items || []));
+  const out = publicBatch(batch, countsOf(batch.items || []));
+  // a caption that failed its check says why, so the person can fix it right there
+  for (const item of out.items || []) for (const c of item.captions || []) if (c.qualityStatus === 'failed') c.qualityReasons = await captionProblems(organizationId, c);
+  return out;
 };
 
 const listBatches = async (organizationId, userId) => {
@@ -1056,7 +1071,10 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
   // Copy that promises something the business never said cannot be scheduled until it is edited (editing re-checks it).
   const blocked = item.captions.filter((c) => c.qualityStatus === 'failed' && accountsByPlatform[c.platform]);
   if (blocked.length) {
-    throw new AppError(`The ${blocked.map((c) => c.platform).join(' and ')} caption did not pass the quality check, so it cannot be scheduled yet. Edit the text, or write your own, and try again.`, 422, 'QUALITY_BLOCKED');
+    const found = [];
+    for (const c of blocked) found.push({ captionId: c.id, platform: c.platform, reasons: await captionProblems(organizationId, c) });
+    const why = found.map((f) => `${f.platform}: ${f.reasons.join(' ')}`).join(' ');
+    throw new AppError(`The ${found.map((f) => f.platform).join(' and ')} caption cannot be scheduled yet. ${why} Edit the caption under "Captions" on this post (Edit), then approve it again.`, 422, 'QUALITY_BLOCKED', { captions: found });
   }
 
   const createdPosts = [];
@@ -1183,6 +1201,7 @@ const autoScheduleBatch = async (organizationId, userId, batchId, { accountsByPl
 };
 
 module.exports = {
+  captionProblems,
   pauseBatch,
   resumeBatch,
   deleteBatch,

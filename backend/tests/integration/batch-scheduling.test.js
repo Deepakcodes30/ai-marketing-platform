@@ -113,7 +113,7 @@ describe('approval and review', () => {
   });
   test('a caption that failed the quality check still blocks scheduling, and a viewer cannot schedule or approve', async () => {
     const w = await world([{ date: `${Y}-12-20`, bestTime: '10am', captionStatus: 'failed' }]); await setZone(w, 'UTC');
-    const r = await schedule(w); assert.equal(r.json.data.scheduled.length, 0); assert.match(r.json.data.skipped[0].reason, /did not pass the quality check/);
+    const r = await schedule(w); assert.equal(r.json.data.scheduled.length, 0); assert.match(r.json.data.skipped[0].reason, /instagram caption cannot be scheduled yet/);
     assert.equal(await postFor(w, 0), null);
     const viewer = await w.ws.withRole('viewer'); assert.equal((await schedule(w, viewer.token)).status, 403);
   });
@@ -234,5 +234,43 @@ describe('approving never marks a post scheduled when nothing was scheduled', ()
     await ContentBatchItem.update({ status: 'scheduled' }, { where: { id: w.items[1] } });            // item 1: "scheduled" with nothing behind it (the old bug)
     await require('../../src/db/migrations/20260101000175-batch-paused-and-unscheduled-items').up(h.sequelize.getQueryInterface());
     assert.equal((await ContentBatchItem.findByPk(w.items[0])).status, 'scheduled'); assert.equal((await ContentBatchItem.findByPk(w.items[1])).status, 'ready');
+  });
+});
+
+describe('a caption that failed its quality check says why, and can be fixed in place', () => {
+  const failedWorld = async (text) => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9:00 AM', captionStatus: 'failed' }]); await setZone(w, 'Asia/Kolkata');
+    await h.models.Caption.update({ text }, { where: { content_batch_item_id: w.items[0] } });
+    return w;
+  };
+  const batchJson = async (w) => (await api.call('GET', `/organizations/${w.ws.org}/content-batches/${w.batchId}`, { token: w.ws.owner.token })).json.data.batch;
+  const captionOf = async (w) => h.models.Caption.findOne({ where: { contentBatchItemId: w.items[0] } });
+
+  test('the batch lists the exact promise that is not backed, and scheduling says it in the message', async () => {
+    const w = await failedWorld('Grab it today: 50% off and a lifetime guarantee on every bag.');
+    const c = (await batchJson(w)).items[0].captions[0];
+    assert.equal(c.qualityStatus, 'failed'); assert.ok(c.qualityReasons.length >= 1, 'reasons are given');
+    assert.ok(c.qualityReasons.some((r) => /50% off|lifetime guarantee/i.test(r)), c.qualityReasons.join(' | '));
+    const r = await schedule(w); assert.equal(r.status, 200, r.text);
+    const skipped = r.json.data.skipped[0]; assert.match(skipped.reason, /instagram caption cannot be scheduled yet/); assert.match(skipped.reason, /50% off|lifetime guarantee/i); assert.match(skipped.reason, /Edit the caption/);
+    const one = await api.call('POST', `/organizations/${w.ws.org}/content-batch-items/${w.items[0]}/approve`, { token: w.ws.owner.token, body: { accountsByPlatform: { instagram: w.acct } } });
+    assert.equal(one.status, 422); assert.equal(one.json.error.code, 'QUALITY_BLOCKED'); assert.match(one.json.error.message, /50% off|lifetime guarantee/i);
+    assert.equal(await SocialPost.count({ where: { organizationId: w.ws.org } }), 0, 'nothing was scheduled');
+  });
+
+  test('editing the caption removes the block: the same post then schedules', async () => {
+    const w = await failedWorld('Grab it today: 50% off and a lifetime guarantee on every bag.'); const cap = await captionOf(w);
+    const edit = await api.call('PATCH', `/organizations/${w.ws.org}/captions/${cap.id}`, { token: w.ws.owner.token, body: { text: 'A bag built for the daily commute.' } });
+    assert.equal(edit.status, 200, edit.text);
+    const after = (await batchJson(w)).items[0].captions[0]; assert.equal(after.text, 'A bag built for the daily commute.'); assert.notEqual(after.qualityStatus, 'failed'); assert.equal(after.qualityReasons, undefined);
+    const r = await api.call('POST', `/organizations/${w.ws.org}/content-batch-items/${w.items[0]}/approve`, { token: w.ws.owner.token, body: { accountsByPlatform: { instagram: w.acct } } });
+    assert.equal(r.status, 200, r.text); const p = await SocialPost.findOne({ where: { organizationId: w.ws.org } }); assert.match(p.caption, /daily commute/); assert.equal(p.status, 'scheduled');
+  });
+
+  test('a caption the reviewer rejected without any promise in it still gets a plain reason; viewers cannot edit', async () => {
+    const w = await failedWorld('Plain words with nothing to flag.'); const c = (await batchJson(w)).items[0].captions[0];
+    assert.deepEqual(c.qualityReasons, ['The quality reviewer rated this caption too weak to post as written.']);
+    const viewer = await w.ws.withRole('viewer'); const cap = await captionOf(w);
+    assert.equal((await api.call('PATCH', `/organizations/${w.ws.org}/captions/${cap.id}`, { token: viewer.token, body: { text: 'x' } })).status, 403);
   });
 });

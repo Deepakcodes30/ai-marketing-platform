@@ -20,7 +20,7 @@ export const captionApi = baseApi.injectEndpoints({
         method: 'PATCH',
         body: { text },
       }),
-      invalidatesTags: ['Caption'],
+      invalidatesTags: ['Caption', 'ContentBatch'], // a caption edited from a batch post refreshes that post
     }),
     deleteCaption: builder.mutation({
       query: ({ organizationId, captionId }) => ({

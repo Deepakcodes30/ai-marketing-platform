@@ -131,3 +131,22 @@ describe('pause, resume, delete and the account every post needs', () => {
     for (const k of ['data-batch-pause', 'data-batch-resume', 'data-batch-delete-confirm', 'id="schedule-all"', 'router.query.batch', 'noAccountChosen']) assert.ok(t.includes(k), k);
   });
 });
+
+describe('captions: fix them in place, pillars are chosen not typed', () => {
+  test('posts with a caption that failed its check are counted, only while ready', () => {
+    const b = { items: [{ status: 'ready', captions: [{ qualityStatus: 'failed' }] }, { status: 'ready', captions: [{ qualityStatus: 'passed' }] }, { status: 'scheduled', captions: [{ qualityStatus: 'failed' }] }, { status: 'ready' }] };
+    assert.equal(u.captionFixCount(b), 1); assert.equal(u.captionFixCount(null), 0);
+  });
+  test('the batch card edits a caption, shows why one is blocked, and the approve button waits for the fix', () => {
+    const t = read('../src/components/content/library/BatchesPanel.js');
+    for (const k of ['function CaptionEditor', 'data-caption-edit', 'data-caption-save', 'data-caption-blocked', 'qualityReasons', 'blockedCaptions.length > 0', 'data-caption-fix', 'useUpdateCaptionMutation']) assert.ok(t.includes(k), k);
+    assert.match(read('../src/store/api/captionApi.js'), /invalidatesTags: \['Caption', 'ContentBatch'\]/);
+  });
+  test('hooks, captions and scripts pick the pillar from a list (with "Let the AI choose") instead of typing it', () => {
+    for (const f of ['Hooks', 'Captions', 'Scripts']) {
+      const t = read(`../src/components/content/library/${f}Panel.js`);
+      assert.match(t, /<PillarSelect value=\{pillarName\} onChange=\{setPillarName\} \/>/, f); assert.doesNotMatch(t, /Pillar \(optional\)/, f);
+    }
+    const p = read('../src/components/content/PillarSelect.js'); assert.match(p, /Let the AI choose/); assert.match(p, /useGetContentPillarsQuery/); assert.match(p, /p\.name/);
+  });
+});
