@@ -61,3 +61,23 @@ describe('conversion event resolution fails closed', () => {
     assert.equal((await resolveConversionEvent({ ...sales, check: checker(['PURCHASE']) })).eventType, 'PURCHASE');
   });
 });
+
+describe('conversion event check: a failed check says what Meta said', () => {
+  const base = { objective: 'OUTCOME_LEADS', defaultEvent: 'LEAD', pixelId: 'p', accessToken: 't', recommended: null };
+  const failing = (response) => async () => { const e = new Error('boom'); if (response) e.response = response; throw e; };
+  const run = (response) => resolveConversionEvent({ ...base, check: failing(response) }).catch((e) => e);
+  test('an expired login says to reconnect', async () => {
+    const e = await run({ status: 400, data: { error: { code: 190, message: 'Session has expired for Priya Sharma' } } });
+    assert.equal(e.statusCode, 503); assert.match(e.message, /HTTP 400, error code 190/); assert.match(e.message, /expired or was revoked/); assert.doesNotMatch(e.message, /Priya/);
+  });
+  test('a missing permission says which Pixel access is needed', async () => {
+    const e = await run({ status: 403, data: { error: { code: 200, error_subcode: 1 } } });
+    assert.match(e.message, /error code 200, subcode 1/); assert.match(e.message, /cannot read this Pixel/);
+  });
+  test('"invalid parameter" says to check the Pixel', async () => {
+    assert.match((await run({ status: 400, data: { error: { code: 100 } } })).message, /right Pixel/);
+  });
+  test('no answer at all is a network problem', async () => {
+    assert.match((await run(null)).message, /did not answer/);
+  });
+});

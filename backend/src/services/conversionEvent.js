@@ -4,6 +4,21 @@
 const { logHttpError } = require('../utils/httpErrorLog.util');
 const AppError = require('../errors/AppError');
 
+// What Meta said, in words the person can act on, without echoing its free text (which can carry names and ids): only the HTTP status and Meta's own numeric
+// error code are used. 190 is an expired or revoked login; 10, 200 and 283 are missing permissions; 100 is "Meta would not answer that question for this Pixel".
+const metaFailureHint = (err) => {
+  const status = err && err.response && err.response.status;
+  const body = err && err.response && err.response.data && err.response.data.error;
+  const code = body && Number.isInteger(body.code) ? body.code : null;
+  const sub = body && Number.isInteger(body.error_subcode) ? body.error_subcode : null;
+  if (!status && code === null) return 'Meta did not answer (a network problem or timeout). Try again in a minute.';
+  const said = `Meta said: HTTP ${status || '?'}${code !== null ? `, error code ${code}` : ''}${sub !== null ? `, subcode ${sub}` : ''}.`;
+  if (code === 190) return `${said} Your Meta login has expired or was revoked: reconnect Meta Ads, then approve again.`;
+  if ([10, 200, 283].includes(code) || status === 403) return `${said} The connected Meta user cannot read this Pixel: choose a Pixel that this login can access under Meta Ads settings, or reconnect Meta Ads and allow access to it.`;
+  if (code === 100 || status === 400) return `${said} Meta would not report on this Pixel: check that it is the right Pixel under Meta Ads settings, and that the connected user has access to it.`;
+  return `${said} Try again in a minute; if it keeps failing, reconnect Meta Ads.`;
+};
+
 // check(pixelId, accessToken, eventName) -> Promise<boolean>; injected so this stays testable and platform-free.
 const resolveConversionEvent = async ({ objective, defaultEvent, recommended, pixelId, accessToken, check }) => {
   const candidates = [];
@@ -18,7 +33,7 @@ const resolveConversionEvent = async ({ objective, defaultEvent, recommended, pi
     } catch (err) {
       logHttpError(`[conversionEvent] could not verify "${eventType}" on pixel ${pixelId}:`, err);
       throw new AppError(
-        `Could not verify the conversion event "${eventType}" on your Meta Pixel, so approval is blocked. Optimising toward an event that does not fire can waste the whole budget. Nothing was created on Meta. Try again in a minute; if it keeps failing, reconnect Meta Ads.`,
+        `Could not verify the conversion event "${eventType}" on your Meta Pixel, so approval is blocked. Optimising toward an event that does not fire can waste the whole budget. Nothing was created on Meta. ${metaFailureHint(err)}`,
         503,
         'CONVERSION_EVENT_UNVERIFIED'
       );
