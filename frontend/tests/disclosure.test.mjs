@@ -33,16 +33,15 @@ describe('the shared control and where it is used', () => {
   test('it is closed by default, accessible, and keeps values (children are the parent’s own state)', () => {
     assert.match(adv, /useState\(false\)/); assert.match(adv, /aria-expanded/); assert.match(adv, /aria-controls/); assert.match(adv, /forceOpen/); assert.match(adv, /data-changed/);
   });
-  test('Create Content and Create campaign both use it, so there is one pattern', () => {
-    const c = read('components/content/create/DetailsStep.js'); const k = read('pages/ads/create.js');
+  test('Create Content keeps its advanced options behind one control', () => {
+    const c = read('components/content/create/DetailsStep.js');
     assert.match(c, /<Advanced changed=\{contentAdvancedChanged\(form\)\.length\}>/); assert.ok(!/setAdvanced/.test(c));
-    assert.match(k, /<Advanced id="more-options" label="More options"/); assert.match(k, /campaignExtrasChanged/);
   });
   test('nothing was removed from Create Content’s advanced options', () => {
     const c = read('components/content/create/DetailsStep.js');
     for (const l of ['Platform', 'Content pillar', 'Audience segment', 'Tone', 'Hook style', 'Call to action', 'Style of carousel', 'Continuous AI background', 'Video type', 'Add a voiceover', 'Product']) assert.ok(c.includes(l), l);
   });
-  test('nothing was removed from Create campaign’s extras, and a bad end date reopens them', () => {
-    const k = read('pages/ads/create.js'); for (const l of ['id="endDate"', 'id="special"', 'Run until', 'Special ad category']) assert.ok(k.includes(l), l); assert.match(k, /forceOpen=\{Boolean\(message\) && \/end date\/i\.test\(message\)\}/);
+  test('Create campaign (the Drafts form) still has the end date and special ad category', () => {
+    const k = read('components/ads/panels/CampaignBuilderPanel.js'); for (const l of ['id="endDate"', 'id="specialAdCategory"', 'Run until', 'Special ad category']) assert.ok(k.includes(l), l);
   });
 });

@@ -22,11 +22,11 @@ export const redirectTarget = (from, query, hash) => {
   return r && r.redirect ? withQuery(r.to, query, hash) : null;
 };
 
-// ?create=campaign on Ads opens the guided create flow; every other parameter goes along.
+// ?create=campaign on Ads opens Create campaign (the Drafts view); every other parameter goes along.
 export const createIntentTarget = (query) => {
   if (!query || query.create !== 'campaign') return null;
   const { create, ...rest } = query; // eslint-disable-line no-unused-vars
-  return withQuery('/ads/create', rest);
+  return withQuery('/ads/campaigns?view=drafts', rest);
 };
 
 // Usage of old addresses, kept in this browser only (there is no server endpoint for it). Never throws.

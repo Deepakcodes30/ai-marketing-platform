@@ -20,6 +20,7 @@ export const LEGACY_ROUTES = [
   { from: '/meta-ads', to: '/ads/campaigns?view=manage&platform=meta', redirect: true, label: 'Meta Ads' },
   { from: '/google-ads', to: '/ads/campaigns?view=manage&platform=google', redirect: true, label: 'Google Ads' },
   { from: '/campaign-planner', to: '/ads/campaigns?view=plans', redirect: true, label: 'AI Campaign Planner' },
+  { from: '/ads/create', to: '/ads/campaigns?view=drafts', redirect: true, label: 'Create campaign' }, // it was its own four-step page; Create campaign is the Drafts view now
   { from: '/campaign-builder', to: '/ads/campaigns?view=drafts', redirect: true, label: 'AI Campaign Builder' },
   { from: '/optimization', to: '/ads/campaigns?view=optimization', redirect: true, label: 'Automated Optimization' },
   { from: '/ad-copy', to: '/ads/creative?view=copy&platform=meta', redirect: true, label: 'Ad Copy' },

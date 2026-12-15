@@ -1,5 +1,6 @@
 const catchAsync = require('../utils/catchAsync.util');
 const { success } = require('../utils/apiResponse.util');
+const existingPosts = require('../services/campaignExistingPost.service');
 const campaignBuilderService = require('../services/campaignBuilder.service');
 
 const generate = catchAsync(async (req, res) => {
@@ -30,6 +31,21 @@ const updateAdSet = catchAsync(async (req, res) => {
 const updateBudget = catchAsync(async (req, res) => {
   const draft = await campaignBuilderService.updateBudget(req.params.organizationId, req.user.id, req.params.draftId, req.body);
   return success(res, { draft });
+});
+
+const listExistingPosts = catchAsync(async (req, res) => {
+  const result = await existingPosts.listPosts(req.params.organizationId, req.user.id, req.params.draftId, String(req.query.platform || ''));
+  return success(res, result);
+});
+
+const setAdPost = catchAsync(async (req, res) => {
+  const ad = await existingPosts.setAdPost(req.params.organizationId, req.user.id, req.params.adId, req.body);
+  return success(res, { ad });
+});
+
+const regenerateAdCreative = catchAsync(async (req, res) => {
+  const ad = await campaignBuilderService.regenerateDraftAdCreative(req.params.organizationId, req.user.id, req.params.adId);
+  return success(res, { ad });
 });
 
 const updateAdCreative = catchAsync(async (req, res) => {
@@ -94,4 +110,4 @@ const listCatalogs = catchAsync(async (req, res) => {
 
 module.exports = { updateCatalog, listCatalogs, updateAdCardLinks, updateBidding, updateAdDestination,
   getReview,
-  runAiReview, generate, list, getOne, getDecisionRecord, updateAdSet, updateBudget, updateAdCreative, listAvailableCreatives, listEligiblePages, reject, approve };
+  runAiReview, generate, list, getOne, getDecisionRecord, updateAdSet, updateBudget, updateAdCreative, regenerateAdCreative, listExistingPosts, setAdPost, listAvailableCreatives, listEligiblePages, reject, approve };

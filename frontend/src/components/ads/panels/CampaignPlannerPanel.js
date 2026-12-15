@@ -26,6 +26,7 @@ import Notice from '../../common/Notice';
 import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
 import CreditCost from '../../common/CreditCost';
+import { planBuildHref } from '../../../utils/ads';
 
 // App Promotion removed - the planner backend no longer recommends it
 // (this platform collects no app ID, app store URL, or SDK event data),
@@ -100,14 +101,19 @@ function MetaPlanCard({ plan, organizationId }) {
           </div>
         )}
       </div>
-      <button
-        type="button"
-        onClick={() => remove({ organizationId, planId: plan.id })}
-        disabled={isLoading}
-        className="mt-4 text-xs font-medium text-gray-400 hover:text-danger-500"
-      >
-        Delete
-      </button>
+      <div className="mt-4 flex items-center gap-4">
+        <Link href={planBuildHref('meta', plan)} data-build-from-plan className="text-xs font-medium text-primary-600 hover:underline">
+          Build a draft from this plan
+        </Link>
+        <button
+          type="button"
+          onClick={() => remove({ organizationId, planId: plan.id })}
+          disabled={isLoading}
+          className="text-xs font-medium text-gray-400 hover:text-danger-500"
+        >
+          Delete
+        </button>
+      </div>
     </div>
   );
 }
@@ -120,7 +126,7 @@ function GooglePlanCard({ plan, organizationId }) {
         <div>
           <p className="text-sm text-gray-500">&ldquo;{plan.goalDescription}&rdquo;</p>
           <p className="mt-1 text-xs text-gray-400">
-            Budget: {plan.budgetAmount} {plan.budgetCurrency} per day
+            Budget: {describeBudget(plan.budgetAmount, 'DAILY', plan.budgetCurrency)}
             {plan.adAccount && ` · ${plan.adAccount.name}`}
           </p>
         </div>
@@ -166,14 +172,19 @@ function GooglePlanCard({ plan, organizationId }) {
           </div>
         )}
       </div>
-      <button
-        type="button"
-        onClick={() => remove({ organizationId, planId: plan.id })}
-        disabled={isLoading}
-        className="mt-4 text-xs font-medium text-gray-400 hover:text-danger-500"
-      >
-        Delete
-      </button>
+      <div className="mt-4 flex items-center gap-4">
+        <Link href={planBuildHref('google', plan)} data-build-from-plan className="text-xs font-medium text-primary-600 hover:underline">
+          Build a draft from this plan
+        </Link>
+        <button
+          type="button"
+          onClick={() => remove({ organizationId, planId: plan.id })}
+          disabled={isLoading}
+          className="text-xs font-medium text-gray-400 hover:text-danger-500"
+        >
+          Delete
+        </button>
+      </div>
     </div>
   );
 }

@@ -5,7 +5,6 @@ import { useSelector } from 'react-redux';
 import { useGetVideosQuery, useDeleteVideoMutation } from '../../../store/api/videoApi';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
-import AdUseControl from '../AdUseControl';
 import CreateFlow from '../create/CreateFlow';
 import JumpToList from '../create/JumpToList';
 import PublishCarousel from '../PublishCarousel';
@@ -54,7 +53,6 @@ function VideoCard({ video, organizationId }) {
         <button type="button" data-post-video onClick={() => setPosting(true)} className="mt-3 w-full rounded-lg bg-primary-500 px-3 py-2 text-sm font-medium text-white hover:bg-primary-600">Post this video</button>
       ))}
 
-      {video.status === 'completed' && <AdUseControl assetType="video" assetId={video.id} />}
 
       {video.status === 'completed' && video.qualityStatus && (
         <div className="mt-2" data-video-quality={video.qualityStatus}>

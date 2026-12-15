@@ -63,6 +63,20 @@ export const campaignBuilderApi = baseApi.injectEndpoints({
       query: (organizationId) => `/organizations/${organizationId}/campaign-drafts/available-creatives`,
       providesTags: ['CampaignDraft'],
     }),
+    // "I don't like this picture": one new picture for this ad (credits go back if it does not come out).
+    regenerateDraftAdCreative: builder.mutation({
+      query: ({ organizationId, adId }) => ({ url: `/organizations/${organizationId}/campaign-drafts/ads/${adId}/creative/regenerate`, method: 'POST' }),
+      invalidatesTags: ['CampaignDraft', 'Creative', 'Credits', 'HomeSummary'],
+    }),
+    // The Page's own Facebook posts or its linked Instagram account's posts, read live from Meta ('facebook' | 'instagram').
+    getExistingPosts: builder.query({
+      query: ({ organizationId, draftId, platform }) => `/organizations/${organizationId}/campaign-drafts/${draftId}/existing-posts?platform=${platform}`,
+    }),
+    // Use one of those posts as the ad itself.
+    setDraftAdExistingPost: builder.mutation({
+      query: ({ organizationId, adId, platform, postId }) => ({ url: `/organizations/${organizationId}/campaign-drafts/ads/${adId}/existing-post`, method: 'PUT', body: { platform, postId } }),
+      invalidatesTags: ['CampaignDraft', 'HomeSummary'],
+    }),
     // Only the Pages Meta itself confirms this specific ad account can
     // actually use - re-queried whenever the selected ad account
     // changes, never a flat list of every Page the organization happens
@@ -121,6 +135,9 @@ export const {
   useRejectCampaignDraftMutation,
   useApproveCampaignDraftMutation,
   useGetAvailableCreativesQuery,
+  useRegenerateDraftAdCreativeMutation,
+  useGetExistingPostsQuery,
+  useSetDraftAdExistingPostMutation,
   useUpdateDraftAdCreativeMutation,
   useUpdateDraftAdDestinationMutation,
   useUpdateDraftBiddingMutation,

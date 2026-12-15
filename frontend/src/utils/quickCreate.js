@@ -4,7 +4,7 @@ export const QUICK_CREATE = [
   { key: 'content', label: 'Content', hint: 'A social post, ready to review', href: '/content/library?type=posts' },
   { key: 'carousel', label: 'Carousel', hint: 'Designed slides, one story', href: '/content/library?type=carousels' },
   { key: 'video', label: 'Video', hint: 'A short slideshow-style video', href: '/content/library?type=videos' },
-  { key: 'campaign', label: 'Ad campaign', hint: 'Meta or Google, you approve first', href: '/ads/create' },
+  { key: 'campaign', label: 'Ad campaign', hint: 'Meta or Google, you approve first', href: '/ads/campaigns?view=drafts' },
 ];
 
 // The shortcut is always there, on every page inside the app, so starting something new is one click away wherever the person is (Inbox and Analytics included).

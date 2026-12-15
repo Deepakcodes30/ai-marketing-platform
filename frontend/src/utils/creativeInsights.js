@@ -93,7 +93,7 @@ export const createMoreGoal = (platform, items) => {
 export const createMoreHref = (platform, items) => {
   const goal = createMoreGoal(platform, items); const q = new URLSearchParams({ platform: platformFrom(platform) });
   if (goal) q.set('goal', goal);
-  return `/ads/create?${q.toString()}`;
+  return `/ads/campaigns?view=drafts&${q.toString()}`;
 };
 
 // ------------------------------------------------------------------ the action layer

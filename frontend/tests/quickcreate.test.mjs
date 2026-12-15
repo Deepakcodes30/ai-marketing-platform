@@ -33,5 +33,5 @@ describe('where it lives', () => {
     const flow = read('components/content/create/CreateFlow.js'); assert.match(flow, /started\.current/); assert.match(flow, /settled\(accountsQuery\)/);
   });
   test('the sidebar is unchanged: still six rows, and Create is not one of them', () => { assert.equal(NAV_SECTIONS.length, 6); assert.ok(!NAV_SECTIONS.some((s) => /create/i.test(s.label))); });
-  test('the generators and the existing Create pages are untouched', () => { for (const p of ['components/content/library/HooksPanel.js', 'components/content/library/CaptionsPanel.js', 'components/content/library/ScriptsPanel.js', 'pages/ads/create.js', 'components/content/library/ImagesPanel.js']) assert.ok(read(p).length > 500, p); });
+  test('the generators and the existing Create pages are untouched', () => { for (const p of ['components/content/library/HooksPanel.js', 'components/content/library/CaptionsPanel.js', 'components/content/library/ScriptsPanel.js', 'components/content/library/ImagesPanel.js']) assert.ok(read(p).length > 500, p); });
 });

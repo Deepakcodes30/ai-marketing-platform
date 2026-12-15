@@ -279,7 +279,8 @@ const evaluateMeta = (input) => {
   // creative and asset match
   ads.forEach((a) => {
     const st = standings[a.id];
-    if (!a.creativeSourceType || !a.creativeSourceId) o.block('creative', `Ad "${a.name}" has no creative.`, null, 'Choose a creative for this ad.');
+    if (a.existingPost) { /* an existing post is the creative: it needs nothing else here */ }
+    else if (!a.creativeSourceType || !a.creativeSourceId) o.block('creative', `Ad "${a.name}" has no creative.`, null, 'Choose a creative for this ad.');
     else if (st && st.missing) o.block('creative', `Ad "${a.name}" uses a creative that no longer exists or is not finished.`, null, 'Choose a different creative.');
     else if (st && st.blocked) o.block('creative', `Ad "${a.name}" uses a creative that cannot be used.`, st.blocked, 'Choose a different creative.');
     else if (st && st.warning) o.warn('creative', `Ad "${a.name}" uses a creative that has not been approved.`, st.warning, 'Approve it in the Library, or choose a different one.');
@@ -289,7 +290,7 @@ const evaluateMeta = (input) => {
   if (ads.length && !creativeProblems.length) o.pass('creative', 'Every ad has a usable creative that fits its placement.');
   adSets.forEach((s) => {
     const own = asArray(s.ads);
-    if (own.length > 1 && new Set(own.map((a) => `${a.creativeSourceType}:${a.creativeSourceId}`)).size === 1) o.warn('creative', `All ads in "${s.name}" use the same creative.`, 'With nothing different to compare, the ads cannot show which message works better.');
+    if (own.length > 1 && new Set(own.map((a) => (a.existingPost ? `post:${a.existingPost.id}` : `${a.creativeSourceType}:${a.creativeSourceId}`))).size === 1) o.warn('creative', `All ads in "${s.name}" use the same creative.`, 'With nothing different to compare, the ads cannot show which message works better.');
   });
 
   // ad copy
@@ -426,11 +427,6 @@ const evaluateGoogle = (input) => {
   });
   if (bad.length) o.block('creative', 'Some ads are missing what Google requires.', bad.slice(0, 6).join('; '));
   else if (adGroups.length || assetGroups.length) o.pass('creative', 'Every ad has the headlines, descriptions and images Google requires.');
-  if (isPmax) assetGroups.forEach((g) => {
-    const sel = g.creativeSelection || {};
-    const unreviewed = [...asArray(sel.landscape), ...asArray(sel.square)].filter((r) => r && r.source === 'person' && r.qualityStatus && r.qualityStatus !== 'passed' && r.approvalStatus !== 'approved');
-    if (unreviewed.length) o.warn('creative', `${unreviewed.length} image${unreviewed.length === 1 ? '' : 's'} in "${g.name}" ${unreviewed.length === 1 ? 'was' : 'were'} chosen while still waiting for review.`, null, 'Approve them in the Library.');
-  });
 
   // ad copy
   const copy = [
@@ -494,7 +490,7 @@ const scoreMeta = async (organizationId, userId, draftId) => {
       const st = await adAssets.assessOne(organizationId, a.creativeSourceType, a.creativeSourceId, { placement: s.placement });
       standings[a.id] = st ? { blocked: st.blocked, warning: st.warning } : { missing: true };
     }
-    placementProblems[s.id] = builder.checkPlacementCompatibility(s.placement, await builder.resolveAdAssets(organizationId, (s.ads || []).filter((a) => a.creativeSourceType && a.creativeSourceId)));
+    placementProblems[s.id] = builder.checkPlacementCompatibility(s.placement, await builder.resolveAdAssets(organizationId, (s.ads || []).filter((a) => a.existingPost || (a.creativeSourceType && a.creativeSourceId))));
   }
   const allocationProblem = builder.findAllocationProblem({ budgetStrategy: draft.budgetStrategy, budgetAmount: draft.budgetAmount, adSets, currency: draft.currency });
   const pages = await pageCheck.check(adSets.flatMap((st) => (st.ads || []).flatMap((a) => [a.destinationUrl || (organization && organization.website), ...asArray(a.cardLinks).map((c) => c && c.url)])));

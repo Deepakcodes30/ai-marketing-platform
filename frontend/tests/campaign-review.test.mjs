@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 const r = await import('../src/utils/campaignReview.js');
@@ -116,8 +116,7 @@ describe('wiring', () => {
     assert.equal((p.match(/<PlanOutOfDate/g) || []).length, 2);
     assert.match(p, /canApprove/);
   });
-  test('the guided create page also handles an out-of-date plan', () => {
-    const c = read('pages/ads/create.js');
-    assert.match(c, /outOfDate/); assert.match(c, /PlanOutOfDate/);
+  test('Create campaign is the Drafts form, so it handles an out-of-date plan there', () => {
+    assert.equal(existsSync(join(SRC, 'pages/ads/create.js')) && read('pages/ads/create.js').includes('LegacyRedirect'), true);
   });
 });

@@ -1,4 +1,4 @@
-// Phase 4: which assets may go into an ad, how they are ranked, what the AI is shown, and a person's approve / reject decision.
+// Which assets may go into an ad, how they are ranked, and what the AI is shown. There is no approval step: any finished picture or video can be used.
 const h = require('../helpers/db');
 const fake = require('../helpers/fakeMeta');
 const { start } = require('../helpers/http');
@@ -31,77 +31,40 @@ const image = async (org, { quality = 'passed', score = 8, reviewed = false, asp
 const profileOf = (org, id, type = 'creative') => CreativeAssetProfile.findOne({ where: { organizationId: org, assetType: type, assetId: id } });
 
 describe('eligibility', () => {
-  test('passed is usable automatically; needs review and not-checked are held back with a reason; failed and rejected are never usable', async () => {
+  test('every finished asset is usable whatever its quality check said; only one that was never finished is out', async () => {
     const ws = await h.makeWorkspace();
     const passed = await image(ws.org, { quality: 'passed' });
     const review = await image(ws.org, { quality: 'needs_review', score: 7 });
     const unchecked = await image(ws.org, { quality: 'unjudged' });
-    const failed = await image(ws.org, { quality: 'failed', score: 4 });
+    const failedCheck = await image(ws.org, { quality: 'failed', score: 4 });
+    const neverMade = await Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'x', aspectRatio: '1:1', status: 'failed' });
     const a = await selection.assess(ws.org, {});
-    const byId = (id) => [...a.eligible, ...a.excluded].find((e) => e.assetId === id);
-    assert.equal(byId(passed.id).eligible, true);
-    assert.equal(byId(review.id).code, 'needs_review');
-    assert.match(byId(review.id).reason, /needs your review/i);
-    assert.equal(byId(unchecked.id).code, 'unjudged');
-    assert.equal(byId(failed.id).code, 'failed');
-    assert.deepEqual(a.eligible.map((e) => e.assetId), [passed.id]);
+    const ids = a.eligible.map((e) => e.assetId);
+    for (const c of [passed, review, unchecked, failedCheck]) assert.ok(ids.includes(c.id), `picture ${c.id} can be used`);
+    assert.ok(!ids.includes(neverMade.id));
+    assert.ok(a.eligible.every((e) => e.eligible === true));
   });
 
-  test('a person approving an asset that needs review lets it in; rejecting a passed one keeps it out; a failed one cannot be approved', async () => {
+  test('assessOne: a finished asset has no block and no warning; an unfinished or missing one is blocked', async () => {
     const ws = await h.makeWorkspace();
-    const review = await image(ws.org, { quality: 'needs_review', score: 7 });
-    const passed = await image(ws.org, { quality: 'passed' });
-    const failed = await image(ws.org, { quality: 'failed', score: 4 });
-    const path = (t, id) => `/organizations/${ws.org}/ad-assets/${t}/${id}/approval`;
-    let r = await srv.call('PATCH', path('creative', review.id), { token: ws.owner.token, body: { status: 'approved' } });
-    assert.equal(r.status, 200); assert.equal(r.json.data.asset.eligible, true); assert.equal(r.json.data.asset.code, 'approved');
-    assert.equal((await Creative.findByPk(review.id)).reviewed, true); // Creative Studio's own mark follows
-    r = await srv.call('PATCH', path('creative', passed.id), { token: ws.owner.token, body: { status: 'rejected' } });
-    assert.equal(r.json.data.asset.eligible, false); assert.equal(r.json.data.asset.code, 'rejected');
-    r = await srv.call('PATCH', path('creative', failed.id), { token: ws.owner.token, body: { status: 'approved' } });
-    assert.equal(r.status, 400); assert.match(r.json.error.message, /failed its quality check/i);
-    const a = await selection.assess(ws.org, {});
-    assert.deepEqual(a.eligible.map((e) => e.assetId), [review.id]);
-    // taking the decision back returns the asset to its quality-based standing
-    r = await srv.call('PATCH', path('creative', passed.id), { token: ws.owner.token, body: { status: 'unreviewed' } });
-    assert.equal(r.json.data.asset.eligible, true);
+    const fine = await image(ws.org, { quality: 'needs_review', score: 6 });
+    const pending = await Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'x', aspectRatio: '1:1', status: 'pending' });
+    const st = await selection.assessOne(ws.org, 'creative', fine.id, {});
+    assert.equal(st.blocked, null); assert.equal(st.warning, null);
+    const no = await selection.assessOne(ws.org, 'creative', pending.id, {});
+    assert.match(no.blocked, /never finished/i);
+    assert.equal(await selection.assessOne(ws.org, 'creative', 999999999, {}), null);
   });
 
-  test('the decision survives a refresh but not a regenerated picture', async () => {
+  test('there is no approval API any more', async () => {
+    assert.equal(selection.setApproval, undefined);
     const ws = await h.makeWorkspace();
-    const c = await image(ws.org, { quality: 'needs_review', score: 7, url: 'https://img.example.test/v1.png' });
-    await selection.setApproval(ws.org, ws.owner.id, 'creative', c.id, 'approved');
-    await c.update({ prompt: 'a touch-up that keeps the same file' });
-    await profiles.refresh('creative', await Creative.findByPk(c.id));
-    assert.equal((await profileOf(ws.org, c.id)).approvalStatus, 'approved');
-    await (await Creative.findByPk(c.id)).update({ imageUrl: 'https://img.example.test/v2.png', reviewed: false });
-    const after2 = await profileOf(ws.org, c.id);
-    assert.equal(after2.approvalStatus, 'unreviewed', 'new content needs a new decision');
-    assert.equal(after2.decidedAt, null);
-  });
-
-  test('only members who can edit may decide; another workspace cannot touch the asset', async () => {
-    const ws = await h.makeWorkspace(); const other = await h.makeWorkspace();
-    const c = await image(ws.org, { quality: 'needs_review', score: 7 });
-    const r = await srv.call('PATCH', `/organizations/${other.org}/ad-assets/creative/${c.id}/approval`, { token: other.owner.token, body: { status: 'approved' } });
-    assert.equal(r.status, 404);
-    const bad = await srv.call('PATCH', `/organizations/${ws.org}/ad-assets/creative/${c.id}/approval`, { token: ws.owner.token, body: { status: 'maybe' } });
-    assert.equal(bad.status, 422);
-    const none = await srv.call('PATCH', `/organizations/${ws.org}/ad-assets/creative/${c.id}/approval`, { body: { status: 'approved' } });
-    assert.equal(none.status, 401);
-  });
-
-  test('with the quality judge switched off nothing is held back for being unchecked; with approval required, only approved assets count', async () => {
-    const ws = await h.makeWorkspace();
-    const unchecked = await image(ws.org, { quality: 'unjudged' });
-    const passed = await image(ws.org, { quality: 'passed' });
-    env.quality.enabled = false;
-    assert.ok((await selection.assess(ws.org, {})).eligible.some((e) => e.assetId === unchecked.id));
-    env.quality.enabled = true;
-    await selection.setApproval(ws.org, ws.owner.id, 'creative', unchecked.id, 'approved');
-    const strict = await selection.assess(ws.org, { requireApproved: true });
-    assert.deepEqual(strict.eligible.map((e) => e.assetId), [unchecked.id]);
-    assert.equal(strict.excluded.find((e) => e.assetId === passed.id).code, 'needs_approval');
+    const c = await image(ws.org, {});
+    const srv2 = await start();
+    try {
+      const r = await srv2.call('PUT', `/organizations/${ws.org}/ad-assets/creative/${c.id}/approval`, { token: ws.owner.token, body: { approval: 'approved' } });
+      assert.equal(r.status, 404);
+    } finally { await srv2.close(); }
   });
 });
 
@@ -164,83 +127,72 @@ describe('the Meta campaign builder', () => {
     return { ws, basics };
   };
 
-  test('the AI is shown only eligible assets, described by what they say and show - and what it picks is recorded with the reason', async () => {
+  test('the AI is shown the finished assets, described by what they say and show - and what it picks is recorded with the reason', async () => {
     const { ws, basics } = await setup();
     const good = await image(ws.org, { quality: 'passed', score: 8.8 });
-    const failed = await image(ws.org, { quality: 'failed', score: 3 });
-    await selection.setApproval(ws.org, ws.owner.id, 'creative', basics.creative, 'rejected');
-    const rejectedId = basics.creative;
+    const unchecked = await image(ws.org, { quality: 'unjudged' });
     await (await Creative.findByPk(good.id)).update({ overlay: { headline: 'Rain-proof your commute' } });
     await profiles.refresh('creative', await Creative.findByPk(good.id));
     let seen = '';
     ai.generateText = async ({ system, prompt }) => { if (/building a concrete/i.test(system || '')) { seen = prompt; return answer({ id: good.id }); } return '[]'; };
     const draft = await build(ws, basics);
     assert.match(seen, new RegExp(`creative #${good.id} `));
+    assert.match(seen, new RegExp(`creative #${unchecked.id} `), 'an unchecked picture is offered too');
     assert.match(seen, /Rain-proof your commute/);
-    assert.match(seen, /quality: passed 8\.8\/10/);
-    assert.doesNotMatch(seen, new RegExp(`creative #${failed.id}\\b`));
-    assert.doesNotMatch(seen, new RegExp(`creative #${rejectedId}\\b`));
+    assert.match(seen, /quality score: 8\.8\/10/);
+    assert.doesNotMatch(seen, /approv/i);
     const ad = await CampaignDraftAd.findOne({ where: { id: draft.adSets[0].ads[0].id } });
     assert.equal(ad.creativeSelection.source, 'ai');
-    assert.equal(ad.creativeSelection.qualityStatus, 'passed');
     assert.match(ad.creativeSelection.aiReason, /picture says what the goal says/);
     assert.ok(ad.creativeSelection.reasons.length > 0);
   });
 
-  test('an AI that names an asset it was not offered is refused, whatever the asset is', async () => {
+  test('an AI that names an asset it was not offered (one that was never finished) is refused', async () => {
     const { ws, basics } = await setup();
-    const good = await image(ws.org, { quality: 'passed' });
-    const failed = await image(ws.org, { quality: 'failed', score: 3 });
-    ai.generateText = async ({ system }) => (/building a concrete/i.test(system || '') ? answer({ id: failed.id }) : '[]');
+    await image(ws.org, { quality: 'passed' });
+    const neverMade = await Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'x', aspectRatio: '1:1', status: 'failed' });
+    ai.generateText = async ({ system }) => (/building a concrete/i.test(system || '') ? answer({ id: neverMade.id }) : '[]');
     await assert.rejects(() => build(ws, basics), (e) => e.statusCode === 502 && /does not exist/i.test(e.message));
-    assert.ok(good.id);
   });
 
-  test('nothing usable: the error says how many need approval and where to go', async () => {
+  test('nothing finished at all: the error says to turn on new creatives or use Creative Studio - and never mentions approval', async () => {
     const { ws, basics } = await setup();
-    await image(ws.org, { quality: 'needs_review', score: 7 });
-    await image(ws.org, { quality: 'failed', score: 3 });
+    await Creative.destroy({ where: { id: basics.creative } }); // the one the workspace starts with
     ai.generateText = async () => '[]';
-    await assert.rejects(() => build(ws, basics), (e) => e.code === 'NO_ELIGIBLE_ASSETS' && /need your approval/.test(e.message) && /failed the quality check/.test(e.message) && /Library/.test(e.message));
+    await assert.rejects(() => build(ws, basics), (e) => e.code === 'NO_ELIGIBLE_ASSETS' && /Generate new creatives/.test(e.message) && /Creative Studio/.test(e.message) && !/approv/i.test(e.message));
   });
 
-  test('approving what needed review makes the campaign buildable', async () => {
-    const { ws, basics } = await setup();
-    const c = await image(ws.org, { quality: 'needs_review', score: 7 });
-    ai.generateText = async ({ system }) => (/building a concrete/i.test(system || '') ? answer({ id: c.id }) : '[]');
-    await assert.rejects(() => build(ws, basics), (e) => e.code === 'NO_ELIGIBLE_ASSETS');
-    await selection.setApproval(ws.org, ws.owner.id, 'creative', c.id, 'approved');
-    const draft = await build(ws, basics);
-    assert.equal(draft.adSets[0].ads[0].creativeSourceId, c.id);
-  });
-
-  test('a person can hand-pick an asset that only needs review (with a warning) but not a failed or rejected one', async () => {
+  test('a picture whose quality check said "review" or "failed" can still be picked by a person; one never finished cannot', async () => {
     const { ws, basics } = await setup();
     const good = await image(ws.org, { quality: 'passed' });
     const review = await image(ws.org, { quality: 'needs_review', score: 7 });
-    const failed = await image(ws.org, { quality: 'failed', score: 3 });
+    const failedCheck = await image(ws.org, { quality: 'failed', score: 3 });
+    const neverMade = await Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'x', aspectRatio: '1:1', status: 'failed' });
     ai.generateText = async ({ system }) => (/building a concrete/i.test(system || '') ? answer({ id: good.id }) : '[]');
     const draft = await build(ws, basics);
     const adId = draft.adSets[0].ads[0].id;
     const swap = (id) => srv.call('PATCH', `/organizations/${ws.org}/campaign-drafts/ads/${adId}/creative`, { token: ws.owner.token, body: { creativeSourceType: 'creative', creativeSourceId: id } });
-    let r = await swap(review.id);
-    assert.equal(r.status, 200); assert.match(r.json.data.ad.selectionWarning, /needs your review/i);
-    assert.equal((await CampaignDraftAd.findByPk(adId)).creativeSelection.source, 'person');
-    r = await swap(failed.id);
-    assert.equal(r.status, 400); assert.equal(r.json.error.code, 'ASSET_NOT_ELIGIBLE');
-    // the picker lists standings and leaves out what can never be used
+    for (const c of [review, failedCheck]) {
+      const r = await swap(c.id);
+      assert.equal(r.status, 200, r.text);
+      assert.equal(r.json.data.ad.selectionWarning, undefined);
+      assert.equal((await CampaignDraftAd.findByPk(adId)).creativeSelection.source, 'person');
+    }
+    const bad = await swap(neverMade.id);
+    assert.equal(bad.status, 404);
+    // the picker lists them plainly: no approval standing
     const list = await srv.call('GET', `/organizations/${ws.org}/campaign-drafts/available-creatives`, { token: ws.owner.token });
-    const ids = list.json.data.creatives.map((c) => c.id);
-    assert.ok(ids.includes(review.id)); assert.ok(!ids.includes(failed.id));
-    assert.equal(list.json.data.creatives.find((c) => c.id === review.id).standing.code, 'needs_review');
+    const found = list.json.data.creatives.find((c) => c.id === review.id);
+    assert.ok(found); assert.equal(found.standing, undefined);
+    assert.ok(!list.json.data.creatives.some((c) => c.id === neverMade.id));
   });
 
-  test('an asset rejected after the draft was made stops the approval before anything is created on Meta', async () => {
+  test('an asset that stopped being usable after the draft was made stops the approval before anything is created on Meta', async () => {
     const { ws, basics } = await setup();
     const good = await image(ws.org, { quality: 'passed' });
     ai.generateText = async ({ system }) => (/building a concrete/i.test(system || '') ? answer({ id: good.id }) : '[]');
     const draft = await build(ws, basics);
-    await selection.setApproval(ws.org, ws.owner.id, 'creative', good.id, 'rejected');
+    await good.update({ status: 'failed' });
     await assert.rejects(() => b.approveDraft(ws.org, ws.owner.id, draft.id), (e) => e.code === 'ASSET_NOT_ELIGIBLE' && /Nothing was created on Meta/.test(e.message));
     assert.equal(meta.counts().campaigns, 0);
   });
@@ -248,40 +200,38 @@ describe('the Meta campaign builder', () => {
 
 describe('the Google Performance Max image pick', () => {
   const google = require('../../src/services/googleCampaignBuilder.service');
-  test('without a choice, the best eligible images of each shape are used and each pick is recorded; held-back ones are reported', async () => {
+  test('without a choice, the best images of each shape are used and each pick is recorded', async () => {
     const ws = await h.makeWorkspace();
     const strong = await image(ws.org, { quality: 'passed', score: 9, aspect: '1:1' });
     const weak = await image(ws.org, { quality: 'passed', score: 7.6, aspect: '1:1' });
     const review = await image(ws.org, { quality: 'needs_review', score: 7, aspect: '1:1' });
-    const failed = await image(ws.org, { quality: 'failed', score: 3, aspect: '16:9' });
     const wide = await image(ws.org, { quality: 'passed', score: 8, aspect: '16:9' });
     const picked = await google.pickAssetGroupCreatives(ws.org, {});
-    assert.deepEqual(picked.square.map((c) => c.id), [strong.id, weak.id]);
+    assert.deepEqual(picked.square.map((c) => c.id), [strong.id, weak.id, review.id].slice(0, picked.square.length));
+    assert.equal(picked.square[0].id, strong.id);
     assert.deepEqual(picked.landscape.map((c) => c.id), [wide.id]);
     assert.equal(picked.selection.square[0].source, 'automatic');
     assert.ok(picked.selection.square[0].reasons.length > 0);
-    assert.ok(picked.excluded.some((e) => e.assetId === review.id && e.code === 'needs_review'));
-    assert.ok(picked.excluded.some((e) => e.assetId === failed.id && e.code === 'failed'));
     assert.equal(picked.autoSelected, true);
   });
 
-  test('a person may choose an image that needs review, but not a rejected or failed one', async () => {
+  test('a person may choose any finished image; one never finished is refused', async () => {
     const ws = await h.makeWorkspace();
     const review = await image(ws.org, { quality: 'needs_review', score: 7, aspect: '1:1' });
-    const rejected = await image(ws.org, { quality: 'passed', aspect: '1:1' });
-    await selection.setApproval(ws.org, ws.owner.id, 'creative', rejected.id, 'rejected');
+    const neverMade = await Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'x', aspectRatio: '1:1', status: 'failed' });
     const ok = await google.pickAssetGroupCreatives(ws.org, { squareCreativeIds: [review.id], landscapeCreativeIds: [] });
     assert.deepEqual(ok.square.map((c) => c.id), [review.id]);
     assert.equal(ok.selection.square[0].source, 'person');
-    await assert.rejects(() => google.pickAssetGroupCreatives(ws.org, { squareCreativeIds: [rejected.id] }), (e) => e.code === 'ASSET_NOT_ELIGIBLE');
+    await assert.rejects(() => google.pickAssetGroupCreatives(ws.org, { squareCreativeIds: [neverMade.id] }), (e) => e.statusCode === 400 || e.statusCode === 404);
   });
 
-  test('the image list for the picker leaves out what can never be used and labels what needs approval', async () => {
+  test('the image list for the picker lists finished images plainly (no approval labels) and leaves out unfinished ones', async () => {
     const ws = await h.makeWorkspace();
     const review = await image(ws.org, { quality: 'needs_review', score: 7, aspect: '1:1' });
-    const failed = await image(ws.org, { quality: 'failed', score: 3, aspect: '1:1' });
+    const neverMade = await Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'x', aspectRatio: '1:1', status: 'failed' });
     const list = await google.listEligibleCreatives(ws.org, ws.owner.id);
-    assert.ok(list.square.some((c) => c.id === review.id && c.standing.code === 'needs_review'));
-    assert.ok(!list.square.some((c) => c.id === failed.id));
+    const found = list.square.find((c) => c.id === review.id);
+    assert.ok(found); assert.equal(found.standing, undefined);
+    assert.ok(!list.square.some((c) => c.id === neverMade.id));
   });
 });

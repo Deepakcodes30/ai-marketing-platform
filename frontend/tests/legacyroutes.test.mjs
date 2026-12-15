@@ -27,8 +27,8 @@ describe('query strings and sections survive a redirect', () => {
     assert.equal(u.redirectTarget('/campaign-planner', {}, ''), '/ads/campaigns?view=plans'); assert.equal(u.redirectTarget('/dashboard', {}, ''), null); assert.equal(u.redirectTarget('/nope', {}, ''), null);
   });
   test('/ads?create=campaign opens the guided flow with everything else kept', () => {
-    assert.equal(u.createIntentTarget({ create: 'campaign' }), '/ads/create');
-    assert.equal(u.createIntentTarget({ create: 'campaign', platform: 'google' }), '/ads/create?platform=google');
+    assert.equal(u.createIntentTarget({ create: 'campaign' }), '/ads/campaigns?view=drafts');
+    assert.equal(u.createIntentTarget({ create: 'campaign', platform: 'google' }), '/ads/campaigns?view=drafts&platform=google');
     assert.equal(u.createIntentTarget({ create: 'other' }), null); assert.equal(u.createIntentTarget({}), null); assert.equal(u.createIntentTarget(undefined), null);
   });
 });

@@ -77,7 +77,7 @@ const generateDraftSchema = Joi.object({
   includeLookalike: Joi.boolean().default(false),
   // How many ads to build in each ad set (1-4). Defaults to 1 so a caller that
   // predates this field gets exactly the structure it always did.
-  adsPerAdSet: Joi.number().integer().min(1).max(4).default(1),
+  adsPerAdSet: Joi.number().integer().min(1).max(4), // optional: the AI decides how many ads each ad set has; a value only lowers the limit
   productName: Joi.string().allow(null, ''),
   // Where this campaign's ads send people, for every ad in it. Blank = the business website. Each ad can be given its own link afterwards.
   destinationUrl: Joi.string().trim().max(2000).allow(null, ''),
@@ -95,6 +95,11 @@ const updateAdSetSchema = Joi.object({
 const updateAdCreativeSchema = Joi.object({
   creativeSourceType: Joi.string().valid('creative', 'carousel', 'video').required(),
   creativeSourceId: Joi.number().integer().required(),
+});
+
+const setAdPostSchema = Joi.object({
+  platform: Joi.string().valid('facebook', 'instagram').required(),
+  postId: Joi.string().trim().max(64).required(),
 });
 
 const updateBudgetSchema = Joi.object({
@@ -119,4 +124,4 @@ const updateCatalogSchema = Joi.object({
   productSetId: Joi.string().trim().max(64),
 }).min(1);
 
-module.exports = { updateCatalogSchema, updateAdCardLinksSchema, updateBiddingSchema, updateAdDestinationSchema, generateDraftSchema, updateAdSetSchema, updateBudgetSchema, updateAdCreativeSchema, SPECIAL_AD_CATEGORIES };
+module.exports = { updateCatalogSchema, updateAdCardLinksSchema, updateBiddingSchema, updateAdDestinationSchema, generateDraftSchema, updateAdSetSchema, updateBudgetSchema, updateAdCreativeSchema, setAdPostSchema, SPECIAL_AD_CATEGORIES };

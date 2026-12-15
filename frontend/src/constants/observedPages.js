@@ -35,5 +35,5 @@ export const OBSERVED_PAGES = [
 // The two main workflows, followed from the page where they start to the action that finishes them. Names are the API endpoint names the app already uses.
 export const WORKFLOWS = [
   { key: 'content', label: 'Create content', start: '/content/create', steps: [{ label: 'Generated something', actions: ['generateHooks', 'generateCaptions', 'generateScript', 'generateCarousel', 'generateVideo'] }, { label: 'Scheduled or posted', actions: ['createSocialPostFromCaption'] }] },
-  { key: 'campaign', label: 'Create campaign', start: '/ads/create', steps: [{ label: 'Planned', actions: ['generateCampaignPlan', 'generateGoogleCampaignPlan'] }, { label: 'Built a draft', actions: ['generateCampaignDraft'] }, { label: 'Approved', actions: ['approveCampaignDraft'] }] },
+  { key: 'campaign', label: 'Create campaign', start: '/ads/campaigns', steps: [{ label: 'Planned', actions: ['generateCampaignPlan', 'generateGoogleCampaignPlan'] }, { label: 'Built a draft', actions: ['generateCampaignDraft'] }, { label: 'Approved', actions: ['approveCampaignDraft'] }] },
 ];

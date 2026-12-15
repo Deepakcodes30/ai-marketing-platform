@@ -39,7 +39,7 @@ export const adsInsights = (ledger) => ((ledger && ledger.learnings) || [])
       id: `ads:${l.id}`, area: platform === 'google' ? 'Google ads' : 'Meta ads', kind: worked ? 'worked' : 'failed', learned: l.claim,
       evidence: periods === null ? null : `Seen in ${plural(periods, 'independent 30-day period', 'independent 30-day periods')}${l.status === 'confirmed' ? ', and again later' : ''}`,
       action: worked ? 'Use this in your next campaign' : 'Avoid this in your next campaign',
-      href: worked ? `/ads/create?${q.toString()}` : null, ctaLabel: worked ? 'Create a campaign' : null,
+      href: worked ? `/ads/campaigns?view=drafts&${q.toString()}` : null, ctaLabel: worked ? 'Create a campaign' : null,
       note: worked ? 'New campaigns already lean toward this.' : 'New campaigns are already told to avoid or downplay this.', steering: true, rank: l.status === 'confirmed' ? 0 : 1,
       source: l.source === 'experiment' ? 'Measured in a controlled test' : null,
     };

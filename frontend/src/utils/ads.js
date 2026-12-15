@@ -6,8 +6,24 @@ export const AD_PLATFORMS = [{ key: 'meta', label: 'Meta' }, { key: 'google', la
 export const platformFrom = (value) => { const v = Array.isArray(value) ? value[0] : value; return v === 'google' ? 'google' : 'meta'; };
 export const platformLabel = (key) => (AD_PLATFORMS.find((p) => p.key === key) || AD_PLATFORMS[0]).label;
 export const MANAGE_HREF = { meta: '/ads/campaigns?view=manage&platform=meta', google: '/ads/campaigns?view=manage&platform=google' };
-// The one way to start a campaign: the guided Create campaign flow (it uses the planner and the builder behind the scenes).
-export const createHref = (platform) => `/ads/create?platform=${platformFrom(platform)}`;
+// Create campaign IS the Drafts view: one form, one place to review. Older links to /ads/create land there too, with everything they carried (goal, plan, account, budget).
+export const createHref = (platform) => `/ads/campaigns?view=drafts&platform=${platformFrom(platform)}`;
+// "Build a draft from this plan": the Drafts form opens with the plan, its account, budget and goal filled in. The same for both platforms.
+// What the builder form reads back. Anything missing or wrong is ignored.
+export const prefillFromQuery = (query = {}) => {
+  const one = (v) => (Array.isArray(v) ? v[0] : v);
+  const num = (v) => { const n = Number(one(v)); return Number.isInteger(n) && n > 0 ? String(n) : ''; };
+  const budget = Number(one(query.budget));
+  return { planId: num(query.plan), adAccountId: num(query.account), budgetAmount: Number.isFinite(budget) && budget > 0 ? String(budget) : '', goal: typeof one(query.goal) === 'string' ? one(query.goal).slice(0, 1000) : '' };
+};
+
+export const planBuildHref = (platform, plan) => {
+  const q = new URLSearchParams({ view: 'drafts', platform: platformFrom(platform), plan: String(plan.id) });
+  if (plan.adAccountId) q.set('account', String(plan.adAccountId));
+  if (Number(plan.budgetAmount) > 0) q.set('budget', String(plan.budgetAmount));
+  if (plan.goalDescription) q.set('goal', String(plan.goalDescription).trim().slice(0, 1000));
+  return `/ads/campaigns?${q.toString()}`;
+};
 
 const num = (v) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
 export const money = (value, currency) => {

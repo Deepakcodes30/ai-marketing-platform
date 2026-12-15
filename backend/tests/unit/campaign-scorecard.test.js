@@ -138,9 +138,9 @@ describe('Google', () => {
     assert.ok(has(g({ adGroups: [{ name: 'X', keywords: [{ text: 'a', matchType: 'BROAD' }, { text: 'b', matchType: 'BROAD' }], ads: [gad()] }] }), 'warn', /broad match without conversion-based bidding/i, 'keywords'));
     assert.ok(has(g({ planFreshness: { status: 'changed', changes: [{ label: 'The goal is worded differently.' }], reusedAsHistory: true } }), 'warn', /background only/i, 'plan'));
   });
-  test('images chosen while still waiting for review are flagged on Performance Max', () => {
+  test('images chosen while still waiting for review are NOT flagged on Performance Max: there is no approval step', () => {
     const pm = g({ advertisingChannelType: 'PERFORMANCE_MAX', adGroups: [], assetGroups: [{ name: 'AG', headlines: ['a', 'b', 'c'], landscapeCreativeIds: [1], squareCreativeIds: [2], finalUrl: 'https://shop.example.com', creativeSelection: { landscape: [{ source: 'person', qualityStatus: 'needs_review', approvalStatus: 'unreviewed' }], square: [] } }] });
-    assert.ok(has(pm, 'warn', /chosen while still waiting for review/i, 'creative'));
+    assert.ok(!has(pm, 'warn', /waiting for review|approv/i, 'creative'));
   });
 });
 

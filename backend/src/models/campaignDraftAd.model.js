@@ -15,6 +15,8 @@ module.exports = (sequelize, DataTypes) => {
       cardLinks: { type: DataTypes.JSON, allowNull: true, field: 'card_links' },
       creativeSourceType: { type: DataTypes.ENUM('creative', 'carousel', 'video'), allowNull: true, field: 'creative_source_type' },
       creativeSourceId: { type: DataTypes.INTEGER, allowNull: true, field: 'creative_source_id' },
+      // An existing Facebook or Instagram post used as the ad (see campaignExistingPost.service). When set, the creative source above is empty: the ad is the post itself.
+      existingPost: { type: DataTypes.JSON, allowNull: true, field: 'existing_post' },
       // who chose this asset (ai | person | automatic) and why - see adAssetSelection.selectionRecord
       creativeSelection: { type: DataTypes.JSON, allowNull: true, field: 'creative_selection' },
       metaCreativeId: { type: DataTypes.STRING, allowNull: true, field: 'meta_creative_id' },

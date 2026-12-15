@@ -43,6 +43,7 @@ const { generateCreative } = require('./creativeGeneration.service');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const adAssets = require('./adAssetSelection.service');
+const creativeProfiles = require('./creativeAssetProfile.service');
 const planFreshness = require('./planFreshness.service');
 // how many assets of each type the AI is shown (best fit first)
 const ASSETS_OFFERED_PER_TYPE = 12;
@@ -501,8 +502,9 @@ const resolveAdAssets = async (organizationId, ads) =>
   Promise.all(
     (ads || []).map(async (ad) => ({
       adName: ad.name,
-      sourceType: ad.creativeSourceType,
-      aspect: await getAssetAspect(organizationId, ad.creativeSourceType, ad.creativeSourceId),
+      // an existing Facebook/Instagram post is its own kind of ad: it runs as it is, on automatic placements
+      sourceType: ad.existingPost ? 'post' : ad.creativeSourceType,
+      aspect: ad.existingPost ? null : await getAssetAspect(organizationId, ad.creativeSourceType, ad.creativeSourceId),
     }))
   );
 
@@ -515,6 +517,10 @@ const checkPlacementCompatibility = (placement, assets) => {
   if (!placement || placement === 'AUTOMATIC') return [];
   const problems = [];
   for (const asset of assets) {
+    if (asset.sourceType === 'post') {
+      problems.push(`Ad "${asset.adName}" uses an existing post, which can only run on automatic placements.`);
+      continue;
+    }
     const isVertical = asset.aspect === '9:16';
     if (placement === 'REELS' && !(asset.sourceType === 'video' && isVertical)) {
       problems.push(`Ad "${asset.adName}" isn't a vertical (9:16) video, which Reels requires.`);
@@ -623,6 +629,7 @@ const ensureVideoReadyOnMeta = async ({ video, account, accessToken }) => {
 // separate ads, not Meta's asset_feed_spec/Dynamic Creative, which is one
 // ad Meta recombines and reports only through asset-level breakdowns.)
 const MAX_ADS_PER_AD_SET = 4;
+const MAX_AD_SETS = 4;
 const AD_HOOK_TYPES = HOOK_TYPES;
 const AD_ANGLES = {
   problem_solution: 'names a problem the customer has, then shows the product solving it',
@@ -671,9 +678,9 @@ Rules:
 - "objective" MUST be exactly one of: ${VALID_OBJECTIVES.join(', ')}
 - "budgetStrategy" MUST be exactly one of: ABO, CBO. ABO (Ad Set Budget Optimization - a fixed budget per ad set, guaranteed spend on each) fits best when the ad sets test genuinely distinct, hard-to-compare audiences and each deserves a fair, guaranteed shot. CBO (Campaign Budget Optimization / Advantage Campaign Budget - one pooled budget Meta shifts toward whichever ad set is winning) fits best when the ad sets are more like variations Meta can fairly compare against each other and you want the algorithm to find and scale the best one automatically. Default to ABO when genuinely unsure.
 - You do NOT choose the budget type or any money amount. The person already chose both (given below as "Budget"): a DAILY budget is an amount spent per day across all ad sets, a LIFETIME budget is one total for the whole run. Your only budget job is to decide how that budget is SHARED between the ad sets, as percentages.
-- Create 2-3 ad sets, each testing a genuinely different audience angle (not near-duplicates)
+- YOU decide how many ad sets this campaign needs, within the limit given below under "Structure". Use as few as will achieve the goal: one ad set when the audience is one clear group or the budget is small; more only when the audiences are genuinely different AND the budget can fund each one. Never near-duplicates.
 - Each ad set's targeting must be a real, valid Meta targeting object shape, e.g. {"geo_locations":{"countries":["IN"]},"age_min":25,"age_max":45,"interests":[{"id":"...", "name":"..."}],"custom_audiences":[{"id":"...", "name":"..."}]} - if a list of real interest options is provided below, use the exact id/name pairs from that list where relevant to broaden and sharpen targeting; if a real retargeting audience is provided below, use its exact id/name pair in custom_audiences for at most one ad set where it genuinely fits the goal; a lookalike option, when available, is set with targeting.use_lookalike: true instead (an internal marker, not a real Meta field) since its real audience id depends on that ad set's own geo_locations and is resolved later; if none are provided or none genuinely fit, omit that field and rely on geo/age/gender only - never invent an interest id or custom audience id that wasn't given to you
-- Each ad set gets exactly 1 ad for this version
+- YOU decide how many ads each ad set has, within the limit given below under "Structure": one ad when there is one strong creative or the budget is small; more only when there are genuinely different creatives or messages worth testing against each other.
 - Each ad MUST reference one of the provided existing creative asset IDs by sourceType and sourceId - never invent a creative
 - "ctaType" MUST be exactly one of: ${VALID_CTA_TYPES.join(', ')}
 - Every ad set has an "allocationPercent": its share of the budget as a percentage (e.g. 60 and 40). The percentages should add up to 100. Never write a currency amount anywhere - the platform converts your percentages into exact money itself. Under CBO the percentages are an informational guide; under ABO they decide each ad set's guaranteed spend. Give an ad set a meaningful share (not a token few percent) because Meta enforces a minimum spend per ad set.
@@ -686,7 +693,7 @@ ${Object.entries(LEAD_EVENT_OPTIONS).map(([key, desc]) => `  - "${key}": ${desc}
 - "attributionWindow" (optional, ONLY for OUTCOME_SALES or OUTCOME_LEADS): how long after an ad is seen or clicked a purchase or sign-up still counts for it - one of ${metaBidding.ATTRIBUTION_KEYS.filter((k) => k !== 'DEFAULT').join(', ')}. Short windows fit cheap, quick purchases; 7 days fits considered purchases. Omit it to keep Meta's usual window.
 - "languages" (optional): language names to show the ads to, from ${metaLanguages.LANGUAGE_NAMES.join(', ')} - ONLY when the business context clearly says it serves people in particular languages (for example it sells to Hindi speakers, or its website is in Spanish). Never guess from the country alone; omit it otherwise.
 - Each ad set has a "placement": "AUTOMATIC" (default - Meta chooses where the ad fits; works for any creative), "REELS" (Facebook + Instagram Reels only), or "STORY" (Facebook + Instagram Stories only). Reels and Stories are full-screen VERTICAL surfaces: choose "REELS" only when that ad set's creative is a vertical (9:16) video, and "STORY" only when it is a vertical (9:16) video or image. Each asset above is labelled with its real orientation. Never choose REELS or STORY for a square or carousel creative - use "AUTOMATIC" there. A vertical video is a good reason to consider REELS or STORY for one ad set, not a requirement.
-- Each ad set has an "ads" array. When asked for more than one ad per ad set, make them genuinely different from each other so the results teach something: vary the message angle, the hook type, and/or the creative - never the same creative with near-identical copy. If only one creative asset exists, vary the copy's angle and hook instead. Never repeat the exact same creative AND copy twice in one ad set.
+- Each ad set has an "ads" array. When an ad set has more than one ad, make them genuinely different from each other so the results teach something: vary the message angle, the hook type, and/or the creative - never the same creative with near-identical copy. If only one creative asset exists, vary the copy's angle and hook instead. Never repeat the exact same creative AND copy twice in one ad set.
 - Tag every ad with "hookType" (one of: ${AD_HOOK_TYPES.join(', ')}), "angle" (one of: ${Object.keys(AD_ANGLES).join(', ')}) and "offer" (one of: ${Object.keys(AD_OFFERS).join(', ')}). The tags must truthfully describe that ad's actual copy. Angles: ${Object.entries(AD_ANGLES).map(([k, v]) => `${k} = ${v}`).join('; ')}.
 - "offer" must be "none" unless the business context above actually states that exact offer. NEVER invent a discount, free shipping, guarantee, trial, or deadline the business has not stated - a made-up offer is a false claim in a real ad.
 
@@ -1139,11 +1146,8 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   // The link every ad in this campaign starts with (blank = the business website). Checked now, so a typo is caught before any AI work is paid for.
   const campaignDestination = cleanLinkOrThrow(data.destinationUrl);
 
-  // How many ads to build per ad set. Defaults to 1 when a caller doesn't
-  // say - an API client that predates this field must not suddenly get a
-  // different structure (more ads split an ad set's budget). The UI sets
-  // it deliberately.
-  const maxAdsPerAdSet = Math.min(MAX_ADS_PER_AD_SET, Math.max(1, Number.isInteger(data.adsPerAdSet) ? data.adsPerAdSet : 1));
+  // The most ads one ad set may hold. The AI decides how many it needs; a caller that still sends adsPerAdSet lowers the limit.
+  const maxAdsPerAdSet = Math.min(MAX_ADS_PER_AD_SET, Math.max(1, Number.isInteger(data.adsPerAdSet) ? data.adsPerAdSet : MAX_ADS_PER_AD_SET));
 
   const adAccount = await MetaAdAccount.unscoped().findOne({ where: { id: data.adAccountId, organizationId, status: 'connected' } });
   if (!adAccount) throw new AppError('Ad account not found or not connected.', 404, 'NOT_FOUND');
@@ -1188,16 +1192,36 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     }
   }
 
+  // Real, currency-specific minimums, queried once for this whole draft (before the AI is asked, so how many ad sets the budget can fund is known).
+  // Non-critical by design: if this lookup fails, validation is simply skipped here rather than blocking the draft - Meta's own approval-time
+  // validation remains the ultimate safety net either way.
+  let minimumBudgets = null;
+  try {
+    minimumBudgets = await fetchMinimumDailyBudgets(adAccount, decrypt(adAccount.accessToken));
+  } catch (err) {
+    console.error('[campaignBuilder] minimum budget lookup failed, skipping early validation:', err.message);
+  }
+  // For a lifetime budget, Meta's own real requirement is (daily minimum x number of scheduled days): the campaign-level endDate is shared by every ad set.
+  const scheduledDays = Math.max(1, Math.ceil((new Date(data.endDate) - Date.now()) / (24 * 60 * 60 * 1000)));
+  // The structure is the AI's decision (how many ad sets, how many ads in each), inside limits the platform enforces: no more ad sets than the budget can fund at Meta's
+  // minimum, never more than MAX_AD_SETS, and never more ads per ad set than MAX_ADS_PER_AD_SET (or than a caller that still sends adsPerAdSet asked for).
+  const totalDailyMinor = Math.round((data.budgetType === 'LIFETIME' ? Number(data.budgetAmount) / scheduledDays : Number(data.budgetAmount)) * 100);
+  const minDailyMinor = minimumBudgets ? minimumForBillingEvent(minimumBudgets, 'IMPRESSIONS') : null;
+  const maxAdSets = Math.max(1, Math.min(MAX_AD_SETS, minDailyMinor ? Math.floor(totalDailyMinor / minDailyMinor) : 3));
+
   // The actual one-click improvement: when requested, generate real,
   // fresh creatives for this specific campaign goal BEFORE gathering the
   // asset pool, so a person with nothing pre-made in Creative Studio
   // still gets a complete campaign in one action, not an error telling
   // them to go make something first.
+  let freshCreatives = [];
   if (data.generateFreshCreatives) {
-    await generateCreativesForCampaign(organizationId, userId, {
+    freshCreatives = await generateCreativesForCampaign(organizationId, userId, {
       goalDescription: data.goalDescription,
       productName: data.productName,
     });
+    // the new pictures are described to the ranking right away (it would otherwise learn of them on its next scan)
+    for (const c of freshCreatives) await creativeProfiles.refresh('creative', c);
   }
 
   // Which assets may be used at all, and how well each fits this campaign, is decided by plain rules before the AI sees anything (adAssetSelection): failed or rejected
@@ -1242,7 +1266,11 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
   }
 
   // Per type, so a business with many images still has its videos and carousels considered; best fit first within each.
-  const pool = ['creative', 'carousel', 'video'].flatMap((type) => assetSelection.eligible.filter((e) => e.assetType === type).slice(0, ASSETS_OFFERED_PER_TYPE));
+  // When the person asked for new creatives, the new ones ARE this campaign's creatives: the ads are built from them, not from older pictures that happen to rank higher.
+  const freshIds = new Set(freshCreatives.map((c) => c.id));
+  const freshEligible = freshIds.size ? assetSelection.eligible.filter((e) => e.assetType === 'creative' && freshIds.has(e.assetId)) : [];
+  const offered = freshEligible.length ? freshEligible : assetSelection.eligible;
+  const pool = ['creative', 'carousel', 'video'].flatMap((type) => offered.filter((e) => e.assetType === type).slice(0, ASSETS_OFFERED_PER_TYPE));
   pool.sort((a, b) => b.score - a.score);
   const poolByKey = new Map(pool.map((e) => [`${e.assetType}:${e.assetId}`, e]));
   const assetList = pool.map(adAssets.describeForAi);
@@ -1254,12 +1282,12 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     `Business context:\n${formatContextAsText(businessContext)}\n`,
     `Budget (set by the person - do not change it): ${data.budgetAmount} ${adAccount.currency} ${data.budgetType === 'LIFETIME' ? `TOTAL over the whole run until ${data.endDate}` : 'PER DAY, shared across all ad sets'}`,
     `Goal: "${data.goalDescription}"`,
-    `\nExisting, real, already-generated creative assets you MUST choose from. They are listed best fit first and have all passed the platform's quality and approval rules. Choose by what each one says and shows and which product it is about - match it to the goal and the audience - not by its position in the list:\n${assetList.join('\n')}`,
+    `\nExisting, real, already-generated creative assets you MUST choose from. They are listed best fit first. Choose by what each one says and shows and which product it is about - match it to the goal and the audience - not by its position in the list:\n${assetList.join('\n')}`,
   ];
   promptParts.push(
-    maxAdsPerAdSet > 1
-      ? `\nBuild exactly ${maxAdsPerAdSet} ads in EVERY ad set (the "ads" array must have ${maxAdsPerAdSet} entries per ad set), each genuinely different per the rules above. They share the ad set's budget and audience, and Meta will shift delivery toward whichever performs best - so the variety is the point. If this business's Creative DNA above names a proven winning hook, angle, or format, make at least one ad lean into it and use the others to test something different.`
-      : `\nBuild exactly 1 ad per ad set (the "ads" array has a single entry).`
+    `\nStructure (you decide, inside these limits): between 1 and ${maxAdSets} ad set${maxAdSets === 1 ? '' : 's'}, and between 1 and ${maxAdsPerAdSet} ad${maxAdsPerAdSet === 1 ? '' : 's'} in each. This business has ${pool.length} creative${pool.length === 1 ? '' : 's'} to choose from. ` +
+    `Pick the structure that best achieves the goal with this budget: every ad set needs a budget big enough to learn from, so a small budget means fewer ad sets; more than one ad in an ad set is only worth it when the creatives or messages genuinely differ, since the ads share the ad set's budget and Meta shifts delivery toward whichever performs best. ` +
+    `If this business's Creative DNA above names a proven winning hook, angle, or format, make at least one ad lean into it and use any others to test something different.`
   );
   // Informational only, so the AI doesn't waste effort designing ad sets
   // around targeting that will be stripped - the backend enforces the
@@ -1332,6 +1360,8 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
     throw new AppError('Could not generate a valid campaign draft. Please try again.', 502, 'AI_PARSE_ERROR');
   }
 
+  // The AI may ask for more ad sets than the budget can fund: the extras are dropped (its first choices are kept).
+  if (parsed.adSets.length > maxAdSets) parsed.adSets = parsed.adSets.slice(0, maxAdSets);
   // Validate every referenced creative asset ID is real and actually
   // belongs to this org, before persisting anything.
   // Only assets that were OFFERED (eligible, and in the list the AI read) are valid: a failed or rejected asset cannot be picked even if the AI names it.
@@ -1383,20 +1413,6 @@ const generateDraftCore = async (organizationId, userId, data, learning = null) 
       ? parsed.leadEventType
       : null;
 
-  // Real, currency-specific minimums, queried once for this whole draft.
-  // Non-critical by design: if this lookup fails, validation is simply
-  // skipped here rather than blocking the draft - Meta's own approval-time
-  // validation remains the ultimate safety net either way.
-  let minimumBudgets = null;
-  try {
-    minimumBudgets = await fetchMinimumDailyBudgets(adAccount, decrypt(adAccount.accessToken));
-  } catch (err) {
-    console.error('[campaignBuilder] minimum budget lookup failed, skipping early validation:', err.message);
-  }
-  // For a lifetime budget, Meta's own real requirement is (daily minimum
-  // x number of scheduled days) - computed once here since every ad set
-  // in the draft shares the same campaign-level endDate.
-  const scheduledDays = Math.max(1, Math.ceil((new Date(data.endDate) - Date.now()) / (24 * 60 * 60 * 1000)));
 
   // The strategy engine: the AI chose the business intent (the objective); this picks the strongest VALID optimization goal from facts that can be
   // checked. Read-only Meta lookups only, so generating a draft still has no external side effects. Any lookup that fails leaves the safe default.
@@ -1716,8 +1732,8 @@ const withResolvedCreativeImages = async (draft) => {
   const plain = draft.toJSON();
   for (const adSet of plain.adSets) {
     for (const ad of adSet.ads) {
-      ad.creativeImageUrl = await getSourceImageUrl(draft.organizationId, ad.creativeSourceType, ad.creativeSourceId);
-      ad.creativeAspect = await getAssetAspect(draft.organizationId, ad.creativeSourceType, ad.creativeSourceId);
+      ad.creativeImageUrl = ad.existingPost ? (ad.existingPost.imageUrl || null) : await getSourceImageUrl(draft.organizationId, ad.creativeSourceType, ad.creativeSourceId);
+      ad.creativeAspect = ad.existingPost ? null : await getAssetAspect(draft.organizationId, ad.creativeSourceType, ad.creativeSourceId);
       if (ad.creativeSourceType === 'carousel') {
         const carousel = await Carousel.findOne({ where: { id: ad.creativeSourceId, organizationId: draft.organizationId } });
         // one entry per card, so the screen can show each card beside the page it leads to ('' = the ad's own link)
@@ -1937,14 +1953,47 @@ const updateDraftAdCreative = async (organizationId, userId, adId, { creativeSou
     throw new AppError(`That creative doesn't fit this ad set's ${ad.adSet.placement} placement: ${swapProblems.join(' ')} Change the ad set's placement first, or pick a vertical creative.`, 400, 'VALIDATION_ERROR');
   }
 
-  // A person picking an asset by hand is a decision, so one that only needs review or was never checked is allowed (and said so). A failed or rejected one is not.
+  // A person picking an asset by hand is a decision; only an asset that was never finished is refused.
   const standing = await adAssets.assessOne(organizationId, creativeSourceType, asset.id, { placement: ad.adSet.placement });
   if (standing && standing.blocked) throw new AppError(`That creative can't be used: ${standing.blocked}`, 400, 'ASSET_NOT_ELIGIBLE');
-  await ad.update({ creativeSourceType, creativeSourceId, creativeSelection: adAssets.selectionRecord(standing && standing.entry, 'person') });
+  await ad.update({ creativeSourceType, creativeSourceId, existingPost: null, creativeSelection: adAssets.selectionRecord(standing && standing.entry, 'person') });
   await proposeCardLinksFor(organizationId, ad); // the cards changed, so the old card links no longer apply
   const plainAd = ad.toJSON();
-  plainAd.selectionWarning = standing && standing.warning ? standing.warning : null;
   return plainAd;
+};
+
+// "I don't like this picture": make ONE new picture for this ad, from the campaign's goal and what the ad says, and put it in the ad. The product is the one the current picture
+// was made for (or the best fit for the goal). The old picture stays in the library. A picture that does not come out changes nothing (and the credits go back).
+const regenerateDraftAdCreative = async (organizationId, userId, adId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const ad = await CampaignDraftAd.findOne({
+    where: { id: adId },
+    include: [{ model: CampaignDraftAdSet, as: 'adSet', required: true, include: [{ model: CampaignDraft, as: 'campaignDraft', required: true, where: { organizationId } }] }],
+  });
+  if (!ad) throw new AppError('Ad not found.', 404, 'NOT_FOUND');
+  const draft = ad.adSet.campaignDraft;
+  if (draft.status !== 'draft') throw new AppError('This campaign has already been approved and can no longer be edited.', 400, 'VALIDATION_ERROR');
+  if (draft.catalogId) throw new AppError('A catalog ad shows the product from your catalog, so there is no picture to make again.', 400, 'VALIDATION_ERROR');
+
+  let productName = null;
+  if (ad.creativeSourceType === 'creative') {
+    const current = await Creative.findOne({ where: { id: ad.creativeSourceId, organizationId }, attributes: ['id', 'productName'] });
+    productName = current && current.productName ? current.productName : null;
+  }
+  productName = productName || (await resolveBestProductForCampaign(organizationId, draft.goalDescription || ''));
+  if (!productName) {
+    throw new AppError('Making a new picture needs a real product with photos. Add one to your products first, or pick a different creative.', 400, 'VALIDATION_ERROR');
+  }
+  const says = [ad.headline, ad.primaryText].filter(Boolean).join(' - ');
+  const [creative] = await generateCreative(organizationId, userId, {
+    creativeType: 'ad_creative',
+    prompt: `An ad creative for the campaign goal: ${draft.goalDescription || draft.name}.${says ? ` The ad says: ${says}.` : ''} Make it look different from the previous version.`,
+    productName,
+  }, undefined, { candidates: 1 });
+  if (!creative || creative.status !== 'completed') {
+    throw new AppError((creative && creative.errorMessage) || 'The picture could not be made this time. Nothing was charged; try again.', 502, 'AI_PROVIDER_ERROR');
+  }
+  return updateDraftAdCreative(organizationId, userId, adId, { creativeSourceType: 'creative', creativeSourceId: creative.id });
 };
 
 // The person changes how the campaign bids, its conversion window and the languages it is for. One campaign, one choice for every ad set. Only a draft that is not approved.
@@ -2043,6 +2092,34 @@ const rejectDraft = async (organizationId, userId, draftId) => {
   if (draft.status !== 'draft') throw new AppError('Only a draft awaiting approval can be rejected.', 400, 'VALIDATION_ERROR');
   await draft.update({ status: 'rejected' });
   return draft;
+};
+
+// The Meta creative of an ad that IS an existing post: Meta is given the post, not a picture and text.
+//   Facebook post  -> object_story_id "<PAGE_ID>_<POST_ID>" (the Instagram identity is added when the Page has one, so the same post can show on Instagram as the business)
+//   Instagram post -> object_id (the Page) + instagram_user_id + source_instagram_media_id; the link and button are optional and are added when the ad has a destination
+const existingPostCreativeParams = ({ ad, page, instagramUserId, includeInstagramIdentity, link, accessToken }) => {
+  const post = ad.existingPost;
+  const tags = 'utm_source={{site_source_name}}&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{adset.name}}&utm_term={{ad.name}}&utm_id={{campaign.id}}';
+  if (post.platform === 'instagram') {
+    const igId = post.instagramUserId || instagramUserId;
+    if (!igId) throw new AppError(`Ad "${ad.name}" uses an Instagram post, but no Instagram account is linked to this Page any more. Choose a different creative.`, 400, 'VALIDATION_ERROR');
+    return {
+      name: `${ad.name} - creative`,
+      object_id: page.platformAccountId,
+      instagram_user_id: igId,
+      source_instagram_media_id: post.id,
+      ...(link ? { call_to_action: JSON.stringify({ type: ad.ctaType || 'LEARN_MORE', value: { link } }) } : {}),
+      url_tags: tags,
+      access_token: accessToken,
+    };
+  }
+  return {
+    name: `${ad.name} - creative`,
+    object_story_id: post.id,
+    ...(includeInstagramIdentity && instagramUserId ? { instagram_user_id: instagramUserId } : {}),
+    url_tags: tags,
+    access_token: accessToken,
+  };
 };
 
 const getSourceImageUrl = async (organizationId, sourceType, sourceId) => {
@@ -2246,7 +2323,8 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   // Every ad needs somewhere to send people: its own link, or else the business website. Only an ad with neither stops approval, and the message names it.
   for (const adSet of draft.adSets) {
     for (const ad of adSet.ads) {
-      if (!destinationFor(ad, organization)) {
+      // an existing post carries its own link (a Facebook post) or opens on Instagram, so it needs none from here
+      if (!ad.existingPost && !destinationFor(ad, organization)) {
         throw new AppError(
           `Ad "${ad.name}" has no destination link, and this business has no website to fall back on - approving would create a real ad with nowhere to send people. Enter a link for the ad, or add a website under Brand Setup first. Nothing was created on Meta.`,
           400,
@@ -2351,11 +2429,10 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       throw new AppError(`Ad set "${adSet.name}" is set to ${adSet.placement} placement, but: ${problems.join(' ')} Nothing was created on Meta. Change the placement or the creative and approve again.`, 400, 'VALIDATION_ERROR');
     }
   }
-  // The standing of each asset is checked again now: it may have been rejected, or have failed a fresh quality check, since the draft was made. (A person's own choice of
-  // an asset that only needs review is respected; a failed or rejected one is never sent to Meta.)
+  // Each asset is checked again now: it must still be a finished picture or video.
   for (const adSet of draft.adSets) {
     for (const ad of adSet.ads) {
-      if (draft.catalogId) continue; // the picture of a catalog ad is the product's, not this creative
+      if (draft.catalogId || ad.existingPost) continue; // the picture of a catalog ad is the product's, and an existing post is checked by Meta itself
       const standing = await adAssets.assessOne(organizationId, ad.creativeSourceType, ad.creativeSourceId, {});
       if (standing && standing.blocked) {
         throw new AppError(`Ad "${ad.name}" uses a creative that can't be used: ${standing.blocked} Nothing was created on Meta. Pick a different creative for this ad and approve again.`, 400, 'ASSET_NOT_ELIGIBLE');
@@ -2399,7 +2476,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
   // created, turns that into a clean failure with nothing to clean up.
   for (const adSet of draft.adSets) {
     for (const ad of adSet.ads) {
-      if (draft.catalogId) continue; // a catalog ad's picture comes from the product, so there is no creative to prepare
+      if (draft.catalogId || ad.existingPost) continue; // a catalog ad's picture comes from the product, and an existing post has no creative to prepare
       const dryRun = await buildCreativeStoryFields(organizationId, ad.creativeSourceType, ad.creativeSourceId, {
         website: destinationFor(ad, organization),
         headline: ad.headline,
@@ -2638,7 +2715,9 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
 
       for (const ad of adSet.ads) {
         if (ad.metaAdId) continue; // already fully created by an earlier attempt
-        const storyFields = draft.catalogId
+        const storyFields = ad.existingPost
+          ? {}
+          : draft.catalogId
           ? { template_data: metaCatalog.templateData({ message: ad.primaryText, link: destinationFor(ad, organization), ctaType: ad.ctaType }) }
           : await buildCreativeStoryFields(organizationId, ad.creativeSourceType, ad.creativeSourceId, {
             website: destinationFor(ad, organization),
@@ -2658,7 +2737,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
         }
 
         // 3. Ad creative - references the existing, already-hosted image(s)
-        const buildCreativeParams = (includeInstagramIdentity) => ({
+        const buildCreativeParams = (includeInstagramIdentity) => (ad.existingPost ? existingPostCreativeParams({ ad, page, instagramUserId, includeInstagramIdentity, link: destinationFor(ad, organization), accessToken }) : {
           name: `${ad.name} - creative`,
           ...(draft.catalogId ? { product_set_id: draft.productSetId } : {}),
           object_story_spec: JSON.stringify({
@@ -2700,7 +2779,7 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
           // approval when a plain, Page-only creative would succeed.
           const rejectionMessage = err.response?.data?.error?.message || '';
           const rejectedInstagramIdentity =
-            instagramUserId && (rejectionMessage.includes('instagram_user_id') || rejectionMessage.includes('instagram_actor_id'));
+            instagramUserId && ad.existingPost?.platform !== 'instagram' && (rejectionMessage.includes('instagram_user_id') || rejectionMessage.includes('instagram_actor_id'));
           if (!rejectedInstagramIdentity) throw err;
           logHttpError('[campaignBuilder] Meta rejected this Instagram identity, retrying with the Page alone', err);
           creativeResponse = await axios.post(`${MARKETING_BASE}/${account.metaAdAccountId}/adcreatives`, null, {
@@ -2760,17 +2839,10 @@ const listAvailableCreatives = async (organizationId, userId) => {
     Carousel.findAll({ where: { organizationId, status: 'completed' }, order: [['createdAt', 'DESC']] }),
     Video.findAll({ where: { organizationId, status: 'completed' }, order: [['createdAt', 'DESC']] }),
   ]);
-  // each asset's standing for ads, so the picker can say "needs your review" or leave out what can never be used
-  const standing = new Map((await adAssets.listStatuses(organizationId, userId)).map((st) => [`${st.assetType}:${st.assetId}`, st]));
-  const withStanding = (type, item) => {
-    const st = standing.get(`${type}:${item.id}`);
-    return { ...item, standing: st ? { eligible: st.eligible, code: st.code, reason: st.reason, approvalStatus: st.approvalStatus, qualityStatus: st.qualityStatus } : null };
-  };
-  const usable = (item) => !item.standing || (item.standing.code !== 'failed' && item.standing.code !== 'rejected');
   return {
-    creatives: creatives.map((c) => withStanding('creative', { id: c.id, sourceType: 'creative', imageUrl: c.imageUrl, aspect: c.aspectRatio, label: c.prompt?.slice(0, 60) })).filter(usable),
-    carousels: carousels.map((c) => withStanding('carousel', { id: c.id, sourceType: 'carousel', imageUrl: c.coverImageUrl, label: c.topic || c.coverHeadline })).filter(usable),
-    videos: videos.map((v) => withStanding('video', { id: v.id, sourceType: 'video', videoUrl: v.videoUrl, aspect: v.generationMethod === 'ai_reel' ? '9:16' : '1:1', label: v.topic || 'Untitled video' })).filter(usable),
+    creatives: creatives.map((c) => ({ id: c.id, sourceType: 'creative', imageUrl: c.imageUrl, aspect: c.aspectRatio, label: c.prompt?.slice(0, 60) })),
+    carousels: carousels.map((c) => ({ id: c.id, sourceType: 'carousel', imageUrl: c.coverImageUrl, label: c.topic || c.coverHeadline })),
+    videos: videos.map((v) => ({ id: v.id, sourceType: 'video', videoUrl: v.videoUrl, aspect: v.generationMethod === 'ai_reel' ? '9:16' : '1:1', label: v.topic || 'Untitled video' })),
   };
 };
 
@@ -2814,6 +2886,7 @@ module.exports = {
   updateBudget,
   campaignBudgetAmount,
   updateDraftAdCreative,
+  regenerateDraftAdCreative,
   updateDraftAdDestination,
   updateDraftAdCardLinks,
   updateDraftBidding,

@@ -69,14 +69,13 @@ describe('Content', () => {
 });
 
 describe('Ads', () => {
-  test('Create campaign does not ask the person to choose between a planner and a builder', () => {
-    const s = read('pages/ads/create.js'); const text = s.replace(/^import .*$/gm, '').replace(/use\w*Mutation|campaignPlanner|campaignBuilder/g, '');
-    assert.ok(!/\bPlanner\b|\bBuilder\b/.test(text.replace(/\/campaign-builder\?[^'"`]*/g, '')), 'no planner/builder wording on the page');
+  test('Create campaign is the Drafts view: one place, no separate planner/builder choice', () => {
+    const c = read('constants/legacyRoutes.js'); assert.match(c, /from: '\/ads\/create', to: '\/ads\/campaigns\?view=drafts'/);
   });
   test('the old Planner and Builder addresses still exist (nothing deleted), open Plans and Create campaign, and are not tabs', () => { for (const h of ['/campaign-planner', '/campaign-builder']) { assert.ok(!all.some((i) => i.href === h)); assert.ok(exists(h)); assert.ok(LEGACY_ROUTES.some((r) => r.redirect && r.from === h)); } });
   test('Meta and Google are two named platforms with a switch, not two systems', () => { const s = read('components/ads/PlatformSwitch.js'); assert.match(s, /Meta/); assert.match(s, /Google/); });
   test('approval and safety controls are intact: nothing is built before approval, approval is confirmed, and everything is created paused', () => {
-    const s = read('pages/ads/create.js'); assert.match(s, /Approve campaign/); assert.match(s, /Yes, create it/); assert.match(s, /paused/i); assert.match(s, /rejectDraft/);
+    const s = read('components/ads/panels/CampaignBuilderPanel.js'); assert.match(s, /Approve &amp; create on Meta/); assert.match(s, /Approve &amp; create on Google/); assert.match(s, /Yes, create these real objects/); assert.match(s, /PAUSED/); assert.match(s, /useRejectCampaignDraftMutation/);
   });
 });
 

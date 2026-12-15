@@ -1,77 +1,98 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 const a = await import('../src/utils/adAssets.js');
+const ads = await import('../src/utils/ads.js');
 const SRC = join(import.meta.dirname, '..', 'src');
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 
-const st = (code, approvalStatus = 'unreviewed', qualityStatus = 'passed') => ({ assetType: 'creative', assetId: 1, code, approvalStatus, qualityStatus, eligible: ['approved', 'passed', 'unchecked'].includes(code), reason: `reason for ${code}` });
-
-describe('the words and tone for each standing', () => {
-  test('passed and approved are ready; needs review and not checked wait for a person; failed is blocked; rejected is off', () => {
-    assert.equal(a.adChip(st('passed')).tone, 'ready');
-    assert.equal(a.adChip(st('approved', 'approved')).label, 'Approved for ads');
-    assert.equal(a.adChip(st('needs_review', 'unreviewed', 'needs_review')).tone, 'hold');
-    assert.match(a.adChip(st('unjudged', 'unreviewed', 'unjudged')).label, /needs your approval/i);
-    assert.equal(a.adChip(st('failed', 'unreviewed', 'failed')).tone, 'blocked');
-    assert.equal(a.adChip(st('rejected', 'rejected')).tone, 'off');
-    assert.equal(a.adChip(null), null);
+describe('there is no approval step for ad creatives', () => {
+  test('the approval controls, API slice and badges are gone', () => {
+    assert.equal(existsSync(join(SRC, 'components/content/AdUseControl.js')), false);
+    assert.equal(existsSync(join(SRC, 'store/api/adAssetApi.js')), false);
+    for (const f of ['components/content/library/ImagesPanel.js', 'components/content/library/VideosPanel.js', 'components/content/library/CarouselsPanel.js', 'components/ads/panels/CampaignBuilderPanel.js']) {
+      const s = read(f);
+      assert.doesNotMatch(s, /AdUseControl|adAssetApi|Not approved|Held back|Needs your approval/i, f);
+    }
   });
-  test('the server\'s reason is carried as the hint', () => {
-    assert.equal(a.adChip(st('needs_review')).hint, 'reason for needs_review');
+  test('the picker shows pictures only, with no standing badge', () => {
+    const s = read('components/ads/panels/CampaignBuilderPanel.js');
+    assert.doesNotMatch(s, /data-standing|selectionWarning|opt\.standing/);
   });
 });
 
-describe('the buttons that make sense', () => {
-  const ids = (s) => a.actionsFor(s).map((x) => x.id);
-  test('an asset waiting for approval can be approved or kept out', () => assert.deepEqual(ids(st('needs_review', 'unreviewed', 'needs_review')), ['approved', 'rejected']));
-  test('a passed asset can be kept out, or approved explicitly', () => assert.deepEqual(ids(st('passed')), ['approved', 'rejected']));
-  test('an approved asset can be kept out or the decision undone', () => assert.deepEqual(ids(st('approved', 'approved')), ['rejected', 'unreviewed']));
-  test('a rejected asset can be approved again or the decision undone', () => assert.deepEqual(ids(st('rejected', 'rejected')), ['approved', 'unreviewed']));
-  test('a failed asset can never be approved - only kept out', () => assert.deepEqual(ids(st('failed', 'unreviewed', 'failed')), ['rejected']));
-  test('no standing, no buttons', () => assert.deepEqual(a.actionsFor(null), []));
-});
-
-describe('lookups and counts', () => {
-  test('statuses are found by type and id', () => {
-    const map = a.indexStatuses([{ assetType: 'video', assetId: 7, code: 'passed' }, { assetType: 'creative', assetId: 7, code: 'failed' }]);
-    assert.equal(a.statusFor(map, 'video', 7).code, 'passed');
-    assert.equal(a.statusFor(map, 'creative', 7).code, 'failed');
-    assert.equal(a.statusFor(map, 'carousel', 7), null);
-    assert.equal(a.statusFor(null, 'carousel', 7), null);
-  });
-  test('waiting count covers review, not-checked and approval-required', () => {
-    assert.equal(a.waitingCount([{ code: 'needs_review' }, { code: 'unjudged' }, { code: 'needs_approval' }, { code: 'passed' }, { code: 'failed' }]), 3);
-  });
-});
-
-describe('why an asset is in a campaign', () => {
-  test('says who chose it and gives the recorded reasons, the AI\'s own reason first', () => {
-    const n = a.selectionNote({ source: 'ai', aiReason: 'It matches the goal.', reasons: ['Made for Roam Backpack.', 'Quality score 8.8/10.'] });
-    assert.equal(n.who, 'Chosen by the AI');
-    assert.deepEqual(n.lines, ['It matches the goal.', 'Made for Roam Backpack.', 'Quality score 8.8/10.']);
-  });
-  test('a hand pick of something still waiting for review says so', () => {
-    const n = a.selectionNote({ source: 'person', qualityStatus: 'needs_review', approvalStatus: 'unreviewed', reasons: [] });
-    assert.equal(n.who, 'You chose this');
-    assert.match(n.lines[0], /waiting for review/);
-  });
-  test('the automatic default says it was automatic; nothing recorded gives nothing', () => {
-    assert.equal(a.selectionNote({ source: 'automatic', reasons: [] }).who, 'Chosen automatically');
+describe('why a creative is in the campaign', () => {
+  test('who chose it, with the recorded reasons', () => {
     assert.equal(a.selectionNote(null), null);
+    assert.equal(a.selectionNote({ source: 'person' }).who, 'You chose this');
+    assert.equal(a.selectionNote({ source: 'automatic' }).who, 'Chosen automatically');
+    const ai = a.selectionNote({ source: 'ai', aiReason: 'It matches the goal.', reasons: ['made for this product'] });
+    assert.equal(ai.who, 'Chosen by the AI'); assert.deepEqual(ai.lines, ['It matches the goal.', 'made for this product']);
+  });
+  test('a chosen existing post says so, and no longer talks about review or approval', () => {
+    const n = a.selectionNote({ source: 'person', existingPost: 'instagram', qualityStatus: 'needs_review' });
+    assert.equal(n.who, 'You chose this post'); assert.match(n.lines[0], /Instagram post, used as it is/);
+    assert.doesNotMatch(JSON.stringify(a.selectionNote({ source: 'person', qualityStatus: 'needs_review' })), /review|approv/i);
   });
 });
 
-describe('where it is wired in', () => {
-  test('every kind of asset card carries the control', () => {
-    assert.match(read('components/content/library/ImagesPanel.js'), /AdUseControl assetType="creative"/);
-    assert.match(read('components/content/library/CarouselsPanel.js'), /AdUseControl assetType="carousel"/);
-    assert.match(read('components/content/library/VideosPanel.js'), /AdUseControl assetType="video"/);
+describe('one Create campaign flow', () => {
+  test('Create campaign goes straight to the Drafts view of the platform', () => {
+    assert.equal(ads.createHref('google'), '/ads/campaigns?view=drafts&platform=google');
+    assert.equal(ads.createHref(), '/ads/campaigns?view=drafts&platform=meta');
   });
-  test('the control uses the approval endpoint and the campaign review shows the reason', () => {
-    assert.match(read('store/api/adAssetApi.js'), /ad-assets\/\$\{assetType\}\/\$\{assetId\}\/approval/);
-    assert.match(read('components/ads/panels/CampaignBuilderPanel.js'), /<CreativeWhy selection=\{ad\.creativeSelection\}/);
+  test('the old address forwards to Drafts and keeps what the link carried', async () => {
+    const legacy = await import('../src/utils/legacyRoutes.js');
+    assert.equal(legacy.redirectTarget('/ads/create', {}), '/ads/campaigns?view=drafts');
+    assert.equal(legacy.redirectTarget('/ads/create', { platform: 'google', goal: 'Sell more', plan: '4' }), '/ads/campaigns?view=drafts&platform=google&goal=Sell+more&plan=4');
+    const page = read('pages/ads/create.js');
+    assert.match(page, /LegacyRedirect from="\/ads\/create"/);
+    assert.ok(page.split('\n').length < 12, 'the page only forwards; it is not a second form');
+  });
+  test('"Build a draft from this plan" opens Drafts with the plan filled in, the same way for both platforms', () => {
+    assert.equal(ads.planBuildHref('meta', { id: 7, adAccountId: 3, budgetAmount: '500.00', goalDescription: ' Sell diyas ' }), '/ads/campaigns?view=drafts&platform=meta&plan=7&account=3&budget=500.00&goal=Sell+diyas');
+    assert.equal(ads.planBuildHref('google', { id: 9 }), '/ads/campaigns?view=drafts&platform=google&plan=9');
+    const s = read('components/ads/panels/CampaignPlannerPanel.js');
+    assert.equal((s.match(/data-build-from-plan/g) || []).length, 2);
+  });
+});
+
+describe('the Drafts form leaves the structure to the AI', () => {
+  const s = read('components/ads/panels/CampaignBuilderPanel.js');
+  test('there is no "ad variants per ad set" choice and nothing is sent for it', () => {
+    assert.doesNotMatch(s, /adsPerAdSet|Ad variants per ad set/);
+  });
+  test('the Meta form reads what the link carries (goal, plan, account, budget)', () => {
+    const meta = s.slice(s.indexOf('function MetaCampaignBuilderSection'), s.indexOf('function BiddingPanel'));
+    assert.match(meta, /prefillFromQuery\(router\.query\)/);
+  });
+  test('the new-creatives choice says what it does, and each draft ad can make a new picture or use an existing post', () => {
+    assert.match(s, /Also generate fresh creatives for this campaign/);
+    assert.match(s, /3 new ad images are made now for this campaign/);
+    assert.match(s, /data-regenerate-creative/); assert.match(s, /Make a new picture/);
+    assert.match(s, /data-use-existing-post/); assert.match(s, /Facebook posts/); assert.match(s, /Instagram posts/);
+  });
+  test('a chosen post is shown as the ad, and posts are only offered on automatic placements', () => {
+    assert.match(s, /data-existing-post-text/);
+    assert.match(s, /postsAllowed/);
+  });
+});
+
+describe('Google drafts look like Meta drafts', () => {
+  const s = read('components/ads/panels/CampaignBuilderPanel.js');
+  const google = s.slice(s.indexOf('function GoogleDraftCard'), s.indexOf('function GoogleCampaignBuilderSection'));
+  test('same title size, status words and colours', () => {
+    assert.match(google, /<p className="text-sm font-medium text-ink-900">\{draft\.name\}<\/p>/);
+    assert.match(google, /GOOGLE_STATUS_LABELS\[draft\.status\]/);
+    assert.match(s, /approved: 'Created on Google \(paused\)'/);
+  });
+  test('same approve step: buttons, a confirmation before real objects exist, and a try-again block after a failure', () => {
+    assert.match(google, /Approve &amp; create on Google/);
+    assert.match(google, /Confirm before creating real objects on Google/);
+    assert.match(google, /Yes, create these real objects/);
+    assert.match(google, /Try again/);
+    assert.match(google, /Real Google campaign ID/);
   });
 });

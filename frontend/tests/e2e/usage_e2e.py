@@ -8,7 +8,7 @@ exec(src)  # BASE, CORS, check, mock, noscroll, text, fails, checks, RICH, EMPTY
 SUMMARY = {'days': 30, 'since': '2026-09-09T00:00:00Z', 'items': [
     {'kind': 'route', 'name': '/hooks', 'total': 5, 'errors': 0, 'people': 2, 'lastAt': '2026-10-05T10:00:00Z'},
     {'kind': 'route', 'name': '/campaign-planner', 'total': 1, 'errors': 0, 'people': 1, 'lastAt': '2026-10-02T10:00:00Z'},
-    {'kind': 'route', 'name': '/ads/create', 'total': 9, 'errors': 0, 'people': 3, 'lastAt': '2026-10-08T10:00:00Z'},
+    {'kind': 'route', 'name': '/ads/campaigns', 'total': 9, 'errors': 0, 'people': 3, 'lastAt': '2026-10-08T10:00:00Z'},
     {'kind': 'action', 'name': 'generateCampaignPlan', 'total': 6, 'errors': 1, 'people': 2, 'lastAt': '2026-10-08T10:00:00Z'},
     {'kind': 'action', 'name': 'generateCampaignDraft', 'total': 4, 'errors': 0, 'people': 2, 'lastAt': '2026-10-08T10:00:00Z'},
     {'kind': 'action', 'name': 'approveCampaignDraft', 'total': 3, 'errors': 2, 'people': 2, 'lastAt': '2026-10-08T10:00:00Z'}]}

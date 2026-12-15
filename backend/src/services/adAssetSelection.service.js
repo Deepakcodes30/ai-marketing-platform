@@ -4,37 +4,19 @@
 // eligible, ranked assets, described by what they say and show (hook, angle, product, quality, picture) rather than by the prompt that made them. Whatever the AI answers
 // is checked against the eligible set again, so it can never pick an asset these rules had already kept out.
 //
-// Eligibility. Approval is an override, not a chore:
-//   - failed its quality check, or rejected by a person ......... never used
-//   - passed its quality checks ................................. used automatically
-//   - approved by a person ...................................... used (this is how "needs review" and "not checked" assets get in)
-//   - needs review / not quality-checked, nobody has approved ... kept out, and the reason says so
-// A person's decision belongs to the picture they looked at; regenerating or revising an asset clears it (creativeAssetProfile.service).
-const env = require('../config/env');
+// Eligibility. There is no approval step: every finished picture, carousel or video the business has may be used in an ad. How good each one looks only decides the ORDER they
+// are offered in (a higher quality score ranks first), never whether one is allowed. The only thing kept out is an asset that was never finished (it has no picture or video).
+// A person's own pick of a specific asset is always respected.
 const { CreativeAssetProfile, Creative, Carousel, Video, Product } = require('../models');
-const AppError = require('../errors/AppError');
 const profiles = require('./creativeAssetProfile.service');
-const { assertMembership } = require('./organizationAccess.service');
 
-const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const TYPES = profiles.TYPES;
 const MODELS = { creative: Creative, carousel: Carousel, video: Video };
-const APPROVALS = ['approved', 'rejected', 'unreviewed'];
 const clip = (v, n) => (v == null ? null : String(v).replace(/\s+/g, ' ').trim().slice(0, n) || null);
 
 // ---- eligibility -------------------------------------------------------------------------------------------------------------------------------------------------
-// -> { eligible, code, reason }.  `reason` is written for the person who will read it in the Library or in a campaign error.
-const decide = (profile, { requireApproved = false } = {}) => {
-  if (profile.approvalStatus === 'rejected') return { eligible: false, code: 'rejected', reason: 'You rejected this for ads.' };
-  if (profile.qualityStatus === 'failed') return { eligible: false, code: 'failed', reason: 'It failed its quality check, so it cannot be used in ads until it is fixed or made again.' };
-  if (profile.approvalStatus === 'approved') return { eligible: true, code: 'approved', reason: 'Approved by a person for ads.' };
-  if (requireApproved) return { eligible: false, code: 'needs_approval', reason: 'This account only uses assets a person has approved. Approve it to use it in ads.' };
-  if (profile.qualityStatus === 'passed') return { eligible: true, code: 'passed', reason: 'Passed its quality checks.' };
-  if (profile.qualityStatus === 'needs_review') return { eligible: false, code: 'needs_review', reason: 'It needs your review before it is used in ads. Approve it if it is good to go.' };
-  // never judged: only usable when the quality judge is switched off for the whole platform (nothing could have judged it)
-  if (!env.quality.enabled) return { eligible: true, code: 'unchecked', reason: 'Quality checks are switched off, so this asset was not checked.' };
-  return { eligible: false, code: 'unjudged', reason: 'It has not been quality-checked. Approve it if you have looked at it and it is good to go.' };
-};
+// -> { eligible, code, reason }. A profile only exists for an asset that was made, so what is judged here is not whether a person approved it (that is no longer a rule).
+const decide = () => ({ eligible: true, code: 'usable', reason: 'Can be used in an ad.' });
 
 // the placement words a profile carries -> does this Meta placement setting accept it? (AUTOMATIC accepts anything; Reels needs a vertical video; Stories a vertical video or image)
 const fitsPlacement = (profile, placement) => {
@@ -65,7 +47,6 @@ const rank = (profile, { productId, funnel, now = Date.now(), productNames = {} 
   const q = profile.qualityScore == null ? null : Number(profile.qualityScore);
   if (q != null && Number.isFinite(q)) { score += Math.round(q * 3); why.push(`Quality score ${q.toFixed(1)}/10.`); }
   else if (profile.qualityStatus === 'passed') { score += 15; why.push('Passed its quality checks.'); }
-  if (profile.approvalStatus === 'approved') { score += 15; why.push('Approved by a person.'); }
   const created = profile.assetCreatedAt ? new Date(profile.assetCreatedAt).getTime() : null;
   if (created) {
     const days = (now - created) / 86400000;
@@ -103,7 +84,14 @@ const entryOf = (profile, { names, options, rankOptions }) => {
 const assess = async (organizationId, options = {}) => {
   await profiles.ensureProfiles(organizationId);
   const types = (options.assetTypes || TYPES).filter((t) => TYPES.includes(t));
-  const rows = await CreativeAssetProfile.findAll({ where: { organizationId, assetType: types }, order: [['assetCreatedAt', 'DESC'], ['id', 'DESC']], limit: 300 });
+  const allRows = await CreativeAssetProfile.findAll({ where: { organizationId, assetType: types }, order: [['assetCreatedAt', 'DESC'], ['id', 'DESC']], limit: 300 });
+  // only a finished asset can go into an ad (one that failed to be made has no picture or video)
+  const finished = new Set();
+  for (const type of types) {
+    const ids = allRows.filter((r) => r.assetType === type).map((r) => r.assetId);
+    if (ids.length) (await MODELS[type].findAll({ where: { organizationId, id: ids, status: 'completed' }, attributes: ['id'] })).forEach((m) => finished.add(`${type}:${m.id}`));
+  }
+  const rows = allRows.filter((r) => finished.has(`${r.assetType}:${r.assetId}`));
   const product = options.productName ? await Product.findOne({ where: { organizationId, name: options.productName }, attributes: ['id', 'name'] }) : null;
   const names = await productNamesFor(organizationId, [...rows.map((r) => r.productId), product && product.id]);
   const rankOptions = { productId: product ? product.id : null, funnel: wantedFunnel(options.goalText), productNames: names };
@@ -113,19 +101,17 @@ const assess = async (organizationId, options = {}) => {
   return { eligible, excluded, product: product ? { id: product.id, name: product.name } : null };
 };
 
-// One asset, for a person's explicit pick. A person choosing an asset by hand is a decision in itself, so "needs review" and "not checked" are allowed through with a
-// warning; a failed or rejected asset is not.
+// One asset, for a person's explicit pick. Only an asset that was never finished is refused.
 const assessOne = async (organizationId, assetType, assetId, options = {}) => {
   const Model = MODELS[assetType];
   const asset = Model ? await Model.findOne({ where: { id: assetId, organizationId } }) : null;
   if (!asset) return null;
+  if (asset.status !== 'completed') return { entry: null, blocked: 'It was never finished, so it has no picture or video to use.', warning: null };
   const profile = (await profiles.refresh(assetType, asset)) || (await CreativeAssetProfile.findOne({ where: { organizationId, assetType, assetId } }));
   if (!profile) return { entry: null, blocked: null, warning: null };
   const names = await productNamesFor(organizationId, [profile.productId]);
   const entry = entryOf(profile, { names, options, rankOptions: { productNames: names } });
-  const blocked = entry.code === 'rejected' || entry.code === 'failed' ? entry.reason : null;
-  const warning = !blocked && !entry.eligible && entry.code !== 'placement' ? entry.reason : null;
-  return { entry, blocked, warning };
+  return { entry, blocked: null, warning: null };
 };
 
 // ---- what the AI is shown ----------------------------------------------------------------------------------------------------------------------------------------
@@ -136,7 +122,7 @@ const describeForAi = (e) => {
   if (e.angle) parts.push(`angle: ${clip(e.angle, 120)}`);
   if (e.productName) parts.push(`product: ${e.productName}`);
   if (e.funnelStage) parts.push(`stage: ${e.funnelStage}`);
-  parts.push(`quality: ${e.qualityStatus}${e.qualityScore != null ? ` ${e.qualityScore.toFixed(1)}/10` : ''}${e.approvalStatus === 'approved' ? ', approved by a person' : ''}`);
+  if (e.qualityScore != null) parts.push(`quality score: ${e.qualityScore.toFixed(1)}/10`);
   if (e.visualSummary) parts.push(`shows: ${clip(e.visualSummary, 160)}`);
   return parts.join(' | ');
 };
@@ -148,53 +134,10 @@ const selectionRecord = (entry, source, { aiReason = null } = {}) => ({
   rank: entry ? entry.score : null, reasons: entry ? entry.why : [], aiReason: clip(aiReason, 300),
 });
 
-// The error for "no asset can be used": says how many were kept out and why, so the person knows what to do.
+// The error for "no asset can be used": there is nothing finished to use yet.
 const nothingEligibleMessage = (excluded, { placement } = {}) => {
-  if (!excluded.length) return 'No completed creative assets found. Generate one in Creative Studio first, or pass generateFreshCreatives with a real product to have this generate new ones as part of building the campaign.';
-  const counts = {};
-  for (const e of excluded) counts[e.code] = (counts[e.code] || 0) + 1;
-  const bits = [];
-  const review = (counts.needs_review || 0) + (counts.unjudged || 0) + (counts.needs_approval || 0);
-  if (review) bits.push(`${review} need${review === 1 ? 's' : ''} your approval`);
-  if (counts.failed) bits.push(`${counts.failed} failed the quality check`);
-  if (counts.rejected) bits.push(`${counts.rejected} ${counts.rejected === 1 ? 'was' : 'were'} rejected`);
-  if (counts.placement) bits.push(`${counts.placement} do${counts.placement === 1 ? 'es' : ''} not fit ${placement || 'this placement'}`);
-  const fix = review ? ' Open the Library and approve the ones you are happy with, or make new ones.' : ' Make a new one in Creative Studio.';
-  return `None of your ${excluded.length} asset${excluded.length === 1 ? '' : 's'} can be used in an ad right now: ${bits.join(', ')}.${fix}`;
+  if (placement && placement !== 'AUTOMATIC' && excluded.some((e) => e.code === 'placement')) return `None of your assets fit the ${placement} placement. Make a vertical one, or switch the ad set to Automatic placements.`;
+  return 'No finished creative assets found. Turn on "Generate new creatives for this campaign" to make some now, or make one in Creative Studio first.';
 };
 
-// ---- a person's decision -----------------------------------------------------------------------------------------------------------------------------------------
-const setApproval = async (organizationId, userId, assetType, assetId, status) => {
-  await assertMembership(organizationId, userId, EDITOR_ROLES);
-  if (!MODELS[assetType]) throw new AppError('Unknown asset type.', 400, 'VALIDATION_ERROR');
-  if (!APPROVALS.includes(status)) throw new AppError('Choose approved, rejected or unreviewed.', 400, 'VALIDATION_ERROR');
-  const asset = await MODELS[assetType].findOne({ where: { id: assetId, organizationId } });
-  if (!asset) throw new AppError('Asset not found.', 404, 'NOT_FOUND');
-  if (asset.status !== 'completed' && asset.status !== 'failed') throw new AppError('This asset is still being made.', 400, 'VALIDATION_ERROR');
-  let profile = await CreativeAssetProfile.findOne({ where: { organizationId, assetType, assetId } });
-  if (!profile) profile = await profiles.refresh(assetType, asset);
-  if (!profile) throw new AppError('This asset could not be profiled yet. Try again in a moment.', 409, 'CONFLICT');
-  if (status === 'approved' && profile.qualityStatus === 'failed') {
-    throw new AppError('This asset failed its quality check, so it cannot be approved for ads. Fix it or make a new one first.', 400, 'VALIDATION_ERROR');
-  }
-  await profile.update({ approvalStatus: status, decidedByUserId: status === 'unreviewed' ? null : userId, decidedAt: status === 'unreviewed' ? null : new Date() });
-  // Creative Studio's own "reviewed" mark follows the decision (an approval is a review; anything else is not)
-  if (assetType === 'creative') await asset.update({ reviewed: status === 'approved' });
-  const fresh = await CreativeAssetProfile.findOne({ where: { organizationId, assetType, assetId } });
-  return statusOf(fresh);
-};
-
-const statusOf = (profile) => {
-  const d = decide(profile);
-  return { assetType: profile.assetType, assetId: profile.assetId, approvalStatus: profile.approvalStatus, qualityStatus: profile.qualityStatus, eligible: d.eligible, code: d.code, reason: d.reason, decidedAt: profile.decidedAt };
-};
-
-// Every asset's standing for ads, for the Library. Builds profiles for older assets first (bounded).
-const listStatuses = async (organizationId, userId, { assetType } = {}) => {
-  await assertMembership(organizationId, userId);
-  await profiles.ensureProfiles(organizationId, { limit: 100 });
-  const rows = await CreativeAssetProfile.findAll({ where: { organizationId, ...(assetType ? { assetType } : {}) }, order: [['assetCreatedAt', 'DESC'], ['id', 'DESC']], limit: 300 });
-  return rows.map(statusOf);
-};
-
-module.exports = { decide, fitsPlacement, wantedFunnel, rank, assess, assessOne, describeForAi, selectionRecord, nothingEligibleMessage, setApproval, listStatuses, APPROVALS };
+module.exports = { decide, fitsPlacement, wantedFunnel, rank, assess, assessOne, describeForAi, selectionRecord, nothingEligibleMessage };

@@ -15,7 +15,7 @@ describe('platform and create entry', () => {
     assert.equal(a.platformLabel('google'), 'Google'); assert.equal(a.platformLabel('x'), 'Meta');
   });
   test('there is one way to create a campaign, and it carries the platform', () => {
-    assert.equal(a.createHref('google'), '/ads/create?platform=google'); assert.equal(a.createHref(), '/ads/create?platform=meta'); assert.equal(a.createHref('junk'), '/ads/create?platform=meta');
+    assert.equal(a.createHref('google'), '/ads/campaigns?view=drafts&platform=google'); assert.equal(a.createHref(), '/ads/campaigns?view=drafts&platform=meta'); assert.equal(a.createHref('junk'), '/ads/campaigns?view=drafts&platform=meta');
   });
 });
 

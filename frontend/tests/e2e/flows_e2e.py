@@ -119,6 +119,7 @@ class Sim:
         if key == 'campaign-drafts/generate':
             s.draft_state = {'id': 11, 'name': 'Backpack sales', 'status': 'draft', 'budgetType': 'DAILY', 'budgetAmount': 500, 'currency': 'USD', 'adAccount': {'name': 'Main'}, 'page': {'accountName': 'My Page'}, 'adSets': [{'id': 1, 'ads': [{'id': 1}]}, {'id': 2, 'ads': [{'id': 2}]}]}
             return ok({'draft': s.draft_state})
+        if key == 'campaign-drafts' and m == 'GET': return ok({'drafts': [s.draft_state] if s.draft_state else []})
         if key == 'campaign-drafts/11/approve': s.draft_state = {**s.draft_state, 'status': 'created', 'metaCampaignId': 'm1'}; return ok({'draft': s.draft_state})
         if key == 'meta-ads/campaigns' and m == 'GET':
             made = s.draft_state and s.draft_state['status'] == 'created'
@@ -240,16 +241,16 @@ with sync_playwright() as p:
     ctx, bodies = new(b, sim, ADS); page = ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(BASE + '/dashboard'); page.wait_for_selector('h1'); side(page, 'Ads'); page.wait_for_url('**/ads'); page.wait_for_selector('h1')
     check(nav_current(page) == 'Ads', 'Ads opens')
-    cta = page.locator('main a[href*="/ads/create"]').first; check(cta.count() == 1, 'Ads has a way to create a campaign'); cta.click(); page.wait_for_url('**/ads/create**')
-    page.wait_for_selector('#create-goal'); page.fill('#goal', 'Get more purchases of our backpacks'); page.wait_for_function("document.querySelector('#adAccountId').options.length > 1"); page.select_option('#adAccountId', '3')
-    page.click('input[name="create-type"][value="DAILY"]'); page.fill('#create-amount', '500'); page.click('button:has-text("Get my recommendation")'); page.wait_for_selector('#recommendation')
-    check("Here's what I recommend" in text(page, '#recommendation h2') and 'Sales' in text(page, '[data-row=objective]'), 'AI strategy is shown in plain language')
-    page.wait_for_function("document.querySelector('#pageId') && document.querySelector('#pageId').value === '7'")
-    page.click('button:has-text("Approve & build")'); page.wait_for_selector('#review'); check('2 ad sets, 2 ads' in text(page, '#review'), 'review shows what was built')
+    cta = page.locator('main a[href*="view=drafts"]').first; check(cta.count() == 1, 'Ads has a way to create a campaign'); cta.click(); page.wait_for_url('**/ads/campaigns?view=drafts**')
+    page.wait_for_selector('#goalDescription'); page.wait_for_function("document.querySelector('#adAccountId').options.length > 1"); page.select_option('#adAccountId', 'Main')
+    page.wait_for_function("document.querySelector('#pageId') && !document.querySelector('#pageId').disabled"); page.select_option('#pageId', 'My Page')
+    page.click('input[name="metaBudget-type"][value="DAILY"]'); page.fill('#metaBudget-amount', '500'); page.fill('#goalDescription', 'Get more purchases of our backpacks')
+    check(page.locator('#adsPerAdSet').count() == 0, 'there is no "ad variants per ad set" choice: the AI decides')
+    page.click('button:has-text("Generate draft")'); page.wait_for_selector('text=Draft — awaiting review'); check('Backpack sales' in text(page, 'main'), 'the draft is shown below the form')
     check(not sent(bodies, 'campaign-drafts/11/approve'), 'nothing is created before approval')
-    page.click('button:has-text("Approve campaign")'); page.wait_for_selector('#confirm'); page.click('#confirm button:has-text("Yes, create it")'); page.wait_for_selector('#created-note')
-    check('paused' in text(page, '#created-note').lower(), f'launch outcome stated honestly: {text(page, "#created-note")!r}')
-    page.click('a:has-text("See your campaigns")'); page.wait_for_url('**/ads/campaigns'); page.wait_for_selector('[data-campaign]'); check('Backpack sales' in text(page, '[data-campaign]') and 'paused' in text(page, '[data-campaign]').lower(), f'the new campaign is listed as paused: {text(page, "[data-campaign]")!r}')
+    page.click('button:has-text("Approve & create on Meta")'); page.wait_for_selector('text=Confirm before creating real objects on Meta'); page.click('button:has-text("Yes, create these real objects")'); page.wait_for_selector('text=Created on Meta (paused)')
+    check('paused' in text(page, 'main').lower(), 'launch outcome stated honestly')
+    page.goto(BASE + '/ads/campaigns'); page.wait_for_selector('[data-campaign]'); check('Backpack sales' in text(page, '[data-campaign]') and 'paused' in text(page, '[data-campaign]').lower(), f'the new campaign is listed as paused: {text(page, "[data-campaign]")!r}')
     check(page.locator('[data-campaign] a:has-text("Manage")').count() == 1, 'and can be managed from there')
     check(not errs, f'no page errors: {errs[:2]}'); ctx.close()
 
@@ -262,8 +263,8 @@ with sync_playwright() as p:
     check(len(text(page, 'main')) > 200, 'Overview shows performance')
     tab(page, 'Analytics pages', 'AI Insights'); page.wait_for_url('**/insights'); page.wait_for_selector('[data-insight]')
     ins = page.locator('[data-insight="ads:1"]'); check('Close-up product shots' in ins.inner_text() and 'recommended action' in ins.inner_text().lower(), 'the insight says what the AI learned and what to do')
-    ins.locator('a').click(); page.wait_for_url('**/ads/create**'); page.wait_for_selector('#create-goal')
-    check(page.locator('#goal').input_value().startswith('Use what has worked for me: Close-up product shots'), f'the recommended action opens Create campaign with the goal filled in: {page.locator("#goal").input_value()[:60]!r}')
+    ins.locator('a').click(); page.wait_for_url('**/ads/campaigns?view=drafts**'); page.wait_for_selector('#goalDescription')
+    check(page.locator('#goalDescription').input_value().startswith('Use what has worked for me: Close-up product shots'), f'the recommended action opens Create campaign with the goal filled in: {page.locator("#goalDescription").input_value()[:60]!r}')
     page.go_back(); page.wait_for_selector('[data-insight]'); page.locator('[data-insight="content:format:carousel"] a').click(); page.wait_for_url('**/content/create'); page.wait_for_selector('button[data-type]'); check(True, 'a content insight opens Create content')
     check(not errs, f'no page errors: {errs[:2]}'); ctx.close()
 
@@ -306,7 +307,7 @@ with sync_playwright() as p:
     sim = Sim(brand={'name': 'Brand Bags', 'description': 'x'}, accounts=[{'id': 1, 'platform': 'instagram', 'accountName': 'brandig', 'status': 'connected'}], inbox=[{**item, 'status': 'unread', 'suggestedReply': None}])
     sim.caption_text = 'x'
     ctx, bodies = new(b, sim, {**CONTENT, **ADS, **INSIGHTS}, vp=(390, 800)); page = ctx.new_page()
-    for route, sel in [('/dashboard', 'h1'), ('/content/create', 'button[data-type]'), ('/ads/create', '#create-goal'), ('/insights', '[data-insight]'), ('/inbox', 'text=Do you ship to Pune?'), ('/settings', '#progress'), ('/settings?view=brand', 'button:has-text("Edit")'), ('/workspace/new', '#name')]:
+    for route, sel in [('/dashboard', 'h1'), ('/content/create', 'button[data-type]'), ('/ads/campaigns?view=drafts', '#goalDescription'), ('/insights', '[data-insight]'), ('/inbox', 'text=Do you ship to Pune?'), ('/settings', '#progress'), ('/settings?view=brand', 'button:has-text("Edit")'), ('/workspace/new', '#name')]:
         page.goto(BASE + route); page.wait_for_selector(sel, timeout=15000); page.wait_for_timeout(300); check(noscroll(page), f'{route}: no horizontal scroll on a phone')
     ctx.close()
     b.close()

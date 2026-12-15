@@ -31,7 +31,7 @@ with sync_playwright() as p:
         check(page.locator('nav[aria-label="Library types"] [aria-current]').count() >= 1 and page.locator(f'#library-panel[data-library-kind]').count() == 1, f'{label}: it is the Library page')
         if key == 'content':
             page.click('button:has-text("Advanced settings")'); check([t.lower() for t in page.locator('#advanced button[aria-pressed="true"]').all_inner_texts()] == ['facebook'], 'a post starts with the connected platform already chosen')
-    page.goto(BASE + '/ads'); page.wait_for_selector('aside [data-quick-create]'); menu(page).click(); page.click('[data-create="campaign"]'); page.wait_for_url('**/ads/create'); page.wait_for_selector('#create-goal'); check(True, 'Ad campaign opens the campaign flow')
+    page.goto(BASE + '/ads'); page.wait_for_selector('aside [data-quick-create]'); menu(page).click(); page.click('[data-create="campaign"]'); page.wait_for_url('**/ads/campaigns?view=drafts'); page.wait_for_selector('#goalDescription'); check(True, 'Ad campaign opens the campaign flow')
     check(page.locator('aside [data-quick-create]').count() == 1, 'the menu is available on the page it leads to')
     print('safe and unchanged')
     page.goto(BASE + '/content/create?type=ad'); page.wait_for_selector('[data-type]'); check(page.locator('[data-type]').count() == 4, 'an unknown type is ignored: the normal first question shows')

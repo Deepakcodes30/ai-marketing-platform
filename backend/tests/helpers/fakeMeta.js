@@ -99,6 +99,16 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
       for (const c of cats) { const x = c.sets.find((y) => y.id === one); if (x) return { data: { id: x.id, name: x.name, product_count: x.count } }; }
       const e = new Error('Object does not exist'); e.response = { data: { error: { message: 'Unsupported get request' } } }; throw e;
     }
+    // The Page's own posts and the Instagram account linked to it (tests set state.fbPosts, state.igPosts, state.instagramId). A single post is read by its id.
+    if (state.fbPosts || state.igPosts || state.instagramId) {
+      if (/\/published_posts$/.test(url)) { if (state.postsFail) { const err = new Error('Meta unavailable'); err.response = { status: 503, data: { error: { message: 'Meta unavailable' } } }; throw err; } return { data: { data: state.fbPosts || [] } }; }
+      if (/\/media$/.test(url)) return { data: { data: state.igPosts || [] } };
+      if ((opts.params?.fields || '') === 'instagram_business_account') return { data: { id: 'page', ...(state.instagramId ? { instagram_business_account: { id: state.instagramId } } : {}) } };
+      const wanted = url.split('/').pop();
+      const hit = [...(state.fbPosts || []), ...(state.igPosts || [])].find((x) => x.id === wanted);
+      if (hit) return { data: hit };
+      if (/^(?!act_)[A-Za-z0-9]+_\d+$/.test(wanted) || /^\d{4,}$/.test(wanted)) { const e = new Error('Unsupported get request'); e.response = { status: 400, data: { error: { message: 'Unsupported get request' } } }; throw e; }
+    }
     const acctRead = url.match(/\/(act_\d+)$/);
     if (acctRead) return { data: { id: acctRead[1], name: 'Fake sandbox account', currency: 'INR', timezone_name: 'Asia/Kolkata', account_status: 1 } };
     // The live sandbox check reads things back: one object by id (`/campaigns-1`), or a campaign's children (`/campaigns-1/adsets`, `/campaigns-1/ads`) without a name filter.
@@ -131,6 +141,12 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
     if (kind === 'adcreatives' && params.product_set_id) {
       const spec = JSON.parse(params.object_story_spec || '{}'); const t = spec.template_data;
       if (!t || !t.link || !t.call_to_action || t.multi_share_end_card === undefined) { const e = new Error('template_data needs link, call_to_action and multi_share_end_card'); e.response = { status: 400, data: { error: { message: 'template_data needs link, call_to_action and multi_share_end_card' } } }; throw e; }
+    }
+    if (kind === 'adcreatives' && (params.object_story_id || params.source_instagram_media_id)) {
+      const refuse = (message) => { const err = new Error(message); err.response = { status: 400, data: { error: { message } } }; throw err; };
+      if (params.object_story_spec) refuse('object_story_spec cannot go with an existing post');
+      if (params.source_instagram_media_id && !(params.object_id && params.instagram_user_id)) refuse('an Instagram post needs object_id and instagram_user_id');
+      if (params.object_story_id && !/^[A-Za-z0-9]+_\d+$/.test(params.object_story_id)) refuse('object_story_id must be <PAGE_ID>_<POST_ID>');
     }
     if (kind === 'adsets') checkBiddingRules(params);
     if (kind === 'campaigns' && params.bid_strategy) checkBiddingRules({ ...params, __campaignLevel: true });

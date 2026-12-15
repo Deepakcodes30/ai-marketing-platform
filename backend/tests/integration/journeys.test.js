@@ -99,7 +99,7 @@ const aiSays = ({ objective = 'OUTCOME_TRAFFIC', planObjective, pick, ...rest } 
 const GOAL = 'Sell more backpacks';
 const request = (w, over = {}) => ({
   adAccountId: w.basics.acct, pageId: w.basics.page, goalDescription: GOAL, budgetType: 'DAILY', budgetAmount: 30000, specialAdCategory: 'NONE',
-  endDate: new Date(Date.now() + 10 * 86400000).toISOString(), adsPerAdSet: 1, ...over,
+  endDate: new Date(Date.now() + 10 * 86400000).toISOString(), ...over,
 });
 const planFor = (w, over = {}) => planner.generatePlan(w.ws.org, w.ws.owner.id, { adAccountId: w.basics.acct, goalDescription: GOAL, budgetAmount: 30000, budgetType: 'DAILY', budgetCurrency: 'INR', ...over });
 const build = (w, over = {}) => b.generateDraft(w.ws.org, w.ws.owner.id, request(w, over));
@@ -353,15 +353,13 @@ describe('9. The AI provider times out, or the quality judge is unavailable', ()
     assert.equal((await approve(w, draft)).status, 'created');
   });
 
-  test('pictures the judge never checked are held back, not trusted; once a person approves one, the campaign can be built', async () => {
+  test('a picture the judge never checked can be used: there is no approval step, and the AI is asked as usual', async () => {
     env.quality.enabled = true;
     const w = await world({ pictures: 0 });
     const unchecked = await image(w.ws.org, { quality: 'unjudged' });
     const seen = aiSays({ pick: () => unchecked.id });
-    await assert.rejects(() => build(w), (e) => e.code === 'NO_ELIGIBLE_ASSETS' && /not been quality-checked|needs? your approval/i.test(e.message));
-    assert.equal(seen.builder.length, 0);
-    await selection.setApproval(w.ws.org, w.ws.owner.id, 'creative', unchecked.id, 'approved');
     const draft = await build(w);
+    assert.equal(seen.builder.length, 1);
     assert.equal(draft.adSets[0].ads[0].creativeSourceId, unchecked.id);
   });
 });
@@ -463,6 +461,171 @@ describe('12. An ad account is disconnected between planning and approval', () =
     await GoogleAdAccount.update({ status: 'revoked' }, { where: { id: acct } });
     await assert.rejects(() => google.approveDraft(ws.org, ws.owner.id, draft), (e) => e.statusCode >= 400 && e.statusCode < 500);
     assert.equal(gg.account.count('campaigns'), 0);
+  });
+});
+
+describe('13. One flow: the AI decides the structure, new creatives, regenerate, existing posts', () => {
+  // an answer with several ad sets and several ads, to see how many the platform keeps
+  const bigDraft = (pick, sets, adsEach) => JSON.stringify({
+    name: 'Big', objective: 'OUTCOME_TRAFFIC', budgetStrategy: 'ABO',
+    decisionReasoning: { objectiveWhy: 'o', audienceWhy: 'a', creativeWhy: 'c', budgetWhy: 'b', risks: [] },
+    adSets: Array.from({ length: sets }, (_, i) => ({ name: `Set ${i + 1}`, allocationPercent: 100 / sets, targeting: { geo_locations: { countries: ['IN'] }, age_min: 25, age_max: 45 }, placement: 'AUTOMATIC',
+      ads: Array.from({ length: adsEach }, (_, j) => ({ name: `A${i + 1}-${j + 1}`, headline: `Headline ${i}-${j}`, primaryText: `Text ${i}-${j} for people`, description: 'D', ctaType: 'LEARN_MORE', creativeSourceType: 'creative', creativeSourceId: pick(), hookType: 'question', angle: 'benefit', offer: 'none' })) })),
+  });
+  const aiBig = (pick, sets, adsEach) => {
+    const seen = { builder: [] };
+    ai.generateText = async ({ system, prompt }) => { if (/building a concrete/i.test(system || '')) { seen.builder.push({ system, prompt }); return bigDraft(pick, sets, adsEach); } return '[]'; };
+    return seen;
+  };
+
+  test('no ads-per-ad-set choice is needed: the AI is told the limits and decides; extra ad sets beyond what the budget can fund are dropped and ads are capped at 4', async () => {
+    const w = await world({ pictures: 2 });
+    const seen = aiBig(() => w.pics[0].id, 6, 7);
+    const draft = await build(w);
+    assert.match(seen.builder[0].prompt, /between 1 and 4 ad sets, and between 1 and 4 ads in each/);
+    assert.doesNotMatch(seen.builder[0].system + seen.builder[0].prompt, /exactly 1 ad/i);
+    assert.equal(draft.adSets.length, 4);
+    for (const set of draft.adSets) assert.ok(set.ads.length >= 1 && set.ads.length <= 4);
+  });
+
+  test('a small budget can fund fewer ad sets: the AI is told so and anything extra is dropped', async () => {
+    const w = await world({ pictures: 1 });
+    const seen = aiBig(() => w.pics[0].id, 4, 1);
+    const draft = await build(w, { budgetAmount: 2 }); // 2 a day = 200 minor units; Meta's minimum in the fake is 100 per ad set
+    assert.match(seen.builder[0].prompt, /between 1 and 2 ad sets/);
+    assert.equal(draft.adSets.length, 2);
+  });
+
+  test('"generate new creatives" makes the new pictures the campaign\'s own: older, higher-ranked pictures are not used and nothing asks for approval', async () => {
+    const w = await world({ pictures: 0, products: [{ name: 'Roam Backpack', description: 'd', price: 3499, images: ['https://img.example.test/r.png'] }] });
+    const old = await image(w.ws.org, { product: w.products[0], score: 10 });
+    let fresh = [];
+    freshCreatives = async () => { fresh = [await image(w.ws.org, { product: w.products[0], quality: 'unjudged' }), await image(w.ws.org, { product: w.products[0], quality: 'unjudged' })]; return fresh; };
+    const seen = aiSays({ pick: () => fresh[0].id });
+    const draft = await build(w, { generateFreshCreatives: true, productName: 'Roam Backpack' });
+    assert.equal(draft.adSets[0].ads[0].creativeSourceId, fresh[0].id);
+    const offered = seen.builder[0];
+    assert.ok(offered.includes(`id ${fresh[0].id}`) || offered.includes(`${fresh[0].id}`), 'the new picture is offered');
+    assert.ok(!new RegExp(`\\b(id|ID)[ :=]*${old.id}\\b`).test(offered), 'the older picture is not offered');
+    assert.doesNotMatch(offered, /approv/i);
+  });
+
+  test('regenerate: one new picture replaces the ad\'s picture; the old one stays in the library; a picture that does not come out changes nothing', async () => {
+    const w = await world({ pictures: 1, products: [{ name: 'Roam Backpack', description: 'd', price: 3499, images: ['https://img.example.test/r.png'] }] });
+    aiSays({ pick: () => w.pics[0].id });
+    const draft = await build(w);
+    const ad = draft.adSets[0].ads[0];
+    let asked = null; let made = null;
+    freshCreatives = async (org, user, data, files, options) => { asked = { data, options }; made = await image(w.ws.org, { product: w.products[0] }); return [made]; };
+    const r = await srv.call('POST', `/organizations/${w.ws.org}/campaign-drafts/ads/${ad.id}/creative/regenerate`, { token: w.ws.owner.token });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.data.ad.creativeSourceId, made.id);
+    assert.equal(asked.options.candidates, 1);
+    assert.equal(asked.data.creativeType, 'ad_creative');
+    assert.ok(await Creative.findByPk(w.pics[0].id), 'the old picture is still in the library');
+    // a picture that fails: 502, the ad keeps what it had
+    freshCreatives = async () => [{ status: 'failed', errorMessage: 'provider down' }];
+    const bad = await srv.call('POST', `/organizations/${w.ws.org}/campaign-drafts/ads/${ad.id}/creative/regenerate`, { token: w.ws.owner.token });
+    assert.equal(bad.status, 502);
+    assert.equal((await h.models.CampaignDraftAd.findByPk(ad.id)).creativeSourceId, made.id);
+    // a viewer cannot
+    const v = await w.ws.withRole('viewer');
+    assert.equal((await srv.call('POST', `/organizations/${w.ws.org}/campaign-drafts/ads/${ad.id}/creative/regenerate`, { token: v.token })).status, 403);
+  });
+
+  const postsWorld = async () => {
+    const w = await world({ pictures: 1 });
+    aiSays({ pick: () => w.pics[0].id });
+    await h.models.SocialAccount.unscoped().update({ accessToken: encrypt('page-token') }, { where: { id: w.basics.page } });
+    const draft = await build(w);
+    meta.state.instagramId = 'IG777';
+    meta.state.fbPosts = [
+      { id: `${w.basics.pagePlatformId}_1001`, message: 'Monsoon sale is on', full_picture: 'https://img.example.test/fb1.jpg', permalink_url: 'https://facebook.com/p/1', created_time: '2026-12-01T10:00:00+0000', attachments: { data: [{ media_type: 'photo' }] } },
+    ];
+    meta.state.igPosts = [
+      { id: '9001', caption: 'New arrivals', media_type: 'IMAGE', media_url: 'https://img.example.test/ig1.jpg', permalink: 'https://instagram.com/p/a', timestamp: '2026-12-02T10:00:00+0000', boost_eligibility_info: { eligible_to_boost: true }, owner: { id: 'IG777' } },
+      { id: '9002', caption: 'Music post', media_type: 'IMAGE', media_url: 'https://img.example.test/ig2.jpg', permalink: 'https://instagram.com/p/b', timestamp: '2026-12-03T10:00:00+0000', boost_eligibility_info: { eligible_to_boost: false, boost_ineligible_reason: 'It has copyrighted music.' }, owner: { id: 'IG777' } },
+      { id: '9003', caption: 'Someone else', media_type: 'IMAGE', media_url: 'https://img.example.test/ig3.jpg', permalink: 'https://instagram.com/p/c', timestamp: '2026-12-04T10:00:00+0000', owner: { id: 'IG999' } },
+    ];
+    return { w, draft, ad: draft.adSets[0].ads[0] };
+  };
+  const call = (w, method, path, body) => srv.call(method, `/organizations/${w.ws.org}/${path}`, { token: w.ws.owner.token, body });
+
+  test('existing posts: the Page\'s Facebook posts and Instagram posts are listed live, with Meta\'s own word on which Instagram posts cannot be ads', async () => {
+    const { w, draft } = await postsWorld();
+    const fb = await call(w, 'GET', `campaign-drafts/${draft.id}/existing-posts?platform=facebook`);
+    assert.equal(fb.status, 200, fb.text);
+    assert.equal(fb.json.data.posts.length, 1);
+    assert.equal(fb.json.data.posts[0].message, 'Monsoon sale is on');
+    assert.equal(fb.json.data.posts[0].imageUrl, 'https://img.example.test/fb1.jpg');
+    const ig = await call(w, 'GET', `campaign-drafts/${draft.id}/existing-posts?platform=instagram`);
+    assert.equal(ig.json.data.posts.length, 3);
+    assert.equal(ig.json.data.posts.find((p) => p.id === '9002').eligible, false);
+    assert.match(ig.json.data.posts.find((p) => p.id === '9002').reason, /copyrighted/);
+    meta.state.instagramId = null;
+    const none = await call(w, 'GET', `campaign-drafts/${draft.id}/existing-posts?platform=instagram`);
+    assert.equal(none.json.data.notLinked, true);
+    assert.equal((await call(w, 'GET', `campaign-drafts/${draft.id}/existing-posts?platform=tiktok`)).status, 400);
+  });
+
+  test('existing posts: choosing a Facebook post, then approving, gives Meta the post itself (object_story_id) - and no new picture is made; everything stays paused', async () => {
+    const { w, draft, ad } = await postsWorld();
+    const set = await call(w, 'PUT', `campaign-drafts/ads/${ad.id}/existing-post`, { platform: 'facebook', postId: `${w.basics.pagePlatformId}_1001` });
+    assert.equal(set.status, 200, set.text);
+    const row = await h.models.CampaignDraftAd.findByPk(ad.id);
+    assert.equal(row.creativeSourceType, null); assert.equal(row.existingPost.platform, 'facebook');
+    const shown = await call(w, 'GET', `campaign-drafts/${draft.id}`);
+    assert.equal(shown.json.data.draft.adSets[0].ads[0].creativeImageUrl, 'https://img.example.test/fb1.jpg');
+    assert.deepEqual(blockersOf(await review(w, draft)).filter((i) => i.area === 'creative'), []);
+    assert.equal((await approve(w, draft)).status, 'created');
+    const creative = meta.state.posts.find((p) => p.kind === 'adcreatives');
+    assert.equal(creative.params.object_story_id, `${w.basics.pagePlatformId}_1001`);
+    assert.equal(creative.params.object_story_spec, undefined);
+  });
+
+  test('existing posts: an Instagram post goes to Meta as source_instagram_media_id with the Page and the Instagram account', async () => {
+    const { w, draft, ad } = await postsWorld();
+    const set = await call(w, 'PUT', `campaign-drafts/ads/${ad.id}/existing-post`, { platform: 'instagram', postId: '9001' });
+    assert.equal(set.status, 200, set.text);
+    assert.equal((await approve(w, draft)).status, 'created');
+    const creative = meta.state.posts.find((p) => p.kind === 'adcreatives');
+    assert.equal(creative.params.source_instagram_media_id, '9001');
+    assert.equal(creative.params.instagram_user_id, 'IG777');
+    assert.equal(creative.params.object_id, w.basics.pagePlatformId);
+  });
+
+  test('existing posts: a post of another Page or Instagram account, an ineligible one, a bad id, a viewer, and a restricted placement are all refused - the ad keeps its creative', async () => {
+    const { w, draft, ad } = await postsWorld();
+    const put = (body, token) => srv.call('PUT', `/organizations/${w.ws.org}/campaign-drafts/ads/${ad.id}/existing-post`, { token: token || w.ws.owner.token, body });
+    assert.equal((await put({ platform: 'facebook', postId: 'OTHERPAGE_1001' })).status, 400);
+    assert.equal((await put({ platform: 'instagram', postId: '9003' })).status, 400);       // belongs to another Instagram account
+    const inel = await put({ platform: 'instagram', postId: '9002' }); assert.equal(inel.status, 400); assert.match(inel.text, /copyrighted/);
+    assert.equal((await put({ platform: 'facebook', postId: 'bad id!' })).status, 400);
+    assert.equal((await put({ platform: 'facebook', postId: `${w.basics.pagePlatformId}_424242` })).status, 404);  // deleted / not there
+    const v = await w.ws.withRole('viewer'); assert.equal((await put({ platform: 'facebook', postId: `${w.basics.pagePlatformId}_1001` }, v.token)).status, 403);
+    await h.models.CampaignDraftAdSet.update({ placement: 'REELS' }, { where: { id: ad.campaignDraftAdSetId } });
+    const reels = await put({ platform: 'facebook', postId: `${w.basics.pagePlatformId}_1001` }); assert.equal(reels.status, 400); assert.match(reels.text, /Automatic/i);
+    await h.models.CampaignDraftAdSet.update({ placement: 'AUTOMATIC' }, { where: { id: ad.campaignDraftAdSetId } });
+    const row = await h.models.CampaignDraftAd.findByPk(ad.id);
+    assert.equal(row.existingPost, null); assert.equal(row.creativeSourceId, w.pics[0].id);
+    // when Meta cannot be reached it is a clear "try again", not a crash
+    meta.state.postsFail = true;
+    assert.equal((await call(w, 'GET', `campaign-drafts/${draft.id}/existing-posts?platform=facebook`)).status, 502);
+  });
+
+  test('existing posts: choosing a creative again takes the post out; a post on a non-automatic placement stops approval with a clear reason', async () => {
+    const { w, draft, ad } = await postsWorld();
+    await call(w, 'PUT', `campaign-drafts/ads/${ad.id}/existing-post`, { platform: 'facebook', postId: `${w.basics.pagePlatformId}_1001` });
+    await h.models.CampaignDraftAdSet.update({ placement: 'STORY' }, { where: { id: ad.campaignDraftAdSetId } });
+    const r = await review(w, draft);
+    assert.ok(blockersOf(r).some((i) => /existing post/i.test(`${i.title} ${i.detail}`)), 'the review says an existing post cannot run on Stories');
+    await assert.rejects(() => approve(w, draft), (e) => /existing post/i.test(e.message));
+    nothingOnMeta();
+    await h.models.CampaignDraftAdSet.update({ placement: 'AUTOMATIC' }, { where: { id: ad.campaignDraftAdSetId } });
+    const back = await call(w, 'PATCH', `campaign-drafts/ads/${ad.id}/creative`, { creativeSourceType: 'creative', creativeSourceId: w.pics[0].id });
+    assert.equal(back.status, 200, back.text);
+    const row = await h.models.CampaignDraftAd.findByPk(ad.id);
+    assert.equal(row.existingPost, null); assert.equal(row.creativeSourceId, w.pics[0].id);
   });
 });
 

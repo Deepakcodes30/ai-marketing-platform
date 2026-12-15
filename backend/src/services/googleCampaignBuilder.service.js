@@ -807,11 +807,9 @@ const applyConversionGoal = async ({ draft, headers, customerId, campaignResourc
 // a default off as a decision.
 const pickAssetGroupCreatives = async (organizationId, { landscapeCreativeIds, squareCreativeIds, productName, goalDescription }) => {
   const usable = { organizationId, status: 'completed', imageUrl: { [Op.ne]: null } };
-  // Standing of every image for ads (adAssetSelection): failed and rejected images are never used, and an image nobody approved that did not pass its checks is only
-  // used when a person chose it by hand. The ranking decides the default pick.
+  // Every finished image may be used (adAssetSelection): the ranking only decides the default pick.
   const selection = await adAssets.assess(organizationId, { productName, goalText: goalDescription, assetTypes: ['creative'] });
   const entryById = new Map([...selection.eligible, ...selection.excluded].map((e) => [e.assetId, e]));
-  const excludedHard = (id) => { const e = entryById.get(id); return e && (e.code === 'rejected' || e.code === 'failed') ? e : null; };
   const records = { landscape: [], square: [] };
   const load = async (ids, ratio, label, key) => {
     if (Array.isArray(ids) && ids.length) {
@@ -822,10 +820,6 @@ const pickAssetGroupCreatives = async (organizationId, { landscapeCreativeIds, s
       const rows = await Creative.findAll({ where: { ...usable, id: unique, aspectRatio: ratio } });
       if (rows.length !== unique.length) {
         throw new AppError(`Some of the chosen ${label} images aren't available - each must be one of this workspace's finished ${ratio} creatives.`, 400, 'VALIDATION_ERROR');
-      }
-      const blocked = unique.map(excludedHard).filter(Boolean);
-      if (blocked.length) {
-        throw new AppError(`Some of the chosen ${label} images can't be used in ads: image #${blocked[0].assetId} - ${blocked[0].reason}`, 400, 'ASSET_NOT_ELIGIBLE');
       }
       records[key] = unique.map((id) => adAssets.selectionRecord(entryById.get(id), 'person'));
       return { rows: unique.map((id) => rows.find((r) => r.id === id)), explicit: true };
@@ -871,18 +865,15 @@ const generatePerformanceMaxDraft = async ({ organizationId, userId, data, adAcc
   ]);
   const businessName = resolveBusinessName(brandProfile?.name, organization?.name);
 
-  const { landscape, square, autoSelected, selection: imageSelection, excluded: excludedImages } = await pickAssetGroupCreatives(organizationId, data);
+  const { landscape, square, autoSelected, selection: imageSelection } = await pickAssetGroupCreatives(organizationId, data);
   // The parts of the asset group beyond text and images. Checked BEFORE any AI spend: a video that can't be found, or an audience that isn't in the account,
   // is refused here. Automation is an explicit choice, OFF unless chosen (Google's own defaults switch text, video and image automation ON).
   const { videos: videoRecords } = await prepareVideos(data.youtubeVideos);
   const audienceRecords = await prepareAudiences({ adAccountId: adAccount.id, ids: data.audienceSignalIds });
   const automationRecord = { choice: pmaxExtras.validateAutomationChoice(data.assetAutomation), status: 'pending', verified: null, corrected: false, error: null, configuredAt: null };
   const missing = [];
-  // an image that exists but is not usable (needs approval, failed, rejected) is said to be exactly that, not "missing"
-  const heldBack = excludedImages.filter((e) => e.code !== 'placement');
-  const heldNote = (ratio) => { const n = heldBack.filter((e) => e.aspectRatio === ratio).length; return n ? ` - you have ${n} but ${n === 1 ? 'it needs' : 'they need'} your approval or ${n === 1 ? 'is' : 'are'} not usable; see the Library` : ''; };
-  if (landscape.length === 0) missing.push(`a 16:9 image in Creative Studio (Google needs a 1.91:1 landscape image, which is cropped from 16:9)${heldNote('16:9')}`);
-  if (square.length === 0) missing.push(`a 1:1 square image in Creative Studio${heldNote('1:1')}`);
+  if (landscape.length === 0) missing.push(`a 16:9 image in Creative Studio (Google needs a 1.91:1 landscape image, which is cropped from 16:9)`);
+  if (square.length === 0) missing.push(`a 1:1 square image in Creative Studio`);
   if (!brandProfile?.logoUrl) missing.push('a brand logo (add one in Brand Setup)');
   if (missing.length) {
     throw new AppError(
@@ -1116,12 +1107,7 @@ const listEligibleCreatives = async (organizationId, userId) => {
       limit: 50,
     });
   const [landscape, square] = await Promise.all([find('16:9'), find('1:1')]);
-  // each image's standing for ads: ones that can never be used are left out; ones that need a person's approval say so
-  const standing = new Map((await adAssets.listStatuses(organizationId, userId, { assetType: 'creative' })).map((st) => [st.assetId, st]));
-  const withStanding = (rows) => rows
-    .map((r) => { const st = standing.get(r.id); return { ...r.toJSON(), standing: st ? { eligible: st.eligible, code: st.code, reason: st.reason, approvalStatus: st.approvalStatus } : null }; })
-    .filter((r) => !r.standing || (r.standing.code !== 'failed' && r.standing.code !== 'rejected'));
-  return { landscape: withStanding(landscape), square: withStanding(square) };
+  return { landscape: landscape.map((r) => r.toJSON()), square: square.map((r) => r.toJSON()) };
 };
 
 // The conversion setup screen: the account's real conversion actions for a chosen goal type, ranked, with a recommendation.

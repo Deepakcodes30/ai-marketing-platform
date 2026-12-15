@@ -35,7 +35,7 @@ describe('ads insights', () => {
   });
   test('a worked learning has an action that opens Create campaign with the platform and the claim', () => {
     const a = i.adsInsights(ledger)[0]; assert.equal(a.area, 'Meta ads'); assert.equal(a.action, 'Use this in your next campaign');
-    assert.match(a.href, /^\/ads\/create\?platform=meta&goal=Use\+what\+has\+worked\+for\+me%3A\+Close-up/); assert.equal(a.evidence, 'Seen in 3 independent 30-day periods, and again later');
+    assert.match(a.href, /^\/ads\/campaigns\?view=drafts&platform=meta&goal=Use\+what\+has\+worked\+for\+me%3A\+Close-up/); assert.equal(a.evidence, 'Seen in 3 independent 30-day periods, and again later');
   });
   test('a failed learning says to avoid it and offers no button; controlled tests are labelled', () => {
     const f = i.adsInsights(ledger).find((x) => x.id === 'ads:2'); assert.equal(f.href, null); assert.match(f.action, /^Avoid/); assert.equal(f.area, 'Google ads');

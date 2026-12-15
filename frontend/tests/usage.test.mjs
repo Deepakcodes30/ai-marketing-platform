@@ -50,7 +50,7 @@ describe('the queue', () => {
 });
 
 describe('reading the summary', () => {
-  const summary = { days: 30, items: [{ kind: 'route', name: '/hooks', total: 5, errors: 0, people: 2, lastAt: '2026-10-05T10:00:00Z' }, { kind: 'route', name: '/ads/create', total: 9, errors: 0, people: 3, lastAt: '2026-10-08T10:00:00Z' }, { kind: 'action', name: 'generateCampaignPlan', total: 6, errors: 1, people: 2, lastAt: '2026-10-08' }, { kind: 'action', name: 'generateCampaignDraft', total: 4, errors: 0, people: 2, lastAt: '2026-10-08' }, { kind: 'action', name: 'approveCampaignDraft', total: 3, errors: 2, people: 2, lastAt: '2026-10-08' }] };
+  const summary = { days: 30, items: [{ kind: 'route', name: '/hooks', total: 5, errors: 0, people: 2, lastAt: '2026-10-05T10:00:00Z' }, { kind: 'route', name: '/ads/campaigns', total: 9, errors: 0, people: 3, lastAt: '2026-10-08T10:00:00Z' }, { kind: 'action', name: 'generateCampaignPlan', total: 6, errors: 1, people: 2, lastAt: '2026-10-08' }, { kind: 'action', name: 'generateCampaignDraft', total: 4, errors: 0, people: 2, lastAt: '2026-10-08' }, { kind: 'action', name: 'approveCampaignDraft', total: 3, errors: 2, people: 2, lastAt: '2026-10-08' }] };
   test('every watched page has a row; visited first; a page with no visits says so without calling it unused', () => {
     const p = u.pageUsage(summary); assert.equal(p.rows.length, OBSERVED_PAGES.length); assert.equal(p.rows[0].route, '/hooks'); assert.match(p.rows[0].note, /5 visits by 2 people/);
     const quiet = p.rows.find((r) => r.route === '/captions'); assert.equal(quiet.visits, 0); assert.match(quiet.note, /No visits in the last 30 days/); assert.ok(!/unused/i.test(quiet.note));

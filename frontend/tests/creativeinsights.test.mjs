@@ -70,8 +70,8 @@ describe('create more like this', () => {
   test('the goal names only what the report found, and the link carries the platform', () => {
     const f = c.findings('meta', meta);
     assert.equal(c.createMoreGoal('meta', f), 'Make more ads like my best performers (hook: pain, format: closeup, offer: no specific offer)');
-    const href = c.createMoreHref('meta', f); assert.match(href, /^\/ads\/create\?platform=meta&goal=Make\+more\+ads/);
-    assert.equal(c.createMoreHref('google', []), '/ads/create?platform=google'); assert.equal(c.createMoreGoal('meta', []), null);
+    const href = c.createMoreHref('meta', f); assert.match(href, /^\/ads\/campaigns\?view=drafts&platform=meta&goal=Make\+more\+ads/);
+    assert.equal(c.createMoreHref('google', []), '/ads/campaigns?view=drafts&platform=google'); assert.equal(c.createMoreGoal('meta', []), null);
     assert.ok(c.createMoreGoal('meta', [{ key: 'hook', label: 'hook', value: 'x'.repeat(2000) }]).length <= 1000);
   });
 });
@@ -98,5 +98,5 @@ describe('the page and the systems underneath', () => {
     for (const h of ['/creative-dna', '/creative-intelligence', '/google-creative-intelligence', '/optimization']) assert.ok(LEGACY_ROUTES.some((r) => r.redirect && r.from === h), h);
     for (const f of ['CreativeDnaPanel', 'CreativeIntelligencePanel', 'GoogleCreativeIntelligencePanel', 'OptimizationPanel']) assert.ok(!/creativeInsights/.test(read(`components/ads/panels/${f}.js`)), f);
   });
-  test('the create page accepts a suggested goal once', () => { const s = read('pages/ads/create.js'); assert.match(s, /router\.query\.goal/); assert.match(s, /prev \|\| g/); });
+  test('the Drafts form accepts a suggested goal once', () => { const s = read('components/ads/panels/CampaignBuilderPanel.js'); assert.match(s, /prefillFromQuery\(router\.query\)/); assert.match(s, /setPrefilled\(true\)/); });
 });

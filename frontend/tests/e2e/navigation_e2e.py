@@ -15,7 +15,7 @@ SIDEBAR = ['Home', 'Content', 'Ads', 'Inbox', 'Analytics', 'Settings']
 ROUTES = {
   '/dashboard': 'Home', '/marketing-goals': 'Home', '/marketing-goals/5': 'Home', '/strategy': 'Home', '/marketing-audit': 'Home',
   '/content': 'Content', '/content/drafts': 'Content', '/content/scheduled': 'Content', '/content/published': 'Content', '/content/create': 'Content', '/content/strategy': 'Home', '/content-calendar': 'Content', '/content/library': 'Content',
-  '/ads': 'Ads', '/ads/campaigns': 'Ads', '/ads/creative': 'Ads', '/ads/insights': 'Ads', '/ads/create': 'Ads', '/meta-ads': 'Ads', '/google-ads': 'Ads', '/campaign-planner': 'Ads', '/campaign-builder': 'Ads', '/campaign-builder?platform=google': 'Ads', '/optimization': 'Ads', '/ad-copy': 'Ads', '/creative-intelligence': 'Ads', '/creative-dna': 'Ads', '/google-creative-intelligence': 'Ads', '/google-intelligence': 'Ads',
+  '/ads': 'Ads', '/ads/campaigns': 'Ads', '/ads/creative': 'Ads', '/ads/insights': 'Ads', '/meta-ads': 'Ads', '/google-ads': 'Ads', '/campaign-planner': 'Ads', '/campaign-builder': 'Ads', '/campaign-builder?platform=google': 'Ads', '/optimization': 'Ads', '/ad-copy': 'Ads', '/creative-intelligence': 'Ads', '/creative-dna': 'Ads', '/google-creative-intelligence': 'Ads', '/google-intelligence': 'Ads',
   '/inbox': 'Inbox',
   '/analytics': 'Analytics', '/analytics/content': 'Analytics', '/analytics/ads': 'Analytics', '/analytics/audience': 'Analytics', '/analytics/reports': 'Analytics', '/marketing-dashboard': 'Analytics', '/weekly-reports': 'Analytics', '/health-score': 'Analytics', '/experiments': 'Analytics', '/ads/experiments': 'Analytics', '/analytics/experiments': 'Analytics', '/settings/billing': 'Settings', '/settings/advanced': 'Settings', '/settings/usage': 'Settings', '/learning': 'Analytics', '/insights': 'Analytics', '/content-dna': 'Analytics',
   '/settings': 'Settings', '/settings/accounts': 'Settings', '/settings/workspace': 'Settings', '/settings/profile': 'Settings', '/brand': 'Settings', '/products': 'Settings', '/products/new': 'Settings', '/products/3/edit': 'Settings', '/social-accounts': 'Settings', '/profile': 'Settings', '/brand-voice': 'Settings', '/business-brain': 'Settings',
@@ -116,7 +116,7 @@ with sync_playwright() as p:
     page.go_forward(); page.wait_for_url('**/settings/usage'); check(active_row(page, 'aside') == 'Settings', 'forward works')
     page.reload(); page.wait_for_selector('aside nav[aria-label="Main"]'); check(page.url.endswith('/settings/usage') and active_row(page, 'aside') == 'Settings', 'refresh keeps the page and the highlight')
     page.click('aside nav[aria-label="Main"] a:has-text("Ads")'); page.wait_for_url('**/ads'); page.wait_for_selector('aside nav a[aria-current="page"]:has-text("Ads")'); check(active_row(page, 'aside') == 'Ads', 'Ads row opens the Ads overview and highlights')
-    page.click('main a:has-text("Create campaign")'); page.wait_for_url('**/ads/create**')
+    page.click('main a:has-text("Create campaign")'); page.wait_for_url('**/ads/campaigns?view=drafts**')
     page.click('aside nav[aria-label="Main"] a:has-text("Analytics")'); page.wait_for_url('**/analytics')
     check('Experiments' not in sidebar_labels(page), 'Experiments are not a top-level item')
     check(page.locator('main nav[aria-label="Analytics pages"] button:has-text("More")').count() == 0, 'Analytics has no More menu: Experiments is a tab, everything else is a view')

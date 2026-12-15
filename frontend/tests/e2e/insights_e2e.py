@@ -32,7 +32,7 @@ with sync_playwright() as p:
     t = text(page, '#working'); check('3 beat their baseline' in t and '7 beat their baseline' in t, 'is it working: both loops')
     first = page.locator('[data-insight="ads:1"]'); ft = first.inner_text().lower()
     check('ai learned' in ft and 'recommended action' in ft and 'use this in your next campaign' in ft and 'seen in 3 independent 30-day periods' in ft, 'AI learned + evidence + recommended action')
-    check(first.locator('a').get_attribute('href').startswith('/ads/create?platform=meta&goal='), 'worked ad insight opens Create campaign with a goal')
+    check(first.locator('a').get_attribute('href').startswith('/ads/campaigns?view=drafts&platform=meta&goal='), 'worked ad insight opens Create campaign with a goal')
     c = page.locator('[data-insight="content:format:carousel"]'); check('Carousels earned 2.1x' in c.inner_text() and 'Lean into carousels' in c.inner_text() and c.locator('a').get_attribute('href') == '/content/create', 'content insight and its action')
     check(page.locator('[data-insight="ads:2"] a').count() == 0 and 'avoid' in page.locator('[data-insight="ads:2"]').inner_text().lower(), 'a failed lesson says avoid, no button')
     check('Reversed lesson' not in page.inner_text('main') and 'Seen only once idea' in text(page, '#ideas'), 'reversed is hidden; seen-once is only under Worth testing')

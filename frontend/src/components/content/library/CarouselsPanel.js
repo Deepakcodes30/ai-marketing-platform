@@ -5,7 +5,6 @@ import { useGetCarouselsQuery, useDeleteCarouselMutation } from '../../../store/
 import Spinner from '../../common/Spinner';
 import CreateFlow from '../create/CreateFlow';
 import JumpToList from '../create/JumpToList';
-import AdUseControl from '../AdUseControl';
 import PublishCarousel from '../PublishCarousel';
 import { hasPendingWithin, PENDING_POLL_MS } from '../../../utils/carouselPublish';
 
@@ -101,7 +100,6 @@ function CarouselCard({ carousel, organizationId }) {
           ) : (
             <button type="button" data-post-carousel onClick={() => setPosting(true)} className="mt-3 w-full rounded-lg bg-primary-500 px-3 py-2 text-sm font-medium text-white hover:bg-primary-600">Post this carousel</button>
           )}
-          <AdUseControl assetType="carousel" assetId={carousel.id} />
           {carousel.plan?.warnings?.length > 0 && (
             <p className="mt-2 text-xs text-gray-400">{carousel.plan.warnings[carousel.plan.warnings.length - 1]}</p>
           )}

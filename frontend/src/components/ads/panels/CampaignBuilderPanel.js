@@ -11,11 +11,14 @@ import {
   useRejectCampaignDraftMutation,
   useApproveCampaignDraftMutation,
   useGetAvailableCreativesQuery,
+  useRegenerateDraftAdCreativeMutation,
+  useGetExistingPostsQuery,
+  useSetDraftAdExistingPostMutation,
   useUpdateDraftAdCreativeMutation,
   useUpdateDraftAdDestinationMutation,
   useGetEligiblePagesQuery,
 } from '../../../store/api/campaignBuilderApi';
-import { prefillFromQuery } from '../../../utils/createCampaign';
+import { prefillFromQuery } from '../../../utils/ads';
 import { useGetProductsQuery } from '../../../store/api/productApi';
 import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
 import { useGetBrandProfileQuery } from '../../../store/api/brandProfileApi';
@@ -65,7 +68,7 @@ import Button from '../../common/Button';
 import Notice from '../../common/Notice';
 import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
-import { selectionNote, adChip } from '../../../utils/adAssets';
+import { selectionNote } from '../../../utils/adAssets';
 import DecisionRecordPanel, { VersionChips } from '../../common/DecisionRecordPanel';
 import CreditCost from '../../common/CreditCost';
 import CampaignReviewPanel, { PlanOutOfDate, PlanUse, BlockedNote, useCampaignReview } from '../../common/CampaignReviewPanel';
@@ -85,6 +88,10 @@ const STATUS_LABELS = {
   rejected: 'Rejected',
   failed: 'Creation failed',
 };
+
+// Google drafts say the same things as Meta drafts, in the same words and colours.
+const GOOGLE_STATUS_STYLES = { ...STATUS_STYLES, approved: STATUS_STYLES.created, approved_needs_attention: 'bg-amber-50 text-amber-700' };
+const GOOGLE_STATUS_LABELS = { ...STATUS_LABELS, approved: 'Created on Google (paused)', approved_needs_attention: 'Created on Google - needs attention' };
 
 const HOOK_TYPE_OPTIONS = ['curiosity', 'pain', 'desire', 'contrarian', 'story', 'problem', 'benefit', 'social_proof', 'fear', 'education'];
 const CTA_TYPE_OPTIONS = ['SHOP_NOW', 'LEARN_MORE', 'SIGN_UP', 'DOWNLOAD', 'BOOK_NOW', 'CONTACT_US', 'SUBSCRIBE', 'GET_OFFER'];
@@ -339,8 +346,11 @@ function AdSetEditor({ adSet, draft, organizationId, editable, canChangeLinks = 
                 <p className="text-sm font-medium text-ink-900">{ad.headline}</p>
                 <p className="text-xs text-gray-500">{ad.primaryText}</p>
                 <p className="mt-1 text-xs text-gray-400">
-                  {ad.description} · CTA: {ad.ctaType} · Creative: {ad.creativeSourceType} #{ad.creativeSourceId}
+                  {ad.existingPost
+                    ? `Uses your existing ${ad.existingPost.platform === 'instagram' ? 'Instagram' : 'Facebook'} post - its own picture and text are shown as they are`
+                    : `${ad.description} · CTA: ${ad.ctaType} · Creative: ${ad.creativeSourceType} #${ad.creativeSourceId}`}
                 </p>
+                {ad.existingPost && ad.existingPost.message && <p data-existing-post-text className="mt-1 line-clamp-2 text-xs italic text-gray-500">&ldquo;{ad.existingPost.message}&rdquo;</p>}
                 {(ad.hookType || ad.angle || ad.offer) && (
                   <p className="mt-1 flex flex-wrap gap-1">
                     {[['hook', ad.hookType], ['angle', ad.angle], ['offer', ad.offer]]
@@ -358,7 +368,7 @@ function AdSetEditor({ adSet, draft, organizationId, editable, canChangeLinks = 
             </div>
             <MetaAdLink ad={ad} organizationId={organizationId} editable={editable && canChangeLinks} website={website} products={products} />
             <CardLinks ad={ad} organizationId={organizationId} editable={editable && canChangeLinks} website={website} products={products} />
-            {editable && <CreativePicker ad={ad} organizationId={organizationId} />}
+            {editable && <CreativePicker ad={ad} organizationId={organizationId} draftId={draft.id} placement={adSet.placement} />}
           </div>
         ))}
       </div>
@@ -390,55 +400,116 @@ function MetaAdLink({ ad, organizationId, editable, website, products }) {
   );
 }
 
-function CreativePicker({ ad, organizationId }) {
+// What can be done to the picture of one ad: make a new one, pick another from the library, or use a post that already exists on the Page or Instagram.
+function CreativePicker({ ad, organizationId, draftId, placement }) {
   const [open, setOpen] = useState(false);
-  const [warning, setWarning] = useState(null);
+  const [postsOpen, setPostsOpen] = useState(false);
   const { data } = useGetAvailableCreativesQuery(organizationId, { skip: !open });
   const [updateCreative, { isLoading, error }] = useUpdateDraftAdCreativeMutation();
-
-  if (!open) {
-    return (
-      <button type="button" onClick={() => setOpen(true)} className="mt-2 text-xs font-medium text-primary-600 hover:underline">
-        Use a different creative
-      </button>
-    );
-  }
+  const [regenerate, { isLoading: regenerating, error: regenError }] = useRegenerateDraftAdCreativeMutation();
+  const postsAllowed = !placement || String(placement).toUpperCase() === 'AUTOMATIC';
 
   const options = [...(data?.creatives || []), ...(data?.carousels || [])];
 
   return (
-    <div className="mt-2 rounded-lg bg-gray-50 p-2">
-      <div className="flex flex-wrap gap-2">
-        {options.map((opt) => (
-          <button
-            key={`${opt.sourceType}-${opt.id}`}
-            type="button"
-            onClick={async () => {
-              setWarning(null);
-              const result = await updateCreative({ organizationId, adId: ad.id, creativeSourceType: opt.sourceType, creativeSourceId: opt.id });
-              if (result.data && result.data.ad && result.data.ad.selectionWarning) setWarning(result.data.ad.selectionWarning);
-            }}
-            disabled={isLoading}
-            data-picker-option={`${opt.sourceType}-${opt.id}`}
-            data-standing={opt.standing ? opt.standing.code : undefined}
-            title={opt.standing && !opt.standing.eligible ? opt.standing.reason : opt.label}
-            className={`relative overflow-hidden rounded-lg border-2 ${
-              ad.creativeSourceType === opt.sourceType && ad.creativeSourceId === opt.id ? 'border-primary-500' : 'border-transparent'
-            }`}
-          >
-            <img src={opt.imageUrl} alt={opt.label} className="h-14 w-14 object-cover" />
-            {opt.standing && !opt.standing.eligible && (
-              <span className="absolute inset-x-0 bottom-0 bg-amber-500/90 px-0.5 text-center text-[9px] font-medium leading-tight text-white">{adChip(opt.standing).tone === 'hold' ? 'Not approved' : 'Held back'}</span>
-            )}
+    <div className="mt-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <button
+          type="button"
+          data-regenerate-creative
+          onClick={() => regenerate({ organizationId, adId: ad.id })}
+          disabled={regenerating}
+          className="text-xs font-medium text-primary-600 hover:underline disabled:opacity-50"
+        >
+          {regenerating ? 'Making a new picture…' : 'Make a new picture'}
+        </button>
+        <button type="button" onClick={() => setOpen((v) => !v)} className="text-xs font-medium text-primary-600 hover:underline">
+          {open ? 'Close' : 'Use a different creative'}
+        </button>
+        {postsAllowed && (
+          <button type="button" data-use-existing-post onClick={() => setPostsOpen((v) => !v)} className="text-xs font-medium text-primary-600 hover:underline">
+            {postsOpen ? 'Close posts' : 'Use an existing post'}
+          </button>
+        )}
+        <CreditCost action="creative_regenerate" />
+      </div>
+      <FormError message={regenError?.data?.message} />
+      {open && (
+        <div className="mt-2 rounded-lg bg-gray-50 p-2">
+          <div className="flex flex-wrap gap-2">
+            {options.map((opt) => (
+              <button
+                key={`${opt.sourceType}-${opt.id}`}
+                type="button"
+                onClick={() => updateCreative({ organizationId, adId: ad.id, creativeSourceType: opt.sourceType, creativeSourceId: opt.id })}
+                disabled={isLoading}
+                data-picker-option={`${opt.sourceType}-${opt.id}`}
+                title={opt.label}
+                className={`relative overflow-hidden rounded-lg border-2 ${
+                  ad.creativeSourceType === opt.sourceType && ad.creativeSourceId === opt.id ? 'border-primary-500' : 'border-transparent'
+                }`}
+              >
+                <img src={opt.imageUrl} alt={opt.label} className="h-14 w-14 object-cover" />
+              </button>
+            ))}
+            {options.length === 0 && <p className="text-xs text-gray-400">No other creatives available yet.</p>}
+          </div>
+          <FormError message={error?.data?.message} />
+        </div>
+      )}
+      {postsOpen && postsAllowed && <ExistingPostPicker ad={ad} organizationId={organizationId} draftId={draftId} onDone={() => setPostsOpen(false)} />}
+    </div>
+  );
+}
+
+// Posts that already exist on the business's Facebook Page or Instagram account, chosen as the ad - like "Use existing post" on Meta's own ad creation.
+function ExistingPostPicker({ ad, organizationId, draftId, onDone }) {
+  const [platform, setPlatform] = useState('facebook');
+  const { data, isFetching, error } = useGetExistingPostsQuery({ organizationId, draftId, platform }, { refetchOnMountOrArgChange: true });
+  const [choose, { isLoading: choosing, error: chooseError }] = useSetDraftAdExistingPostMutation();
+  const posts = data?.posts || [];
+  const chosen = ad.existingPost;
+  return (
+    <div data-existing-post-picker className="mt-2 rounded-lg bg-gray-50 p-3">
+      <div className="flex gap-2" role="tablist" aria-label="Where the post is">
+        {[['facebook', 'Facebook posts'], ['instagram', 'Instagram posts']].map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={platform === key} data-post-tab={key} onClick={() => setPlatform(key)}
+            className={`rounded-full px-3 py-1 text-xs font-medium ${platform === key ? 'bg-ink-900 text-white' : 'bg-white text-gray-600 hover:bg-gray-100'}`}>
+            {label}
           </button>
         ))}
-        {options.length === 0 && <p className="text-xs text-gray-400">No other creatives available yet.</p>}
       </div>
-      <FormError message={error?.data?.message} />
-      {warning && <p data-selection-warning className="mt-1 text-xs text-amber-700">{warning}</p>}
-      <button type="button" onClick={() => setOpen(false)} className="mt-1 text-xs text-gray-400 hover:text-gray-600">
-        Close
-      </button>
+      <p className="mt-2 text-xs text-gray-500">
+        The post runs exactly as it is - its own picture and text. The ad copy above is not used for it, and it runs on automatic placements.
+      </p>
+      {isFetching && <div className="py-4"><Spinner /></div>}
+      {!isFetching && error && <p role="alert" className="mt-2 text-xs text-danger-500">{error.data?.message || 'Could not load your posts. Try again.'}</p>}
+      {!isFetching && !error && data?.notLinked && <p className="mt-2 text-xs text-gray-500">No Instagram account is linked to this campaign&apos;s Facebook Page, so there are no Instagram posts to choose from.</p>}
+      {!isFetching && !error && !data?.notLinked && posts.length === 0 && <p className="mt-2 text-xs text-gray-400">No posts found on this {platform === 'instagram' ? 'Instagram account' : 'Page'} yet.</p>}
+      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {posts.map((post) => {
+          const isChosen = chosen && chosen.platform === post.platform && chosen.id === post.id;
+          return (
+            <button
+              key={post.id}
+              type="button"
+              data-post-option={post.id}
+              disabled={choosing || !post.eligible}
+              onClick={async () => { const r = await choose({ organizationId, adId: ad.id, platform: post.platform, postId: post.id }); if (r.data) onDone(); }}
+              title={post.eligible ? undefined : post.reason}
+              className={`flex gap-2 rounded-lg border-2 bg-white p-2 text-left ${isChosen ? 'border-primary-500' : 'border-transparent'} ${post.eligible ? 'hover:bg-gray-50' : 'cursor-not-allowed opacity-60'}`}
+            >
+              {post.imageUrl ? <img src={post.imageUrl} alt="" className="h-14 w-14 shrink-0 rounded-md object-cover" /> : <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md bg-gray-100 text-[10px] text-gray-400">text</span>}
+              <span className="min-w-0 flex-1">
+                <span className="line-clamp-2 block text-xs text-ink-900">{post.message || '(no text)'}</span>
+                <span className="mt-0.5 block text-[11px] text-gray-400">{post.createdAt ? new Date(post.createdAt).toLocaleDateString() : ''}{post.mediaType ? ` · ${String(post.mediaType).toLowerCase()}` : ''}</span>
+                {!post.eligible && <span className="mt-0.5 block text-[11px] text-amber-700">Cannot be an ad: {post.reason}</span>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <FormError message={chooseError?.data?.message} />
     </div>
   );
 }
@@ -640,11 +711,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   // real Meta assets they never asked for.
   const [includeRetargeting, setIncludeRetargeting] = useState(false);
   const [includeLookalike, setIncludeLookalike] = useState(false);
-  // Several ads per ad set is how Meta optimizes best (it shifts delivery
-  // toward whichever ad works) and the only way Creative DNA can compare
-  // anything - but the ads share one ad set's budget, so it's a deliberate
-  // choice, not a hidden default.
-  const [adsPerAdSet, setAdsPerAdSet] = useState('2');
+  // How many ad sets and how many ads each is decided by the AI for the goal and the budget - there is no menu for it.
   const defaultEndDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const minEndDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const [endDate, setEndDate] = useState(defaultEndDate);
@@ -672,6 +739,17 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
   const [stale, setStale] = useState(null);
   const lastRequest = useRef(null);
   const router = useRouter();
+  // Arriving from "Create campaign", a saved plan or "Create more like this": what the link carries is filled in once, and the person can change it.
+  const [prefilled, setPrefilled] = useState(false);
+  useEffect(() => {
+    if (prefilled || !router.isReady) return;
+    setPrefilled(true);
+    const f = prefillFromQuery(router.query);
+    if (f.planId) setCampaignPlanId(f.planId);
+    if (f.adAccountId) setAdAccountId(f.adAccountId);
+    if (f.budgetAmount) setBudgetAmount(f.budgetAmount);
+    if (f.goal) setGoalDescription(f.goal);
+  }, [router.isReady, router.query, prefilled]);
 
   if (draftsLoading) {
     return (
@@ -736,7 +814,6 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
       destinationUrl: destinationUrl.trim() || undefined,
       includeRetargeting,
       includeLookalike,
-      adsPerAdSet: Number(adsPerAdSet),
     });
   };
 
@@ -870,8 +947,8 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
             Also generate fresh creatives for this campaign
           </label>
           <p className="mt-1 text-xs text-gray-500">
-            Without this, the draft reuses your existing Creative Studio assets. With it on, 3 new ad images are generated for
-            you (they are kept in Images, and the draft picks the best fit from them) — needs a real product with photos in your catalogue.
+            Off: the draft picks from the creatives you already have in Images, Carousels and Videos. On: 3 new ad images are made now for this campaign and the draft is built from them
+            (they are also kept in Images). Not happy with one? Use &ldquo;Make a new picture&rdquo; on the ad. Needs a real product with photos in your catalogue.
           </p>
           {generateFreshCreatives && (
             <div className="mt-2 w-64">
@@ -893,21 +970,6 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
               )}
             </div>
           )}
-        </div>
-        <div className="rounded-xl bg-gray-50 p-3">
-          <div className="w-64">
-            <SelectField
-              id="adsPerAdSet"
-              label="Ad variants per ad set"
-              options={['1', '2', '3', '4']}
-              value={adsPerAdSet}
-              onChange={(e) => setAdsPerAdSet(e.target.value)}
-            />
-          </div>
-          <p className="mt-2 text-xs text-gray-500">
-            More than one lets Meta shift delivery toward the ad that works, and lets Creative DNA learn which hook, angle, and
-            offer perform. The variants share each ad set&apos;s budget, so with a small budget fewer is better.
-          </p>
         </div>
         {adAccountId && (
           <div className="rounded-xl bg-gray-50 p-3">
@@ -2249,6 +2311,7 @@ function GoogleDraftCard({ draft, organizationId }) {
   const [approve, { isLoading: approving, error: approveError }] = useApproveGoogleCampaignDraftMutation();
   const [rebuild, { isLoading: rebuilding, error: rebuildError }] = useRebuildRemovedGoogleCampaignPartsMutation();
   const [rebuildPreview, setRebuildPreview] = useState(null);
+  const [confirming, setConfirming] = useState(false);
   const review = useCampaignReview('google', organizationId, draft);
   // The business website is one setting (Business details and Brand Setup always agree), so either one will do; the other covers a business that has only filled in one.
   const orgData = useGetOrganizationQuery(organizationId, { skip: !organizationId }).data?.organization;
@@ -2272,7 +2335,7 @@ function GoogleDraftCard({ draft, organizationId }) {
       <ProvenanceNotice organizationId={organizationId} targetType="google_campaign_draft" targetId={draft.id} />
       <div className="mb-3 flex items-start justify-between">
         <div>
-          <p className="font-medium text-ink-900">{draft.name}</p>
+          <p className="text-sm font-medium text-ink-900">{draft.name}</p>
           <p className="text-xs text-gray-400">
             {draft.advertisingChannelType === 'PERFORMANCE_MAX' ? 'Performance Max' : 'Search'} · {draft.dailyBudget} {draft.currency}/day · {draft.adAccount?.name} · runs until {draft.endDate}
             {draft.language && draft.language !== 'en' && <> · {LANGUAGE_NAMES[draft.language] || draft.language}</>}
@@ -2285,12 +2348,8 @@ function GoogleDraftCard({ draft, organizationId }) {
             )}
           </p>
         </div>
-        <span
-          className={`rounded-full px-3 py-1 text-xs font-medium ${
-            draft.status === 'approved' ? 'bg-emerald-50 text-emerald-700' : draft.status === 'failed' ? 'bg-danger-50 text-danger-600' : 'bg-amber-50 text-amber-700'
-          }`}
-        >
-          {draft.status === 'approved_needs_attention' ? 'created - needs attention' : draft.status}
+        <span className={`rounded-full px-3 py-1 text-xs font-medium ${GOOGLE_STATUS_STYLES[draft.status] || STATUS_STYLES.draft}`}>
+          {GOOGLE_STATUS_LABELS[draft.status] || draft.status}
         </span>
       </div>
       {draft.attention && (
@@ -2305,6 +2364,32 @@ function GoogleDraftCard({ draft, organizationId }) {
       <VersionChips draft={draft} />
       <PlanUse draft={draft} />
       <DecisionRecordPanel organizationId={organizationId} draftId={draft.id} platform="google" />
+
+      {draft.status === 'failed' && (
+        <div className="mt-2">
+          <FormError message={draft.errorMessage} />
+          <p className="mt-2 text-sm text-gray-600">
+            {draft.googleCampaignId
+              ? 'Part of this campaign was already created on Google. Trying again continues from where it stopped - what exists is kept, and nothing is created twice.'
+              : 'Nothing was created on Google before it failed. Trying again starts the creation again.'}
+          </p>
+          <FormError message={approveError?.data?.message} />
+          <Button type="button" isLoading={approving} onClick={() => approve({ organizationId, draftId: draft.id })} className="mt-2 text-sm">
+            Try again
+          </Button>
+        </div>
+      )}
+      {['approved', 'approved_needs_attention'].includes(draft.status) && draft.googleCampaignId && (
+        <Notice message={`Real Google campaign ID: ${draft.googleCampaignId} — created PAUSED. Enable it directly in Google Ads when you're ready to spend.`} />
+      )}
+      {draft.status === 'draft' && (
+        <div className="mt-2 rounded-xl border border-gray-200 p-3">
+          <p className="text-sm text-ink-900">
+            Budget: <span className="font-medium">{draft.dailyBudget} {draft.currency} per day</span>
+            <span className="ml-2 text-xs text-gray-400">set by you.</span>
+          </p>
+        </div>
+      )}
 
       <BiddingPanel bidding={draft.bidding} currency={draft.currency} />
       <ConversionGoalPanel draft={draft} organizationId={organizationId} />
@@ -2334,7 +2419,7 @@ function GoogleDraftCard({ draft, organizationId }) {
       )}
 
       {draft.assetGroups?.map((group) => (
-        <div key={group.id} className="mt-3 rounded-lg bg-gray-50 p-3">
+        <div key={group.id} className="mt-3 rounded-xl bg-gray-50 p-4">
           <p className="text-sm font-medium text-ink-900">{group.name}</p>
           <p className="mt-1 text-xs text-gray-500">Business name: {group.businessName}</p>
           <PmaxAssetLink group={group} organizationId={organizationId} editable={draft.status === 'draft' && canChangeLinks} website={website} products={products} />
@@ -2362,7 +2447,7 @@ function GoogleDraftCard({ draft, organizationId }) {
       ))}
 
       {draft.adGroups?.map((adGroup) => (
-        <div key={adGroup.id} className="mt-3 rounded-lg bg-gray-50 p-3">
+        <div key={adGroup.id} className="mt-3 rounded-xl bg-gray-50 p-4">
           <p className="text-sm font-medium text-ink-900">{adGroup.name}</p>
           {adGroup.keywords?.length > 0 && (
             <p className="mt-1 text-xs text-gray-500">
@@ -2373,7 +2458,7 @@ function GoogleDraftCard({ draft, organizationId }) {
             <p className="mt-1 text-xs text-gray-500">Audience signals: {adGroup.audienceKeywords.join(', ')}</p>
           )}
           {adGroup.ads?.map((ad) => (
-            <div key={ad.id} className="mt-2 rounded-lg bg-white p-2">
+            <div key={ad.id} className="mt-2 rounded-lg bg-white p-3">
               <p className="text-xs font-medium text-gray-500">Headlines</p>
               <p className="text-sm text-ink-900">{ad.headlines.join(' / ')}</p>
               <p className="mt-1 text-xs font-medium text-gray-500">Descriptions</p>
@@ -2392,7 +2477,7 @@ function GoogleDraftCard({ draft, organizationId }) {
         </p>
       )}
 
-      {draft.errorMessage && <p className="mt-3 text-xs text-danger-500">{draft.errorMessage}</p>}
+      {draft.errorMessage && draft.status !== 'failed' && <p className="mt-3 text-xs text-danger-500">{draft.errorMessage}</p>}
       {removedOnGoogle && (
         <div className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
           {!rebuildPreview ? (
@@ -2414,30 +2499,49 @@ function GoogleDraftCard({ draft, organizationId }) {
           <FormError message={rebuildError?.data?.message} />
         </div>
       )}
-      <FormError message={approveError?.data?.message} />
+      {!confirming && draft.status !== 'failed' && <FormError message={approveError?.data?.message} />}
       {draft.status === 'draft' && <CampaignReviewPanel platform="google" organizationId={organizationId} draft={draft} />}
 
-      {draft.status === 'draft' && (
-        <div className="mt-4 flex gap-2 border-t border-gray-100 pt-4">
+      {draft.status === 'draft' && !confirming && (
+        <div className="mt-4 flex gap-2">
           <button
             type="button"
             onClick={() => reject({ organizationId, draftId: draft.id })}
             disabled={rejecting}
-            className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-200"
+            className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-200"
           >
             Reject
           </button>
-          <button
-            type="button"
-            onClick={() => approve({ organizationId, draftId: draft.id })}
-            disabled={approving || draft.containsEuPoliticalAdvertising == null || !review.canApprove}
-            className="rounded-lg bg-primary-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {approving ? 'Creating on Google…' : 'Approve & create (paused)'}
-          </button>
+          <Button type="button" onClick={() => setConfirming(true)} disabled={draft.containsEuPoliticalAdvertising == null || !review.canApprove} className="text-sm">
+            Approve &amp; create on Google
+          </Button>
         </div>
       )}
-      {draft.status === 'draft' && !review.canApprove && <BlockedNote blockers={review.blockers} />}
+      {draft.status === 'draft' && !confirming && !review.canApprove && <BlockedNote blockers={review.blockers} />}
+      {confirming && (
+        <div className="mt-4 rounded-xl border-2 border-amber-300 bg-amber-50 p-4">
+          <p className="text-sm font-medium text-amber-900">Confirm before creating real objects on Google</p>
+          <p className="mt-1 text-sm text-amber-800">
+            This will create a real campaign on your Google Ads account
+            {draft.assetGroups?.length > 0 ? ` with ${draft.assetGroups.length} asset group(s)` : draft.adGroups?.length > 0 ? ` with ${draft.adGroups.length} ad group(s)` : ''} — all set to <strong>PAUSED</strong>.
+            Nothing will start spending until you separately enable it in Google Ads.
+          </p>
+          <FormError message={approveError?.data?.message} />
+          <div className="mt-3 flex gap-2">
+            <button type="button" onClick={() => setConfirming(false)} className="rounded-lg bg-white px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100">
+              Cancel
+            </button>
+            <Button
+              type="button"
+              onClick={async () => { await approve({ organizationId, draftId: draft.id }); setConfirming(false); }}
+              isLoading={approving}
+              className="text-sm"
+            >
+              Yes, create these real objects
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -98,7 +98,6 @@ const runMeta = async ({ orgId, userId, adAccountId, pageId, imageUrl, budget, g
   const { MetaAdAccount, CampaignDraft, CampaignDraftAdSet, CampaignDraftAd, Creative, CreativeAssetProfile } = models;
   const { decrypt } = require('../../src/utils/tokenEncryption.util');
   const builder = services?.builder || require('../../src/services/campaignBuilder.service');
-  const selection = services?.selection || require('../../src/services/adAssetSelection.service');
   const profiles = services?.profiles || require('../../src/services/creativeAssetProfile.service');
   const config = require('../../src/config/env');
   const base = `https://graph.facebook.com/${config.meta.marketingApiVersion}`;
@@ -142,7 +141,6 @@ const runMeta = async ({ orgId, userId, adAccountId, pageId, imageUrl, budget, g
     }
     made.creative = await Creative.create({ organizationId: orgId, creativeType: 'social_post', prompt: 'live sandbox check', aspectRatio: '1:1', status: 'completed', imageUrl, reviewed: true });
     await profiles.refresh('creative', await Creative.findByPk(made.creative.id));
-    await selection.setApproval(orgId, userId, 'creative', made.creative.id, 'approved');
     const name = `[LIVE CHECK ${new Date(now()).toISOString().slice(0, 16)}]`;
     made.name = name;
     made.draft = await CampaignDraft.create({
