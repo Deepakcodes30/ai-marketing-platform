@@ -40,8 +40,8 @@ const checkBiddingRules = (params) => {
   if (params.targeting) { const t = JSON.parse(params.targeting); if (t.locales && !(Array.isArray(t.locales) && t.locales.every(Number.isInteger))) refuse('targeting.locales must be a list of numbers'); }
 };
 
-const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, eventCheckFails = false, pixelHosts = null, statsFails = false, localeFails = false, locales = null, catalogs = null, catalogFails = false, pixels = ['PX123', 'PX9', 'PX1', 'PX2', 'PXB', 'PXC'], pixelsFail = false } = {}) => {
-  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages, firedEvents, eventCheckFails, pixelHosts, statsFails, localeFails, locales, catalogs, catalogFails, pixels, pixelsFail };
+const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, eventCheckFails = false, lastFiredEdgeFails = false, pixelHosts = null, statsFails = false, localeFails = false, locales = null, catalogs = null, catalogFails = false, pixels = ['PX123', 'PX9', 'PX1', 'PX2', 'PXB', 'PXC'], pixelsFail = false } = {}) => {
+  const state = { objects: [], posts: [], gets: [], plan: null, seq: 0, eligiblePages, firedEvents, eventCheckFails, lastFiredEdgeFails, pixelHosts, statsFails, localeFails, locales, catalogs, catalogFails, pixels, pixelsFail };
   const origGet = axios.get;
   const origPost = axios.post;
   const origDelete = axios.delete;
@@ -65,11 +65,18 @@ const create = ({ eligiblePages = null, latencyMs = 0, firedEvents = null, event
     }
     if (url.endsWith('/event_last_fired_time')) {
       if (state.eventCheckFails) { const err = new Error('Meta unavailable'); err.response = { data: { error: { message: 'Meta unavailable' } } }; throw err; }
+      // `lastFiredEdgeFails`: this one edge answers error 100 (as some real Pixels do) while the Pixel's stats still work
+      if (state.lastFiredEdgeFails) { const err = new Error('Request failed with status code 400'); err.response = { status: 400, data: { error: { code: 100, message: 'Invalid parameter' } } }; throw err; }
       // Like Meta: the Pixel only knows events by their standard names (Lead, Purchase ...); the optimization enum spelling (LEAD) is an invalid parameter (100).
       const known = { LEAD: 'Lead', CONTACT: 'Contact', SCHEDULE: 'Schedule', SUBMIT_APPLICATION: 'SubmitApplication', COMPLETE_REGISTRATION: 'CompleteRegistration', PURCHASE: 'Purchase', PageView: 'PageView' };
       if (!Object.values(known).includes(opts.params?.event)) { const err = new Error('Request failed with status code 400'); err.response = { status: 400, data: { error: { code: 100, message: 'Invalid parameter' } } }; throw err; }
       const fired = state.firedEvents === null || state.firedEvents.map((e) => known[e] || e).includes(opts.params?.event);
       return { data: { data: fired ? [{ event: opts.params?.event, last_fired_time: new Date().toISOString() }] : [] } };
+    }
+    if (url.endsWith('/stats') && opts.params?.aggregation === 'event') {
+      if (state.eventCheckFails || state.eventStatsFail) { const err = new Error('Meta unavailable'); err.response = { status: 500, data: { error: { code: 2 } } }; throw err; }
+      const names = state.firedEvents === null ? ['Lead', 'Contact', 'Schedule', 'Purchase', 'PageView'] : state.firedEvents.map((e) => ({ LEAD: 'Lead', CONTACT: 'Contact', SCHEDULE: 'Schedule', PURCHASE: 'Purchase' }[e] || e));
+      return { data: { data: names.length ? [{ aggregation: 'event', start_time: '2026-12-14T10:00:00+0000', data: names.map((value) => ({ value, count: '3' })) }] : [] } };
     }
     if (url.endsWith('/stats')) {
       if (state.statsFails) { const err = new Error('Meta unavailable'); err.response = { data: { error: { message: 'Meta unavailable' } } }; throw err; }

@@ -193,11 +193,32 @@ const PIXEL_EVENT_NAMES = {
 };
 const pixelEventName = (eventName) => PIXEL_EVENT_NAMES[eventName] || eventName;
 
+// Two ways to ask, because Meta answers the first one with error 100 for some Pixels: the event's last-fired time, then (only if that call errors) the Pixel's own
+// event counts for the last 7 days, which is as far back as Meta's stats go. If both calls error, the first error is kept so the person is told what Meta said.
 const hasEventFiredOnPixel = async (metaPixelId, accessToken, eventName) => {
-  const response = await axios.get(`${MARKETING_BASE}/${metaPixelId}/event_last_fired_time`, {
-    params: { event: pixelEventName(eventName), access_token: accessToken },
-  });
-  return (response.data.data || []).length > 0;
+  const event = pixelEventName(eventName);
+  try {
+    const response = await axios.get(`${MARKETING_BASE}/${metaPixelId}/event_last_fired_time`, { params: { event, access_token: accessToken } });
+    return (response.data.data || []).length > 0;
+  } catch (firstErr) {
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      let url = `${MARKETING_BASE}/${metaPixelId}/stats`;
+      let params = { aggregation: 'event', start_time: now - 7 * 86400 + 60, end_time: now, access_token: accessToken };
+      for (let page = 0; page < 5 && url; page += 1) {
+        const res = await axios.get(url, { params, timeout: 20000 });
+        const seen = (res.data.data || []).some((bucket) => ((bucket && bucket.data) || []).some((row) => row && row.value === event && Number(row.count) > 0));
+        if (seen) return true;
+        const next = res.data.paging && res.data.paging.next;
+        url = typeof next === 'string' && next.startsWith('https://graph.facebook.com/') ? next : null; // only ever follow Meta's own links
+        params = undefined;
+      }
+      return false;
+    } catch (secondErr) {
+      secondErr.firstAttempt = firstErr;
+      throw secondErr;
+    }
+  }
 };
 
 // Meta's conversion tracking uses a flexible, open-ended action_type

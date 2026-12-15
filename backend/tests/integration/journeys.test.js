@@ -264,7 +264,7 @@ describe('6. A connected ad account with no usable conversion history', () => {
     aiSays({ planObjective: 'OUTCOME_SALES', objective: 'OUTCOME_SALES', pick: () => w.pics[0].id });
     const plan = await planFor(w);
     const draft = await build(w, { campaignPlanId: plan.id });
-    await assert.rejects(() => approve(w, draft), (e) => e.statusCode === 400 && /never fired/i.test(e.message));
+    await assert.rejects(() => approve(w, draft), (e) => e.statusCode === 400 && /not been seen firing/i.test(e.message));
     nothingOnMeta();
   });
 

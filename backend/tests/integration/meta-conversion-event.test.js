@@ -24,6 +24,26 @@ const status = async (c) => (await h.models.CampaignDraft.findByPk(c.draft)).sta
 const nothingCreated = () => assert.deepEqual(meta.counts(), { campaigns: 0, adsets: 0, adcreatives: 0, ads: 0 });
 const adsetEvents = () => meta.state.posts.filter((p) => p.kind === 'adsets').map((p) => JSON.parse(p.params.promoted_object).custom_event_type);
 
+describe('when Meta answers the last-fired question with error 100', () => {
+  test('the Pixel\'s own event counts are used instead, and a firing event is approved', async () => {
+    const c = await conversionDraft({ metaOpts: { lastFiredEdgeFails: true, firedEvents: ['SCHEDULE'] } });
+    await approve(c);
+    assert.deepEqual(adsetEvents(), ['SCHEDULE', 'SCHEDULE']);
+    assert.ok(meta.state.gets.some((g) => g.url.endsWith('/stats') && g.params.aggregation === 'event'));
+  });
+  test('an event the counts do not show is still blocked, before Meta is touched', async () => {
+    const c = await conversionDraft({ metaOpts: { lastFiredEdgeFails: true, firedEvents: ['PURCHASE'] } });
+    await assert.rejects(() => approve(c), (e) => e.statusCode === 400 && /not been seen firing/.test(e.message));
+    nothingCreated();
+  });
+  test('if both ways fail, approval is blocked and the message gives both answers', async () => {
+    const c = await conversionDraft({ metaOpts: { lastFiredEdgeFails: true } });
+    meta.state.eventStatsFail = true;
+    await assert.rejects(() => approve(c), (e) => e.statusCode === 503 && /last-fired lookup said HTTP 400, error code 100/.test(e.message));
+    nothingCreated();
+  });
+});
+
 describe('conversion tracking is a hard prerequisite for Leads and Sales', () => {
   test('Leads: a verified event is used on every ad set', async () => {
     const c = await conversionDraft();
@@ -51,7 +71,7 @@ describe('conversion tracking is a hard prerequisite for Leads and Sales', () =>
   });
   test('Leads: if neither the recommended event nor LEAD has ever fired, approval is blocked before Meta is touched', async () => {
     const c = await conversionDraft({ metaOpts: { firedEvents: [] } });
-    await assert.rejects(() => approve(c), (e) => e.statusCode === 400 && /never fired/.test(e.message));
+    await assert.rejects(() => approve(c), (e) => e.statusCode === 400 && /not been seen firing/.test(e.message));
     nothingCreated();
   });
   test('Sales: PURCHASE must be proven; an unverifiable or silent Pixel blocks approval', async () => {

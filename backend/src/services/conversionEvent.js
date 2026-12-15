@@ -6,7 +6,16 @@ const AppError = require('../errors/AppError');
 
 // What Meta said, in words the person can act on, without echoing its free text (which can carry names and ids): only the HTTP status and Meta's own numeric
 // error code are used. 190 is an expired or revoked login; 10, 200 and 283 are missing permissions; 100 is "Meta would not answer that question for this Pixel".
+const codeOf = (err) => {
+  const status = err && err.response && err.response.status;
+  const body = err && err.response && err.response.data && err.response.data.error;
+  return `HTTP ${status || '?'}${body && Number.isInteger(body.code) ? `, error code ${body.code}` : ''}`;
+};
 const metaFailureHint = (err) => {
+  const first = err && err.firstAttempt ? ` (Both ways of asking failed: the last-fired lookup said ${codeOf(err.firstAttempt)}.)` : '';
+  return `${metaFailureHintOne(err)}${first}`;
+};
+const metaFailureHintOne = (err) => {
   const status = err && err.response && err.response.status;
   const body = err && err.response && err.response.data && err.response.data.error;
   const code = body && Number.isInteger(body.code) ? body.code : null;
@@ -42,7 +51,7 @@ const resolveConversionEvent = async ({ objective, defaultEvent, recommended, pi
     if (fired) return { eventType, fellBack: eventType !== wanted, requested: wanted };
   }
   throw new AppError(
-    `The conversion event ${tried.map((t) => `"${t}"`).join(' and ')} has never fired on your Meta Pixel, so this campaign would have nothing to optimise toward. Add the event tracking to your website (or choose a different goal), then approve again. Nothing was created on Meta.`,
+    `The conversion event ${tried.map((t) => `"${t}"`).join(' and ')} has not been seen firing on your Meta Pixel (Meta reports the last 7 days), so this campaign would have nothing to optimise toward. Add the event tracking to your website (or choose a different goal), then approve again. Nothing was created on Meta.`,
     400,
     'CONVERSION_EVENT_NOT_FIRING'
   );

@@ -30,7 +30,7 @@ import { checkLink } from '../../../utils/destinationLink';
 import { useGetMetaAdAccountsQuery } from '../../../store/api/metaAdsApi';
 import { useGetCampaignPlansQuery } from '../../../store/api/campaignPlannerApi';
 import { useGenerateTestMatrixMutation, useAddSelectedTestVariationsMutation } from '../../../store/api/creativeTestingApi';
-import { useGetCreativesQuery } from '../../../store/api/creativeApi';
+import { useGetCreativesQuery, useGenerateCreativeMutation, useRegenerateCreativeMutation } from '../../../store/api/creativeApi';
 import { useGetCarouselsQuery } from '../../../store/api/carouselApi';
 import { useGetVideosQuery } from '../../../store/api/videoApi';
 import { useGetCreativeDnaReportsQuery } from '../../../store/api/creativeDnaApi';
@@ -1004,6 +1004,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
           onReuse={() => submitMeta(withReuse(lastRequest.current))}
           onNewPlan={() => { setStale(null); setCampaignPlanId(''); router.push('/ads/campaigns?view=plans'); }}
         />
+        <MissingNote items={[!adAccountId && 'choose an ad account', !pageId && 'choose a Facebook Page', !checkLink(destinationUrl).ok && 'a valid destination link (fix it or leave it empty)'].filter(Boolean)} />
         <Button type="submit" isLoading={generating} disabled={!adAccountId || !pageId || !checkLink(destinationUrl).ok} className="w-fit">
           Generate draft
         </Button>
@@ -1885,7 +1886,9 @@ function ConversionSetupSection({ organizationId, adAccountId, goalType, onGoalT
           ))}
           {view.candidates.length === 0 ? (
             <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
-              This account has no enabled <b>{CONVERSION_GOAL_LABELS[goalType]}</b> conversion action. Set one up in Google Ads (Goals → Conversions), or
+              This account has no enabled <b>{CONVERSION_GOAL_LABELS[goalType]}</b> conversion action. A conversion action is how Google counts the result you want
+              {goalType === 'PURCHASE' ? ' (a completed purchase on your website or app)' : ''} - without one, Google has nothing to optimise toward and cannot report results.
+              Set one up in Google Ads (Goals → Conversions), use &ldquo;Create a new {CONVERSION_GOAL_LABELS[goalType]} conversion action&rdquo; below, or
               choose &ldquo;Other&rdquo; to pick from every action in the account.
             </p>
           ) : (
@@ -2001,6 +2004,124 @@ function ConversionGoalPanel({ draft, organizationId }) {
 
 // A grid of this workspace's own creatives to choose from. Nothing is pre-selected on a form: a person
 // picks the images that represent their business, they are not silently chosen for them.
+// A short list, next to a disabled button, of what is still missing. Nothing is shown once everything is in place.
+function MissingNote({ items }) {
+  if (!items || items.length === 0) return null;
+  return (
+    <p role="status" data-missing-list className="text-xs text-amber-700">
+      To continue, you still need: {items.join('; ')}.
+    </p>
+  );
+}
+
+// Make the two image sizes Performance Max needs (landscape 16:9 and square 1:1) with AI, from a product's photos or a photo of your own, and choose them straight away.
+// Each can be made again if it is not right. This uses Creative Studio's own endpoints, so the pictures also appear in the Library.
+function GoogleImageMaker({ organizationId, goal, products, onUse, onRefresh }) {
+  const [generateCreative, { isLoading: making }] = useGenerateCreativeMutation();
+  const [regenerateCreative] = useRegenerateCreativeMutation();
+  const [source, setSource] = useState('product');
+  const [productName, setProductName] = useState('');
+  const [files, setFiles] = useState([]);
+  const [note, setNote] = useState('');
+  const [made, setMade] = useState({ landscape: null, square: null });
+  const [remaking, setRemaking] = useState('');
+  const [error, setError] = useState('');
+  const withPhotos = (products || []).filter((p) => Array.isArray(p.images) && p.images.length > 0);
+  const ready = source === 'product' ? !!productName : files.length > 0;
+  const SIZES = [['landscape', '16:9', 'Landscape'], ['square', '1:1', 'Square']];
+
+  const make = async () => {
+    setError('');
+    const prompt = (note.trim() || `An ad image for the campaign goal: ${goal || productName || 'my business'}.`).slice(0, 1000);
+    const next = { landscape: null, square: null };
+    const failed = [];
+    for (const [kind, ratio, label] of SIZES) {
+      const formData = new FormData();
+      formData.append('creativeType', 'ad_creative');
+      formData.append('prompt', prompt);
+      formData.append('aspectRatio', ratio);
+      formData.append('candidates', '1');
+      formData.append('includeLogo', 'true');
+      if (source === 'product') formData.append('productName', productName);
+      else files.forEach((f) => formData.append('referenceImages', f));
+      try {
+        const res = await generateCreative({ organizationId, formData }).unwrap();
+        const c = (res?.creatives || []).find((x) => x.status === 'completed' && x.imageUrl);
+        if (c) { next[kind] = { id: c.id, imageUrl: c.imageUrl }; onUse(kind, c.id); } else failed.push(`${label}: the picture could not be made this time`);
+      } catch (err) {
+        failed.push(`${label}: ${err?.data?.message || 'the picture could not be made this time'}`);
+        if (err?.status === 402 || err?.data?.code === 'INSUFFICIENT_CREDITS') break; // no point trying the next size
+      }
+    }
+    setMade((m) => ({ landscape: next.landscape || m.landscape, square: next.square || m.square }));
+    if (failed.length) setError(`${failed.join('. ')}. Nothing is charged for a picture that was not made - try again.`);
+    onRefresh();
+  };
+
+  const makeAnother = async (kind) => {
+    setError('');
+    setRemaking(kind);
+    try {
+      const res = await regenerateCreative({ organizationId, creativeId: made[kind].id }).unwrap();
+      const c = res?.creative;
+      if (c && c.status === 'completed' && c.imageUrl) setMade((m) => ({ ...m, [kind]: { id: c.id, imageUrl: c.imageUrl } }));
+      else setError('That picture could not be made again this time. The one you had is unchanged - try again.');
+    } catch (err) {
+      setError(err?.data?.message || 'That picture could not be made again this time. The one you had is unchanged - try again.');
+    } finally {
+      setRemaking('');
+      onRefresh();
+    }
+  };
+
+  return (
+    <div data-image-maker className="mt-3 rounded-xl bg-gray-50 p-3">
+      <p className="text-sm font-medium text-ink-900">Make new images with AI</p>
+      <p className="text-xs text-gray-500">Makes the two sizes Performance Max needs, landscape and square, from a product&apos;s photos or a photo of your own. They are chosen for you, and you can make either one again.</p>
+      <div className="mt-2 flex gap-4 text-sm text-ink-900">
+        <label className="flex items-center gap-1"><input type="radio" name="gImageSource" checked={source === 'product'} onChange={() => setSource('product')} /> From a product</label>
+        <label className="flex items-center gap-1"><input type="radio" name="gImageSource" checked={source === 'upload'} onChange={() => setSource('upload')} /> From my own photo</label>
+      </div>
+      {source === 'product' ? (
+        withPhotos.length === 0 ? (
+          <p className="mt-2 text-xs text-amber-700">None of your products has photos yet. Add product photos, or upload a photo of your own.</p>
+        ) : (
+          <select id="gImageProduct" aria-label="Product to make images from" className="mt-2 w-full rounded-lg border border-gray-200 p-2 text-sm text-ink-900" value={productName} onChange={(e) => setProductName(e.target.value)}>
+            <option value="">Select a product…</option>
+            {withPhotos.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}
+          </select>
+        )
+      ) : (
+        <div className="mt-2">
+          <input id="gImageFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple aria-label="Your photo" onChange={(e) => setFiles(Array.from(e.target.files || []).slice(0, 3))} className="text-xs" />
+          {files.length > 0 && <p className="mt-1 text-xs text-gray-500">{files.map((f) => f.name).join(', ')}</p>}
+        </div>
+      )}
+      <textarea id="gImageNote" aria-label="What the images should show" className="mt-2 w-full rounded-lg border border-gray-200 p-2 text-sm text-ink-900" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should the images show? (optional - the campaign goal is used if you leave this blank)" />
+      <div className="mt-2 flex flex-wrap items-center gap-3">
+        <Button type="button" variant="secondary" isLoading={making} disabled={!ready || making} onClick={make} data-make-images>Make landscape and square images</Button>
+        <CreditCost action="creative_generate" units={2} />
+      </div>
+      {!ready && <p className="mt-1 text-xs text-gray-500">{source === 'product' ? 'Choose a product to start.' : 'Choose a photo to start.'}</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-danger-500">{error}</p>}
+      {(made.landscape || made.square) && (
+        <div className="mt-3 flex flex-wrap gap-4">
+          {SIZES.map(([kind, , label]) => made[kind] && (
+            <div key={kind} data-made-image={kind} className="text-xs text-gray-500">
+              <img src={made[kind].imageUrl} alt={`${label} image`} className={`rounded-lg object-cover ${kind === 'landscape' ? 'h-20 w-36' : 'h-20 w-20'}`} />
+              <p className="mt-1">{label} - chosen</p>
+              <button type="button" data-make-another={kind} disabled={!!remaking} onClick={() => makeAnother(kind)} className="text-primary-600 hover:underline disabled:opacity-50">
+                {remaking === kind ? 'Making…' : 'Make another'}
+              </button>
+              <CreditCost action="creative_regenerate" className="ml-1" />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ImageChoiceGrid({ label, options, selected, onToggle, max = 5 }) {
   return (
     <div className="mt-2">
@@ -2008,7 +2129,7 @@ function ImageChoiceGrid({ label, options, selected, onToggle, max = 5 }) {
         {label} - {selected.length}/{max} chosen
       </p>
       {options.length === 0 ? (
-        <p className="mt-1 text-xs text-danger-500">None yet - create one in Creative Studio first.</p>
+        <p className="mt-1 text-xs text-danger-500">None yet - make some with AI below, or create one in Creative Studio.</p>
       ) : (
         <div className="mt-1 flex flex-wrap gap-2">
           {options.map((c) => {
@@ -2630,7 +2751,8 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
 
   const { data: draftsData, isLoading: draftsLoading } = useGetGoogleCampaignDraftsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: accountsData } = useGetGoogleAdAccountsQuery(activeOrganizationId, { skip: !activeOrganizationId });
-  const { data: eligibleCreatives } = useGetEligibleGoogleCreativesQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const { data: eligibleCreatives, refetch: refetchEligibleRaw } = useGetEligibleGoogleCreativesQuery(activeOrganizationId, { skip: !activeOrganizationId });
+  const refetchEligible = () => { if (activeOrganizationId) refetchEligibleRaw(); };
   const { data: plansData } = useGetGoogleCampaignPlansQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const { data: googleDnaData } = useGetGoogleAdDnaReportsQuery(activeOrganizationId, { skip: !activeOrganizationId });
   const [generate, { isLoading: generating, error: generateError }] = useGenerateGoogleCampaignDraftMutation();
@@ -2655,6 +2777,23 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
   const planLabel = (p) => `${p.goalDescription.slice(0, 40)} · ${CHANNEL_LABELS[p.recommendedChannelType] || p.recommendedChannelType}`;
   const selectedPlan = plans.find((p) => String(p.id) === campaignPlanId);
   const effectiveType = campaignType || selectedPlan?.recommendedChannelType || 'SEARCH';
+  // Everything the Generate draft button is waiting for, in plain words (the button is disabled while this has anything in it).
+  const conversionMissing = !needsConversionSetup || conversionReady ? null
+    : !conversionGoalType ? 'choose which conversion to count (under Conversion setup)'
+    : !setupView ? 'wait for the conversion setup to load (or press Try again if it failed)'
+    : setupView.crossAccount ? "a Google Ads account that manages its own conversions (this one's are managed in another account)"
+    : setupView.candidates.length === 0 ? `a ${CONVERSION_GOAL_LABELS[conversionGoalType] || 'matching'} conversion action in Google Ads, or choose "Other" to use another action`
+    : 'confirm which conversion action this campaign should chase';
+  const googleMissing = [
+    !adAccountId && 'choose an ad account',
+    !checkLink(finalUrl).ok && 'a valid landing page link (fix it or leave it empty)',
+    !businessGoal && 'what this campaign is trying to achieve',
+    conversionMissing,
+    !locationReady(location) && 'where you sell (add at least one place)',
+    !euDeclaration && 'the political advertising declaration',
+    effectiveType === 'PERFORMANCE_MAX' && landscapeIds.length === 0 && 'a landscape (16:9) image',
+    effectiveType === 'PERFORMANCE_MAX' && squareIds.length === 0 && 'a square (1:1) image',
+  ].filter(Boolean);
   const GOAL_OPTIONS = {
     'Select a goal…': '',
     'Traffic - get people to the website': 'TRAFFIC',
@@ -2850,7 +2989,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
             <p className="text-sm font-medium text-ink-900">Performance Max</p>
             <p className="mt-1 text-xs text-gray-500">
               Google combines your copy and images into ads across Search, YouTube, Display, Gmail and Maps - there are no keywords.
-              It needs a 16:9 image and a 1:1 image in Creative Studio, a logo in Brand Setup, and conversion tracking on the ad account.
+              It needs a 16:9 image and a 1:1 image (make them with AI below, or choose ones from Creative Studio), a logo in Brand Setup, and conversion tracking on the ad account.
               The draft will list anything missing.
             </p>
             <label className="mt-2 flex items-center gap-2 text-sm text-ink-900">
@@ -2863,6 +3002,13 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
             </p>
             <p className="mt-3 text-sm font-medium text-ink-900">Images</p>
             <p className="text-xs text-gray-500">Choose the creatives that represent your business - at least one of each.</p>
+            <GoogleImageMaker
+              organizationId={activeOrganizationId}
+              goal={goalDescription}
+              products={googleProductsData?.products}
+              onUse={(kind, id) => (kind === 'landscape' ? setLandscapeIds : setSquareIds)((ids) => (ids.includes(id) || ids.length >= 5 ? ids : [...ids, id]))}
+              onRefresh={refetchEligible}
+            />
             <ImageChoiceGrid label="Landscape (16:9, cropped to 1.91:1)" options={eligibleCreatives?.landscape || []} selected={landscapeIds} onToggle={toggleId(setLandscapeIds)} />
             <ImageChoiceGrid label="Square (1:1)" options={eligibleCreatives?.square || []} selected={squareIds} onToggle={toggleId(setSquareIds)} />
             <label className="mt-3 block text-xs font-medium text-gray-500">
@@ -3019,7 +3165,8 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
           onReuse={() => submitGoogle(withReuse(lastRequest.current))}
           onNewPlan={() => { setStale(null); setCampaignPlanId(''); router.push('/ads/campaigns?view=plans&platform=google'); }}
         />
-        <Button type="submit" isLoading={generating} disabled={!checkLink(finalUrl).ok || !adAccountId || !euDeclaration || !businessGoal || !conversionReady || !locationReady(location) || (effectiveType === 'PERFORMANCE_MAX' && (landscapeIds.length === 0 || squareIds.length === 0))} className="w-fit">
+        <MissingNote items={googleMissing} />
+        <Button type="submit" isLoading={generating} disabled={googleMissing.length > 0} className="w-fit">
           Generate draft
         </Button>
         <CreditCost action="campaign_draft" />
