@@ -203,3 +203,36 @@ describe('a post approved from a batch really goes out', () => {
     assert.equal((await h.models.CalendarEntry.findByPk(post.calendarEntryId)).status, 'published', 'the plan day is marked published');
   });
 });
+
+describe('approving never marks a post scheduled when nothing was scheduled', () => {
+  const approve = (w, body) => api.call('POST', `/organizations/${w.ws.org}/content-batch-items/${w.items[0]}/approve`, { token: w.ws.owner.token, body });
+  test('no account chosen: refused with a clear message, the post stays ready, no post exists', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9am' }]); await setZone(w, 'UTC');
+    for (const body of [{}, { accountsByPlatform: {} }, { accountsByPlatform: { instagram: '' } }]) {
+      const r = await approve(w, body); assert.equal(r.status, 422, r.text); assert.equal(r.json.error.code, 'ACCOUNT_REQUIRED'); assert.match(r.json.error.message, /instagram/i);
+    }
+    assert.equal((await ContentBatchItem.findByPk(w.items[0])).status, 'ready'); assert.equal(await SocialPost.count({ where: { organizationId: w.ws.org } }), 0);
+    const ok = await approve(w, { accountsByPlatform: { instagram: w.acct } }); assert.equal(ok.status, 200, ok.text); assert.equal((await ContentBatchItem.findByPk(w.items[0])).status, 'scheduled');
+  });
+  test('the whole-batch action with no account: every day is left out with the reason, nothing is marked scheduled', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9am' }, { date: `${Y}-12-21`, bestTime: '9am' }]); await setZone(w, 'UTC');
+    const r = await api.call('POST', `/organizations/${w.ws.org}/content-batches/${w.batchId}/auto-schedule`, { token: w.ws.owner.token, body: { accountsByPlatform: {} } });
+    assert.equal(r.status, 200, r.text); assert.equal(r.json.data.scheduled.length, 0); assert.equal(r.json.data.skipped.length, 2); assert.match(r.json.data.skipped[0].reason, /account/i);
+    assert.equal(await ContentBatchItem.count({ where: { batchId: w.batchId, status: 'scheduled' } }), 0);
+  });
+  test('Drafts lists the made posts that wait for a person, and drops them once scheduled', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9am' }, { date: `${Y}-12-21`, bestTime: '9am' }]); await setZone(w, 'UTC');
+    const list = () => api.call('GET', `/organizations/${w.ws.org}/content-batch-items/ready`, { token: w.ws.owner.token });
+    let r = await list(); assert.equal(r.status, 200, r.text); assert.equal(r.json.data.items.length, 2); assert.ok(r.json.data.items[0].batch.id === w.batchId && r.json.data.items[0].calendarEntry.topic && r.json.data.items[0].captions.length === 1);
+    assert.equal((await approve(w, { accountsByPlatform: { instagram: w.acct } })).status, 200);
+    r = await list(); assert.deepEqual(r.json.data.items.map((i) => i.id), [w.items[1]]);
+    const other = await h.makeWorkspace(); assert.equal((await api.call('GET', `/organizations/${w.ws.org}/content-batch-items/ready`, { token: other.owner.token })).status, 404);
+  });
+  test('the migration puts posts that were marked scheduled with no post behind them back to ready, and leaves real ones alone', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9am' }, { date: `${Y}-12-21`, bestTime: '9am' }]); await setZone(w, 'UTC');
+    assert.equal((await approve(w, { accountsByPlatform: { instagram: w.acct } })).status, 200);       // item 0: a real scheduled post
+    await ContentBatchItem.update({ status: 'scheduled' }, { where: { id: w.items[1] } });            // item 1: "scheduled" with nothing behind it (the old bug)
+    await require('../../src/db/migrations/20260101000175-batch-paused-and-unscheduled-items').up(h.sequelize.getQueryInterface());
+    assert.equal((await ContentBatchItem.findByPk(w.items[0])).status, 'scheduled'); assert.equal((await ContentBatchItem.findByPk(w.items[1])).status, 'ready');
+  });
+});

@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const { Op } = require('sequelize');
 const credits = require('./credit.service');
-const { sequelize, ContentBatch, ContentBatchItem, CalendarEntry, Hook, Caption, Creative, Video, Carousel, Product } = require('../models');
+const { sequelize, ContentBatch, ContentBatchItem, CalendarEntry, Hook, Caption, Creative, Video, Carousel, Product, SocialPost } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const calendarGeneration = require('./calendarGeneration.service');
 const { generateHooks } = require('./hookGeneration.service');
@@ -457,7 +457,7 @@ const statusFromCounts = (c) => {
 const finalizeBatch = async (batchId) => {
   const items = await ContentBatchItem.findAll({ where: { batchId }, attributes: ['id', 'status', 'needsReview', 'pendingVideoId'] });
   const status = statusFromCounts(countsOf(items));
-  await ContentBatch.update({ status }, { where: { id: batchId } });
+  await ContentBatch.update({ status }, { where: { id: batchId, status: 'generating' } }); // a batch that was paused (or deleted) while its last post was being made stays as it is
   return status;
 };
 
@@ -516,7 +516,8 @@ const runItem = async (batch, item, { availableProducts, reelState, mode }) => {
   } finally {
     if (beat) clearInterval(beat);
   }
-  await item.reload();
+  // the batch was deleted while this post was being made: the post is gone, and its credits go back
+  try { await item.reload(); } catch (e) { if (hold) await credits.release(hold.id, 'batch deleted').catch(() => {}); return; }
   if (hold) await (item.status === 'failed' ? credits.release(hold.id, 'post not made') : credits.commit(hold.id)).catch((e) => console.error(`[contentBatch] could not settle the credits of post ${item.id}:`, e.message));
 };
 
@@ -549,6 +550,9 @@ const runBatch = async (batchId) => {
       const reelState = { made: await ContentBatchItem.count({ where: { batchId, videoId: { [Op.ne]: null } } }) }; // real videos this batch already has
 
       while (held) {
+        // paused or deleted while a post was being made: that post finishes, no further post is started (so nothing more is charged)
+        const live = await ContentBatch.findOne({ where: { id: batchId }, attributes: ['status'] });
+        if (!live || live.status !== 'generating') break;
         const next = await ContentBatchItem.findOne({ where: { batchId, status: 'queued' }, order: [['id', 'ASC']] });
         if (!next) break;
         const [claimed] = await ContentBatchItem.update(
@@ -619,8 +623,9 @@ const retryItem = async (organizationId, userId, itemId) => {
   if (item.status !== 'failed') throw new AppError('Only a post that failed can be tried again.', 409, 'NOT_FAILED');
   const [moved] = await ContentBatchItem.update({ status: 'queued', errorMessage: null, claimedUntil: null }, { where: { id: item.id, status: 'failed' } });
   if (!moved) throw new AppError('This post is already being tried again.', 409, 'ALREADY_RUNNING');
-  await ContentBatch.update({ status: 'generating', errorMessage: null }, { where: { id: item.batchId } });
-  startInBackground(item.batchId);
+  // a paused batch stays paused: the post waits in the queue until the batch is resumed
+  const [resumed] = await ContentBatch.update({ status: 'generating', errorMessage: null }, { where: { id: item.batchId, status: { [Op.ne]: 'paused' } } });
+  if (resumed) startInBackground(item.batchId);
   return ContentBatchItem.findByPk(item.id);
 };
 
@@ -651,6 +656,86 @@ const settlePendingVideos = async ({ organizationId = null, batchId = null, item
     }
   }
   return out;
+};
+
+const findBatchOr404 = async (organizationId, batchId) => {
+  const batch = await ContentBatch.findOne({ where: { id: batchId, organizationId } });
+  if (!batch) throw new AppError('Batch not found.', 404, 'NOT_FOUND');
+  return batch;
+};
+const viewOf = async (batch) => {
+  const items = await ContentBatchItem.findAll({ where: { batchId: batch.id }, attributes: ['id', 'status', 'needsReview', 'pendingVideoId'] });
+  await batch.reload();
+  return publicBatch(batch, countsOf(items));
+};
+
+// PAUSE: no further post is started. The post being made at this moment finishes (it cannot be called back from the provider, and it is charged like any made post); every post still
+// waiting has not been charged anything, because credits are taken when a post starts, not when the batch is requested. Posts already made stay.
+const pauseBatch = async (organizationId, userId, batchId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const batch = await findBatchOr404(organizationId, batchId);
+  if (batch.status === 'paused') return viewOf(batch);
+  if (batch.status !== 'generating') throw new AppError('Only a batch that is being made can be paused.', 409, 'NOT_GENERATING');
+  await ContentBatch.update({ status: 'paused' }, { where: { id: batch.id, status: 'generating' } });
+  return viewOf(batch);
+};
+
+// RESUME: carries on with the posts still waiting (made ones are not made again; failed ones keep their own "Try again").
+const resumeBatch = async (organizationId, userId, batchId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const batch = await findBatchOr404(organizationId, batchId);
+  if (batch.status === 'generating') return viewOf(batch);
+  if (batch.status !== 'paused') throw new AppError('Only a paused batch can be resumed.', 409, 'NOT_PAUSED');
+  // one batch at a time per business, the same rule as starting one
+  await credits.withLock(organizationId, async (t) => {
+    if (await ContentBatch.count({ where: { organizationId, status: 'generating', id: { [Op.ne]: batch.id } }, transaction: t })) {
+      throw new AppError('Another batch is being made right now. Pause or wait for it, then resume this one.', 409, 'BATCH_IN_PROGRESS');
+    }
+    await ContentBatch.update({ status: 'generating', errorMessage: null, runnerToken: null, runnerUntil: null }, { where: { id: batch.id, status: 'paused' }, transaction: t });
+  });
+  // a post that was claimed when the batch stopped but not finished goes back to the queue
+  await ContentBatchItem.update({ status: 'queued', claimedUntil: null }, { where: { batchId: batch.id, status: 'generating', claimedUntil: { [Op.lt]: new Date() } } });
+  const items = await ContentBatchItem.findAll({ where: { batchId: batch.id }, attributes: ['id', 'status', 'needsReview', 'pendingVideoId'] });
+  if (items.length && !items.some((i) => i.status === 'queued' || i.status === 'generating')) await finalizeBatch(batch.id); // nothing was left to make: it is simply finished
+  else startInBackground(batch.id);
+  return viewOf(batch);
+};
+
+// DELETE: stops the batch and removes it with every post of it that is not scheduled, and the planned days made for those posts. What is already scheduled or published is NOT touched
+// (the posts stay in Scheduled / Published and on the Calendar). Pictures, videos and captions already made stay in the Library (they were paid for).
+const deleteBatch = async (organizationId, userId, batchId) => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const batch = await findBatchOr404(organizationId, batchId);
+  // stop first, so no further post is started while the rest is removed
+  await ContentBatch.update({ status: 'paused' }, { where: { id: batch.id, status: 'generating' } });
+  const items = await ContentBatchItem.findAll({ where: { batchId: batch.id }, attributes: ['id', 'calendarEntryId'] });
+  const entryIds = items.map((i) => i.calendarEntryId).filter(Boolean);
+  const withPosts = entryIds.length ? new Set((await SocialPost.findAll({ where: { organizationId, calendarEntryId: { [Op.in]: entryIds } }, attributes: ['calendarEntryId'] })).map((p) => p.calendarEntryId)) : new Set();
+  const removable = entryIds.filter((id) => !withPosts.has(id));
+  await sequelize.transaction(async (t) => {
+    await ContentBatch.destroy({ where: { id: batch.id, organizationId }, transaction: t }); // its posts go with it (the database removes them)
+    if (removable.length) await CalendarEntry.destroy({ where: { id: { [Op.in]: removable }, organizationId }, transaction: t });
+  });
+  return { deleted: true, id: batch.id, postsRemoved: items.length, plannedDaysRemoved: removable.length, keptBecauseScheduled: withPosts.size };
+};
+
+// Posts made by the batches that are waiting for a person: made, with a real picture/video/carousel, not yet scheduled. They are what Content > Drafts shows for batches.
+const listReadyItems = async (organizationId, userId) => {
+  await assertMembership(organizationId, userId);
+  const rows = await ContentBatchItem.findAll({
+    where: { organizationId, status: 'ready' },
+    include: [
+      { model: ContentBatch, as: 'batch', attributes: ['id', 'status'], required: true },
+      { model: CalendarEntry, as: 'calendarEntry', attributes: ['id', 'scheduledDate', 'platform', 'format', 'topic', 'bestTime'] },
+      { model: Creative, as: 'creative', attributes: ['id', 'imageUrl'] },
+      { model: Video, as: 'video', attributes: ['id', 'videoUrl'] },
+      { model: Carousel, as: 'carousel', attributes: ['id', 'coverImageUrl'] },
+      { model: Caption, as: 'captions', attributes: ['id', 'platform', 'text'] },
+    ],
+    order: [['createdAt', 'DESC'], ['id', 'ASC']],
+    limit: 100,
+  });
+  return rows.filter((r) => r.creativeId || r.videoId || r.carouselId);
 };
 
 const getBatch = async (organizationId, userId, batchId) => {
@@ -936,7 +1021,8 @@ const regenerateAudioSuggestion = async (organizationId, userId, itemId) => {
 // item's own already-generated creative directly rather than asking for
 // a fresh upload.
 const PAST_GRACE_MS = 60 * 1000; // a minute of slack for a clock a little behind, or a time chosen as "now"
-const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt, accountsByPlatform }) => {
+const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt, accountsByPlatform: accountsChosen } = {}) => {
+  const accountsByPlatform = accountsChosen && typeof accountsChosen === 'object' ? accountsChosen : {};
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const item = await ContentBatchItem.findOne({
     where: { id: itemId, organizationId },
@@ -999,6 +1085,11 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
     createdPosts.push(await approvePost(organizationId, userId, post.id));
   }
 
+  if (!createdPosts.length) {
+    // nothing was scheduled: say so and leave the post as it is (it used to be marked scheduled with no post behind it)
+    const names = [...new Set(item.captions.map((c) => c.platform))].join(' / ');
+    throw new AppError(`Choose which ${names || 'social'} account to post from. Nothing was scheduled. Connect an account in Settings > Connected accounts if you have none.`, 422, 'ACCOUNT_REQUIRED');
+  }
   await item.update({ status: 'scheduled' });
   return { item, createdPosts, scheduledAt, timezone: zone };
 };
@@ -1033,7 +1124,8 @@ const parseBestTime = (bestTime) => {
 // skipped with a clear, specific reason rather than silently dropped
 // or allowed to block the rest of the batch - a handful of bad days
 // should never cost the person every other day that worked correctly.
-const autoScheduleBatch = async (organizationId, userId, batchId, { accountsByPlatform }) => {
+const autoScheduleBatch = async (organizationId, userId, batchId, { accountsByPlatform: accountsChosen } = {}) => {
+  const accountsByPlatform = accountsChosen && typeof accountsChosen === 'object' ? accountsChosen : {};
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   await settlePendingVideos({ organizationId, batchId }); // a video that finished since the batch was made joins its post before anything is judged
   const batch = await ContentBatch.findOne({
@@ -1089,6 +1181,10 @@ const autoScheduleBatch = async (organizationId, userId, batchId, { accountsByPl
 };
 
 module.exports = {
+  pauseBatch,
+  resumeBatch,
+  deleteBatch,
+  listReadyItems,
   settlePendingVideos,
   generateBatchItem,
   generateBatch,

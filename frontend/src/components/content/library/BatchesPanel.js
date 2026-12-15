@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useSelector } from 'react-redux';
+import { useRouter } from 'next/router';
 import { Sparkles, RefreshCw, Music, Image as ImageIcon, Check } from 'lucide-react';
 import {
   useGenerateContentBatchMutation,
@@ -16,6 +17,10 @@ import {
   useSwitchBatchItemContentTypeMutation,
   useRegenerateBatchItemAudioMutation,
   useApproveBatchItemMutation,
+  usePauseContentBatchMutation,
+  useResumeContentBatchMutation,
+  useDeleteContentBatchMutation,
+  useAutoScheduleContentBatchMutation,
 } from '../../../store/api/contentBatchApi';
 import { useGetSocialAccountsQuery } from '../../../store/api/socialAccountApi';
 import { useGetReelSpendSummaryQuery } from '../../../store/api/videoApi';
@@ -26,7 +31,7 @@ import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
 import CreditCost, { useCostLookup } from '../../common/CreditCost';
 import useBatchPolling from '../../../hooks/useBatchPolling';
-import { isBatchActive, isBatchBusy, progressLine, progressOf, batchStatusLabel, itemState, canRetry, waitingForVideo } from '../../../utils/contentBatch';
+import { isBatchActive, isBatchBusy, isBatchPaused, batchActions, progressLine, progressOf, batchStatusLabel, itemState, canRetry, waitingForVideo, defaultAccounts, platformsWithoutAccount, schedulableCount, isSchedulable, readFirstCount, videoWaitingCount, SCHEDULE_NOTE, needsTimezone, scheduleSummary } from '../../../utils/contentBatch';
 
 const MiniSpinner = () => <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" role="status" aria-label="Working" />;
 
@@ -121,7 +126,7 @@ function GenerateForm({ organizationId, onGenerated }) {
   );
 }
 
-function ItemCard({ item, organizationId, socialAccounts }) {
+function ItemCard({ item, organizationId, socialAccounts, paused = false }) {
   const [regenHook, { isLoading: rHook }] = useRegenerateBatchItemHookMutation();
   const [regenCaptions, { isLoading: rCaptions }] = useRegenerateBatchItemCaptionsMutation();
   const [regenCreative, { isLoading: rCreative, error: creativeError }] = useRegenerateBatchItemCreativeMutation();
@@ -131,7 +136,13 @@ function ItemCard({ item, organizationId, socialAccounts }) {
   const costOf = useCostLookup();
   const [regenAudio, { isLoading: rAudio }] = useRegenerateBatchItemAudioMutation();
   const [approve, { isLoading: approving, error: approveError }] = useApproveBatchItemMutation();
-  const [accountsByPlatform, setAccountsByPlatform] = useState({});
+  // The account each platform posts from: the connected one by default (or the person's own pick; "Skip this platform" is a pick too).
+  const [picked, setPicked] = useState({});
+  const platformList = (item.captions || []).map((c) => c.platform);
+  const defaults = defaultAccounts(socialAccounts, platformList);
+  const accountsByPlatform = Object.fromEntries(platformList.map((p) => [p, p in picked ? (picked[p] || undefined) : defaults[p]]).filter(([, v]) => v));
+  const missingAccount = platformsWithoutAccount(item.captions, socialAccounts);
+  const noAccountChosen = Object.keys(accountsByPlatform).length === 0;
   const [scheduledAt, setScheduledAt] = useState(''); // empty = the day's planned time, in the business time zone (the server works it out)
 
   const [retry, { isLoading: retrying, error: retryError }] = useRetryBatchItemMutation();
@@ -145,7 +156,7 @@ function ItemCard({ item, organizationId, socialAccounts }) {
       <div id={`batch-item-${item.id}`} data-item-state={state.kind} className="rounded-xl bg-white p-5 shadow-sm">
         <p className="text-xs text-gray-400">{entry?.scheduledDate} · {entry?.format} · {entry?.pillarName}</p>
         <p className="font-medium text-ink-900">{entry?.topic}</p>
-        <p className="mt-2 flex items-center gap-2 text-sm text-gray-500">{state.kind === 'working' && <MiniSpinner />} {state.label}</p>
+        <p className="mt-2 flex items-center gap-2 text-sm text-gray-500">{state.kind === 'working' && <MiniSpinner />} {paused && state.kind === 'waiting' ? 'Paused: not started, not charged' : state.label}</p>
       </div>
     );
   }
@@ -169,6 +180,15 @@ function ItemCard({ item, organizationId, socialAccounts }) {
             <Check size={12} /> Scheduled
           </span>
         )}
+        {item.status !== 'scheduled' && item.status !== 'failed' && (() => {
+          const badge = waitingForVideo(item) ? 'video' : item.needsReview ? 'read-first' : isSchedulable(item) ? 'ready' : null;
+          if (!badge) return null;
+          return (
+            <span data-item-badge={badge} className={`rounded-full px-2 py-1 text-xs font-medium ${badge === 'ready' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+              {badge === 'video' ? 'Video being made' : badge === 'read-first' ? 'Read first' : 'Ready'}
+            </span>
+          );
+        })()}
       </div>
 
       <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -304,11 +324,11 @@ function ItemCard({ item, organizationId, socialAccounts }) {
                 <label className="text-xs capitalize text-gray-500">{c.platform} account</label>
                 <select
                   value={accountsByPlatform[c.platform] || ''}
-                  onChange={(e) => setAccountsByPlatform((prev) => ({ ...prev, [c.platform]: e.target.value || undefined }))}
+                  onChange={(e) => setPicked((prev) => ({ ...prev, [c.platform]: e.target.value }))}
                   className="mt-1 block rounded-lg border border-gray-200 px-2 py-1.5 text-xs"
                 >
                   <option value="">Skip this platform</option>
-                  {socialAccounts.filter((a) => a.platform === c.platform).map((a) => (
+                  {socialAccounts.filter((a) => a.platform === c.platform && a.status === 'connected').map((a) => (
                     <option key={a.id} value={a.id}>{a.accountName}</option>
                   ))}
                 </select>
@@ -327,15 +347,124 @@ function ItemCard({ item, organizationId, socialAccounts }) {
               type="button"
               onClick={() => approve({ organizationId, itemId: item.id, ...(scheduledAt ? { scheduledAt: new Date(scheduledAt).toISOString() } : {}), accountsByPlatform })}
               isLoading={approving}
-              disabled={waitingForVideo(item)}
-              title={waitingForVideo(item) ? 'Waiting for the video to finish' : 'Approves this post and schedules it: it goes out by itself at the time you choose'}
+              disabled={waitingForVideo(item) || noAccountChosen}
+              title={waitingForVideo(item) ? 'Waiting for the video to finish' : noAccountChosen ? 'Choose an account to post from' : 'Approves this post and schedules it: it goes out by itself at the time you choose'}
               className="text-xs"
             >
               Approve & schedule
             </Button>
           </div>
           <p data-approve-note className="mt-1 text-xs text-gray-400">Approving schedules this post and approves it: it goes out by itself at the time you choose{scheduledAt ? '.' : `, or, if you leave the time empty, at its planned time (${entry?.scheduledDate}${entry?.bestTime ? `, ${entry.bestTime}` : ''}).`}</p>
+          {missingAccount.length > 0 && (
+            <p data-no-account className="mt-1 text-xs text-amber-700">No connected {missingAccount.join(' / ')} account. <Link href="/settings/accounts?view=social" className="font-medium underline">Connect one</Link> to post there.</p>
+          )}
+          {noAccountChosen && missingAccount.length === 0 && <p data-choose-account className="mt-1 text-xs text-amber-700">Choose an account above, or this post cannot be scheduled.</p>}
           <FormError message={approveError?.data?.message} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Pause, resume and delete a batch. Pausing lets the post being made right now finish, then starts nothing else (what has not been started has not been charged). Deleting asks first.
+function BatchControls({ batch, organizationId, onDeleted }) {
+  const [pause, { isLoading: pausing, error: pauseError }] = usePauseContentBatchMutation();
+  const [resume, { isLoading: resuming, error: resumeError }] = useResumeContentBatchMutation();
+  const [remove, { isLoading: deleting, error: deleteError }] = useDeleteContentBatchMutation();
+  const [confirming, setConfirming] = useState(false);
+  const a = batchActions(batch);
+  const args = { organizationId, batchId: batch.id };
+  const handleDelete = async () => { const r = await remove(args); if (r.data) { setConfirming(false); onDeleted(); } };
+  return (
+    <div data-batch-controls className="mt-3 border-t border-gray-100 pt-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {a.canPause && <button type="button" data-batch-pause onClick={() => pause(args)} disabled={pausing} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:border-gray-300 disabled:opacity-50">{pausing ? 'Pausing…' : 'Pause'}</button>}
+        {a.canResume && <button type="button" data-batch-resume onClick={() => resume(args)} disabled={resuming} className="rounded-lg bg-primary-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-600 disabled:opacity-50">{resuming ? 'Resuming…' : 'Resume'}</button>}
+        {!confirming && <button type="button" data-batch-delete onClick={() => setConfirming(true)} className="rounded-lg border border-danger-500 px-3 py-1.5 text-xs font-medium text-danger-500 hover:bg-danger-50">Delete batch</button>}
+      </div>
+      {a.canPause && <p className="mt-1 text-xs text-gray-400">Pause stops after the post being made right now. Posts that have not started are not charged.</p>}
+      {confirming && (
+        <div data-batch-delete-confirm className="mt-2 rounded-lg bg-danger-50 p-3 text-xs text-gray-700">
+          <p className="font-medium text-ink-900">Delete this batch?</p>
+          <p className="mt-1">
+            {a.canPause ? 'It stops now; the post being made right now is not kept or charged. ' : ''}
+            The batch, its posts that are not scheduled and their planned days on the calendar are removed. Posts already scheduled or published stay. Pictures and videos already made stay in your Library.
+          </p>
+          <div className="mt-2 flex gap-2">
+            <button type="button" data-batch-delete-yes onClick={handleDelete} disabled={deleting} className="rounded-lg bg-danger-500 px-3 py-1.5 font-medium text-white disabled:opacity-50">{deleting ? 'Deleting…' : 'Yes, delete it'}</button>
+            <button type="button" onClick={() => setConfirming(false)} className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 font-medium text-gray-700">Keep it</button>
+          </div>
+        </div>
+      )}
+      <FormError message={pauseError?.data?.message || resumeError?.data?.message || deleteError?.data?.message} />
+    </div>
+  );
+}
+
+// "Approve & schedule all the ready posts at once": one account per platform, every ready post at its planned time (in the business's time zone), each one approved so it goes out by itself.
+function ScheduleAll({ batch, organizationId, socialAccounts }) {
+  const [autoSchedule, { isLoading, error }] = useAutoScheduleContentBatchMutation();
+  const [picked, setPicked] = useState({});
+  const [result, setResult] = useState(null);
+  const platforms = batch.platforms || [];
+  const defaults = defaultAccounts(socialAccounts, platforms);
+  const accountsByPlatform = Object.fromEntries(platforms.map((p) => [p, p in picked ? (picked[p] || undefined) : defaults[p]]).filter(([, v]) => v));
+  const noAccount = Object.keys(accountsByPlatform).length === 0;
+  const ready = schedulableCount(batch); const readFirst = readFirstCount(batch); const videos = videoWaitingCount(batch);
+  const running = isBatchActive(batch);
+  if (!batch.items || (ready === 0 && readFirst === 0 && videos === 0 && !result)) return null;
+  const go = async () => { const r = await autoSchedule({ organizationId, batchId: batch.id, accountsByPlatform }); if (r.data) setResult(r.data); };
+  const summary = result ? scheduleSummary(result) : null;
+  return (
+    <div id="schedule-all" className="mt-6 rounded-2xl bg-white p-5 shadow-sm">
+      <p className="font-display text-base font-semibold text-ink-900">Schedule the ready posts</p>
+      <p className="mt-1 text-xs text-gray-500">Each ready post is scheduled for its planned day and time and approved, so it goes out by itself. Or approve posts one at a time below.</p>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        {platforms.map((p) => (
+          <div key={p}>
+            <label className="text-xs capitalize text-gray-500">{p} account</label>
+            <select data-schedule-account={p} value={accountsByPlatform[p] || ''} onChange={(e) => setPicked((prev) => ({ ...prev, [p]: e.target.value }))} className="mt-1 block rounded-lg border border-gray-200 px-2 py-1.5 text-xs">
+              <option value="">Skip this platform</option>
+              {socialAccounts.filter((a) => a.platform === p && a.status === 'connected').map((a) => <option key={a.id} value={a.id}>{a.accountName}</option>)}
+            </select>
+          </div>
+        ))}
+      </div>
+      {platformsWithoutAccount(platforms.map((p) => ({ platform: p })), socialAccounts).length > 0 && (
+        <p data-no-account className="mt-2 text-xs text-amber-700">No connected {platformsWithoutAccount(platforms.map((p) => ({ platform: p })), socialAccounts).join(' / ')} account. <Link href="/settings/accounts?view=social" className="font-medium underline">Connect one</Link> to post there.</p>
+      )}
+      <div id="schedule-note" className="mt-3 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
+        <p>{SCHEDULE_NOTE}</p>
+        {readFirst > 0 && <p data-read-first className="mt-1 text-amber-700">{readFirst} post{readFirst === 1 ? '' : 's'} marked "Read first".</p>}
+        {videos > 0 && <p data-videos-waiting className="mt-1 text-amber-700">{videos} post{videos === 1 ? ' is' : 's are'} waiting for a video; {videos === 1 ? 'it' : 'they'} can be scheduled when {videos === 1 ? 'it is' : 'they are'} ready.</p>}
+      </div>
+      <FormError message={error?.data?.message} />
+      {needsTimezone(error) && <p id="timezone-needed" className="mt-2 text-sm"><Link href="/settings/workspace" className="font-medium text-primary-600 underline">Set your business time zone</Link>, then press the button again.</p>}
+      <div className="mt-3 flex justify-end">
+        <Button type="button" onClick={go} isLoading={isLoading} disabled={ready === 0 || running || noAccount}>
+          {running ? 'Still making your posts…' : noAccount ? 'Choose an account first' : ready === 0 ? 'Nothing ready to schedule' : `Approve & schedule ${ready} ready day${ready === 1 ? '' : 's'}`}
+        </Button>
+      </div>
+      {summary && (
+        <div id="schedule-result" className="mt-4 space-y-2">
+          <Notice message={summary.headline} />
+          {summary.done.length > 0 && (
+            <ul id="scheduled-times" className="max-h-40 list-disc space-y-0.5 overflow-y-auto pl-5 text-xs text-gray-600">
+              {summary.done.map((d) => <li key={d.itemId}>{d.date}{d.localTime ? ` at ${d.localTime.slice(11)}` : ''}</li>)}
+            </ul>
+          )}
+          {summary.skipped.length > 0 && (
+            <div className="space-y-2">
+              {summary.skipped.map((x) => (
+                <div key={x.itemId} className="rounded-lg border border-amber-100 bg-amber-50 p-3 text-sm">
+                  <p className="font-medium text-ink-900">{x.date} - {x.topic || 'Untitled'}</p>
+                  <p className="mt-1 text-xs text-amber-700">{x.reason}</p>
+                </div>
+              ))}
+              <p className="text-xs text-gray-400">These stay below, ready to fix and approve one at a time.</p>
+            </div>
+          )}
+          {summary.done.length > 0 && <p className="text-xs text-gray-500">See them in <Link href="/content/scheduled" className="font-medium text-primary-600 hover:underline">Scheduled</Link> or on the <Link href="/content-calendar" className="font-medium text-primary-600 hover:underline">Calendar</Link>.</p>}
         </div>
       )}
     </div>
@@ -344,7 +473,10 @@ function ItemCard({ item, organizationId, socialAccounts }) {
 
 export default function BatchesPanel() {
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
+  const router = useRouter();
   const [activeBatchId, setActiveBatchId] = useState(null);
+  // Drafts links here with ?batch=<id>: that batch opens
+  useEffect(() => { if (router.isReady && router.query.batch) setActiveBatchId(Number(router.query.batch) || null); }, [router.isReady, router.query.batch]);
 
   // the batch is made in the background: ask again every few seconds while it is being made, then stop
   const [listActive, setListActive] = useState(false);
@@ -403,20 +535,23 @@ export default function BatchesPanel() {
         </div>
       )}
 
-      {batchData?.batch && (
+      {shownBatchId && batchData?.batch && (
         <div id="batch-progress" data-batch-status={batchData.batch.status} className="mt-4 rounded-xl bg-white p-4 text-sm shadow-sm">
           <div className="flex items-center gap-2 text-ink-900">{isBatchActive(batchData.batch) && <MiniSpinner />}<span id="batch-progress-line">{progressLine(batchData.batch)}</span></div>
           {isBatchActive(batchData.batch) && progressOf(batchData.batch).total > 0 && (
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100"><div className="h-full bg-primary-500 transition-all" style={{ width: `${Math.round((progressOf(batchData.batch).done / progressOf(batchData.batch).total) * 100)}%` }} /></div>
           )}
           {isBatchActive(batchData.batch) && <p className="mt-2 text-xs text-gray-400">This keeps going if you leave this page. Come back any time.</p>}
+          <BatchControls batch={batchData.batch} organizationId={activeOrganizationId} onDeleted={() => setActiveBatchId(null)} />
         </div>
       )}
+
+      {batchData?.batch && <ScheduleAll key={batchData.batch.id} batch={batchData.batch} organizationId={activeOrganizationId} socialAccounts={socialAccounts} />}
 
       <div className="mt-6 flex flex-col gap-4">
         {batchLoading && <Spinner />}
         {batchData?.batch?.items?.map((item) => (
-          <ItemCard key={item.id} item={item} organizationId={activeOrganizationId} socialAccounts={socialAccounts} />
+          <ItemCard key={item.id} item={item} organizationId={activeOrganizationId} socialAccounts={socialAccounts} paused={isBatchPaused(batchData.batch)} />
         ))}
         {!shownBatchId && batches.length === 0 && <p className="text-sm text-gray-400">Generate your first batch above.</p>}
       </div>

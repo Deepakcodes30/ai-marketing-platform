@@ -3,6 +3,9 @@
 export const POLL_MS = 3000;
 
 export const isBatchActive = (batch) => !!batch && batch.status === 'generating';
+export const isBatchPaused = (batch) => !!batch && batch.status === 'paused';
+// what a person can do with the batch right now: pause while it is being made, resume when paused; deleting is always possible
+export const batchActions = (batch) => ({ canPause: isBatchActive(batch), canResume: isBatchPaused(batch), canDelete: !!batch });
 
 // A post whose video is still being made: the batch is "ready", but a video will still join a post, so the screen keeps asking (and stops when the last video has arrived).
 export const waitingForVideo = (item) => !!item && !!item.pendingVideoId && (!item.pendingVideo || item.pendingVideo.status === 'pending');
@@ -22,6 +25,7 @@ export const progressLine = (batch) => {
   if (!batch) return '';
   const p = progressOf(batch);
   if (batch.status === 'failed' && p.total === 0) return batch.errorMessage ? `The plan could not be made: ${batch.errorMessage}` : 'The plan could not be made. Nothing was charged.';
+  if (isBatchPaused(batch)) { const left = Number((batch.counts || {}).queued) || 0; return p.total === 0 ? 'Paused before the plan was made. Nothing was charged. Resume to carry on.' : `Paused. ${p.ready} of ${p.total} posts are made${left ? `; ${left} not started, and not charged` : ''}. Resume to make the rest.`; }
   if (p.planning) return 'Planning your days…';
   if (isBatchActive(batch)) return `Making your posts… ${p.done} of ${p.total} done${p.failed ? ` (${p.failed} failed)` : ''}`;
   if (batch.status === 'partial') return `${p.ready} of ${p.total} posts are ready; ${p.failed} failed. You can try the failed ones again.`;
@@ -29,7 +33,7 @@ export const progressLine = (batch) => {
   return p.needsReview ? `All ${p.total} posts are made; ${p.needsReview} should be read before they go out.` : `All ${p.total} posts are made.`;
 };
 
-export const batchStatusLabel = (status) => ({ generating: 'making…', ready: 'ready', partial: 'some failed', failed: 'failed' }[status] || status || '');
+export const batchStatusLabel = (status) => ({ generating: 'making…', paused: 'paused', ready: 'ready', partial: 'some failed', failed: 'failed' }[status] || status || '');
 
 // How one post is shown: still waiting, being written, failed (with the reason), or made.
 export const itemState = (item) => {
@@ -81,3 +85,17 @@ export const timezoneOptions = (current) => {
   const list = [...set].sort();
   return current && !set.has(current) ? [current, ...list] : list;
 };
+
+// Which account each platform posts from when nothing was chosen: the one connected account of that platform (the first, if there are several). A platform with no connected account has none.
+// Nothing is posted from an account the person did not have connected; a platform can still be skipped by choosing "Skip this platform".
+export const defaultAccounts = (accounts, platforms) => {
+  const out = {};
+  for (const p of platforms || []) {
+    const mine = (accounts || []).filter((a) => a.platform === p && a.status === 'connected');
+    if (mine.length) out[p] = String(mine[0].id);
+  }
+  return out;
+};
+export const ACCOUNT_REQUIRED = 'ACCOUNT_REQUIRED';
+// A platform in the post with no connected account behind it: the screen says so instead of offering a button that cannot work.
+export const platformsWithoutAccount = (captions, accounts) => [...new Set((captions || []).map((c) => c.platform))].filter((p) => !(accounts || []).some((a) => a.platform === p && a.status === 'connected'));

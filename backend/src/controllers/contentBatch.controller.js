@@ -62,9 +62,29 @@ const approveAndSchedule = catchAsync(async (req, res) => {
   return success(res, result);
 });
 
+const pause = catchAsync(async (req, res) => {
+  const batch = await service.pauseBatch(req.params.organizationId, req.user.id, req.params.batchId);
+  return success(res, { batch });
+});
+
+const resume = catchAsync(async (req, res) => {
+  const batch = await service.resumeBatch(req.params.organizationId, req.user.id, req.params.batchId);
+  return success(res, { batch });
+});
+
+const remove = catchAsync(async (req, res) => {
+  const result = await service.deleteBatch(req.params.organizationId, req.user.id, req.params.batchId);
+  return success(res, result);
+});
+
+const readyItems = catchAsync(async (req, res) => {
+  const items = await service.listReadyItems(req.params.organizationId, req.user.id);
+  return success(res, { items });
+});
+
 const autoSchedule = catchAsync(async (req, res) => {
   const result = await service.autoScheduleBatch(req.params.organizationId, req.user.id, req.params.batchId, req.body);
   return success(res, result);
 });
 
-module.exports = { generate, retryItem, list, getOne, regenerateHook, regenerateCaptions, regenerateCreative, regenerateVideo, regenerateCarousel, switchContentType, regenerateAudio, approveAndSchedule, autoSchedule };
+module.exports = { pause, resume, remove, readyItems, generate, retryItem, list, getOne, regenerateHook, regenerateCaptions, regenerateCreative, regenerateVideo, regenerateCarousel, switchContentType, regenerateAudio, approveAndSchedule, autoSchedule };

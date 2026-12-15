@@ -72,6 +72,24 @@ export const contentBatchApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['ContentBatch'],
     }),
+    pauseContentBatch: builder.mutation({
+      query: ({ organizationId, batchId }) => ({ url: `/organizations/${organizationId}/content-batches/${batchId}/pause`, method: 'POST' }),
+      invalidatesTags: ['ContentBatch'],
+    }),
+    resumeContentBatch: builder.mutation({
+      query: ({ organizationId, batchId }) => ({ url: `/organizations/${organizationId}/content-batches/${batchId}/resume`, method: 'POST' }),
+      invalidatesTags: ['ContentBatch'],
+    }),
+    // removes the batch, its posts that are not scheduled, and the planned days made for them (what is scheduled stays)
+    deleteContentBatch: builder.mutation({
+      query: ({ organizationId, batchId }) => ({ url: `/organizations/${organizationId}/content-batches/${batchId}`, method: 'DELETE' }),
+      invalidatesTags: ['ContentBatch', 'CalendarEntry', 'HomeSummary'],
+    }),
+    // posts the batches have made that wait for a person (Content > Drafts)
+    getReadyBatchItems: builder.query({
+      query: (organizationId) => `/organizations/${organizationId}/content-batch-items/ready`,
+      providesTags: ['ContentBatch'],
+    }),
     approveBatchItem: builder.mutation({
       query: ({ organizationId, itemId, ...body }) => ({
         url: `/organizations/${organizationId}/content-batch-items/${itemId}/approve`,
@@ -97,6 +115,10 @@ export const {
   useGenerateContentBatchMutation,
   useRetryBatchItemMutation,
   useGetContentBatchesQuery,
+  usePauseContentBatchMutation,
+  useResumeContentBatchMutation,
+  useDeleteContentBatchMutation,
+  useGetReadyBatchItemsQuery,
   useGetContentBatchQuery,
   useRegenerateBatchItemHookMutation,
   useRegenerateBatchItemCaptionsMutation,

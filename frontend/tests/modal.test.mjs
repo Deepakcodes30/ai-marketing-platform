@@ -27,8 +27,8 @@ test('every popup in the app is built on the shared Modal (no hand-made full-scr
 
 test('nothing inside a popup keeps a second, nested scroll area on phones', () => {
   const src = read('pages/content-calendar/index.js');
-  assert.doesNotMatch(src, /grid max-h-\[28rem\][^"]*overflow-y-auto/, 'the generated-posts grid scrolls only from sm up');
-  assert.match(src, /sm:max-h-\[28rem\]/);
+  assert.doesNotMatch(src, /grid max-h-\[28rem\][^"]*overflow-y-auto/, 'no popup on the calendar holds a grid with its own scroll on phones');
+  assert.doesNotMatch(src, /AutoGenerateModal/, 'batch generation is no longer a popup on the calendar: it lives on the Library batches screen');
 });
 
 test('the small attention panel also fits a short screen', () => {

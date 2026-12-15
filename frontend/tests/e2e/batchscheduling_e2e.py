@@ -10,7 +10,7 @@ def item(i, **kw): return {'id': i, 'status': 'ready', 'calendarEntry': entry(i)
 
 def setup(b):
     ctx = b.new_context(viewport={'width': 1280, 'height': 900}, bypass_csp=True)
-    mock(ctx, {'content-batches': {'batches': []}, 'products': {'products': []}, 'social-accounts': {'accounts': []}, 'calendar-entries': {'entries': []}})
+    mock(ctx, {'content-batches': {'batches': []}, 'products': {'products': []}, 'social-accounts': {'accounts': [{'id': 3, 'platform': 'instagram', 'accountName': 'acme_insta', 'status': 'connected'}]}, 'calendar-entries': {'entries': []}})
     st = {'gets': 0, 'phase': 0, 'schedules': [], 'tz_missing': False}
     def view():
         waiting = st['phase'] < 3
@@ -35,8 +35,7 @@ def setup(b):
     return ctx, st
 
 def open_batch(page):
-    page.goto(BASE + '/content-calendar'); page.wait_for_selector('button:has-text("Generate automatically")'); page.click('button:has-text("Generate automatically")')
-    page.wait_for_selector('button:has-text("Generate 7 day")'); page.click('button:has-text("Generate 7 day")'); page.wait_for_selector('#batch-progress')
+    page.goto(BASE + '/content/library?type=batches&batch=5'); page.wait_for_selector('#batch-progress')
 
 with sync_playwright() as p:
     b = p.chromium.launch()
@@ -55,6 +54,7 @@ with sync_playwright() as p:
     check(page.locator('[data-videos-waiting]').count() == 0, 'and the waiting note is gone')
     n = st['gets']; page.wait_for_timeout(7000); check(st['gets'] - n <= 1, f'asking stopped once no video was pending ({st["gets"] - n} more asks in 7s)')
     page.click('button:has-text("Approve & schedule 2 ready days")'); page.wait_for_selector('#scheduled-times', timeout=8000)
+    check(st['schedules'][0].get('accountsByPlatform') == {'instagram': 3} or st['schedules'][0].get('accountsByPlatform') == {'instagram': '3'}, f'the connected account was sent ({st["schedules"][0]})')
     check(len(st['schedules']) == 1, 'one request scheduled them'); body = text(page, 'body')
     check('2 days scheduled and approved' in body and 'Asia/Kolkata' in body, 'the result says scheduled AND approved, and the time zone')
     check('09:00' in text(page, '#scheduled-times') and '18:30' in text(page, '#scheduled-times'), f'it lists each day with its time ({text(page, "#scheduled-times")!r})')

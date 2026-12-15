@@ -42,10 +42,6 @@ with sync_playwright() as p:
         print(name)
         ctx = b.new_context(viewport=vp, bypass_csp=True, has_touch=vp['width'] < 700); mock(ctx, DATA); page = ctx.new_page()
         page.goto(BASE + '/content-calendar'); page.wait_for_selector('h1:has-text("Content calendar")'); page.wait_for_timeout(800)
-        # 1. Generate automatically
-        page.click('button:has-text("Generate automatically")'); page.wait_for_selector('[data-modal-panel]')
-        popup_reachable(page, f'{name}: Generate automatically', r'Generate|Create|Start')
-        page.keyboard.press('Escape'); page.wait_for_timeout(300)
         # 2. Add to a date (the + button must also be visible without hover on a phone)
         add = page.locator('button[aria-label^="Add entry on"]').first
         if vp['width'] < 700: check(float(add.evaluate('e => getComputedStyle(e).opacity')) > 0.5, f'{name}: the + button on a day is visible without hovering')
