@@ -684,7 +684,8 @@ const biddingError = (blocked, prefix = '', suffix = '') =>
 // account data, so a Traffic draft makes no Google call at all.
 const decideBidding = async ({ adAccount, goal, campaignType, dailyBudget, currency, override, conversionGoalType, conversionActionIds }) => {
   const needsConversionSetup = goal !== 'TRAFFIC';
-  const needsAccountSignals = !needsConversionSetup && override && override !== 'MAXIMIZE_CLICKS';
+  // A Traffic draft needs no account data - except Performance Max, which cannot bid for clicks and is adjusted to a conversion strategy the account must support.
+  const needsAccountSignals = !needsConversionSetup && ((override && override !== 'MAXIMIZE_CLICKS') || (campaignType === 'PERFORMANCE_MAX' && !override));
   let signals = null;
   let conversionSetup = null;
   if (needsConversionSetup || needsAccountSignals) {

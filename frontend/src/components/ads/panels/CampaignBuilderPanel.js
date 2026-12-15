@@ -2998,7 +2998,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
             </label>
             <p className="text-xs text-gray-500">Off by default: ads go only to the landing page you review.</p>
             <p className="mt-2 text-xs text-gray-500">
-              Performance Max can only bid for conversions or conversion value - it has no clicks strategy, so choose a goal other than Traffic.
+              Performance Max can only bid for conversions or conversion value - it has no clicks strategy. With a Traffic goal and Recommended bidding it is adjusted to Maximize Conversions (the draft says so) and needs conversion tracking on the account; for pure website traffic, build a Search campaign.
             </p>
             <p className="mt-3 text-sm font-medium text-ink-900">Images</p>
             <p className="text-xs text-gray-500">Choose the creatives that represent your business - at least one of each.</p>

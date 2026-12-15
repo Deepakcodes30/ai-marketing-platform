@@ -239,11 +239,20 @@ const decideBiddingStrategy = ({ goal, campaignType = 'SEARCH', signals, dailyBu
   const recommend = () => {
     if (goal === 'TRAFFIC') {
       if (isPmax) {
+        // Performance Max has no clicks strategy. Rather than refusing, the recommendation is adjusted to the closest thing it does support, and the draft says so.
+        if (!d) return { blocked: noSignals() };
+        if (!d.canOptimizeForConversions) {
+          return {
+            blocked: block(
+              "Performance Max can't bid for clicks - it only supports Maximize Conversions and Maximize Conversion Value - and this Google Ads account has no enabled primary conversion action for it to optimize toward.",
+              'Build a Search campaign for a traffic goal, or set up conversion tracking in Google Ads first (Goals → Conversions).'
+            ),
+          };
+        }
         return {
-          blocked: block(
-            "Performance Max can't bid for clicks - it only supports Maximize Conversions and Maximize Conversion Value.",
-            'Build a Search campaign for a traffic goal, or choose Leads, Sales, Revenue or Profit for Performance Max.'
-          ),
+          strategy: 'MAXIMIZE_CONVERSIONS',
+          why: ["Your goal is website traffic, but Performance Max can't bid for clicks - it only supports Maximize Conversions and Maximize Conversion Value. So the recommendation is adjusted to Maximize Conversions: Google spends toward people likely to take an action on your site, which still brings visitors."],
+          warn: ["This campaign optimizes for conversions, not clicks, so expect fewer and costlier clicks than a Search campaign. If pure website traffic is the aim, a Search campaign is the better fit."],
         };
       }
       return { strategy: 'MAXIMIZE_CLICKS', why: ["Your goal is website traffic, so this bids for as many clicks as possible within your budget (Maximize Clicks) - the strategy Google recommends when traffic, rather than direct conversions, is the primary goal."] };

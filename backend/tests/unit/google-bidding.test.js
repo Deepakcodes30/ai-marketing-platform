@@ -13,7 +13,22 @@ describe('Google bidding strategy', () => {
     assert.equal(r.strategy, 'MAXIMIZE_CLICKS');
     assert.equal(r.blocked, null);
   });
-  test('Performance Max can never be a traffic campaign', () => assert.ok(decide({ goal: 'TRAFFIC', campaignType: 'PERFORMANCE_MAX', signals: sig() }).blocked));
+  test('Performance Max with a traffic goal is adjusted to Maximize Conversions (it has no clicks strategy), and says so', () => {
+    const r = decide({ goal: 'TRAFFIC', campaignType: 'PERFORMANCE_MAX', signals: sig() });
+    assert.equal(r.blocked, null);
+    assert.equal(r.strategy, 'MAXIMIZE_CONVERSIONS');
+    assert.match(r.rationale.join(' '), /can't bid for clicks/);
+    assert.match(r.warnings.join(' '), /Search campaign is the better fit/);
+  });
+  test('Performance Max with a traffic goal and no conversion tracking is still refused, with the way out', () => {
+    const r = decide({ goal: 'TRAFFIC', campaignType: 'PERFORMANCE_MAX', signals: sig({ trackingSetUp: false, primaryActions: [] }) });
+    assert.ok(r.blocked); assert.match(r.blocked.reason, /no enabled primary conversion action/); assert.match(r.blocked.fix, /Search campaign/);
+  });
+  test('an unreadable account is a retryable block for Performance Max traffic, never a guess', () => {
+    const r = decide({ goal: 'TRAFFIC', campaignType: 'PERFORMANCE_MAX', signals: null });
+    assert.equal(r.blocked.retryable, true);
+  });
+  test('Performance Max still refuses an explicit Maximize Clicks', () => assert.ok(decide({ goal: 'TRAFFIC', campaignType: 'PERFORMANCE_MAX', override: 'MAXIMIZE_CLICKS', signals: sig() }).blocked));
   test('unreadable account signals block with a retryable error (never a guess)', () => {
     const r = decide({ goal: 'LEADS', signals: null });
     assert.ok(r.blocked);
