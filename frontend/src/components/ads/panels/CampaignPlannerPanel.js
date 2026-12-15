@@ -26,7 +26,7 @@ import Notice from '../../common/Notice';
 import FormError from '../../common/FormError';
 import Spinner from '../../common/Spinner';
 import CreditCost from '../../common/CreditCost';
-import { planBuildHref } from '../../../utils/ads';
+import { planBuildHref, accountPicker } from '../../../utils/ads';
 
 // App Promotion removed - the planner backend no longer recommends it
 // (this platform collects no app ID, app store URL, or SDK event data),
@@ -219,6 +219,7 @@ export default function CampaignPlannerPanel({ platform: fixedPlatform } = {}) {
   const metaAccounts = (metaAccountsData?.adAccounts || []).filter((a) => a.status === 'connected');
   const googleAccounts = (googleAccountsData?.adAccounts || []).filter((a) => a.status === 'connected');
   const accounts = platform === 'meta' ? metaAccounts : googleAccounts;
+  const accountChoice = accountPicker(accounts, (a) => (platform === 'meta' ? a.metaAdAccountId : a.googleCustomerId), adAccountId);
   const plans = (platform === 'meta' ? metaPlansData?.plans : googlePlansData?.plans) || [];
   const generating = platform === 'meta' ? generatingMeta : generatingGoogle;
   const generateError = platform === 'meta' ? metaError : googleError;
@@ -289,15 +290,10 @@ export default function CampaignPlannerPanel({ platform: fixedPlatform } = {}) {
               <SelectField
                 id="adAccountId"
                 label="Ad account (optional)"
-                options={['None', ...accounts.map((a) => a.name || a.metaAdAccountId || a.googleCustomerId)]}
-                value={adAccountId ? accounts.find((a) => String(a.id) === adAccountId)?.name : 'None'}
+                options={['None', ...accountChoice.options]}
+                value={adAccountId ? accountChoice.value : 'None'}
                 onChange={(e) => {
-                  if (e.target.value === 'None') {
-                    setAdAccountId('');
-                    return;
-                  }
-                  const match = accounts.find((a) => (a.name || a.metaAdAccountId || a.googleCustomerId) === e.target.value);
-                  setAdAccountId(match ? String(match.id) : '');
+                  setAdAccountId(e.target.value === 'None' ? '' : accountChoice.idFor(e.target.value));
                 }}
               />
             </div>

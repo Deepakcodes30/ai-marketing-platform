@@ -23,8 +23,8 @@ def setup(b, state, vp=(1280, 900)):
         if sub == '' and m == 'GET': return ok(route, {'organization': {'id': 1, 'name': 'Acme', 'role': 'owner', 'website': 'https://brand.example.com'}})
         if sub == '/products': return ok(route, {'products': [{'id': 1, 'name': 'Blue bag', 'images': ['x'], 'url': 'https://brand.example.com/p'}, {'id': 2, 'name': 'No photo thing', 'images': []}]})
         if sub.startswith('/brand-profile'): return ok(route, {'brandProfile': {'website': 'https://brand.example.com'}})
-        if sub == '/google-ads/ad-accounts': return ok(route, {'adAccounts': [{'id': 4, 'name': 'G Acct', 'status': 'connected', 'currencyCode': 'INR'}]})
-        if sub == '/meta-ads/ad-accounts': return ok(route, {'adAccounts': [{'id': 3, 'name': 'Acct', 'status': 'connected', 'currency': 'USD'}]})
+        if sub == '/google-ads/ad-accounts': return ok(route, {'adAccounts': state.get('g_accounts') or [{'id': 4, 'name': 'G Acct', 'status': 'connected', 'currencyCode': 'INR', 'googleCustomerId': '1112223333'}]})
+        if sub == '/meta-ads/ad-accounts': return ok(route, {'adAccounts': state.get('m_accounts') or [{'id': 3, 'name': 'Acct', 'status': 'connected', 'currency': 'USD', 'metaAdAccountId': 'act_1'}]})
         if sub == '/campaign-drafts/eligible-pages': return ok(route, {'pages': [{'id': 7, 'accountName': 'Pg'}]})
         if sub in ('/campaign-plans', '/google-campaign-plans'): return ok(route, {'plans': []})
         if sub in ('/campaign-drafts', '/google-campaign-drafts'): return ok(route, {'drafts': []})
@@ -104,6 +104,22 @@ with sync_playwright() as p:
     t = text(page, 'main')
     check('A conversion action is how Google counts the result you want' in t and 'completed purchase' in t and 'nothing to optimise toward' in t, 'it says what a conversion action is and why it is needed')
     check('conversion action' in text(page, '[data-missing-list]') and 'Purchase' in text(page, '[data-missing-list]'), 'and the list beside the button names it too')
+
+    print('the ad account selector works for accounts with no name and for accounts that share a name')
+    st = {'g_accounts': [{'id': 4, 'name': None, 'status': 'connected', 'currencyCode': 'INR', 'googleCustomerId': '1112223333'}, {'id': 5, 'name': 'Shop', 'status': 'connected', 'currencyCode': 'INR', 'googleCustomerId': '555'}, {'id': 6, 'name': 'Shop', 'status': 'connected', 'currencyCode': 'INR', 'googleCustomerId': '666'}],
+          'm_accounts': [{'id': 3, 'name': None, 'status': 'connected', 'currency': 'USD', 'metaAdAccountId': 'act_2772312349604864'}]}
+    ctx = setup(b, st); page = ctx.new_page(); page.goto(BASE + '/ads/campaigns?view=drafts&platform=google'); page.wait_for_selector('#googleAdAccountId')
+    page.wait_for_function("document.querySelector('#googleAdAccountId').options.length > 3")
+    opts = page.eval_on_selector_all('#googleAdAccountId option', 'els => els.map(e => e.textContent.trim())')
+    check('1112223333' in ' '.join(opts) and 'Shop (555)' in opts and 'Shop (666)' in opts, f'a nameless account shows its number and same-name accounts are told apart: {opts}')
+    page.select_option('#googleAdAccountId', label='1112223333'); page.wait_for_timeout(200)
+    check(page.eval_on_selector('#googleAdAccountId', 'e => e.options[e.selectedIndex].textContent.trim()') == '1112223333', 'Google: a nameless account stays selected')
+    page.select_option('#googleAdAccountId', label='Shop (666)'); page.wait_for_timeout(200)
+    check(page.eval_on_selector('#googleAdAccountId', 'e => e.options[e.selectedIndex].textContent.trim()') == 'Shop (666)', 'Google: the second of two same-name accounts stays selected')
+    check('choose an ad account' not in (text(page, '[data-missing-list]') if page.locator('[data-missing-list]').count() else ''), 'and the missing list no longer asks for one')
+    page.goto(BASE + '/ads/campaigns?view=drafts&platform=meta'); page.wait_for_selector('#adAccountId'); page.wait_for_function("document.querySelector('#adAccountId').options.length > 1")
+    page.select_option('#adAccountId', label='act_2772312349604864'); page.wait_for_timeout(200)
+    check(page.eval_on_selector('#adAccountId', 'e => e.options[e.selectedIndex].textContent.trim()') == 'act_2772312349604864', 'Meta: a nameless account stays selected')
 
     print('mobile')
     st = {}; ctx = setup(b, st, vp=(390, 800)); page = ctx.new_page(); page.goto(BASE + '/ads/campaigns?view=drafts&platform=google'); page.wait_for_selector('#googleCampaignType'); page.select_option('#googleCampaignType', 'Performance Max'); page.wait_for_selector('[data-image-maker]')

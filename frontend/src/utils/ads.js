@@ -136,3 +136,14 @@ export const creativeCards = (platform, attn = {}) => {
 export const anomaliesFor = (platform, anomalies) => (Array.isArray(anomalies) ? anomalies : []).filter((x) => x && (platform === 'google' ? x.platform === 'google' : x.platform !== 'google'));
 export const SEVERITY_RANK = { high: 0, critical: 0, medium: 1, warning: 1, low: 2, info: 2 };
 export const topAnomalies = (list, n = 3) => list.slice().sort((x, y) => (SEVERITY_RANK[x.severity] ?? 3) - (SEVERITY_RANK[y.severity] ?? 3)).slice(0, n);
+
+// ------------------------------------------------------------------ ad account pickers
+// One readable, UNIQUE label per ad account for a dropdown. An account with no name shows its number, and two accounts with the same name show their numbers too,
+// so choosing one never lands on another and a chosen account always shows as chosen (the label used for the options is the same one used for the value).
+export const accountPicker = (accounts, idOf, selectedId) => {
+  const list = Array.isArray(accounts) ? accounts : [];
+  const base = list.map((a) => String(a.name || (idOf && idOf(a)) || `Account ${a.id}`));
+  const labels = list.map((a, i) => (base.filter((b) => b === base[i]).length > 1 ? `${base[i]} (${(idOf && idOf(a)) || a.id})` : base[i]));
+  const chosen = list.findIndex((a) => String(a.id) === String(selectedId));
+  return { options: labels, value: chosen >= 0 ? labels[chosen] : '', idFor: (label) => { const i = labels.indexOf(label); return i >= 0 ? String(list[i].id) : ''; } };
+};

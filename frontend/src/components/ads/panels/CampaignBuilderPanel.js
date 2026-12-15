@@ -18,7 +18,7 @@ import {
   useUpdateDraftAdDestinationMutation,
   useGetEligiblePagesQuery,
 } from '../../../store/api/campaignBuilderApi';
-import { prefillFromQuery } from '../../../utils/ads';
+import { prefillFromQuery, accountPicker } from '../../../utils/ads';
 import { useGetProductsQuery } from '../../../store/api/productApi';
 import { useGetOrganizationQuery } from '../../../store/api/organizationApi';
 import { useGetBrandProfileQuery } from '../../../store/api/brandProfileApi';
@@ -761,6 +761,7 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
 
   const drafts = draftsData?.drafts || [];
   const accounts = (accountsData?.adAccounts || []).filter((a) => a.status === 'connected');
+  const metaPicker = accountPicker(accounts, (a) => a.metaAdAccountId, adAccountId);
   const plans = plansData?.plans || [];
   const products = (productsData?.products || []).filter((p) => p.images?.length > 0);
   const eligiblePages = eligiblePagesData?.pages || [];
@@ -832,11 +833,10 @@ function MetaCampaignBuilderSection({ organizationId: activeOrganizationId }) {
             <SelectField
               id="adAccountId"
               label="Ad account"
-              options={accounts.map((a) => a.name || a.metaAdAccountId)}
-              value={accounts.find((a) => String(a.id) === adAccountId)?.name || ''}
+              options={metaPicker.options}
+              value={metaPicker.value}
               onChange={(e) => {
-                const match = accounts.find((a) => (a.name || a.metaAdAccountId) === e.target.value);
-                setAdAccountId(match ? String(match.id) : '');
+                setAdAccountId(metaPicker.idFor(e.target.value));
                 // A Page valid for the previous ad account may not be
                 // valid for this one - never carry a stale selection
                 // across accounts. Retargeting/lookalike availability is
@@ -2769,6 +2769,7 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
 
   const drafts = draftsData?.drafts || [];
   const accounts = (accountsData?.adAccounts || []).filter((a) => a.status === 'connected');
+  const googlePicker = accountPicker(accounts, (a) => a.googleCustomerId, adAccountId);
   // Every plan is buildable now - Performance Max plans used to be silently
   // hidden here, so a plan could be recommended in the planner and never
   // appear in the builder.
@@ -2901,11 +2902,10 @@ function GoogleCampaignBuilderSection({ organizationId: activeOrganizationId }) 
             <SelectField
               id="googleAdAccountId"
               label="Ad account"
-              options={accounts.map((a) => a.name || a.googleCustomerId)}
-              value={accounts.find((a) => String(a.id) === adAccountId)?.name || ''}
+              options={googlePicker.options}
+              value={googlePicker.value}
               onChange={(e) => {
-                const match = accounts.find((a) => (a.name || a.googleCustomerId) === e.target.value);
-                setAdAccountId(match ? String(match.id) : '');
+                setAdAccountId(googlePicker.idFor(e.target.value));
               }}
               required
             />

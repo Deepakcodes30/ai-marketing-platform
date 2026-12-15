@@ -102,3 +102,28 @@ describe('navigation and untouched pages', () => {
   test('platform is kept in the address, not in state', () => { const s = read('components/ads/PlatformSwitch.js'); assert.match(s, /router\.replace/); assert.match(s, /shallow: true/); assert.ok(!/useState/.test(s)); });
   test('the existing ad pages were not changed to know about the hub', () => { for (const f of ['pages/meta-ads/index.js', 'pages/google-ads/index.js', 'pages/campaign-planner/index.js']) assert.ok(!/utils\/ads['"]/.test(read(f)), f); });
 });
+
+describe('ad account pickers', () => {
+  const g = (id) => id.googleCustomerId;
+  test('an account with no name shows its number, and choosing it works and shows as chosen', () => {
+    const list = [{ id: 1, name: null, googleCustomerId: '1234567890' }, { id: 2, name: 'Berce', googleCustomerId: '999' }];
+    const none = a.accountPicker(list, g, '');
+    assert.deepEqual(none.options, ['1234567890', 'Berce']); assert.equal(none.value, '');
+    assert.equal(none.idFor('1234567890'), '1');
+    const picked = a.accountPicker(list, g, '1');
+    assert.equal(picked.value, '1234567890'); // the value is one of the options, so the dropdown keeps the choice
+    assert.ok(picked.options.includes(picked.value));
+  });
+  test('two accounts with the same name are told apart by number, and each maps to its own id', () => {
+    const list = [{ id: 1, name: 'Shop', googleCustomerId: '111' }, { id: 2, name: 'Shop', googleCustomerId: '222' }, { id: 3, name: 'Other', googleCustomerId: '333' }];
+    const p = a.accountPicker(list, g, '2');
+    assert.deepEqual(p.options, ['Shop (111)', 'Shop (222)', 'Other']);
+    assert.equal(p.value, 'Shop (222)'); assert.equal(p.idFor('Shop (222)'), '2'); assert.equal(p.idFor('Shop (111)'), '1');
+  });
+  test('no accounts, an unknown choice and a bad list are all harmless', () => {
+    assert.deepEqual(a.accountPicker([], g, '3').options, []); assert.equal(a.accountPicker(undefined, g, '3').value, ''); assert.equal(a.accountPicker([{ id: 1, name: 'A' }], g, '9').idFor('nope'), '');
+  });
+  test('every ad account dropdown uses the picker (none compares names by hand any more)', () => {
+    for (const f of ['components/ads/panels/CampaignBuilderPanel.js', 'components/ads/panels/CampaignPlannerPanel.js']) assert.ok(!/a\.name \|\| a\.(metaAdAccountId|googleCustomerId)\)/.test(read(f)), f);
+  });
+});
