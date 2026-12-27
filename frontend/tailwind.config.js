@@ -18,8 +18,8 @@ module.exports = {
           200: '#CAC6F8',
           300: '#ABA4F3',
           400: '#8B80EF',
-          500: '#5B4FE5',
-          600: '#4A3FD1',
+          500: '#6440EB',
+          600: '#5432D4',
           700: '#3B32A6',
           800: '#2F2884',
           900: '#231E63',
@@ -63,7 +63,7 @@ module.exports = {
         // 400 is the lightest tone to use for text; use 300 and lighter only
         // for borders, dividers and fills.
         gray: {
-          50: '#F6F6FA',
+          50: '#F5F4FD',
           100: '#EEEEF5',
           200: '#E3E3ED',
           300: '#CBCBDA',

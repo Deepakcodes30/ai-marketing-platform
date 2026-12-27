@@ -40,12 +40,12 @@ export default function WorkspaceSwitcher() {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between rounded-lg border border-ink-600 bg-ink-800 px-3 py-2 text-left transition hover:border-ink-500"
+        className="flex w-full items-center justify-between rounded-lg border border-primary-100 bg-primary-50 px-3 py-2 text-left transition hover:border-primary-300"
       >
-        <span className="truncate text-sm font-medium text-white">
+        <span className="truncate text-sm font-medium text-ink-900">
           {activeOrg?.name || 'Select workspace'}
         </span>
-        <span className="ml-2 shrink-0 text-gray-400">{open ? '▴' : '▾'}</span>
+        <span className="ml-2 shrink-0 text-gray-500">{open ? '▴' : '▾'}</span>
       </button>
 
       {open && (

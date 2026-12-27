@@ -49,7 +49,7 @@ describe('the bell stays inside the sidebar', () => {
     assert.match(layout, /className="flex min-w-0 items-center gap-2\.5"/); assert.match(layout, /<BrandMark size=\{32\} className="shrink-0" \/>/);
   });
   test('on desktop the pop-up opens inside the sidebar, not out over the page', () => {
-    assert.match(layout, /panelClassName="md:left-3 md:right-3 md:w-auto"/); assert.match(layout, /className="relative shrink-0 border-b border-ink-700 p-4"/);
+    assert.match(layout, /panelClassName="md:left-3 md:right-3 md:w-auto"/); assert.match(layout, /className="relative shrink-0 border-b border-primary-100 p-4"/);
     assert.match(bell, /panelClassName = 'md:left-0 md:w-80'/); assert.match(bell, /\$\{panelClassName\}/);
   });
 });

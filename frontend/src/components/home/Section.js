@@ -9,7 +9,7 @@ export default function Section({ title, link, action, state, empty, emptyAction
   const loading = state && state.isLoading;
   const failed = state && state.isError && !loading;
   return (
-    <section aria-labelledby={id ? `${id}-title` : undefined} id={id}>
+    <section aria-labelledby={id ? `${id}-title` : undefined} id={id} className="rounded-2xl border border-primary-100 bg-white p-5 shadow-sm">
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 id={id ? `${id}-title` : undefined} className="font-display text-base font-semibold text-ink-900">{title}</h2>
         {link && <Link href={link.href} className="shrink-0 text-sm font-medium text-primary-600 hover:underline">{link.label}</Link>}

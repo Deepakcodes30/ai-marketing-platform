@@ -28,12 +28,12 @@ function NavRow({ section, active, badge, onNavigate }) {
       href={section.href}
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
-      className={`flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
-        active ? 'bg-ink-700 text-white' : 'text-gray-300 hover:bg-ink-800 hover:text-white'
+      className={`flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+        active ? 'bg-primary-100 text-primary-700' : 'text-gray-600 hover:bg-primary-50 hover:text-ink-900'
       }`}
     >
       <span className="flex items-center gap-2.5">
-        <Icon size={17} strokeWidth={2} className={active ? 'text-primary-300' : 'text-gray-400'} />
+        <Icon size={17} strokeWidth={2} className={active ? 'text-primary-600' : 'text-gray-500'} />
         {section.label}
       </span>
       {badge > 0 && <span className="rounded-full bg-danger-500 px-1.5 py-0.5 text-[10px] font-semibold text-white" aria-label={`${badge} need attention`}>{badge}</span>}
@@ -49,7 +49,7 @@ function NavList({ pathname, urgentInboxCount, onNavigate }) {
   return (
     <nav aria-label="Main" className="flex-1 overflow-y-auto p-3">
       <div className="flex flex-col gap-1">{sectionsByKeys(PRIMARY_SECTION_KEYS).map(row)}</div>
-      <div className="my-3 border-t border-ink-700" />
+      <div className="my-3 border-t border-primary-100" />
       <div className="flex flex-col gap-1">{sectionsByKeys(FOOTER_SECTION_KEYS).map(row)}</div>
     </nav>
   );
@@ -60,7 +60,7 @@ function Brand({ onNavigate, markOnly = false }) {
   return (
     <Link href="/dashboard" onClick={onNavigate} className="flex min-w-0 items-center gap-2.5">
       <BrandMark size={32} className="shrink-0" />
-      <span className={`truncate font-display text-base font-semibold text-white ${markOnly ? 'hidden sm:inline' : ''}`}>AI Marketing Team</span>
+      <span className={`truncate font-display text-base font-semibold text-ink-900 ${markOnly ? 'hidden sm:inline' : ''}`}>AI Marketing Team</span>
     </Link>
   );
 }
@@ -105,13 +105,13 @@ export default function AppLayout({ children, user }) {
   };
 
   const account = (
-    <div className="shrink-0 border-t border-ink-700 p-3">
+    <div className="shrink-0 border-t border-primary-100 p-3">
       <CreditsMeter className="mb-3" />
       <p className="truncate px-3 text-xs text-gray-400">{user?.email}</p>
       <button
         type="button"
         onClick={handleLogout}
-        className="mt-1 w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-gray-300 transition hover:bg-ink-800 hover:text-white"
+        className="mt-1 w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-gray-600 transition hover:bg-primary-50 hover:text-ink-900"
       >
         Log out
       </button>
@@ -121,8 +121,8 @@ export default function AppLayout({ children, user }) {
   return (
     <div className="flex h-screen overflow-hidden bg-gray-50">
       {/* desktop: the persistent sidebar */}
-      <aside className="hidden h-full w-[240px] shrink-0 flex-col bg-ink-900 md:flex">
-        <div className="relative shrink-0 border-b border-ink-700 p-4">
+      <aside className="hidden h-full w-[240px] shrink-0 flex-col border-r border-primary-100 bg-white md:flex">
+        <div className="relative shrink-0 border-b border-primary-100 p-4">
           <div className="flex items-center justify-between gap-2"><Brand /><AttentionBell organizationId={activeOrganizationId} className="shrink-0 md:static" panelClassName="md:left-3 md:right-3 md:w-auto" /></div>
           <WorkspaceSwitcher />
           {quickCreate && <CreateMenu className="mt-3" />}
@@ -133,7 +133,7 @@ export default function AppLayout({ children, user }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* small screens: a top bar with a menu button instead of a sidebar that would take 224px of the width */}
-        <header className="flex h-14 shrink-0 items-center gap-3 bg-ink-900 px-4 md:hidden">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-primary-100 bg-white px-4 md:hidden">
           <button
             ref={menuButtonRef}
             type="button"
@@ -141,7 +141,7 @@ export default function AppLayout({ children, user }) {
             aria-label="Open navigation"
             aria-expanded={drawerOpen}
             aria-controls="mobile-navigation"
-            className="relative -ml-1 rounded-lg p-2 text-gray-300 hover:bg-ink-700 hover:text-white"
+            className="relative -ml-1 rounded-lg p-2 text-gray-600 hover:bg-primary-50 hover:text-ink-900"
           >
             <Menu size={20} />
             {urgentInboxCount > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-danger-500" />}
@@ -154,7 +154,7 @@ export default function AppLayout({ children, user }) {
         </header>
 
         <main className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-5xl px-4 py-6 md:px-6 md:py-10">
+          <div className="mx-auto max-w-6xl px-4 py-6 md:px-6 md:py-10">
             <ViewerNotice />
             <CreditsNotice />
             <SectionNav />
@@ -166,13 +166,13 @@ export default function AppLayout({ children, user }) {
       {drawerOpen && (
         <div className="fixed inset-0 z-40 md:hidden">
           <div className="absolute inset-0 bg-ink-900/60" onClick={() => setDrawerOpen(false)} aria-hidden="true" />
-          <aside id="mobile-navigation" role="dialog" aria-modal="true" aria-label="Navigation" className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-ink-900 shadow-xl">
-            <div className="flex shrink-0 items-start justify-between border-b border-ink-700 p-4">
+          <aside id="mobile-navigation" role="dialog" aria-modal="true" aria-label="Navigation" className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-white shadow-xl">
+            <div className="flex shrink-0 items-start justify-between border-b border-primary-100 p-4">
               <div className="min-w-0 flex-1">
                 <Brand />
                 <WorkspaceSwitcher />
               </div>
-              <button ref={closeButtonRef} type="button" onClick={() => setDrawerOpen(false)} aria-label="Close navigation" className="-mr-1 ml-2 rounded-lg p-2 text-gray-300 hover:bg-ink-700 hover:text-white">
+              <button ref={closeButtonRef} type="button" onClick={() => setDrawerOpen(false)} aria-label="Close navigation" className="-mr-1 ml-2 rounded-lg p-2 text-gray-600 hover:bg-primary-50 hover:text-ink-900">
                 <X size={18} />
               </button>
             </div>

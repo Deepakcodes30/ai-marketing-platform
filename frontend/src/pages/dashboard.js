@@ -37,7 +37,7 @@ export default function HomePage() {
   const organization = orgData?.organization;
   return (
     <AppLayout user={user} workspaceName={organization?.name}>
-      <PageHeader title={greeting(new Date().getHours(), user?.name)} description={`Here's what ${organization?.name ? `${organization.name} needs` : 'your marketing needs'} today.`} primary={{ label: "Create this week's content", href: '/content-calendar' }} />
+      <PageHeader hero title={greeting(new Date().getHours(), user?.name)} description={`Here's what ${organization?.name ? `${organization.name} needs` : 'your marketing needs'} today.`} primary={{ label: "Create this week's content", href: '/content-calendar' }} />
 
       <div className="flex flex-col gap-8">
         <SetupList organizationId={organizationId} />
