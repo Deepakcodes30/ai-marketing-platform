@@ -16,12 +16,13 @@ const todayInTimeZone = (timeZone, now = Date.now()) => {
 const startDateTime = (dateOnly) => `${dateOnly} 00:00:00`;
 const endDateTime = (dateOnly) => `${dateOnly} 23:59:59`;
 
-// The campaign's start: a few minutes from now, as "yyyy-MM-dd HH:mm:ss" in the customer's time zone. Google refuses a start in the past, and "today at 00:00:00" IS in the past for most of the day.
-// The campaign is created PAUSED, so a start a few minutes ahead changes nothing for the person. Needs a valid IANA zone: guessing one (UTC) is exactly what put the start in the past.
-const startNowInTimeZone = (timeZone, now = Date.now(), bufferMinutes = 10) => {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now + bufferMinutes * 60 * 1000));
+// The campaign's start: tomorrow at 00:00:00 in the customer's time zone. Google requires a start time of exactly 00:00:00, and today's midnight is already past.
+// The campaign is created PAUSED. Needs a valid IANA zone: guessing one (UTC) can put the start in the past.
+const startNowInTimeZone = (timeZone, now = Date.now()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(now));
   const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
-  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+  const tomorrow = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day) + 1)).toISOString().slice(0, 10);
+  return startDateTime(tomorrow);
 };
 const isValidTimeZone = (timeZone) => { try { if (!timeZone) return false; new Intl.DateTimeFormat('en-CA', { timeZone }); return true; } catch { return false; } };
 
