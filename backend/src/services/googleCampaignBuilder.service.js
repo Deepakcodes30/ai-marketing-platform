@@ -1921,7 +1921,7 @@ const updateDraftRetail = async (organizationId, userId, draftId, body) => {
   return getDraft(organizationId, userId, draftId);
 };
 
-const AD_MARKER_KEY = 'mkt_ad';
+const AD_MARKER_KEY = 'mktad'; // letters and numbers only: Google refuses other characters
 const adMarker = (draftId, adId) => `${draftId}-${adId}`;
 const hasAnyMarker = (e) => (e.ad?.urlCustomParameters || []).some((p) => p.key === AD_MARKER_KEY);
 const adSignature = (finalUrl, headlines) => `${String(finalUrl || '').trim()}|${[...(headlines || [])].map((h) => String(h).trim().toLowerCase()).sort().join('\u0001')}`;
