@@ -188,7 +188,7 @@ describe('regenerate and revise keep the pipeline', () => {
     prompts.length = 0;
     const revised = await creativeGeneration.reviseCreative(ws.org, ws.owner.id, c.id, 'make the background a little warmer');
     assert.equal(revised.status, 'completed'); assert.equal(revised.revisionInstruction, 'make the background a little warmer'); assert.ok(revised.quality.passed);
-    assert.equal(prompts[0], 'make the background a little warmer');
+    assert.match(prompts[0], /^Edit the IMAGE TO EDIT as follows: make the background a little warmer\b/); assert.match(prompts[0], /PRODUCT IDENTITY/);
   });
 });
 

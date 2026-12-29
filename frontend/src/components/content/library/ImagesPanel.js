@@ -31,6 +31,10 @@ const CREATIVE_TYPES = [
   { value: 'banner', label: 'Banner' },
 ];
 const TYPE_LABELS = Object.fromEntries(CREATIVE_TYPES.map((t) => [t.value, t.label]));
+const PLACEMENT_LABELS = {
+  auto: 'AI decides', hero: 'Hero product', natural_scene: 'Natural scene', human_interaction: 'Held or used by a person', close_up: 'Close-up', supporting: 'Supporting element', contextual: 'In the moment',
+};
+const ROLE_LABELS = { product_identity: 'Product photo', brand_style: 'Style reference', model_identity: 'Model (person)', scene: 'Scene', layout: 'Layout' };
 const ASPECT_RATIOS = ['1:1', '3:4', '4:3', '9:16', '16:9'];
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5050/api/v1';
 
@@ -51,6 +55,19 @@ async function downloadCreative(organizationId, creativeId, format, accessToken)
   a.click();
   a.remove();
   window.URL.revokeObjectURL(url);
+}
+
+// What was chosen, and any reference picture that was left out and why.
+function ReferenceNotes({ manifest }) {
+  if (!manifest) return null;
+  const left = (manifest.lastRevision || manifest).references?.filter((r) => !r.included) || [];
+  const chosen = manifest.placement?.chosen;
+  return (
+    <div className="mt-2 text-xs text-gray-500">
+      {chosen && <p>Placement: {PLACEMENT_LABELS[chosen]}{manifest.placement.requested === 'auto' && ` (chosen for you: ${manifest.placement.reasons.join(', ')})`}</p>}
+      {left.map((r) => <p key={r.referenceId} className="text-amber-700">{ROLE_LABELS[r.role]} not used. {r.excludedReason}</p>)}
+    </div>
+  );
 }
 
 function ReviewCard({ creative, organizationId }) {
@@ -96,6 +113,7 @@ function ReviewCard({ creative, organizationId }) {
       )}
 
       {creative.status === 'completed' && <AssetReview organizationId={organizationId} sourceType="creative" sourceId={creative.id} />}
+      <ReferenceNotes manifest={creative.referenceManifest} />
       {creative.status === 'completed' && creative.quality?.judge && <QualityBadge judge={creative.quality.judge} />}
       {creative.status === 'completed' && creative.quality?.passed === false && (
         <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
@@ -189,6 +207,7 @@ function LibraryCard({ creative, organizationId, accessToken }) {
         <img src={creative.imageUrl} alt={creative.prompt} className="w-full rounded-lg object-cover" />
       )}
       <AssetReview organizationId={organizationId} sourceType="creative" sourceId={creative.id} />
+      <ReferenceNotes manifest={creative.referenceManifest} />
       <p className="mt-2 text-xs text-gray-400">{creative.prompt}</p>
       <div className="mt-2 flex gap-2">
         <button
@@ -247,6 +266,8 @@ export default function ImagesPanel() {
   const [headline, setHeadline] = useState('');
   const [subline, setSubline] = useState('');
   const [uploadedFiles, setUploadedFiles] = useState([]);
+  const [roles, setRoles] = useState([]);
+  const [placement, setPlacement] = useState('auto');
 
   const { data, isLoading: creativesLoading } = useGetCreativesQuery(activeOrganizationId, {
     skip: !activeOrganizationId,
@@ -265,10 +286,11 @@ export default function ImagesPanel() {
   const selectedProduct = products.find((p) => p.name === productName);
 
   const hasProductPhotos = selectedProduct?.images?.length > 0;
-  const canGenerate = prompt.trim().length >= 5 && (hasProductPhotos || uploadedFiles.length > 0);
+  const canGenerate = prompt.trim().length >= 5 && (hasProductPhotos || uploadedFiles.some((_, i) => (roles[i] || 'product_identity') === 'product_identity'));
 
   const handleFileChange = (e) => {
     setUploadedFiles(Array.from(e.target.files || []).slice(0, 3));
+    setRoles([]);
   };
 
   const handleGenerate = async (e) => {
@@ -285,10 +307,11 @@ export default function ImagesPanel() {
       if (subline) formData.append('subline', subline);
     }
 
+    formData.append('placement', placement);
+    if (productName) formData.append('productName', productName);
     if (uploadedFiles.length > 0) {
       uploadedFiles.forEach((file) => formData.append('referenceImages', file));
-    } else if (productName) {
-      formData.append('productName', productName);
+      formData.append('referenceRoles', uploadedFiles.map((_, i) => roles[i] || 'product_identity').join(','));
     }
 
     await generate({ organizationId: activeOrganizationId, formData });
@@ -353,9 +376,7 @@ export default function ImagesPanel() {
                   value={productName || 'None'}
                   onChange={(e) => {
                     setProductName(e.target.value === 'None' ? '' : e.target.value);
-                    setUploadedFiles([]);
                   }}
-                  disabled={uploadedFiles.length > 0}
                 />
                 {productName && !hasProductPhotos && (
                   <p className="mt-1 text-xs text-danger-500">
@@ -375,19 +396,23 @@ export default function ImagesPanel() {
 
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700">
-                Or upload a reference photo directly (up to 3)
+                Upload reference pictures (up to 3), and say what each one is
               </label>
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
                 multiple
                 onChange={handleFileChange}
-                disabled={!!productName}
                 className="text-sm text-gray-500"
               />
-              {uploadedFiles.length > 0 && (
-                <p className="mt-1 text-xs text-gray-500">{uploadedFiles.length} file(s) selected</p>
-              )}
+              {uploadedFiles.map((file, i) => (
+                <label key={`${file.name}-${i}`} className="mt-1.5 flex items-center gap-2 text-xs text-gray-600">
+                  <span className="max-w-[12rem] truncate">{file.name}</span>
+                  <select className="rounded border border-gray-300 px-1.5 py-1" value={roles[i] || 'product_identity'} onChange={(e) => setRoles(uploadedFiles.map((_, k) => (k === i ? e.target.value : roles[k])))}>
+                    {Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+              ))}
             </div>
           </div>
 
@@ -406,6 +431,12 @@ export default function ImagesPanel() {
             <label className="flex items-center gap-2 self-end pb-2.5 text-sm text-gray-600">
               <input type="checkbox" checked={includeLogo} onChange={(e) => setIncludeLogo(e.target.checked)} />
               Include our logo
+            </label>
+            <label className="flex flex-col gap-1 text-sm text-gray-600">
+              Product placement
+              <select className="rounded-lg border border-gray-300 px-3 py-2" value={placement} onChange={(e) => setPlacement(e.target.value)}>
+                {Object.entries(PLACEMENT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
             </label>
           </div>
 

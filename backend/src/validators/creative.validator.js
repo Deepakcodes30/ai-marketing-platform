@@ -1,4 +1,6 @@
 const Joi = require('joi');
+const { ROLES } = require('../services/creativeDirection/referenceManifest');
+const { OPTIONS } = require('../services/creativeDirection/placement');
 
 const CREATIVE_TYPES = [
   'image',
@@ -30,6 +32,12 @@ const generateCreativeSchema = Joi.object({
   aspectRatio: Joi.string().valid(...ASPECT_RATIOS).allow(''),
   productName: Joi.string().max(150).allow('', null),
   pillarName: Joi.string().max(100).allow('', null),
+  placement: Joi.string().valid(...OPTIONS).allow('', null),
+  // one role per uploaded file, in upload order, comma separated (multipart): e.g. "product_identity,brand_style"
+  referenceRoles: Joi.string().allow('', null).custom((value, helpers) => {
+    const roles = value.split(',').map((r) => r.trim());
+    return roles.every((r) => ROLES.includes(r)) && roles.length <= 3 ? roles : helpers.error('any.invalid');
+  }),
   // Optional: generate from a structured creative brief instead of the plain prompt. Arrives as a string in multipart form-data.
   creativeBriefId: Joi.number().integer().positive().allow('', null),
   // Arrives as a string from multipart form-data, not a real boolean.

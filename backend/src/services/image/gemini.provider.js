@@ -31,9 +31,10 @@ const capabilities = {
 // model's own imageConfig, which is what the carousel's master picture needs, because it is cut into a grid and the grid has to match.
 const buildRequest = ({ prompt, aspectRatio, referenceImages = [], exactAspect = false }) => {
   const parts = [
-    ...referenceImages.map((img) => ({
-      inlineData: { mimeType: img.mimeType, data: img.buffer.toString('base64') },
-    })),
+    ...referenceImages.flatMap((img) => [
+      ...(img.label ? [{ text: img.label }] : []), // the role travels right next to its picture
+      { inlineData: { mimeType: img.mimeType, data: img.buffer.toString('base64') } },
+    ]),
     { text: `${prompt} (aspect ratio: ${aspectRatio})` },
   ];
   const config = { responseModalities: ['Text', 'Image'] };

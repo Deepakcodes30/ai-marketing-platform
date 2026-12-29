@@ -2,7 +2,7 @@ const sharp = require('sharp');
 const axios = require('axios');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { buildDisplayUrl } = require('./privateAsset.service');
-const { Creative, BrandProfile, Product, CreativeBrief } = require('../models');
+const { Creative, BrandProfile, Persona, ContentOpportunity, Product, CreativeBrief } = require('../models');
 const { loadBriefPrompt, generateBriefFromConcept } = require('./creativeBrief.service');
 const { inspectBase, conformAspect, finishPost } = require('./socialPost/finish');
 const { reviewPicture, reinforcement } = require('./socialPost/review');
@@ -20,6 +20,8 @@ const imageProvider = require('./image');
 const storage = require('./storage');
 const AppError = require('../errors/AppError');
 const assetGate = require('./assetGate.service');
+const { buildManifest, referenceBlock, labelFor, EDIT_BASE } = require('./creativeDirection/referenceManifest');
+const { resolvePlacement, placementBlock } = require('./creativeDirection/placement');
 const { CREATIVE_TYPE_ASPECT_DEFAULTS } = require('../validators/creative.validator');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -38,11 +40,12 @@ const CREATIVE_TYPE_GUIDANCE = {
 
 const RESERVE_ZONE_SENTENCE = 'Reserve negative space on the left 35% of the frame for typography: keep it calm, low in detail and free of the product. No text in the image.';
 
-const buildImagePrompt = async (organizationId, { creativeType, prompt, productName, creativeBriefId, reserveZone }) => {
+const buildImagePrompt = async (organizationId, { creativeType, prompt, productName, creativeBriefId, reserveZone, references = [], placement = null }) => {
+  const direction = [placement ? placementBlock(placement.chosen, { textZone: placement.textZone }) : '', referenceBlock(references)].filter(Boolean).join('\n\n');
   // A creative made from a structured brief gets the brief (which already carries brand colours, style and tone), not the plain prompt assembly below.
   if (creativeBriefId) {
     const fromBrief = await loadBriefPrompt(organizationId, creativeBriefId, { creativeType, productName, extraDirection: prompt });
-    if (fromBrief) return fromBrief;
+    if (fromBrief) return `${fromBrief}\n\n${direction}`;
     // the brief was deleted since: fall through to the plain prompt rather than failing the regeneration
   }
 
@@ -72,13 +75,11 @@ const buildImagePrompt = async (organizationId, { creativeType, prompt, productN
   if (recent.length) parts.push(`Recent posts already used these visual concepts, so show a clearly different scene, setting and camera position unless the request above specifically asks for one of them: ${recent.join(' | ')}.`);
 
   parts.push(CREATIVE_TYPE_GUIDANCE[creativeType]);
-  parts.push(
-    'The reference image(s) provided show the actual real product - keep the product itself accurate and recognizable, only changing the scene, background, lighting, and composition around it. Do not include any text, logos, or watermarks in the image itself - those are added separately.'
-  );
+  parts.push('Do not add any text, logos, or watermarks (other than what is printed on the real product) - those are added separately.');
 
   if (reserveZone) parts.push(RESERVE_ZONE_SENTENCE);
 
-  return parts.join(' ');
+  return `${parts.join(' ')}\n\n${direction}`;
 };
 
 // Best-effort logo overlay. If anything goes wrong (bad URL, corrupt file,
@@ -138,36 +139,64 @@ const fetchAsBuffer = async (url) => {
 // source was given. This is the core fix for the original design flaw:
 // without a real photo of the real product, generation is refused outright
 // rather than falling back to a blind, brand-mismatched hallucination.
-const resolveReferenceImages = async (organizationId, { productName, uploadedFiles }) => {
-  if (uploadedFiles?.length) {
-    return {
-      images: uploadedFiles.slice(0, MAX_REFERENCE_IMAGES).map((f) => ({ buffer: f.buffer, mimeType: f.mimetype })),
-      sourceProductId: null,
-      uploadedBuffers: uploadedFiles.slice(0, MAX_REFERENCE_IMAGES),
-    };
-  }
+const NO_PRODUCT = 'At least one reference image is required — select a product with photos, or upload one directly.';
 
-  if (productName) {
-    const product = await Product.findOne({ where: { organizationId, name: productName } });
-    if (!product) throw new AppError('Selected product not found.', 404, 'NOT_FOUND');
-    if (!product.images?.length) {
-      throw new AppError(
-        `"${product.name}" has no photos yet. Add product photos first, or upload a reference image directly for this generation.`,
-        400,
-        'VALIDATION_ERROR'
-      );
+// Every reference with its ROLE. Uploads without a role are product photos (as before). A style, scene, layout or model upload never replaces the
+// product: the selected product's own photos are added as its identity.
+const resolveReferenceImages = async (organizationId, { productName, uploadedFiles, roles = [] }) => {
+  const uploads = (uploadedFiles || []).slice(0, MAX_REFERENCE_IMAGES).map((f, i) => ({ role: roles[i] || 'product_identity', buffer: f.buffer, mimeType: f.mimetype, upload: f }));
+  const product = productName ? await Product.findOne({ where: { organizationId, name: productName } }) : null;
+  if (uploads.some((u) => u.role === 'product_identity')) return { items: uploads, sourceProductId: null, product };
+
+  if (!productName) throw new AppError(uploads.length ? 'Add a product photo or select a product: style, scene, layout and model pictures cannot define the product.' : NO_PRODUCT, 400, 'VALIDATION_ERROR');
+  if (!product) throw new AppError('Selected product not found.', 404, 'NOT_FOUND');
+  if (!product.images?.length) {
+    throw new AppError(`"${product.name}" has no photos yet. Add product photos first, or upload a reference image directly for this generation.`, 400, 'VALIDATION_ERROR');
+  }
+  const photos = await Promise.all(product.images.slice(0, MAX_REFERENCE_IMAGES).map(async (url) => ({
+    role: 'product_identity', ...(await fetchAsBuffer(url)), sourceUrl: url, productId: product.id,
+  })));
+  return { items: [...photos, ...uploads], sourceProductId: product.id, product };
+};
+
+// The references a creative was made with. Creatives from before the manifest: their saved pictures are product photos.
+const storedReferences = async (creative) => {
+  const saved = creative.referenceManifest?.references
+    || (creative.referenceImageUrls || []).map((sourceUrl) => ({ role: 'product_identity', sourceUrl, productId: creative.sourceProductId }));
+  const items = [];
+  const unreadable = [];
+  for (const ref of saved) {
+    try {
+      items.push({ role: ref.role, productId: ref.productId, sourceUrl: ref.sourceUrl, ...(await fetchAsBuffer(ref.sourceUrl)) });
+    } catch (err) {
+      unreadable.push({ role: ref.role, sourceUrl: ref.sourceUrl, mimeType: ref.mimeType, reason: 'The stored file could not be read.' });
     }
-
-    const urls = product.images.slice(0, MAX_REFERENCE_IMAGES);
-    const images = await Promise.all(urls.map(fetchAsBuffer));
-    return { images, sourceProductId: product.id, sourceUrls: urls, uploadedBuffers: null };
   }
+  return { items, unreadable };
+};
 
-  throw new AppError(
-    'At least one reference image is required — select a product with photos, or upload one directly.',
-    400,
-    'VALIDATION_ERROR'
-  );
+const asInputs = (used) => used.map((e, i) => ({ buffer: e.buffer, mimeType: e.mimeType, label: labelFor(e, i) }));
+const identityOf = (used) => used.find((e) => e.role === 'product_identity') || null;
+
+const textZoneFor = (brief, reserveZone) => brief?.visualDirection?.textZone || (reserveZone ? { position: 'left', sizePercent: 35 } : null);
+
+const placementFor = async (organizationId, { requested, creativeType, aspectRatio, prompt, productName, creativeBriefId, reserveZone, used }) => {
+  const [product, personas, brief] = await Promise.all([
+    productName ? Product.findOne({ where: { organizationId, name: productName } }) : null,
+    Persona.findAll({ where: { organizationId }, limit: 3 }),
+    creativeBriefId ? CreativeBrief.findOne({ where: { id: creativeBriefId, organizationId } }) : null,
+  ]);
+  const opportunity = brief?.opportunityId ? await ContentOpportunity.findOne({ where: { id: brief.opportunityId, organizationId } }) : null;
+  const textZone = textZoneFor(brief, reserveZone);
+  const placement = resolvePlacement(requested, {
+    creativeType, aspectRatio, textZone,
+    category: [product?.category, productName].filter(Boolean).join(' '),
+    objective: [opportunity?.businessObjective, brief?.concept, prompt].filter(Boolean).join(' '),
+    audience: [opportunity?.audience, ...personas.map((x) => `${x.name} ${JSON.stringify([x.demographics, x.goals])}`)].filter(Boolean).join(' '),
+    request: prompt,
+    hasModelReference: used.some((e) => e.role === 'model_identity'),
+  });
+  return { ...placement, textZone };
 };
 
 // One real attempt: calls the image provider, composites the logo (if
@@ -176,6 +205,13 @@ const resolveReferenceImages = async (organizationId, { productName, uploadedFil
 // logo'd image as the reference would bake a stale logo into the next
 // AI edit, then get a second logo composited on top of that.
 const MAX_ATTEMPTS = 2;
+
+// A revision that asks to change one of these drops that reference (never the product).
+const CHANGES = {
+  model_identity: /\b(change|different|another|new|replace|swap|remove)\b[^.]{0,30}\b(model|person|woman|man|face)\b/i,
+  scene: /\b(change|different|another|new|replace|swap|remove)\b[^.]{0,30}\b(background|scene|setting|location)\b/i,
+  layout: /\b(change|different|another|new)\b[^.]{0,30}\b(layout|arrangement)\b/i,
+};
 
 const putLogo = async (organizationId, buffer, includeLogo) => {
   if (!includeLogo) return buffer;
@@ -386,24 +422,24 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles, opt
   // Resolve references BEFORE creating any record - a request with no real
   // product photo available shouldn't even show up as a "failed" attempt,
   // since it never reached the point of asking the AI for anything.
-  const { images: referenceImages, sourceProductId, sourceUrls, uploadedBuffers } = await resolveReferenceImages(
-    organizationId,
-    { productName, uploadedFiles }
-  );
+  const { items, sourceProductId } = await resolveReferenceImages(organizationId, { productName, uploadedFiles, roles: typeof data.referenceRoles === 'string' && data.referenceRoles ? data.referenceRoles.split(',').map((r) => r.trim()) : data.referenceRoles || [] });
 
-  let referenceImageUrls = sourceUrls;
-  if (uploadedBuffers) {
-    referenceImageUrls = await Promise.all(
-      uploadedBuffers.map(async (f, i) => {
-        const filename = `reference-${organizationId}-${randomFilenameToken()}-${i}.${f.mimetype.split('/')[1] || 'jpg'}`;
-        const { url } = await storage.saveFile(f.buffer, { folder: 'creative-references', filename });
-        return url;
-      })
-    );
+  for (const [i, item] of items.entries()) {
+    if (!item.upload) continue;
+    const filename = `reference-${organizationId}-${randomFilenameToken()}-${i}.${item.upload.mimetype.split('/')[1] || 'jpg'}`;
+    item.sourceUrl = (await storage.saveFile(item.upload.buffer, { folder: 'creative-references', filename })).url;
   }
+  // product photos only: this is what reviews compare against
+  const referenceImageUrls = items.filter((x) => x.role === 'product_identity').map((x) => x.sourceUrl);
+  const { used, manifest } = buildManifest(items, { limit: MAX_REFERENCE_IMAGES });
+  const referenceImages = asInputs(used);
+  const productReference = identityOf(used);
+  const reserveZone = !!overlay && !creativeBriefId;
+  const placement = await placementFor(organizationId, { requested: data.placement, creativeType, aspectRatio, prompt, productName, creativeBriefId, reserveZone, used });
+  const referenceManifest = { references: manifest, placement: { requested: placement.requested, chosen: placement.chosen, reasons: placement.reasons } };
 
-  const fullPrompt = await buildImagePrompt(organizationId, { creativeType, prompt, productName, creativeBriefId, reserveZone: !!overlay && !creativeBriefId });
-  const finish = overlay ? await finishSpecFor(organizationId, { overlay, creativeBriefId, productName, prompt }, { referenceImage: referenceImages[0] || null }) : null;
+  const fullPrompt = await buildImagePrompt(organizationId, { creativeType, prompt, productName, creativeBriefId, reserveZone, references: used, placement });
+  const finish = overlay ? await finishSpecFor(organizationId, { overlay, creativeBriefId, productName, prompt }, { referenceImage: productReference }) : null;
   const wanted = Math.max(1, Math.min(CANDIDATE_COUNT, Number(options.candidates) || CANDIDATE_COUNT));
 
   const candidates = [];
@@ -418,6 +454,8 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles, opt
       includeLogo: includeLogoBool,
       referenceImageUrls,
       sourceProductId,
+      referenceManifest,
+      placement: placement.requested,
       creativeBriefId,
       overlay,
       status: 'pending',
@@ -432,7 +470,7 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles, opt
         idHint: creative.id,
         finish,
         productName,
-        productReference: referenceImages[0] || null,
+        productReference,
       });
       await creative.update({ status: 'completed', baseImageUrl, imageUrl, quality });
       await assetGate.record(organizationId, assetGate.creativeItem(creative), finalBuffer);
@@ -466,13 +504,25 @@ const regenerateCreative = async (organizationId, userId, creativeId) => {
   await creative.update({ status: 'pending', errorMessage: null });
 
   try {
-    const referenceImages = await Promise.all(creative.referenceImageUrls.map(fetchAsBuffer));
+    const { items, unreadable } = await storedReferences(creative);
+    const { used, manifest } = buildManifest(items, { limit: MAX_REFERENCE_IMAGES, excluded: unreadable });
+    const productReference = identityOf(used);
+    if (!productReference) throw new AppError('The original product photo could not be read, so this was not regenerated.', 502, 'IMAGE_FETCH_ERROR');
+    const referenceImages = asInputs(used);
+    const reserveZone = !!creative.overlay && !creative.creativeBriefId;
+    const placement = await placementFor(organizationId, {
+      requested: creative.placement, creativeType: creative.creativeType, aspectRatio: creative.aspectRatio, prompt: creative.prompt,
+      productName: creative.productName, creativeBriefId: creative.creativeBriefId, reserveZone, used,
+    });
+    await creative.update({ referenceManifest: { references: manifest, placement: { requested: placement.requested, chosen: placement.chosen, reasons: placement.reasons } } });
     const fullPrompt = await buildImagePrompt(organizationId, {
       creativeType: creative.creativeType,
       prompt: creative.prompt,
       productName: creative.productName,
       creativeBriefId: creative.creativeBriefId,
-      reserveZone: !!creative.overlay && !creative.creativeBriefId,
+      reserveZone,
+      references: used,
+      placement,
     });
 
     const { baseImageUrl, imageUrl, quality, sheet, history, finalBuffer } = await runOneGeneration(organizationId, {
@@ -481,9 +531,9 @@ const regenerateCreative = async (organizationId, userId, creativeId) => {
       referenceImages,
       includeLogo: creative.includeLogo,
       idHint: creative.id,
-      finish: await finishSpecFor(organizationId, creative, { referenceImage: referenceImages[0] || null }),
+      finish: await finishSpecFor(organizationId, creative, { referenceImage: productReference }),
       productName: creative.productName,
-      productReference: referenceImages[0] || null,
+      productReference,
     });
 
     await creative.update({ status: 'completed', baseImageUrl, imageUrl, quality, reviewed: false });
@@ -516,19 +566,30 @@ const reviseCreative = async (organizationId, userId, creativeId, instruction) =
 
   try {
     const referenceImage = await fetchAsBuffer(referenceUrl);
-    // the ORIGINAL product photo, for the review only (what the image model is sent is unchanged)
-    const original = creative.referenceImageUrls?.[0] ? await fetchAsBuffer(creative.referenceImageUrls[0]).catch(() => null) : null;
+    // the ORIGINAL references go with the picture being edited, so the product does not drift
+    const { items, unreadable } = await storedReferences(creative);
+    const dropped = items.filter((x) => CHANGES[x.role]?.test(instruction));
+    const { used, manifest } = buildManifest(
+      [{ role: EDIT_BASE, sourceUrl: referenceUrl, ...referenceImage }, ...items.filter((x) => !dropped.includes(x))],
+      { limit: MAX_REFERENCE_IMAGES, excluded: [...unreadable, ...dropped.map((x) => ({ ...x, buffer: undefined, reason: 'Your instruction asks to change what this picture defines.' }))] }
+    );
+    const original = identityOf(used);
+    const fullPrompt = `Edit the IMAGE TO EDIT as follows: ${instruction}\nChange only what is asked and keep everything else.\n\n${referenceBlock(used)}`;
+    await creative.update({ referenceManifest: { ...(creative.referenceManifest || { references: manifest.filter((m) => m.role !== EDIT_BASE) }), lastRevision: { references: manifest } } });
 
     const { baseImageUrl, imageUrl, quality, sheet, history, finalBuffer } = await runOneGeneration(organizationId, {
-      fullPrompt: instruction,
+      fullPrompt,
       aspectRatio: creative.aspectRatio,
-      referenceImages: [referenceImage],
+      referenceImages: asInputs(used),
       includeLogo: creative.includeLogo,
       idHint: creative.id,
       finish: await finishSpecFor(organizationId, creative, { referenceImage: original }),
       productName: creative.productName,
       productReference: original,
     });
+
+    // without the original product photo nothing could be compared: a person has to look
+    if (!original && quality?.review?.status === 'ok') Object.assign(quality, { passed: false, issues: [...(quality.issues || []), 'no_product_reference'] });
 
     await creative.update({
       status: 'completed',

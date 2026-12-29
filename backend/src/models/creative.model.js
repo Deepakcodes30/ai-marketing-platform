@@ -23,6 +23,8 @@ module.exports = (sequelize, DataTypes) => {
       pillarName: { type: DataTypes.STRING, allowNull: true, field: 'pillar_name' },
       includeLogo: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true, field: 'include_logo' },
       referenceImageUrls: { type: DataTypes.JSON, allowNull: true, field: 'reference_image_urls' },
+      referenceManifest: { type: DataTypes.JSON, allowNull: true, field: 'reference_manifest' }, // every reference: role, source, whether it was sent and why not
+      placement: { type: DataTypes.STRING(30), allowNull: true }, // what was asked for ('auto' or an option)
       sourceProductId: { type: DataTypes.INTEGER, allowNull: true, field: 'source_product_id' },
       imageUrl: { type: DataTypes.STRING, allowNull: true, field: 'image_url' },
       baseImageUrl: { type: DataTypes.STRING, allowNull: true, field: 'base_image_url' },
