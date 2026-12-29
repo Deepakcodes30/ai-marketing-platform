@@ -141,6 +141,10 @@ const runMeta = async ({ orgId, userId, adAccountId, pageId, imageUrl, budget, g
     }
     made.creative = await Creative.create({ organizationId: orgId, creativeType: 'social_post', prompt: 'live sandbox check', aspectRatio: '1:1', status: 'completed', imageUrl, reviewed: true });
     await profiles.refresh('creative', await Creative.findByPk(made.creative.id));
+    // the image quality gate applies here too: whoever runs this with --go approves their own test picture, recorded like any other manual approval
+    const gate = require('../../src/services/assetGate.service');
+    const [testImage] = await gate.statesFor(orgId, 'creative', made.creative.id);
+    if (testImage) await require('../../src/services/assetApproval.service').approve(orgId, userId, testImage.versionId);
     const name = `[LIVE CHECK ${new Date(now()).toISOString().slice(0, 16)}]`;
     made.name = name;
     made.draft = await CampaignDraft.create({

@@ -17,6 +17,7 @@ const { STEERING_TARGET } = require('./contentDna/lineage');
 const { generateReel } = require('./videoGeneration.service');
 const { generateCarousel } = require('./carouselGeneration.service');
 const { createPost, approvePost } = require('./socialPost.service');
+const assetGate = require('./assetGate.service');
 const businessTimezone = require('./businessTimezone.service');
 const { zonedToUtc, formatInZone } = require('../utils/timezone.util');
 const { recordApplications } = require('./learning.service');
@@ -1080,6 +1081,9 @@ const approveAndSchedule = async (organizationId, userId, itemId, { scheduledAt,
   }
 
   const createdPosts = [];
+  if (!item.videoId && (item.carouselId || item.creativeId)) {
+    await assetGate.assertEligible(organizationId, [{ sourceType: item.carouselId ? 'carousel' : 'creative', sourceId: item.carouselId || item.creativeId }]);
+  }
   for (const caption of item.captions) {
     const socialAccountId = accountsByPlatform[caption.platform];
     if (!socialAccountId) continue; // person may only want to publish to some of the generated platforms, not all

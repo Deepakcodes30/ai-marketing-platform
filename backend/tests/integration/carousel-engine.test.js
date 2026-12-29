@@ -30,7 +30,7 @@ const calls = [];
 const aiSays = (...answers) => {
   calls.length = 0;
   ai.generateText = async (args) => {
-    if (args.operation === 'contentQualityJudge' || args.operation === 'carouselVisualJudge') return '{}';
+    if (args.operation === 'contentQualityJudge' || args.operation === 'carouselVisualJudge' || args.operation === 'socialPostReview') return '{}';
     calls.push(args); const a = answers[Math.min(calls.length - 1, answers.length - 1)]; return typeof a === 'string' ? a : JSON.stringify(a);
   };
 };
@@ -217,5 +217,19 @@ describe('carousel endpoint', () => {
     const gated = await h.makeWorkspace({ plan_id: null });
     assert.equal((await post(gated, { topic: 'Why capacity is wrong' })).status, 403);
     assert.equal((await post(ws, { topic: 'Why capacity is wrong', opportunityId: 99999999 })).status, 404);
+  });
+});
+
+describe('carousel image quality states', () => {
+  test('the cover and every slide are reviewed and get their own state', async () => {
+    const ws = await workspace(); const name = await product(ws); stubWorld(); aiSays(plan());
+    const planner = ai.generateText; const had = ai.capabilities.vision; ai.capabilities.vision = true;
+    ai.generateText = async (args) => (args.operation === 'socialPostReview' ? JSON.stringify({ issues: [], score: 5 }) : planner(args));
+    try {
+      const c = await gen(ws, { topic: 'Why capacity is wrong', productName: name });
+      const states = await require('../../src/services/assetGate.service').statesFor(ws.org, 'carousel', c.id);
+      assert.equal(states.length, c.slides.length + 1);
+      assert.deepEqual([...new Set(states.map((x) => `${x.state}:${x.version}`))], ['passed:1']);
+    } finally { ai.capabilities.vision = had; }
   });
 });

@@ -7,6 +7,7 @@ import CreateFlow from '../create/CreateFlow';
 import JumpToList from '../create/JumpToList';
 import PublishCarousel from '../PublishCarousel';
 import { hasPendingWithin, PENDING_POLL_MS } from '../../../utils/carouselPublish';
+import AssetReview from '../../common/AssetReview';
 
 function CarouselCard({ carousel, organizationId }) {
   const [slideIndex, setSlideIndex] = useState(0);
@@ -64,6 +65,7 @@ function CarouselCard({ carousel, organizationId }) {
           <p className="mt-1 text-xs text-danger-500">{carousel.errorMessage}</p>
         </div>
       )}
+      {carousel.status === 'completed' && <AssetReview organizationId={organizationId} sourceType="carousel" sourceId={carousel.id} />}
       {carousel.status === 'completed' && current && (
         <div>
           {/* eslint-disable-next-line @next/next/no-img-element */}

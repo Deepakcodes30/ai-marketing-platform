@@ -77,11 +77,20 @@ const makeWorkspace = async (orgVals = {}) => {
 };
 
 // A connected Meta ad account + Facebook Page + a completed image creative, ready for a draft.
+// A picture that has been through the automated review and passed: what publishing and ads require.
+const PASSED_QUALITY = { review: { status: 'ok', accepted: true, issues: [], score: 5 } };
+
+// Marks a hand-made creative or carousel as having passed the review.
+const passImages = async (org, sourceType, id) => {
+  const gate = require('../../src/services/assetGate.service');
+  for (const item of await gate.itemsFor(org, sourceType, id)) await gate.record(org, { ...item, quality: PASSED_QUALITY });
+};
+
 const makeMetaBasics = async (org, ownerId) => {
   const who = ownerId ? { connected_by_user_id: ownerId } : {};
   const acct = await row('meta_ad_accounts', { organization_id: org, status: 'connected', currency: 'INR', meta_ad_account_id: `act_${unique()}`, access_token: encrypt('meta-token'), ...who });
   const page = await row('social_accounts', { organization_id: org, platform: 'facebook', status: 'connected', platform_account_id: `PG${unique()}`, ...who });
-  const creative = await row('creatives', { organization_id: org, status: 'completed', image_url: 'https://img.example.test/a.png', aspect_ratio: '1:1', reviewed: 1, ...(ownerId ? { created_by_user_id: ownerId } : {}) });
+  const creative = await row('creatives', { organization_id: org, status: 'completed', image_url: 'https://img.example.test/a.png', aspect_ratio: '1:1', reviewed: 1, quality: JSON.stringify(PASSED_QUALITY), ...(ownerId ? { created_by_user_id: ownerId } : {}) });
   const pageRow = await sequelize.query('SELECT platform_account_id p FROM social_accounts WHERE id = ?', { replacements: [page] });
   const acctRow = await sequelize.query('SELECT meta_ad_account_id a FROM meta_ad_accounts WHERE id = ?', { replacements: [acct] });
   return { acct, page, creative, pagePlatformId: pageRow[0][0].p, metaAccountId: acctRow[0][0].a };
@@ -143,4 +152,4 @@ const addStrategy = async (organizationId, { section = 'marketing', marketing, c
   });
 };
 
-module.exports = { addStrategy, mirrorDaily, models, sequelize, row, unique, makeUser, makeOrg, addMember, makeWorkspace, makeMetaBasics, makeMetaDraft };
+module.exports = { passImages, PASSED_QUALITY, addStrategy, mirrorDaily, models, sequelize, row, unique, makeUser, makeOrg, addMember, makeWorkspace, makeMetaBasics, makeMetaDraft };

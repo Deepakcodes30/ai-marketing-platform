@@ -10,6 +10,7 @@ import Part from './Part';
 import PublishCarousel from '../PublishCarousel';
 import { carouselFromParts } from '../../../utils/carouselPublish';
 import QualityBadge, { Notes, isBlocked } from '../QualityBadge';
+import AssetReview from '../../common/AssetReview';
 
 const errText = (e) => e?.data?.message || (e ? 'That did not go through. Try again.' : '');
 const btn = 'rounded-lg bg-primary-500 px-3.5 py-2 text-sm font-medium text-white hover:bg-primary-600 disabled:opacity-50';
@@ -77,7 +78,7 @@ function PostOption({ caption, hookText, defaultCta, accounts, organizationId, m
 }
 
 // The finished image made for the post (or why there is none): shown above the captions so it is the first thing the person sees.
-function PostImage({ image, onRemake, onRemove }) {
+function PostImage({ image, organizationId, onRemake, onRemove }) {
   if (!image || image.status === 'idle') return null;
   if (image.status === 'making') return (
     <div id="post-image-result" data-image-status="making" role="status" className="mt-4 flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm">
@@ -93,6 +94,7 @@ function PostImage({ image, onRemake, onRemove }) {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={image.creative.imageUrl} alt="The image made for your post" className="aspect-square w-full rounded-xl border border-gray-200 object-cover sm:h-48 sm:w-48" />
       <div className="min-w-0 flex-1 sm:min-w-[12rem]"><p className="text-sm font-medium text-ink-900">Your image</p><p className="mt-0.5 text-xs text-gray-500">Made from the photo you gave. It goes out with the post.</p>
+        <AssetReview organizationId={organizationId} sourceType="creative" sourceId={image.creative.id} />
         {image.creative.quality && image.creative.quality.passed === false && <p className="mt-1 text-xs text-amber-700">Check this one before posting: it did not pass every automatic check.</p>}
         <div className="mt-3 flex flex-wrap gap-4"><button type="button" onClick={onRemake} className={linkBtn}>Make a different image</button><button type="button" onClick={onRemove} className="text-sm font-medium text-gray-500 hover:underline">Remove image</button></div></div>
     </div>
@@ -104,7 +106,7 @@ export function PostGenerated({ captions, hookText, defaultCta, accounts, organi
     <section aria-label="Generated content">
       <h2 className="font-display text-lg font-semibold text-ink-900">Your post</h2>
       <p className="mt-1 text-sm text-gray-500">Edit any part. Nothing is posted until you approve it.</p>
-      <PostImage image={image} onRemake={onRemakeImage} onRemove={onRemoveImage} />
+      <PostImage organizationId={organizationId} image={image} onRemake={onRemakeImage} onRemove={onRemoveImage} />
       <Notes notes={notes} />
       {quality && isBlocked(quality.status) && <p role="alert" id="blocked-note" className="mt-3 rounded-lg bg-danger-50 px-3 py-2 text-sm text-danger-600">This copy states something the business has not confirmed. Remove it, or change the brief to include it, before you approve it.</p>}
       {captions.length === 0 ? <p className="mt-4 text-sm text-gray-500">The AI did not return any captions. Try a different hook or change the brief.</p>
@@ -194,6 +196,7 @@ export function CarouselGenerated({ parts, caption, captionError, captionQuality
       <Notes notes={notes} />
       {parts.warnings.length > 0 && <ul className="mt-4 list-disc pl-5 text-xs text-amber-700" id="warnings">{parts.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
       {saveError && <p role="alert" className="mt-2 text-xs text-danger-500">{errText(saveError)}</p>}
+      {parts.id && <AssetReview organizationId={organizationId} sourceType="carousel" sourceId={parts.id} />}
       {parts.id && parts.images.length > 0 && <PublishCarousel key={parts.id} carousel={carouselFromParts(parts)} organizationId={organizationId} caption={text} onCaptionChange={setText} hideCaption={!captionError} hashtags={tags} idPrefix="made" />}
       <div className="mt-5 flex flex-wrap items-center gap-4">
         <button type="button" data-open-carousel onClick={openCarousel} className={btn}>{link.label}</button>

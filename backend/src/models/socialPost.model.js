@@ -31,6 +31,8 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.VIRTUAL,
         get() { return !!this.getDataValue('publishAttemptAt') && !this.getDataValue('platformPostId') && this.getDataValue('status') !== 'published'; },
       },
+      assetRefs: { type: DataTypes.JSON, allowNull: true, field: 'asset_refs' }, // [{sourceType, sourceId, urls}] when the post was made from a generated asset
+      holdReason: { type: DataTypes.TEXT, allowNull: true, field: 'hold_reason' }, // why the image gate held this post
       errorMessage: { type: DataTypes.TEXT, allowNull: true, field: 'error_message' },
       createdByUserId: { type: DataTypes.INTEGER, allowNull: false, field: 'created_by_user_id' },
       qualityStatus: { type: DataTypes.ENUM('passed', 'needs_review', 'unjudged', 'failed'), allowNull: true, field: 'quality_status' },

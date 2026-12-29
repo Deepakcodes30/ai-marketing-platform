@@ -33,6 +33,7 @@ import Spinner from '../../common/Spinner';
 import CreditCost, { useCostLookup } from '../../common/CreditCost';
 import useBatchPolling from '../../../hooks/useBatchPolling';
 import { isBatchActive, isBatchBusy, isBatchPaused, batchActions, progressLine, progressOf, batchStatusLabel, itemState, canRetry, waitingForVideo, defaultAccounts, platformsWithoutAccount, schedulableCount, isSchedulable, captionFixCount, sameWords, readFirstCount, videoWaitingCount, SCHEDULE_NOTE, needsTimezone, scheduleSummary } from '../../../utils/contentBatch';
+import AssetReview from '../../common/AssetReview';
 
 const MiniSpinner = () => <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" role="status" aria-label="Working" />;
 
@@ -290,6 +291,7 @@ function ItemCard({ item, organizationId, socialAccounts, paused = false }) {
               </button>
             )}
           </div>
+          {!item.videoId && (item.carouselId || item.creativeId) && <AssetReview organizationId={organizationId} sourceType={item.carouselId ? 'carousel' : 'creative'} sourceId={item.carouselId || item.creativeId} />}
           {item.video?.videoUrl ? (
             <video src={item.video.videoUrl} controls loop className="aspect-square w-full rounded-lg bg-black object-cover" />
           ) : item.carousel?.slides?.length > 0 ? (

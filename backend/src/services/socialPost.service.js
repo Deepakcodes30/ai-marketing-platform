@@ -14,6 +14,7 @@ const storage = require('./storage');
 const env = require('../config/env');
 const { statusAfterEdit, sameWords, captionBlock } = require('./contentPipeline.service');
 const AppError = require('../errors/AppError');
+const assetGate = require('./assetGate.service');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 
@@ -97,9 +98,16 @@ const createPost = async (organizationId, userId, data, files) => {
 
   let mediaUrls;
   let mediaType;
+  let assetRefs = null;
   if (data.sourceType && data.sourceId) {
     ({ mediaUrls, mediaType } = await resolveMediaFromSource(organizationId, data.sourceType, data.sourceId));
+    if (['creative', 'carousel'].includes(data.sourceType)) {
+      // a draft may hold any picture; a scheduled post may only hold ones that are allowed to go out
+      if (data.scheduledAt) await assetGate.assertEligible(organizationId, [{ sourceType: data.sourceType, sourceId: data.sourceId }]);
+      assetRefs = [{ sourceType: data.sourceType, sourceId: Number(data.sourceId), urls: mediaUrls }];
+    }
   } else {
+    await assetGate.assertUploadsAllowed(organizationId, files);
     ({ mediaUrls, mediaType } = await uploadMediaFiles(files));
   }
 
@@ -118,6 +126,7 @@ const createPost = async (organizationId, userId, data, files) => {
     caption: data.caption || null,
     mediaUrls,
     mediaType,
+    assetRefs,
     scheduledAt: data.scheduledAt || null,
     status: data.scheduledAt ? 'scheduled' : 'draft',
     createdByUserId: userId,
@@ -231,8 +240,13 @@ const updatePost = async (organizationId, userId, postId, data, files) => {
     updates.status = data.scheduledAt ? 'scheduled' : 'draft';
   }
 
+  if (updates.status === 'scheduled' && !files?.length) await assetGate.assertPostEligible(organizationId, post);
+  if (updates.status === 'scheduled') updates.holdReason = null;
+
   if (files?.length) {
+    await assetGate.assertUploadsAllowed(organizationId, files);
     const { mediaUrls, mediaType } = await uploadMediaFiles(files);
+    updates.assetRefs = null;
     updates.mediaUrls = mediaUrls;
     updates.mediaType = mediaType;
   }
@@ -312,7 +326,7 @@ const checkError = (post, minutes) => new AppError(
 const platformLabel = (post) => { const a = platforms.get(post.platform); return a ? a.label : post.platform; };
 
 const markPublished = async (post, platformPostId) => {
-  await post.update({ status: 'published', publishedAt: new Date(), platformPostId: platformPostId || null, errorMessage: null, publishAttemptAt: null, publishContainerId: null });
+  await post.update({ holdReason: null, status: 'published', publishedAt: new Date(), platformPostId: platformPostId || null, errorMessage: null, publishAttemptAt: null, publishContainerId: null });
   await syncCalendarEntryOnPublish(post);
 };
 
@@ -341,6 +355,8 @@ const publishToPlatform = async (post) => {
     if (outcome === 'published') return post.platformPostId;
     if (outcome !== 'not_published') throw checkError(post, outcome === 'too_early' ? Math.max(1, Math.ceil((RECONCILE_AFTER_MS - (Date.now() - new Date(post.publishAttemptAt).getTime())) / 60000)) : 0);
   }
+  // the last check before anything reaches a platform (publish now, the scheduler and "post this" all pass here)
+  await assetGate.assertPostEligible(post.organizationId, post);
   return runIdempotent(`social-post-publish-${post.id}`, () => publishToPlatformInternal(post));
 };
 
@@ -400,7 +416,7 @@ const publishNow = async (organizationId, userId, postId) => {
     // Another publish of this exact post is already running - that is not
     // a failure of THIS post, and must not flip it to failed while the
     // other attempt may be about to succeed.
-    if (err.code === 'OPERATION_IN_PROGRESS' || err.code === 'PUBLISH_NEEDS_CHECK') throw err;
+    if (['OPERATION_IN_PROGRESS', 'PUBLISH_NEEDS_CHECK', 'ASSET_NOT_APPROVED'].includes(err.code)) throw err;
     logHttpError('[socialPost] publish failed:', err);
     const message = await recordPublishFailure(post, err);
     await markAccountRevokedIfNeeded(post, err);
@@ -431,6 +447,11 @@ const autoPublishDuePost = async (post) => {
     // already publishing this exact post - nothing for this run to do,
     // and definitely not a failure to record against the post.
     if (err.code === 'OPERATION_IN_PROGRESS') return;
+    if (err.code === 'ASSET_NOT_APPROVED') {
+      // not a publishing failure. Its time has come, so it goes back to drafts for a new time instead of going out the moment someone approves the picture.
+      await post.update({ status: 'draft', scheduledAt: null, holdReason: err.message });
+      return;
+    }
     if (err.code === 'PUBLISH_NEEDS_CHECK') { console.log(`[socialPost] post ${post.id} waits for a check before it can be published again`); return; }
     logHttpError(`[socialPost] auto-publish failed for post ${post.id}:`, err);
     await recordPublishFailure(post, err);
@@ -487,6 +508,8 @@ const publishFromSource = async (organizationId, userId, { sourceType, sourceId,
   if (accounts.some((a) => a.platform === 'instagram') && mediaUrls.length > INSTAGRAM_CAROUSEL_MAX) {
     throw new AppError(`Instagram carousels can have at most ${INSTAGRAM_CAROUSEL_MAX} slides; this one has ${mediaUrls.length}. Post it to Facebook only, or make a shorter carousel.`, 422, 'TOO_MANY_SLIDES');
   }
+
+  if (['creative', 'carousel'].includes(sourceType)) await assetGate.assertEligible(organizationId, [{ sourceType, sourceId }]);
 
   const results = [];
   for (const account of accounts) {

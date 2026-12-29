@@ -19,6 +19,7 @@ const contentMemory = require('./contentMemory');
 const imageProvider = require('./image');
 const storage = require('./storage');
 const AppError = require('../errors/AppError');
+const assetGate = require('./assetGate.service');
 const { CREATIVE_TYPE_ASPECT_DEFAULTS } = require('../validators/creative.validator');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
@@ -183,12 +184,32 @@ const putLogo = async (organizationId, buffer, includeLogo) => {
 };
 
 // Creatives made the ordinary way: one call, the logo, done (unchanged behaviour).
-const runPlainGeneration = async (organizationId, { fullPrompt, aspectRatio, referenceImages, includeLogo, idHint }) => {
+const runPlainGeneration = async (organizationId, { fullPrompt, aspectRatio, referenceImages, includeLogo, idHint, productName, productReference }) => {
   const baseBuffer = await imageProvider.generateImage({ prompt: fullPrompt, aspectRatio, referenceImages });
   const { url: baseImageUrl } = await storage.saveFile(baseBuffer, { folder: 'creatives', filename: `creative-base-${idHint}-${randomFilenameToken()}.png` });
   const finalBuffer = await putLogo(organizationId, baseBuffer, includeLogo);
   const { url: imageUrl } = await storage.saveFile(finalBuffer, { folder: 'creatives', filename: `creative-${idHint}-${randomFilenameToken()}.png` });
-  return { baseImageUrl, imageUrl, quality: null };
+  const quality = await reviewPlain(organizationId, { picture: baseBuffer, reference: productReference, productName });
+  return { baseImageUrl, imageUrl, quality, finalBuffer };
+};
+
+// The vision review for a picture made without the brief pipeline: one look, no extra image attempts. It never fails the generation.
+const reviewPlain = async (organizationId, { picture, reference, productName }) => {
+  let review = { status: 'disabled' };
+  if (env.socialPost.visionReview) {
+    const profile = await BrandProfile.findOne({ where: { organizationId } });
+    review = await reviewPicture({
+      ai, picture, reference,
+      spec: { productName: productName || (reference ? 'the product shown in the reference photo' : null), brand: { colors: profile?.colors || [], visualStyle: profile?.visualStyle || '' } },
+    });
+  }
+  const quality = { attempts: 1, retried: false, notes: [], issues: [], aspect: {}, review: { status: review.status, reason: review.reason || null } };
+  if (review.status !== 'ok') return quality;
+  quality.review = { status: 'ok', accepted: review.accepted, issues: review.issues, score: review.score };
+  if (!review.accepted) quality.issues.push(...review.blocking.map((i) => `review_${i}`), ...(review.score < 3 ? ['review_low_score'] : []));
+  if (productName && !reference) quality.issues.push('no_product_reference');
+  quality.passed = quality.issues.length === 0;
+  return quality;
 };
 
 // How bad an attempt is (lower is better): used to keep the best of the attempts when the judge is off.
@@ -197,8 +218,8 @@ const penalty = (problems) => problems.blocking * 10 + problems.quality * 5 + pr
 // Posts built through the brief pipeline: GENERATE -> look at what came back (shape, calm text zone, vision review) -> draw the headline -> QUALITY JUDGE
 // (scores, verdict) -> pass? final : improve (the next attempt's prompt names exactly what scored low) -> generate again. The best attempt is kept.
 // With the judge off (QUALITY_JUDGE=false) this is the earlier behaviour: up to two attempts, retried only for concrete problems.
-const runOneGeneration = async (organizationId, { fullPrompt, aspectRatio, referenceImages, includeLogo, idHint, finish }) => {
-  if (!finish) return runPlainGeneration(organizationId, { fullPrompt, aspectRatio, referenceImages, includeLogo, idHint });
+const runOneGeneration = async (organizationId, { fullPrompt, aspectRatio, referenceImages, includeLogo, idHint, finish, productName, productReference }) => {
+  if (!finish) return runPlainGeneration(organizationId, { fullPrompt, aspectRatio, referenceImages, includeLogo, idHint, productName, productReference });
 
   const judging = env.quality.enabled;
   const maxAttempts = judging ? 1 + env.quality.maxImproveRounds : MAX_ATTEMPTS;
@@ -277,7 +298,7 @@ const runOneGeneration = async (organizationId, { fullPrompt, aspectRatio, refer
   }
   const finalBuffer = await putLogo(organizationId, best.done.buffer, includeLogo);
   const { url: imageUrl } = await storage.saveFile(finalBuffer, { folder: 'creatives', filename: `creative-${idHint}-${randomFilenameToken()}.png` });
-  return { baseImageUrl, imageUrl, quality, sheet: best.sheet, history };
+  return { baseImageUrl, imageUrl, quality, sheet: best.sheet, history, finalBuffer };
 };
 
 // What typography/layout and the quality check need for a creative made through the brief pipeline (it has an `overlay`). Null for every other creative.
@@ -403,15 +424,18 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles, opt
     });
 
     try {
-      const { baseImageUrl, imageUrl, quality, sheet, history } = await runOneGeneration(organizationId, {
+      const { baseImageUrl, imageUrl, quality, sheet, history, finalBuffer } = await runOneGeneration(organizationId, {
         fullPrompt,
         aspectRatio,
         referenceImages,
         includeLogo: includeLogoBool,
         idHint: creative.id,
         finish,
+        productName,
+        productReference: referenceImages[0] || null,
       });
       await creative.update({ status: 'completed', baseImageUrl, imageUrl, quality });
+      await assetGate.record(organizationId, assetGate.creativeItem(creative), finalBuffer);
       await qualityStore.record({ organizationId, subjectType: 'creative', subjectId: creative.id, kind: 'creative', sheet, history });
     } catch (err) {
       console.error(`[creativeGeneration] candidate ${i + 1}/${wanted} failed:`, err);
@@ -419,7 +443,7 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles, opt
     }
 
     candidates.push(creative);
-    if (options.stopWhenPassed && creative.status === 'completed' && (!creative.quality || creative.quality.passed !== false)) break;
+    if (options.stopWhenPassed && creative.status === 'completed' && (!finish || !creative.quality || creative.quality.passed !== false)) break;
   }
 
   // best first: passed the quality check, then completed with remarks, then failed (a stable sort, so ordinary creatives keep their order)
@@ -451,16 +475,19 @@ const regenerateCreative = async (organizationId, userId, creativeId) => {
       reserveZone: !!creative.overlay && !creative.creativeBriefId,
     });
 
-    const { baseImageUrl, imageUrl, quality, sheet, history } = await runOneGeneration(organizationId, {
+    const { baseImageUrl, imageUrl, quality, sheet, history, finalBuffer } = await runOneGeneration(organizationId, {
       fullPrompt,
       aspectRatio: creative.aspectRatio,
       referenceImages,
       includeLogo: creative.includeLogo,
       idHint: creative.id,
       finish: await finishSpecFor(organizationId, creative, { referenceImage: referenceImages[0] || null }),
+      productName: creative.productName,
+      productReference: referenceImages[0] || null,
     });
 
     await creative.update({ status: 'completed', baseImageUrl, imageUrl, quality, reviewed: false });
+    await assetGate.record(organizationId, assetGate.creativeItem(creative), finalBuffer);
     await qualityStore.record({ organizationId, subjectType: 'creative', subjectId: creative.id, kind: 'creative', sheet, history });
     return creative;
   } catch (err) {
@@ -489,14 +516,18 @@ const reviseCreative = async (organizationId, userId, creativeId, instruction) =
 
   try {
     const referenceImage = await fetchAsBuffer(referenceUrl);
+    // the ORIGINAL product photo, for the review only (what the image model is sent is unchanged)
+    const original = creative.referenceImageUrls?.[0] ? await fetchAsBuffer(creative.referenceImageUrls[0]).catch(() => null) : null;
 
-    const { baseImageUrl, imageUrl, quality, sheet, history } = await runOneGeneration(organizationId, {
+    const { baseImageUrl, imageUrl, quality, sheet, history, finalBuffer } = await runOneGeneration(organizationId, {
       fullPrompt: instruction,
       aspectRatio: creative.aspectRatio,
       referenceImages: [referenceImage],
       includeLogo: creative.includeLogo,
       idHint: creative.id,
-      finish: await finishSpecFor(organizationId, creative),
+      finish: await finishSpecFor(organizationId, creative, { referenceImage: original }),
+      productName: creative.productName,
+      productReference: original,
     });
 
     await creative.update({
@@ -507,6 +538,7 @@ const reviseCreative = async (organizationId, userId, creativeId, instruction) =
       revisionInstruction: instruction,
       reviewed: false,
     });
+    await assetGate.record(organizationId, assetGate.creativeItem(creative), finalBuffer);
     await qualityStore.record({ organizationId, subjectType: 'creative', subjectId: creative.id, kind: 'creative', sheet, history });
     return creative;
   } catch (err) {

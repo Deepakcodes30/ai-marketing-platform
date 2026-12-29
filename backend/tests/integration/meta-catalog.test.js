@@ -32,7 +32,7 @@ const generating = async ({ catalogsOn = SHOP, metaOpts = {}, over = {}, setPick
   const ws = await h.makeWorkspace();
   const basics = await h.makeMetaBasics(ws.org, ws.owner.id);
   meta = fake.create({ eligiblePages: [basics.pagePlatformId], catalogs: catalogsOn, ...metaOpts });
-  const c = await Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'p', aspectRatio: '1:1', status: 'completed', imageUrl: 'https://img.example.test/g.png', reviewed: true });
+  const c = await Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'p', aspectRatio: '1:1', status: 'completed', quality: { review: { status: 'ok', accepted: true, issues: [], score: 5 } }, imageUrl: 'https://img.example.test/g.png', reviewed: true });
   let asked = null;
   ai.generateText = async ({ system, prompt }) => {
     if (/product set of a store catalog/i.test(system || '')) { asked = prompt; if (setPick instanceof Error) throw setPick; return JSON.stringify(setPick || {}); }

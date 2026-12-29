@@ -30,7 +30,7 @@ const generating = async ({ history = null, extra = {}, metaOpts = {}, over = {}
   const ws = await h.makeWorkspace();
   const basics = await h.makeMetaBasics(ws.org, ws.owner.id);
   meta = fake.create({ eligiblePages: [basics.pagePlatformId], ...metaOpts });
-  const c = await Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'p', aspectRatio: '1:1', status: 'completed', imageUrl: 'https://img.example.test/g.png', reviewed: true });
+  const c = await Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'p', aspectRatio: '1:1', status: 'completed', quality: { review: { status: 'ok', accepted: true, issues: [], score: 5 } }, imageUrl: 'https://img.example.test/g.png', reviewed: true });
   if (history) {
     const camp = await h.row('meta_campaigns', { organization_id: ws.org, ad_account_id: basics.acct });
     await h.row('meta_campaign_daily_insights', { campaign_id: camp, date: new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10), ...history });
@@ -229,6 +229,7 @@ const withCarousel = async ({ slides = SLIDES } = {}) => {
   await h.row('products', { organization_id: c.ws.org, name: 'Weekend Duffel Bag', url: 'https://brand.example.com/products/duffel' });
   const car = await Carousel.create({ organizationId: c.ws.org, topic: 't', coverHeadline: 'x', coverImageUrl: 'https://img.example.test/cover.png', cta: 'x', slides, plan: {}, engineVersion: 2, status: 'completed' });
   const ad = await CampaignDraftAd.findOne({ include: [{ model: h.models.CampaignDraftAdSet, as: 'adSet', where: { campaignDraftId: c.draft } }] });
+  await h.passImages(c.ws.org, 'carousel', car.id);
   return { ...c, car, ad };
 };
 const swapTo = (c) => b.updateDraftAdCreative(c.ws.org, c.ws.owner.id, c.ad.id, { creativeSourceType: 'carousel', creativeSourceId: c.car.id });
@@ -282,7 +283,7 @@ describe('carousel cards each lead to their own page', () => {
   test('swapping to another creative clears the card links, because the cards are different', async () => {
     const c = await withCarousel(); await swapTo(c);
     assert.ok((await CampaignDraftAd.findByPk(c.ad.id)).cardLinks);
-    const pic = await Creative.create({ organizationId: c.ws.org, creativeType: 'social_post', prompt: 'p', aspectRatio: '1:1', status: 'completed', imageUrl: 'https://img.example.test/other.png', reviewed: true });
+    const pic = await Creative.create({ organizationId: c.ws.org, creativeType: 'social_post', prompt: 'p', aspectRatio: '1:1', status: 'completed', quality: { review: { status: 'ok', accepted: true, issues: [], score: 5 } }, imageUrl: 'https://img.example.test/other.png', reviewed: true });
     await b.updateDraftAdCreative(c.ws.org, c.ws.owner.id, c.ad.id, { creativeSourceType: 'creative', creativeSourceId: pic.id });
     assert.equal((await CampaignDraftAd.findByPk(c.ad.id)).cardLinks, null);
   });

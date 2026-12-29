@@ -91,10 +91,10 @@ describe('a planned post goes through the whole pipeline', () => {
     const leftBase = await sharp(base).extract({ left: 0, top: 0, width: 380, height: 1080 }).raw().toBuffer();
     assert.ok(!left.equals(leftBase), 'the headline is in the zone');
   });
-  test('an ordinary creative (no pipeline) is untouched: same prompt style, no overlay, no quality gate', async () => {
+  test('an ordinary creative (no pipeline) keeps its prompt style and gets no overlay or judge, only the vision review', async () => {
     const ws = await workspace(); const prompts = world(() => Buffer.from('png'));
     const made = await creativeGeneration.generateCreative(ws.org, ws.owner.id, { creativeType: 'social_post', prompt: 'plain request', includeLogo: false }, file);
-    assert.ok(made.every((c) => c.status === 'completed' && c.overlay === null && c.quality === null));
+    assert.ok(made.every((c) => c.status === 'completed' && c.overlay === null && !c.quality.judge));
     assert.ok(prompts.every((p) => /plain request/.test(p) && !/Reserve negative space/.test(p) && !/CREATIVE BRIEF/.test(p)));
   });
   test('nobody can switch the pipeline on from a request body', async () => {
@@ -349,7 +349,7 @@ describe('Creative Studio can opt in', () => {
   test('without it the studio behaves exactly as before', async () => {
     const ws = await workspace(); const prompts = world(() => Buffer.from('png')); aiSays(briefDraft()); const productName = await addProduct(ws);
     const r = await send(ws, { creativeType: 'social_post', prompt: 'A post about travel packs', productName });
-    assert.equal(r.status, 201); assert.equal(aiCalls.length, 0); assert.ok(r.json.data.creatives.every((c) => c.overlay === null && c.quality === null));
+    assert.equal(r.status, 201); assert.equal(aiCalls.length, 0); assert.ok(r.json.data.creatives.every((c) => c.overlay === null && !c.quality.judge));
     assert.ok(prompts.every((p) => !/Reserve negative space/.test(p)));
   });
   test('only the three named fields are accepted; anything else is refused', async () => {

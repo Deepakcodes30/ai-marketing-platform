@@ -17,6 +17,7 @@ const world = async (slides = 4, over = {}) => {
   const acct = (platform, vals = {}) => h.row('social_accounts', { organization_id: ws.org, platform, platform_account_id: `P${h.unique()}`, account_name: `${platform}_acct`, access_token: encrypt('T'), connected_by_user_id: ws.owner.id, status: 'connected', ...vals });
   const ig = await acct('instagram'); const fb = await acct('facebook');
   const car = await Carousel.create({ organizationId: ws.org, topic: 'Five tips', status: 'completed', coverImageUrl: 'https://img.example.test/c0.png', slides: Array.from({ length: slides - 1 }, (_, i) => ({ imageUrl: `https://img.example.test/c${i + 1}.png` })), ...over });
+  await h.passImages(ws.org, 'carousel', car.id);
   return { ws, ig, fb, acct, car };
 };
 const publish = (w, body, token = w.ws.owner.token) => api.call('POST', `/organizations/${w.ws.org}/social-posts/publish-source`, { token, body: { sourceType: 'carousel', sourceId: w.car.id, ...body } });

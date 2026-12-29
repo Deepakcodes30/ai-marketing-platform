@@ -48,7 +48,7 @@ afterEach(() => {
 let n = 0;
 const image = async (org, { quality = 'passed', score = 8, aspect = '1:1', product = null } = {}) => {
   n += 1;
-  const c = await Creative.create({ organizationId: org, creativeType: 'social_post', prompt: `picture ${n}`, aspectRatio: aspect, status: 'completed', imageUrl: `https://img.example.test/j${n}.png`, productName: product ? product.name : null, sourceProductId: product ? product.id : null, reviewed: false });
+  const c = await Creative.create({ organizationId: org, creativeType: 'social_post', prompt: `picture ${n}`, aspectRatio: aspect, status: 'completed', quality: { review: { status: 'ok', accepted: true, issues: [], score: 5 } }, referenceImageUrls: ['https://img.example.test/ref.png'], imageUrl: `https://img.example.test/j${n}.png`, productName: product ? product.name : null, sourceProductId: product ? product.id : null, reviewed: false });
   if (quality !== 'unjudged') {
     await QualityEvaluation.create({ organizationId: org, subjectType: 'creative', subjectId: c.id, kind: 'creative', overall: score, verdict: quality === 'failed' ? 'reject' : 'acceptable', rubricVersion: 'test', metrics: { passed: quality === 'passed', metrics: {}, weakest: [] } });
   }

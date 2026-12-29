@@ -60,6 +60,7 @@ const aiProvider = require('./ai');
 const schemas = require('./ai/schemas');
 const env = require('../config/env');
 const AppError = require('../errors/AppError');
+const assetGate = require('./assetGate.service');
 const {
   PMAX,
   pmaxBudgetName,
@@ -850,7 +851,12 @@ const pickAssetGroupCreatives = async (organizationId, { landscapeCreativeIds, s
       return { rows: unique.map((id) => rows.find((r) => r.id === id)), explicit: true };
     }
     // nobody chose: the best-ranked eligible images of this shape
-    const ranked = selection.eligible.filter((e) => e.aspectRatio === ratio).slice(0, PMAX.MAX_IMAGES_PER_RATIO);
+    // an automatic pick only takes images that are allowed to go out; a person may choose others and approve them before launch
+    const ranked = [];
+    for (const e of selection.eligible.filter((x) => x.aspectRatio === ratio)) {
+      if (ranked.length >= PMAX.MAX_IMAGES_PER_RATIO) break;
+      if (await assetGate.isSourceEligible(organizationId, 'creative', e.assetId)) ranked.push(e);
+    }
     const rows = ranked.length ? await Creative.findAll({ where: { ...usable, id: ranked.map((e) => e.assetId), aspectRatio: ratio } }) : [];
     const ordered = ranked.map((e) => rows.find((r) => r.id === e.assetId)).filter(Boolean);
     records[key] = ordered.map((r) => adAssets.selectionRecord(entryById.get(r.id), 'automatic'));
@@ -1765,6 +1771,9 @@ const approvePerformanceMaxDraft = async ({ organizationId, userId, draft }) => 
   let conversionGoalPlan = null;
   let pmaxTimeZone = null;
   let images;
+  // Image quality gate: checked before anything is created on Google
+  await assetGate.assertEligible(organizationId, [...assetGroup.landscapeCreativeIds, ...assetGroup.squareCreativeIds].map((sourceId) => ({ sourceType: 'creative', sourceId })), { suffix: ' Nothing was created on Google.' });
+
   try {
     const accessToken = await getAccessToken(decrypt(draft.adAccount.refreshToken));
     headers = googleHeaders(accessToken, draft.adAccount.loginCustomerId);

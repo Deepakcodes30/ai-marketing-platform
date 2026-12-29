@@ -148,7 +148,7 @@ describe('generating a Performance Max draft', () => {
     await h.sequelize.query("UPDATE organizations SET country = 'India' WHERE id = ?", { replacements: [ws.org] });
     await h.row('brand_profiles', { organization_id: ws.org, name: 'Roam Bags', logo_url: 'https://img.example.test/logo.png', website: 'https://shop.test' }).catch(() => {});
     await h.sequelize.query("UPDATE brand_profiles SET logo_url = 'https://img.example.test/logo.png' WHERE organization_id = ?", { replacements: [ws.org] });
-    for (const ratio of ['16:9', '1:1']) await h.models.Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'p', aspectRatio: ratio, status: 'completed', imageUrl: `https://img.example.test/${ratio.replace(':', 'x')}.png`, reviewed: true });
+    for (const ratio of ['16:9', '1:1']) await h.models.Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'p', aspectRatio: ratio, status: 'completed', quality: { review: { status: 'ok', accepted: true, issues: [], score: 5 } }, imageUrl: `https://img.example.test/${ratio.replace(':', 'x')}.png`, reviewed: true });
     g = fakeGoogle.create(); g.state.merchantLinks = links; g.state.merchantFails = fails;
     g.state.existingActions.push({ id: '9', resourceName: 'customers/1234567890/conversionActions/9', name: 'Purchase', category: 'PURCHASE', type: 'WEBPAGE' });
     ai.generateText = async ({ system }) => {
@@ -162,6 +162,20 @@ describe('generating a Performance Max draft', () => {
     }).catch((e) => ({ error: e }));
     return { ws, draft };
   };
+  test('approving with a picture that was never reviewed is refused before anything is created on Google', async () => {
+    const { ws, draft } = await generating(); assert.ok(!draft.error, draft.error && draft.error.message);
+    await h.models.Creative.update({ quality: null, imageUrl: 'https://img.example.test/replaced.png' }, { where: { organizationId: ws.org } });
+    const axios = require('axios'); const post = axios.post; const mutations = [];
+    axios.post = (url, ...rest) => { if (/:mutate/.test(url)) mutations.push(url); return post(url, ...rest); };
+    try { await assert.rejects(() => b.approveDraft(ws.org, ws.owner.id, draft.id), (e) => e.code === 'ASSET_NOT_APPROVED' && /Nothing was created on Google/.test(e.message)); } finally { axios.post = post; }
+    assert.deepEqual(mutations, []);
+  });
+  test('an automatic pick never takes unreviewed pictures', async () => {
+    const ws = await h.makeWorkspace();
+    for (const aspectRatio of ['16:9', '1:1']) await h.models.Creative.create({ organizationId: ws.org, creativeType: 'social_post', prompt: 'p', aspectRatio, status: 'completed', imageUrl: `https://img.example.test/${h.unique()}.png` });
+    const picked = await b.pickAssetGroupCreatives(ws.org, {});
+    assert.deepEqual([picked.landscape.length, picked.square.length], [0, 0]);
+  });
   test('a linked Merchant Center is used automatically, with the reason on the draft', async () => {
     const { draft } = await generating(); assert.ok(!draft.error, draft.error && draft.error.message);
     assert.equal(draft.merchantId, '5551234'); assert.equal(draft.retailReason.source, 'rules');

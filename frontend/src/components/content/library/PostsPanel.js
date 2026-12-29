@@ -16,6 +16,7 @@ import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
 import CreateFlow from '../create/CreateFlow';
 import JumpToList from '../create/JumpToList';
+import HeldPosts from './HeldPosts';
 import { MediaPicker } from '../create/MediaUpload';
 import { MEDIA_MAX } from '../../../utils/createContent';
 
@@ -117,6 +118,7 @@ function PostCard({ post, organizationId }) {
         </div>
       )}
 
+      {post.holdReason && post.status === 'draft' && <p className="mt-1.5 text-xs text-amber-700" role="status">Held: {post.holdReason} Choose a new time once it is fixed.</p>}
       {post.status === 'failed' && post.errorMessage && <p className="mt-2 text-xs text-danger-500">{post.errorMessage}</p>}
       <FormError message={publishError?.data?.message || resolveError?.data?.message} />
 
@@ -172,6 +174,8 @@ export default function PostsPanel() {
       <p data-panel-intro className="text-sm text-gray-500">Create a post, then approve and schedule it to your connected accounts.</p>
       <JumpToList href="#your-posts" label="Your posts" count={posts.length} note={awaiting ? `${awaiting} awaiting approval` : ''} />
       <Notice message="Auto-publish checks every minute for posts that are both approved and past their scheduled time — an unapproved post never goes out automatically, no matter how overdue." />
+
+      <HeldPosts organizationId={activeOrganizationId} />
 
       <div className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
         <CreateFlow type="post" />

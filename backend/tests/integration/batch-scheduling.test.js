@@ -27,7 +27,7 @@ const world = async (specs, orgVals = {}) => {
   const items = [];
   for (const sp of specs) {
     const entry = await h.row('calendar_entries', { organization_id: ws.org, scheduled_date: sp.date, platform: 'instagram', format: 'image', topic: `T${++seq}`, best_time: sp.bestTime || null, approval_status: 'pending', source: 'ai_generated' });
-    const creative = sp.noAsset ? null : await h.row('creatives', { organization_id: ws.org, creative_type: 'social_post', prompt: 'p', aspect_ratio: '1:1', status: 'completed', image_url: 'https://img.example.test/c.png' });
+    const creative = sp.noAsset ? null : await h.row('creatives', { organization_id: ws.org, creative_type: 'social_post', prompt: 'p', aspect_ratio: '1:1', status: 'completed', image_url: 'https://img.example.test/c.png', quality: JSON.stringify(h.PASSED_QUALITY) });
     const video = sp.pendingVideo ? await h.row('videos', { organization_id: ws.org, status: 'pending', video_style: 'cinematic', generation_method: 'ai_reel', title: 'v', created_by_user_id: ws.owner.id }).catch(() => null) : null;
     const id = await h.row('content_batch_items', { batch_id: batchId, organization_id: ws.org, calendar_entry_id: entry, creative_id: creative, pending_video_id: video, status: 'ready', needs_review: sp.needsReview ? 1 : 0 });
     await h.row('captions', { organization_id: ws.org, platform: 'instagram', text: 'Caption for the day', content_batch_item_id: id, quality_status: sp.captionStatus || 'passed' });
@@ -38,6 +38,19 @@ const world = async (specs, orgVals = {}) => {
 const schedule = (w, token = w.ws.owner.token) => api.call('POST', `/organizations/${w.ws.org}/content-batches/${w.batchId}/auto-schedule`, { token, body: { accountsByPlatform: { instagram: w.acct } } });
 const postFor = async (w, i) => SocialPost.findOne({ where: { organizationId: w.ws.org, calendarEntryId: (await ContentBatchItem.findByPk(w.items[i])).calendarEntryId } });
 const setZone = (w, zone) => Organization.update({ timezone: zone }, { where: { id: w.ws.org } });
+
+describe('the image quality gate', () => {
+  test('approving one item or scheduling the whole batch creates no post for an unreviewed picture', async () => {
+    const w = await world([{ date: `${Y}-12-20`, bestTime: '9:00 AM' }]); await setZone(w, 'Asia/Kolkata');
+    const item = await ContentBatchItem.findByPk(w.items[0]);
+    await h.models.Creative.update({ quality: null }, { where: { id: item.creativeId } });
+    const one = await api.call('POST', `/organizations/${w.ws.org}/content-batch-items/${item.id}/approve`, { token: w.ws.owner.token, body: { accountsByPlatform: { instagram: w.acct } } });
+    assert.equal(one.status, 422, one.text); assert.equal(one.json.error.code, 'ASSET_NOT_APPROVED');
+    const all = await schedule(w); assert.equal(all.status, 200, all.text);
+    assert.match(JSON.stringify(all.json.data), /image quality check/);
+    assert.equal(await SocialPost.count({ where: { organizationId: w.ws.org } }), 0);
+  });
+});
 
 describe('the clock time means the business\'s time zone', () => {
   test('9:00 AM planned for an Asia/Kolkata business is 03:30 UTC, whatever zone the server runs in', async () => {

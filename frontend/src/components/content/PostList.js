@@ -29,6 +29,7 @@ function Row({ post, organizationId, actions }) {
       {quality && <div className="mb-1.5"><QualityBadge status={quality} reasons={reasons} /></div>}
       <p className="text-sm leading-relaxed text-ink-900">{snippet(post.caption) || <span className="text-gray-400">No caption</span>}</p>
       {blocked && <p className="mt-1.5 text-xs text-amber-700" data-blocked>It will not be published at its time until you approve it.</p>}
+      {post.holdReason && post.status === 'draft' && <p className="mt-1.5 text-xs text-amber-700" role="status">Held: {post.holdReason} Choose a new time once it is fixed.</p>}
       {post.status === 'failed' && post.errorMessage && <p className="mt-1.5 text-xs text-danger-500">{post.errorMessage}</p>}
       {qualityBlocked && needsApproval && <p className="mt-1.5 text-xs text-danger-500" data-quality-blocked>It cannot be approved while it states something the business has not confirmed. Edit the caption to remove it.</p>}
       {(approveError || rejectError) && <p className="mt-1.5 text-xs text-danger-500" role="alert">{approveError?.data?.code === 'QUALITY_BLOCKED' ? approveError.data.message : 'That did not go through. Try again.'}</p>}

@@ -21,7 +21,9 @@ for (const file of fs.readdirSync(routesDir).filter((f) => f.endsWith('.routes.j
 
 describe('credit gates cover every paid route, and only name real prices', () => {
   test('every route limited by the AI / video / batch rate limiters is behind a credit gate (a new AI route cannot forget it)', () => {
-    const open = definitions.filter((d) => d.file !== 'auth.routes.js' && /\b(aiRateLimiter|videoRateLimiter|batchGenerationRateLimiter)\b/.test(d.chain) && !/creditGate(?:\.preflight)?\(/.test(d.chain));
+    const open = definitions.filter((d) => d.file !== 'auth.routes.js' &&
+      // retrying an UNAVAILABLE quality review is free by decision: the picture was already paid for (still rate limited)
+      !(d.file === 'assetReview.routes.js' && /asset-reviews\/:versionId\/retry/.test(d.path)) && /\b(aiRateLimiter|videoRateLimiter|batchGenerationRateLimiter)\b/.test(d.chain) && !/creditGate(?:\.preflight)?\(/.test(d.chain));
     assert.deepEqual(open.map((d) => `${d.file} ${d.method.toUpperCase()} ${d.path}`), []);
   });
   test('the gate is the last step before the controller (after validation and uploads), so refused requests are never priced', () => {

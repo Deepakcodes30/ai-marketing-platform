@@ -73,6 +73,7 @@ import DecisionRecordPanel, { VersionChips } from '../../common/DecisionRecordPa
 import CreditCost from '../../common/CreditCost';
 import CampaignReviewPanel, { PlanOutOfDate, PlanUse, BlockedNote, useCampaignReview } from '../../common/CampaignReviewPanel';
 import { outOfDate, withReuse } from '../../../utils/campaignReview';
+import AssetReview from '../../common/AssetReview';
 
 const STATUS_STYLES = {
   draft: 'bg-gray-100 text-gray-600',
@@ -350,6 +351,7 @@ function AdSetEditor({ adSet, draft, organizationId, editable, canChangeLinks = 
                     ? `Uses your existing ${ad.existingPost.platform === 'instagram' ? 'Instagram' : 'Facebook'} post - its own picture and text are shown as they are`
                     : `${ad.description} · CTA: ${ad.ctaType} · Creative: ${ad.creativeSourceType} #${ad.creativeSourceId}`}
                 </p>
+                {!ad.existingPost && <AssetReview organizationId={organizationId} sourceType={ad.creativeSourceType} sourceId={ad.creativeSourceId} />}
                 {ad.existingPost && ad.existingPost.message && <p data-existing-post-text className="mt-1 line-clamp-2 text-xs italic text-gray-500">&ldquo;{ad.existingPost.message}&rdquo;</p>}
                 {(ad.hookType || ad.angle || ad.offer) && (
                   <p className="mt-1 flex flex-wrap gap-1">

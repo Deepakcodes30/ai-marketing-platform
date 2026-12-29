@@ -19,6 +19,7 @@ import FormError from '../../common/FormError';
 import Notice from '../../common/Notice';
 import Spinner from '../../common/Spinner';
 import CreditCost from '../../common/CreditCost';
+import AssetReview from '../../common/AssetReview';
 
 const CREATIVE_TYPES = [
   { value: 'image', label: 'Image' },
@@ -94,6 +95,7 @@ function ReviewCard({ creative, organizationId }) {
         </div>
       )}
 
+      {creative.status === 'completed' && <AssetReview organizationId={organizationId} sourceType="creative" sourceId={creative.id} />}
       {creative.status === 'completed' && creative.quality?.judge && <QualityBadge judge={creative.quality.judge} />}
       {creative.status === 'completed' && creative.quality?.passed === false && (
         <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-700">
@@ -186,6 +188,7 @@ function LibraryCard({ creative, organizationId, accessToken }) {
         // eslint-disable-next-line @next/next/no-img-element
         <img src={creative.imageUrl} alt={creative.prompt} className="w-full rounded-lg object-cover" />
       )}
+      <AssetReview organizationId={organizationId} sourceType="creative" sourceId={creative.id} />
       <p className="mt-2 text-xs text-gray-400">{creative.prompt}</p>
       <div className="mt-2 flex gap-2">
         <button

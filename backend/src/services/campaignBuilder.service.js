@@ -50,6 +50,7 @@ const ASSETS_OFFERED_PER_TYPE = 12;
 const { allocateBudget, rebalance } = require('../utils/budgetAllocation.util');
 const env = require('../config/env');
 const AppError = require('../errors/AppError');
+const assetGate = require('./assetGate.service');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const MARKETING_BASE = `https://graph.facebook.com/${env.meta.marketingApiVersion}`;
@@ -2268,6 +2269,10 @@ const approveDraftInternal = async (organizationId, userId, draftId) => {
       'AD_ACCOUNT_DISCONNECTED'
     );
   }
+  // Image quality gate: every picture in every ad is checked before anything is created on Meta. A Meta carousel ad uses the slides, not the cover.
+  await assetGate.assertEligible(organizationId, (draft.adSets || []).flatMap((set) => set.ads || [])
+    .filter((ad) => ['creative', 'carousel'].includes(ad.creativeSourceType) && ad.creativeSourceId)
+    .map((ad) => ({ sourceType: ad.creativeSourceType, sourceId: ad.creativeSourceId, skipCover: true })), { suffix: ' Nothing was created on Meta.' });
   const accessToken = decrypt(account.accessToken);
 
   // Looks an object up on Meta by exact name under its parent - used only to adopt something an earlier, interrupted attempt already created.

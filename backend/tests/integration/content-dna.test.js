@@ -289,6 +289,7 @@ describe('generate: the generators receive what worked', () => {
     say((a) => (capSys(a) ? JSON.stringify({ captions: [{ platform: 'instagram', text: 'A caption', hashtags: [] }] }) : 'x'));
     const b = await bat(ws); const item = await run(ws, b, e('Subject for scheduling quendar'));
     const car = await h.models.Carousel.create({ organizationId: ws.org, topic: 't', coverHeadline: 'x', coverImageUrl: 'https://img.example.test/c.png', cta: 'x', slides: [{ imageUrl: 'https://img.example.test/s.png' }], plan: {}, engineVersion: 2, status: 'completed' });
+    await h.passImages(ws.org, 'carousel', car.id);
     await item.update({ status: 'ready', carouselId: car.id });
     const r = await srv.call('POST', `/organizations/${ws.org}/content-batch-items/${item.id}/approve`, { token: ws.owner.token, body: { scheduledAt: new Date(Date.now() + 86400000).toISOString(), accountsByPlatform: { instagram: acct } } });
     assert.equal(r.status, 200, JSON.stringify(r.json));

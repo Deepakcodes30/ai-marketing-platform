@@ -21,7 +21,7 @@ afterEach(() => { ai.generateText = real.gen; Object.assign(env.quality, real.qu
 let n = 0;
 const image = async (org, { quality = 'passed', score = 8, reviewed = false, aspect = '1:1', productName = null, url } = {}) => {
   n += 1;
-  const c = await Creative.create({ organizationId: org, creativeType: 'social_post', prompt: `picture ${n}`, aspectRatio: aspect, status: 'completed', imageUrl: url || `https://img.example.test/p${n}.png`, productName, reviewed });
+  const c = await Creative.create({ organizationId: org, creativeType: 'social_post', prompt: `picture ${n}`, aspectRatio: aspect, status: 'completed', quality: { review: { status: 'ok', accepted: true, issues: [], score: 5 } }, imageUrl: url || `https://img.example.test/p${n}.png`, productName, reviewed });
   if (quality !== 'unjudged') {
     await h.models.QualityEvaluation.create({ organizationId: org, subjectType: 'creative', subjectId: c.id, kind: 'creative', overall: score, verdict: quality === 'failed' ? 'reject' : 'acceptable', rubricVersion: 'test', metrics: { passed: quality === 'passed', metrics: {}, weakest: [] } });
     await profiles.refresh('creative', c);

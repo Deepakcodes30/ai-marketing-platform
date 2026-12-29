@@ -19,6 +19,8 @@ const { Carousel, Product, ContentOpportunity } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildPack, GROUNDING_RULE } = require('./contextPack.service');
 const { compositeLogo, fetchAsBuffer } = require('./creativeGeneration.service');
+const assetGate = require('./assetGate.service');
+const { reviewPicture } = require('./socialPost/review');
 const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const storage = require('./storage');
@@ -249,13 +251,14 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
         folder: 'carousels',
         filename: `carousel-${isFirst ? 'cover' : isLast ? 'cta' : 'slide'}-${carousel.id}-${i}-${randomFilenameToken()}.png`,
       });
-      rendered.push({ url, layout: frame.layout });
+      rendered.push({ url, layout: frame.layout, buffer });
     }
 
     const slides = plan.slides.slice(1).map((s, k) => ({
-      heading: s.headline, body: s.body, role: s.role, layout: rendered[k + 1].layout, imageUrl: rendered[k + 1].url, ...(k === plan.slides.length - 2 ? { isCta: true } : {}),
+      id: `s${k + 1}`, heading: s.headline, body: s.body, role: s.role, layout: rendered[k + 1].layout, imageUrl: rendered[k + 1].url, ...(k === plan.slides.length - 2 ? { isCta: true } : {}),
     }));
     await carousel.update({ status: 'completed', coverImageUrl: rendered[0].url, slides, plan });
+    await reviewSlides(organizationId, carousel, rendered, { photoBuffer, productName: product ? product.name : null, brand });
     await qualityStore.record({ organizationId, subjectType: 'carousel', subjectId: carousel.id, kind: 'content', sheet: contentJudged.sheet, history: contentJudged.history });
     await qualityStore.record({ organizationId, subjectType: 'carousel', subjectId: carousel.id, kind: 'creative', sheet: visual, history: visualHistory });
     if (opportunity && ['suggested', 'approved'].includes(opportunity.status)) await opportunity.update({ status: 'used' });
@@ -264,6 +267,22 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
     console.error(JSON.stringify({ event: 'carousel_render_failed', errorType: err && err.name }));
     await carousel.update({ status: 'failed', errorMessage: cleanLine(err.message, 300) || 'Unknown error' });
     return carousel;
+  }
+};
+
+// Every finished frame (cover and slides) gets its own review and quality state. A frame that cannot be reviewed stays 'unjudged'; nothing here fails the carousel.
+const reviewSlides = async (organizationId, carousel, rendered, { photoBuffer, productName, brand }) => {
+  const items = assetGate.carouselItems(carousel);
+  for (const [i, frame] of rendered.entries()) {
+    const productExpected = !!photoBuffer && ['photo_full', 'photo_split'].includes(frame.layout);
+    const review = env.socialPost.visionReview
+      ? await reviewPicture({
+        ai: aiProvider, picture: frame.buffer, reference: productExpected ? { buffer: photoBuffer } : null,
+        spec: { designed: true, productName: productExpected ? productName || 'the product in the reference photo' : null, brand },
+      })
+      : { status: 'disabled' };
+    const item = items.find((x) => x.imageUrl === frame.url);
+    if (item) await assetGate.record(organizationId, { ...item, quality: { review }, productExpected, hasReference: productExpected }, frame.buffer);
   }
 };
 
