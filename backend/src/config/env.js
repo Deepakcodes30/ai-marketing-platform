@@ -226,6 +226,8 @@ module.exports = {
   carousel: {
     // a separate generated picture per slide for product-led carousels; 'false' returns to the shared background (fewer image calls)
     slideImages: process.env.CAROUSEL_SLIDE_IMAGES !== 'false',
+    // place a transparent product PNG into generated scenes instead of letting the model redraw it
+    composite: process.env.CAROUSEL_COMPOSITE !== 'false',
   },
 
   tts: {

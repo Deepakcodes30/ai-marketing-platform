@@ -28,6 +28,7 @@ const AppError = require('../errors/AppError');
 const env = require('../config/env');
 const crypto = require('crypto');
 const slideImages = require('./carousel/slideImages');
+const composite = require('./carousel/composite');
 const imageProvider = require('./image');
 const { buildSystemPrompt, REJECTION_TEXT, validateStoryPlan } = require('./carousel/storyPlan');
 const { renderCarousel } = require('./carousel/render');
@@ -165,7 +166,13 @@ const preparePlan = async (organizationId, userId, params, referenceFiles = [], 
 
   const mode = slideImages.chooseMode(plan, { requested: params.slideImagery || (guiding.length ? 'per_slide' : 'auto'), // these references only guide generated pictures
     photoAvailable: !!product || !!uploadedPhoto, enabled: env.carousel.slideImages });
-  if (mode === 'per_slide') plan = slideImages.applyStoryboard(plan, { roles: extras.map((u) => u.role) });
+  if (mode === 'per_slide') {
+    let photo = uploadedPhoto?.buffer || null;
+    if (!photo && product?.images?.[0]) photo = await fetchAsBuffer(product.images[0]).then((f) => f.buffer).catch(() => null);
+    const cutout = env.carousel.composite && photo ? await composite.getCutout(photo) : null;
+    plan = slideImages.applyStoryboard(plan, { roles: extras.map((u) => u.role), cutout: !!cutout });
+    if (env.carousel.composite && !cutout) plan.warnings = [...(plan.warnings || []), 'Product artwork will be redrawn by the image model. A product photo with a transparent background (PNG) keeps your exact artwork on stand-alone slides.'];
+  }
   else if (extras.length) plan.warnings = [...(plan.warnings || []), `${extras.length} reference picture(s) not used: this carousel shares one background and makes no picture per slide.`];
   return { plan, opportunity, pack, brandProfile, product, uploadedPhoto, extras, contentJudged };
 };
@@ -234,6 +241,7 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
 
     const brandLook = { colors: brandProfile?.brandColors || [], visualStyle: brandProfile?.visualStyle || '' };
     let pictures = [];
+    let overlays = [];
     if (perSlide) {
       if (!photoBuffer) throw new AppError('The product photo could not be read, so no slides were generated.', 502, 'IMAGE_FETCH_ERROR');
       // kept for regenerating one slide later
@@ -249,11 +257,13 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
       }
       const made = await makeSlideImages(carousel, plan, { buffer: photoBuffer, mimeType: photoMime }, brandLook, references);
       pictures = made.buffers;
+      overlays = made.overlays;
       const wanted = plan.storyboard.filter((s) => s.needsImage).length;
       if (wanted && !made.buffers.some(Boolean)) throw new AppError('No slide pictures could be generated. Please try again.', 502, 'AI_PROVIDER_ERROR');
       for (const i of made.failed) {
         // never fall back to cropping the product photo again: the slide is drawn without a picture and says so
         plan.slides[i] = { ...plan.slides[i], layout: 'statement' };
+        delete plan.storyboard[i].composite;
         plan.warnings.push(`slide ${i + 1}: its picture could not be generated. Regenerate that slide.`);
       }
     }
@@ -278,7 +288,7 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
         }
       }
       plan.continuity = continuity;
-      const frames = await renderCarousel({ plan: { ...plan, continuity }, photoBuffer, masterSlices, scrimAlpha: scrim, slideImages: pictures });
+      const frames = await renderCarousel({ plan: { ...plan, continuity }, photoBuffer, masterSlices, scrimAlpha: scrim, slideImages: pictures, overlays });
       return { frames, continuity, backdropFailed };
     };
 
@@ -356,19 +366,35 @@ const makeSlideImage = async (request) => {
   }
   return null;
 };
+// A composited slide needs the cut-out; without one the picture is generated as usual and the slide is no longer marked composite.
+const cutoutFor = async (plan, product) => {
+  const cutout = plan.storyboard.some((s) => s.composite) ? await composite.getCutout(product.buffer) : null;
+  if (!cutout) plan.storyboard.forEach((s) => { delete s.composite; });
+  return cutout;
+};
+const slidePicture = async ({ plan, index, product, references, brand, instruction, cutout }) => {
+  const shot = plan.storyboard[index];
+  if (!shot.composite) return { image: await makeSlideImage(slideImages.buildSlideRequest({ plan, index, product, references, brand, instruction })) };
+  const image = await makeSlideImage(slideImages.buildSceneRequest({ plan, index, references, brand, instruction }));
+  return image ? { image, overlay: await composite.productLayers(cutout, shot.placement) } : { image: null };
+};
 const makeSlideImages = async (carousel, plan, product, brand, references) => {
+  const cutout = await cutoutFor(plan, product);
+  const overlays = [];
   const buffers = [];
   const failed = [];
   const wanted = plan.storyboard.filter((s) => s.needsImage).map((s) => s.index);
   for (let at = 0; at < wanted.length; at += 2) { // two at a time
     await Promise.all(wanted.slice(at, at + 2).map(async (i) => {
-      buffers[i] = await makeSlideImage(slideImages.buildSlideRequest({ plan, index: i, product, references, brand }));
+      const made = await slidePicture({ plan, index: i, product, references, brand, cutout });
+      buffers[i] = made.image;
+      overlays[i] = made.overlay;
       if (!buffers[i]) failed.push(i);
     }));
     carousel.changed('status', true); // a heartbeat, so a long generation is not taken for a dead one
     await carousel.save();
   }
-  return { buffers, failed: failed.sort() };
+  return { buffers, overlays, failed: failed.sort() };
 };
 
 const MAX_SLIDE_REGENERATIONS = require('../config/creditPrices.json').limits.carouselSlideRegenerations; // free of credits, so capped
@@ -406,12 +432,15 @@ const regenerateSlide = async (organizationId, userId, carouselId, slideKey, ins
     }
     const brandProfile = await BrandProfile.findOne({ where: { organizationId } });
     const brand = { colors: brandProfile?.brandColors || [], visualStyle: brandProfile?.visualStyle || '' };
-    const picture = await makeSlideImage(slideImages.buildSlideRequest({ plan, index, product, references, brand, instruction: cleanLine(instruction, 300) }));
+    const cutout = await cutoutFor(plan, product);
+    const { image: picture, overlay } = await slidePicture({ plan, index, product, references, brand, instruction: cleanLine(instruction, 300), cutout });
     if (!picture) throw new AppError('The new picture could not be generated. The slide was not changed.', 502, 'AI_PROVIDER_ERROR');
     const planNow = { ...plan, slides: plan.slides.map((s, i) => (i === index && s.layout === 'statement' ? { ...s, layout: 'photo_full' } : s)) };
     const pictures = [];
     pictures[index] = picture;
-    const frames = await renderCarousel({ plan: planNow, photoBuffer: product.buffer, slideImages: pictures });
+    const overlays = [];
+    overlays[index] = overlay;
+    const frames = await renderCarousel({ plan: planNow, photoBuffer: product.buffer, slideImages: pictures, overlays });
     let { buffer } = frames[index];
     if (brandProfile?.logoUrl && (index === 0 || index === frames.length - 1)) buffer = await compositeLogo(buffer, buildDisplayUrl(organizationId, brandProfile.logoUrl));
     const url = await saveFrame(carouselId, index, frames.length, buffer);

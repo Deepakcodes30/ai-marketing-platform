@@ -14,6 +14,7 @@ const { textOn, accentOn, seedOf, PHOTO_LAYOUTS } = require('./storyPlan');
 const { ARCHETYPES } = require('./archetypes');
 
 const SIZE = 1080;
+const { BASE_Y } = require('./composite');
 const MARGIN = 84;
 const TEXT_TOP = 120;
 const TEXT_BOTTOM = SIZE - 150;
@@ -226,7 +227,10 @@ const buildSlideSvg = ({ plan, index, hasPhoto, masterAlpha }) => {
   const noteFit = (fit) => { if (fit.truncated) truncated = true; };
 
   if (layout === 'photo_full') {
-    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: wide, headMax: isHook ? 104 : 90, headMin: 44, bodyMax: 42, bodyMin: 32, fill: fg, anchor, x, align: 'bottom' });
+    // a composited product stands above BASE_Y, so the words stay under it
+    const placed = !!plan.storyboard?.[index]?.composite; // less height, so the type starts smaller to keep every word
+    const region = placed ? { ...wide, top: BASE_Y + 30 } : wide;
+    layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region, headMax: placed ? 52 : isHook ? 104 : 90, headMin: placed ? 34 : 44, bodyMax: placed ? 30 : 42, bodyMin: placed ? 26 : 32, fill: fg, anchor, x, align: 'bottom' });
     parts.push(`<rect x="${MARGIN}" y="${Math.max(TEXT_TOP, Math.round(layoutInfo.startY - 34))}" width="96" height="10" fill="${accent}"/>`);
   } else if (layout === 'closeup') {
     layoutInfo = stackText({ headline: slide.headline, body: slide.body, type, region: wide, headMax: 80, headMin: 40, bodyMax: 40, bodyMin: 32, fill: fg, anchor, x, align: 'bottom' });
@@ -393,7 +397,7 @@ const preparePan = async (photoBuffer, plan, height) => {
 };
 
 // `slideImages[i]`: a photograph made for that frame alone. It is never panned, zoomed or colour-treated (that would alter the product).
-const renderCarousel = async ({ plan, photoBuffer, masterSlices, scrimAlpha, slideImages = [] }) => {
+const renderCarousel = async ({ plan, photoBuffer, masterSlices, scrimAlpha, slideImages = [], overlays = [] }) => {
   const hasPhoto = !!photoBuffer;
   const n = plan.slides.length;
   const masterReady = Array.isArray(masterSlices) && masterSlices.length >= n && typeof scrimAlpha === 'number';
@@ -445,7 +449,7 @@ const renderCarousel = async ({ plan, photoBuffer, masterSlices, scrimAlpha, sli
     } else {
       base = solid(SIZE, SIZE, built.bg);
     }
-    const buffer = await base.png().toBuffer().then((b) => sharp(b).composite([{ input: Buffer.from(built.svg), top: 0, left: 0 }]).png().toBuffer());
+    const buffer = await base.png().toBuffer().then((b) => sharp(b).composite([{ input: Buffer.from(built.svg), top: 0, left: 0 }, ...(overlays[i] || [])]).png().toBuffer()); // overlays sit above the darkening, so they keep their colours
     frames.push({ buffer, layout: built.layout, requestedLayout: plan.slides[i].layout, base: built.base, truncated: built.text.truncated });
   }
   return frames;

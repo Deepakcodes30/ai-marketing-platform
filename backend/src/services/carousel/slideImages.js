@@ -1,6 +1,7 @@
 // Product-led and lifestyle carousels: every picture slide gets its own direction and its own photograph. The real product photo is the IDENTITY
 // reference for each one, never a background to crop. Words and graphics are drawn afterwards by render.js, so they are not part of the photograph.
 const { PLACEMENTS, placementBlock } = require('../creativeDirection/placement');
+const { canComposite, SPOTS, BASE_Y, SIZE } = require('./composite');
 const { buildManifest, referenceBlock, labelFor } = require('../creativeDirection/referenceManifest');
 
 // editorial, data and list-like stories keep the shared continuous background
@@ -42,7 +43,7 @@ const referencesFor = (shot, product, extras = []) => {
   return { used, leftOut: manifest.filter((m) => !m.included).map((m) => ({ role: m.role, reason: m.excludedReason })) };
 };
 
-const applyStoryboard = (plan, { roles = [] } = {}) => {
+const applyStoryboard = (plan, { roles = [], cutout = false } = {}) => {
   let used = [];
   let shot = 0;
   const storyboard = plan.slides.map((slide, i) => {
@@ -66,7 +67,9 @@ const applyStoryboard = (plan, { roles = [] } = {}) => {
     const { used, leftOut } = referencesFor(shot, {}, roles.map((role) => ({ role })));
     Object.assign(shot, { uses: used.map((u) => u.role), leftOut });
   }
-  const slides = plan.slides.map((s, i) => (storyboard[i].needsImage ? { ...s, layout: s.layout === 'photo_split' ? 'photo_split' : 'photo_full' } : s));
+  // with a transparent product picture, slides where the product stands alone get the real artwork placed in a generated scene
+  if (cutout) storyboard.forEach((s, i) => { if (canComposite(s) && !GRAPHIC_LAYOUTS.includes(plan.slides[i].layout)) s.composite = true; });
+  const slides = plan.slides.map((s, i) => (storyboard[i].needsImage ? { ...s, layout: s.layout === 'photo_split' && !storyboard[i].composite ? 'photo_split' : 'photo_full' } : s));
   return { ...plan, slides, slideImagery: 'per_slide', storyboard };
 };
 
@@ -96,4 +99,22 @@ const buildSlideRequest = ({ plan, index, product, references = [], brand = {}, 
   return { prompt, aspectRatio: '1:1', referenceImages: used.map((e, i) => ({ buffer: e.buffer, mimeType: e.mimeType, label: labelFor(e, i) })) };
 };
 
-module.exports = { MODES, GRAPHIC_LED, PLACEMENTS, chooseMode, applyStoryboard, referencesFor, buildSlideRequest };
+// The scene alone, for compositing: the product is NOT sent, so the model cannot draw its own version of it.
+const buildSceneRequest = ({ plan, index, references = [], brand = {}, instruction }) => {
+  const shot = plan.storyboard[index];
+  const { used } = buildManifest(references.filter((r) => r.role !== 'product_identity' && r.role !== 'model_identity' && appliesTo(r.role, shot)));
+  const spot = SPOTS[shot.placement];
+  const prompt = [
+    `One photorealistic commercial background photograph: frame ${index + 1} of ${plan.slides.length} of a single campaign. It will have a real product photographed into it afterwards.`,
+    `Setting: ${shot.setting}. Ignore any product mentioned there.`,
+    `Shared look across all frames: ${plan.visualTheme || brand.visualStyle || 'consistent natural light and colour'}.`,
+    `Leave a clear, flat, level surface seen from the front at about ${Math.round((BASE_Y / SIZE) * 100)}% of the way down the frame, empty around ${Math.round(spot.x * 100)}% across, with nothing in the space above that spot.`,
+    'Soft light from the front-left. The lower 40% is calm and uncluttered for a headline.',
+    instruction ? `Change requested for this frame: ${instruction}` : '',
+    'Absolutely NO product, bottle, can, box, packaging, logo, text or people anywhere in the picture.',
+    referenceBlock(used),
+  ].filter(Boolean).join('\n');
+  return { prompt, aspectRatio: '1:1', exactAspect: true, referenceImages: used.map((e, i) => ({ buffer: e.buffer, mimeType: e.mimeType, label: labelFor(e, i) })) };
+};
+
+module.exports = { buildSceneRequest, MODES, GRAPHIC_LED, PLACEMENTS, chooseMode, applyStoryboard, referencesFor, buildSlideRequest };
