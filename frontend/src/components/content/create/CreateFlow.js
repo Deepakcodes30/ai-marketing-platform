@@ -8,7 +8,8 @@ import { PostGenerated, VideoGenerated, CarouselGenerated, MadeCard } from './Re
 import { useGenerateHooksMutation, useBulkCreateHooksMutation } from '../../../store/api/hookApi';
 import { useGenerateCaptionsMutation } from '../../../store/api/captionApi';
 import { useGenerateScriptMutation, useCreateScriptMutation } from '../../../store/api/scriptApi';
-import { useGenerateCarouselMutation } from '../../../store/api/carouselApi';
+import StoryboardStep from './StoryboardStep';
+import { useGenerateCarouselMutation, usePreviewStoryboardMutation } from '../../../store/api/carouselApi';
 import { useGenerateCreativeMutation, useRegenerateCreativeMutation } from '../../../store/api/creativeApi';
 import { useGenerateVideoMutation } from '../../../store/api/videoApi';
 import { useGetPersonasQuery } from '../../../store/api/personaApi';
@@ -70,6 +71,8 @@ export default function CreateFlow({ type }) {
   const [genScript, sc] = useGenerateScriptMutation();
   const [saveScript, ss] = useCreateScriptMutation();
   const [genCarousel, k] = useGenerateCarouselMutation();
+  const [planStoryboard, sb] = usePreviewStoryboardMutation();
+  const [storyboard, setStoryboard] = useState(null);
   const [genVideo, v] = useGenerateVideoMutation();
 
   // Once the connected accounts are known, a post starts with the right platforms. An idea picked on the Create content page arrives with the person
@@ -88,7 +91,7 @@ export default function CreateFlow({ type }) {
       setForm({ ...BLANK, ...asked, ...(product ? { promo: product.name } : {}), type, platforms: type === 'post' ? platforms : [] });
     } else setForm((f) => ({ ...f, platforms: type === 'post' ? platforms : [] }));
   }, [router.isReady, organizationId, accountsQuery.status, productsQuery.status, pillarsQuery.status, personasQuery.status]); // eslint-disable-line react-hooks/exhaustive-deps
-  const busy = h.isLoading || sc.isLoading || k.isLoading || c.isLoading;
+  const busy = h.isLoading || sc.isLoading || k.isLoading || c.isLoading || sb.isLoading;
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const clearIdea = () => { setIdea(null); set({ opportunityId: '' }); };
@@ -121,8 +124,26 @@ export default function CreateFlow({ type }) {
       if (res.error) { setError(msg(res, 'Could not write the script. Try again in a moment.')); return; }
       setScript(scriptParts(res.data?.script)); setNotes(res.data?.notes || []); setScriptReview(res.data?.review || null); setStep('result'); return;
     }
+    await previewCarousel();
+  };
+
+  // the storyboard is shown first; pictures are only made once it is accepted
+  const previewCarousel = async () => {
+    const req = requestFor(form, media);
+    if (!req) return;
+    setError('');
+    const res = await planStoryboard({ organizationId, ...req.args, files: referenceFilesFor(form, media) });
+    if (res.error) { setError(msg(res, 'Could not plan the carousel. Try again in a moment.')); return; }
+    setStoryboard(res.data || null);
+    setStep('storyboard');
+  };
+
+  const generateFromStoryboard = async () => {
+    const req = requestFor(form, media);
+    if (!req || !storyboard) return;
+    setError('');
     const files = referenceFilesFor(form, media); // the person's photo, when they chose to have the slides designed around it
-    const res = await genCarousel({ organizationId, ...req.args, files });
+    const res = await genCarousel({ organizationId, ...req.args, files, approvedPlan: JSON.stringify(storyboard.plan), storyboardSignature: storyboard.signature });
     if (res.error) { setError(msg(res, 'That did not work. Try again in a moment.')); return; }
     const made = carouselParts(res.data?.carousel);
     if (made.failed || made.images.length === 0) { setError(`The carousel could not be built${made.errorMessage ? `: ${made.errorMessage}` : ''}. Try again in a moment.`); return; }
@@ -130,6 +151,7 @@ export default function CreateFlow({ type }) {
     const cap = await genCaptions({ organizationId, ...carouselCaptionRequest(form, accounts) });
     const first = cap.data?.captions?.[0] || null;
     setCarouselCaption({ caption: first, failed: !first, quality: cap.data?.quality || null });
+    setStep('result');
     setStep('result');
   };
 
@@ -196,6 +218,7 @@ export default function CreateFlow({ type }) {
   return (
     <div data-create-flow={type} className="max-w-3xl">
       {step === 'details' && <DetailsStep form={form} set={set} idea={idea} startedFrom={startedFrom} onClearIdea={clearIdea} personas={personas} pillars={pillars} products={products} busy={busy} error={error} onBack={() => router.push('/content/create')} onSubmit={submit} media={media} setMedia={setMedia} source={source} setSource={setSource} organizationId={organizationId} music={music} setMusic={setMusic} />}
+      {step === 'storyboard' && storyboard && <StoryboardStep plan={storyboard.plan} busy={busy} error={error} onGenerate={generateFromStoryboard} onAgain={previewCarousel} onBack={() => { setError(''); setStep('details'); }} />}
       {step === 'hook' && <HookStep options={hooks} notes={notes} busy={c.isLoading || sh.isLoading} error={error} onUse={useHook} onBack={() => { setError(''); setStep('details'); }} onRegenerate={loadHooks} />}
       {step === 'result' && captionResult && <PostGenerated captions={captions} hookText={hookText} defaultCta={form.cta} accounts={accounts} organizationId={organizationId} meta={meta} quality={quality} notes={notes} onHook={hooks.length > 0 && type === 'post' ? () => setStep('hook') : null} onAgain={restart} onEdit={() => setStep('details')} media={postMedia} source={sent.source} image={image} onRemakeImage={remakeImage} onRemoveImage={removeImage} />}
       {step === 'result' && !captionResult && type === 'video' && script && <VideoGenerated parts={script} setParts={setScript} notes={notes} review={scriptReview} busy={ss.isLoading || v.isLoading} error={error} onMake={makeVideo} onAgain={restart} onEdit={() => setStep('details')} />}

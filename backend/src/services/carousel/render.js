@@ -392,7 +392,8 @@ const preparePan = async (photoBuffer, plan, height) => {
   return treat(pipeline, plan.designSystem.imageTreatment, plan.designSystem.primaryColor).png().toBuffer();
 };
 
-const renderCarousel = async ({ plan, photoBuffer, masterSlices, scrimAlpha }) => {
+// `slideImages[i]`: a photograph made for that frame alone. It is never panned, zoomed or colour-treated (that would alter the product).
+const renderCarousel = async ({ plan, photoBuffer, masterSlices, scrimAlpha, slideImages = [] }) => {
   const hasPhoto = !!photoBuffer;
   const n = plan.slides.length;
   const masterReady = Array.isArray(masterSlices) && masterSlices.length >= n && typeof scrimAlpha === 'number';
@@ -408,7 +409,13 @@ const renderCarousel = async ({ plan, photoBuffer, masterSlices, scrimAlpha }) =
     const built = buildSlideSvg({ plan, index: i, hasPhoto, masterAlpha: masterReady ? scrimAlpha : undefined });
     const left = i * PAN_STEP;
     let base;
-    if (built.base === 'photo_full') {
+    const own = slideImages[i];
+    if (own && built.base === 'photo_full') {
+      base = sharp(own).rotate().resize(SIZE, SIZE, { fit: 'cover', position: 'centre' });
+    } else if (own && built.base === 'photo_split') {
+      const crop = await sharp(own).rotate().resize(SIZE, SPLIT_PHOTO_HEIGHT, { fit: 'cover', position: 'centre' }).png().toBuffer();
+      base = solid(SIZE, SIZE, built.bg).composite([{ input: crop, top: 0, left: 0 }]);
+    } else if (built.base === 'photo_full') {
       base = sharp(panFull).extract({ left, top: 0, width: SIZE, height: SIZE });
     } else if (built.base === 'photo_split') {
       const crop = await sharp(panSplit).extract({ left, top: 0, width: SIZE, height: SPLIT_PHOTO_HEIGHT }).png().toBuffer();

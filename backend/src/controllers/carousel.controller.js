@@ -12,9 +12,15 @@ const generate = catchAsync(async (req, res) => {
   return success(res, { carousel }, null, 201);
 });
 
+const preview = catchAsync(async (req, res) => success(res, await carouselGeneration.previewStoryboard(req.params.organizationId, req.user.id, req.body, req.files)));
+
+const regenerateSlide = catchAsync(async (req, res) => success(res, {
+  carousel: await carouselGeneration.regenerateSlide(req.params.organizationId, req.user.id, req.params.carouselId, req.params.slideKey, req.body.instruction || ''),
+}));
+
 const remove = catchAsync(async (req, res) => {
   await carouselGeneration.deleteCarousel(req.params.organizationId, req.user.id, req.params.carouselId);
   return success(res, { message: 'Carousel deleted.' });
 });
 
-module.exports = { list, generate, remove };
+module.exports = { list, generate, preview, regenerateSlide, remove };

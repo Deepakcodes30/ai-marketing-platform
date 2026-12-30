@@ -22,6 +22,8 @@ for (const file of fs.readdirSync(routesDir).filter((f) => f.endsWith('.routes.j
 describe('credit gates cover every paid route, and only name real prices', () => {
   test('every route limited by the AI / video / batch rate limiters is behind a credit gate (a new AI route cannot forget it)', () => {
     const open = definitions.filter((d) => d.file !== 'auth.routes.js' &&
+      // storyboard preview and one-slide regeneration are free while carousel pricing is undecided (rate limited; regeneration is capped per slide)
+      !(d.file === 'carousel.routes.js' && /storyboard|slides\/:slideKey\/regenerate/.test(d.path)) &&
       // retrying an UNAVAILABLE quality review is free by decision: the picture was already paid for (still rate limited)
       !(d.file === 'assetReview.routes.js' && /asset-reviews\/:versionId\/retry/.test(d.path)) && /\b(aiRateLimiter|videoRateLimiter|batchGenerationRateLimiter)\b/.test(d.chain) && !/creditGate(?:\.preflight)?\(/.test(d.chain));
     assert.deepEqual(open.map((d) => `${d.file} ${d.method.toUpperCase()} ${d.path}`), []);

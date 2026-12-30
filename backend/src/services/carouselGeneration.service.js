@@ -15,7 +15,7 @@ const contentDnaGuidance = require('./contentDna/guidance');
 const aiLog = require('../utils/aiLog.util');
 const { randomFilenameToken } = require('../utils/randomFilename.util');
 const { buildDisplayUrl } = require('./privateAsset.service');
-const { Carousel, Product, ContentOpportunity } = require('../models');
+const { Carousel, Product, ContentOpportunity, BrandProfile } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildPack, GROUNDING_RULE } = require('./contextPack.service');
 const { compositeLogo, fetchAsBuffer } = require('./creativeGeneration.service');
@@ -26,6 +26,8 @@ const aiProvider = require('./ai');
 const storage = require('./storage');
 const AppError = require('../errors/AppError');
 const env = require('../config/env');
+const crypto = require('crypto');
+const slideImages = require('./carousel/slideImages');
 const imageProvider = require('./image');
 const { buildSystemPrompt, REJECTION_TEXT, validateStoryPlan } = require('./carousel/storyPlan');
 const { renderCarousel } = require('./carousel/render');
@@ -96,7 +98,7 @@ const planStory = async ({ topic, contextText, opportunity, photoAvailable, bran
 
 // `referenceFiles`: images the person uploaded for this carousel (multer files). The first one is the photo that runs through the slides, in place of a product's
 // photo; the AI designs the frames around it. Optional - without it the chosen product's photo is used, as before.
-const generateCarousel = async (organizationId, userId, params, referenceFiles = []) => {
+const preparePlan = async (organizationId, userId, params, referenceFiles = [], approved = null) => {
   const { topic, pillarName, productName, useProductPhoto, useProductPhotoForCover, opportunityId, archetype: requestedArchetype, useGeneratedBackdrop, memoryText: givenMemory, memory: givenMemoryObject, dna: givenDna } = params;
   await assertMembership(organizationId, userId, EDITOR_ROLES);
 
@@ -131,6 +133,7 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
   const memory = loaded ? loaded.memory : givenMemoryObject || null;
   const uploadedPhoto = (referenceFiles || []).find((f) => f && f.buffer && String(f.mimetype || '').startsWith('image/')) || null;
   const planArgs = { topic, memoryText: [memoryText, dna && dna.text].filter(Boolean).join('\n\n'), contextText, opportunity, photoAvailable: !!product || !!uploadedPhoto, brandColors: brandProfile?.brandColors, archetype };
+  if (approved) return { plan: approved, opportunity, pack, brandProfile, product, uploadedPhoto, contentJudged: { sheet: null, history: [] } };
   let plan = await planStory(planArgs);
 
   // GENERATE -> QUALITY JUDGE -> pass? final : improve (the planner gets the editor's notes) -> plan again. The best plan seen is kept.
@@ -152,6 +155,41 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
     }
   }
 
+  const mode = slideImages.chooseMode(plan, { requested: params.slideImagery || 'auto', photoAvailable: !!product || !!uploadedPhoto, enabled: env.carousel.slideImages });
+  if (mode === 'per_slide') plan = slideImages.applyStoryboard(plan);
+  return { plan, opportunity, pack, brandProfile, product, uploadedPhoto, contentJudged };
+};
+
+// The storyboard a person approves is signed, so it can be sent back and drawn exactly as shown without trusting an edited copy.
+const sign = (organizationId, topic, plan) => crypto.createHmac('sha256', String(env.jwt.accessSecret)).update(JSON.stringify([Number(organizationId), topic, plan])).digest('hex');
+const readApproved = (organizationId, topic, approvedPlan, signature) => {
+  if (!approvedPlan) return null;
+  let plan = null;
+  try { plan = JSON.parse(approvedPlan); } catch (err) { /* refused below */ }
+  const expected = plan ? Buffer.from(sign(organizationId, topic, plan)) : null;
+  const given = Buffer.from(String(signature || ''));
+  if (!expected || expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) {
+    throw new AppError('That storyboard no longer matches this request. Preview it again.', 400, 'VALIDATION_ERROR');
+  }
+  return plan;
+};
+
+const previewStoryboard = async (organizationId, userId, params, referenceFiles = []) => {
+  const { plan } = await preparePlan(organizationId, userId, params, referenceFiles);
+  const copy = JSON.parse(JSON.stringify(plan));
+  return { plan: copy, signature: sign(organizationId, params.topic, copy) };
+};
+
+const generateCarousel = async (organizationId, userId, params, referenceFiles = []) => {
+  const { topic, pillarName, approvedPlan, storyboardSignature } = params;
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const approved = readApproved(organizationId, topic, approvedPlan, storyboardSignature);
+  const prepared = await preparePlan(organizationId, userId, params, referenceFiles, approved);
+  const { opportunity, pack, brandProfile, product, uploadedPhoto, contentJudged } = prepared;
+  const { useGeneratedBackdrop } = params;
+  const plan = prepared.plan;
+  const perSlide = plan.slideImagery === 'per_slide';
+
   const hook = plan.slides[0];
   const cta = plan.slides[plan.slides.length - 1];
   const carousel = await Carousel.create({
@@ -172,13 +210,35 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
   try {
     // the photo is fetched once; if it cannot be reached the carousel is still made, without photo layouts, and the plan says so
     let photoBuffer = null;
+    let photoMime = 'image/png';
     if (uploadedPhoto) {
+      photoMime = uploadedPhoto.mimetype;
       photoBuffer = uploadedPhoto.buffer; // the person's own reference image wins over the catalogue photo
     } else if (product) {
       try {
-        ({ buffer: photoBuffer } = await fetchAsBuffer(product.images[0]));
+        ({ buffer: photoBuffer, mimeType: photoMime } = await fetchAsBuffer(product.images[0]));
       } catch (err) {
         plan.warnings.push('The product photo could not be reached, so photo layouts were replaced with text layouts.');
+      }
+    }
+
+    const brandLook = { colors: brandProfile?.brandColors || [], visualStyle: brandProfile?.visualStyle || '' };
+    let pictures = [];
+    if (perSlide) {
+      if (!photoBuffer) throw new AppError('The product photo could not be read, so no slides were generated.', 502, 'IMAGE_FETCH_ERROR');
+      // kept for regenerating one slide later
+      const reference = uploadedPhoto
+        ? (await storage.saveFile(photoBuffer, { folder: 'creative-references', filename: `reference-${organizationId}-${randomFilenameToken()}-c.${String(photoMime).split('/')[1] || 'png'}` })).url
+        : product.images[0];
+      plan.productPhotoUrl = reference;
+      const made = await makeSlideImages(carousel, plan, { buffer: photoBuffer, mimeType: photoMime }, brandLook);
+      pictures = made.buffers;
+      const wanted = plan.storyboard.filter((s) => s.needsImage).length;
+      if (wanted && !made.buffers.some(Boolean)) throw new AppError('No slide pictures could be generated. Please try again.', 502, 'AI_PROVIDER_ERROR');
+      for (const i of made.failed) {
+        // never fall back to cropping the product photo again: the slide is drawn without a picture and says so
+        plan.slides[i] = { ...plan.slides[i], layout: 'statement' };
+        plan.warnings.push(`slide ${i + 1}: its picture could not be generated. Regenerate that slide.`);
       }
     }
 
@@ -188,7 +248,7 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
       let masterSlices = null; let scrim;
       let continuity = { mode: 'graphics' };
       let backdropFailed = false;
-      if (master.wantsBackdrop(plan.archetype, useGeneratedBackdrop)) {
+      if (!perSlide && master.wantsBackdrop(plan.archetype, useGeneratedBackdrop)) {
         try {
           const made = await master.generateMaster({ plan, imageProvider, timeoutMs: env.image.masterTimeoutMs });
           ({ slices: masterSlices } = await master.sliceMaster(made.buffer, made.grid, plan.slides.length, { imageTreatment: plan.designSystem.imageTreatment, primary: plan.designSystem.primaryColor }));
@@ -202,7 +262,7 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
         }
       }
       plan.continuity = continuity;
-      const frames = await renderCarousel({ plan: { ...plan, continuity }, photoBuffer, masterSlices, scrimAlpha: scrim });
+      const frames = await renderCarousel({ plan: { ...plan, continuity }, photoBuffer, masterSlices, scrimAlpha: scrim, slideImages: pictures });
       return { frames, continuity, backdropFailed };
     };
 
@@ -247,16 +307,14 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
       const isLast = i === frames.length - 1;
       // the brand mark closes and opens the story
       const buffer = logoUrl && (isFirst || isLast) ? await compositeLogo(frame.buffer, logoUrl) : frame.buffer;
-      const { url } = await storage.saveFile(buffer, {
-        folder: 'carousels',
-        filename: `carousel-${isFirst ? 'cover' : isLast ? 'cta' : 'slide'}-${carousel.id}-${i}-${randomFilenameToken()}.png`,
-      });
+      const url = await saveFrame(carousel.id, i, frames.length, buffer);
       rendered.push({ url, layout: frame.layout, buffer });
     }
 
     const slides = plan.slides.slice(1).map((s, k) => ({
       id: `s${k + 1}`, heading: s.headline, body: s.body, role: s.role, layout: rendered[k + 1].layout, imageUrl: rendered[k + 1].url, ...(k === plan.slides.length - 2 ? { isCta: true } : {}),
     }));
+    carousel.changed('plan', true); // the same object was filled in since the row was created, which would otherwise not be saved
     await carousel.update({ status: 'completed', coverImageUrl: rendered[0].url, slides, plan });
     await reviewSlides(organizationId, carousel, rendered, { photoBuffer, productName: product ? product.name : null, brand });
     await qualityStore.record({ organizationId, subjectType: 'carousel', subjectId: carousel.id, kind: 'content', sheet: contentJudged.sheet, history: contentJudged.history });
@@ -267,6 +325,88 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
     console.error(JSON.stringify({ event: 'carousel_render_failed', errorType: err && err.name }));
     await carousel.update({ status: 'failed', errorMessage: cleanLine(err.message, 300) || 'Unknown error' });
     return carousel;
+  }
+};
+
+const saveFrame = async (carouselId, i, n, buffer) => (await storage.saveFile(buffer, {
+  folder: 'carousels',
+  filename: `carousel-${i === 0 ? 'cover' : i === n - 1 ? 'cta' : 'slide'}-${carouselId}-${i}-${randomFilenameToken()}.png`,
+})).url;
+
+// One attempt and one retry per picture. A failure costs that picture only.
+const makeSlideImage = async (request) => {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try { return await imageProvider.generateImage(request); } catch (err) { console.error(JSON.stringify({ event: 'carousel_slide_image_failed', attempt, errorType: err && err.name })); }
+  }
+  return null;
+};
+const makeSlideImages = async (carousel, plan, product, brand) => {
+  const buffers = [];
+  const failed = [];
+  const wanted = plan.storyboard.filter((s) => s.needsImage).map((s) => s.index);
+  for (let at = 0; at < wanted.length; at += 2) { // two at a time
+    await Promise.all(wanted.slice(at, at + 2).map(async (i) => {
+      buffers[i] = await makeSlideImage(slideImages.buildSlideRequest({ plan, index: i, product, brand }));
+      if (!buffers[i]) failed.push(i);
+    }));
+    carousel.changed('status', true); // a heartbeat, so a long generation is not taken for a dead one
+    await carousel.save();
+  }
+  return { buffers, failed: failed.sort() };
+};
+
+const MAX_SLIDE_REGENERATIONS = require('../config/creditPrices.json').limits.carouselSlideRegenerations; // free of credits, so capped
+
+// Remakes one slide's picture. Every other slide's file is left exactly as it was; the new one starts unapproved.
+const regenerateSlide = async (organizationId, userId, carouselId, slideKey, instruction = '') => {
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const find = (options) => Carousel.findOne({ where: { id: carouselId, organizationId }, ...options });
+  const first = await find();
+  if (!first) throw new AppError('Carousel not found.', 404, 'NOT_FOUND');
+  const plan = first.plan;
+  if (plan?.slideImagery !== 'per_slide') throw new AppError('Only carousels with their own picture per slide can regenerate one slide.', 400, 'VALIDATION_ERROR');
+  const index = slideKey === 'cover' ? 0 : first.slides.findIndex((s) => s.id === slideKey) + 1;
+  if (index < 0 || (slideKey !== 'cover' && index === 0) || !plan.storyboard[index]?.needsImage) throw new AppError('That slide has no picture to regenerate.', 404, 'NOT_FOUND');
+
+  // reserve the attempt under a row lock, so parallel clicks cannot go past the cap
+  const bump = (by) => Carousel.sequelize.transaction(async (t) => {
+    const row = await find({ transaction: t, lock: t.LOCK.UPDATE });
+    const counts = { ...(row.plan.regenerations || {}) };
+    if (by > 0 && (counts[slideKey] || 0) >= MAX_SLIDE_REGENERATIONS) throw new AppError(`This slide has already been regenerated ${MAX_SLIDE_REGENERATIONS} times.`, 429, 'REGENERATION_LIMIT');
+    counts[slideKey] = (counts[slideKey] || 0) + by;
+    await row.update({ plan: { ...row.plan, regenerations: counts } }, { transaction: t });
+  });
+  await bump(1);
+
+  try {
+    let product;
+    try { product = await fetchAsBuffer(plan.productPhotoUrl); } catch (err) { throw new AppError('The original product photo could not be read, so the slide was not changed.', 502, 'IMAGE_FETCH_ERROR'); }
+    const brandProfile = await BrandProfile.findOne({ where: { organizationId } });
+    const brand = { colors: brandProfile?.brandColors || [], visualStyle: brandProfile?.visualStyle || '' };
+    const picture = await makeSlideImage(slideImages.buildSlideRequest({ plan, index, product, brand, instruction: cleanLine(instruction, 300) }));
+    if (!picture) throw new AppError('The new picture could not be generated. The slide was not changed.', 502, 'AI_PROVIDER_ERROR');
+    const planNow = { ...plan, slides: plan.slides.map((s, i) => (i === index && s.layout === 'statement' ? { ...s, layout: 'photo_full' } : s)) };
+    const pictures = [];
+    pictures[index] = picture;
+    const frames = await renderCarousel({ plan: planNow, photoBuffer: product.buffer, slideImages: pictures });
+    let { buffer } = frames[index];
+    if (brandProfile?.logoUrl && (index === 0 || index === frames.length - 1)) buffer = await compositeLogo(buffer, buildDisplayUrl(organizationId, brandProfile.logoUrl));
+    const url = await saveFrame(carouselId, index, frames.length, buffer);
+
+    await Carousel.sequelize.transaction(async (t) => {
+      const row = await find({ transaction: t, lock: t.LOCK.UPDATE });
+      const values = index === 0
+        ? { coverImageUrl: url }
+        : { slides: row.slides.map((s, i) => (i === index - 1 ? { ...s, imageUrl: url, layout: frames[index].layout } : s)) };
+      const current = { ...row.plan, slides: row.plan.slides.map((s, i) => (i === index ? planNow.slides[i] : s)) };
+      await row.update({ ...values, plan: current }, { transaction: t });
+    });
+    const carousel = await find();
+    await reviewSlides(organizationId, carousel, [{ url, layout: frames[index].layout, buffer }], { photoBuffer: product.buffer, productName: null, brand });
+    return carousel;
+  } catch (err) {
+    await bump(-1);
+    throw err;
   }
 };
 
@@ -298,4 +438,4 @@ const deleteCarousel = async (organizationId, userId, carouselId) => {
   await carousel.destroy();
 };
 
-module.exports = { generateCarousel, listCarousels, deleteCarousel, ARCHETYPES };
+module.exports = { generateCarousel, previewStoryboard, regenerateSlide, listCarousels, deleteCarousel, ARCHETYPES, MAX_SLIDE_REGENERATIONS };

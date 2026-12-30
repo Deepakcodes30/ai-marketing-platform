@@ -16,7 +16,14 @@ const generateCarouselSchema = Joi.object({
   archetype: Joi.string().valid(...ARCHETYPE_KEYS).allow('', null),
   // Optional: the generated background picture that runs across the slides. Defaults to what the archetype calls for.
   useGeneratedBackdrop: Joi.boolean(),
+  // 'auto' (default), 'per_slide' (a picture per slide) or 'background' (one shared background)
+  slideImagery: Joi.string().valid('auto', 'per_slide', 'background'),
+  // a previewed storyboard being drawn as shown
+  approvedPlan: Joi.string().max(60000),
+  storyboardSignature: Joi.string().hex().length(64),
   ...requestFields,
 });
 
-module.exports = { generateCarouselSchema };
+const regenerateSlideSchema = Joi.object({ instruction: Joi.string().max(300).allow('', null) });
+
+module.exports = { generateCarouselSchema, regenerateSlideSchema };

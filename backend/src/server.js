@@ -41,7 +41,10 @@ const start = async () => {
 
     // Background jobs run here unless a dedicated worker does (RUN_SCHEDULERS=false). Either way each job is guarded by a database lease, so running them in
     // several processes at once is safe - they take turns rather than duplicating the work.
-    if (env.runSchedulers) startAllSchedulers();
+    if (env.runSchedulers) {
+      startAllSchedulers();
+      require('./services/staleGeneration.service').startStaleRecovery();
+    }
     else console.log('Background jobs are disabled in this process (RUN_SCHEDULERS=false); a worker process must run them.');
   } catch (err) {
     console.error('Unable to start server:', err);

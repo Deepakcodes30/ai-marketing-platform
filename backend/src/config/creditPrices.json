@@ -1,5 +1,5 @@
 {
-  "_note": "PROVISIONAL credit prices. They are seeded into the credit_actions table by migration 138 and can then be changed there (scripts/billing-admin.js price <action> <credits>). Compare them with real cost using scripts/ai-cost-report.js before charging anyone.",
+  "_note": "Prices for credits, plans and packs. Editing this file changes nothing by itself: run 'npm run prices' to see the differences with the database, then 'npm run prices -- --apply'. pricePaise is in paise (99900 = Rs 999). A plan without pricePaise keeps whatever the database has.",
   "actions": {
     "hook_generate":            { "credits": 1,  "label": "Generate hooks" },
     "caption_generate":         { "credits": 1,  "label": "Generate captions" },
@@ -55,9 +55,15 @@
   },
   "plans": {
     "trial":   { "name": "Trial",   "monthlyCredits": 100,  "trialDays": 14, "billingPeriod": "one_time", "limits": { "seats": 2,  "adAccounts": 1,  "workspaces": 1, "productImport": 5 } },
-    "starter": { "name": "Starter", "monthlyCredits": 300,  "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 2,  "adAccounts": 2,  "workspaces": 1, "productImport": 5 } },
+    "starter": { "name": "Starter", "monthlyCredits": 300, "pricePaise": 99900,  "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 2,  "adAccounts": 2,  "workspaces": 1, "productImport": 5 } },
     "growth":  { "name": "Growth",  "monthlyCredits": 600,  "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 3,  "adAccounts": 3,  "workspaces": 1, "productImport": 10 } },
-    "pro":     { "name": "Pro",     "monthlyCredits": 1000, "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 5,  "adAccounts": 5,  "workspaces": 3, "productImport": 15 } },
-    "agency":  { "name": "Agency",  "monthlyCredits": 4000, "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 15, "adAccounts": 25, "workspaces": 15, "productImport": 20 } }
-  }
+    "pro":     { "name": "Pro",     "monthlyCredits": 1000, "pricePaise": 299900, "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 5,  "adAccounts": 5,  "workspaces": 3, "productImport": 15 } },
+    "agency":  { "name": "Agency",  "monthlyCredits": 4000, "pricePaise": 999900, "trialDays": null, "billingPeriod": "monthly", "limits": { "seats": 15, "adAccounts": 25, "workspaces": 15, "productImport": 20 } }
+  },
+  "packs": {
+    "pack_100":  { "credits": 100,  "pricePaise": 39900 },
+    "pack_500":  { "credits": 500,  "pricePaise": 169900 },
+    "pack_2000": { "credits": 2000, "pricePaise": 599900 }
+  },
+  "limits": { "carouselSlideRegenerations": 2 }
 }

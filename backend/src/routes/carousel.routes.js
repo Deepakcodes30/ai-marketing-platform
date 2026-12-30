@@ -6,7 +6,7 @@ const requireFeature = require('../middlewares/requireFeature.middleware');
 const validate = require('../middlewares/validate.middleware');
 const { uploadMultiple } = require('../middlewares/upload.middleware');
 const { aiRateLimiter } = require('../middlewares/rateLimiter.middleware');
-const { generateCarouselSchema } = require('../validators/carousel.validator');
+const { generateCarouselSchema, regenerateSlideSchema } = require('../validators/carousel.validator');
 
 const router = express.Router();
 
@@ -20,6 +20,10 @@ router.post('/:organizationId/carousels/generate', requireFeature('carousel_gene
   // a carousel that comes back "failed" is not charged for
   creditGate('carousel_generate', { failedWhen: (b) => !!(b && b.data && b.data.carousel && b.data.carousel.status === 'failed') }), controller.generate
 );
+// planning only (text calls, no pictures): free, rate limited
+router.post('/:organizationId/carousels/storyboard', requireFeature('carousel_generator'), aiRateLimiter, uploadMultiple('referenceImages', 3), validate(generateCarouselSchema), controller.preview);
+// one slide, free and capped per slide
+router.post('/:organizationId/carousels/:carouselId/slides/:slideKey/regenerate', requireFeature('carousel_generator'), aiRateLimiter, validate(regenerateSlideSchema), controller.regenerateSlide);
 router.delete('/:organizationId/carousels/:carouselId', requireFeature('carousel_generator'), controller.remove);
 
 module.exports = router;

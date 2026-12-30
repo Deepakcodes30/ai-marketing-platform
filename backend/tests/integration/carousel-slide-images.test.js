@@ -1,0 +1,127 @@
+// Phase 4: a picture per slide. Providers and storage are stubbed; what is checked is what would be asked of them and what is saved.
+const h = require('../helpers/db');
+const { test, describe, after, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const axios = require('axios');
+const sharp = require('sharp');
+const service = require('../../src/services/carouselGeneration.service');
+const gate = require('../../src/services/assetGate.service');
+const approvals = require('../../src/services/assetApproval.service');
+const stale = require('../../src/services/staleGeneration.service');
+const storage = require('../../src/services/storage');
+const imageProvider = require('../../src/services/image');
+const ai = require('../../src/services/ai');
+const env = require('../../src/config/env');
+
+const real = { img: imageProvider.generateImage, save: storage.saveFile, gen: ai.generateText, get: axios.get, q: env.quality.enabled };
+afterEach(() => { imageProvider.generateImage = real.img; storage.saveFile = real.save; ai.generateText = real.gen; axios.get = real.get; env.quality.enabled = real.q; });
+after(() => h.sequelize.close());
+
+const slide = (role, layout, i) => ({ role, layout, headline: `Headline number ${i}`, body: `A short body for frame ${i}.`, visual: `Scene ${i}: a different place ${i}`, transition: 'swipe_cue' });
+const PLAN = (archetype) => ({
+  concept: 'A cold drink for every part of a summer day', format: 'story', visualTheme: 'bright summer light', archetype,
+  designSystem: { primaryColor: '#B00020', secondaryColor: '#222222', accentColor: '#FFCC00', typography: 'sans', imageTreatment: 'natural', graphicLanguage: 'minimal' },
+  slides: [slide('hook', 'photo_full', 1), slide('problem', 'photo_full', 2), slide('solution', 'photo_split', 3), slide('example', 'closeup', 4), slide('cta', 'cta_card', 5)],
+});
+
+const world = async (archetype = 'product_led') => {
+  const ws = await h.makeWorkspace();
+  await h.models.Product.create({ organizationId: ws.org, name: 'Cola', category: 'beverage', images: ['https://img.example.test/cola.png'] });
+  const png = await sharp({ create: { width: 256, height: 256, channels: 3, background: '#c11' } }).png().toBuffer();
+  const sent = []; let failNext = () => false; let n = 0;
+  env.quality.enabled = false;
+  imageProvider.generateImage = async (req) => { sent.push(req); if (failNext(req, sent.length)) throw new Error('provider down'); return png; };
+  storage.saveFile = async (b, { folder, filename }) => { n += 1; return { url: `https://files.example.test/${folder}/${n}-${filename}` }; };
+  axios.get = async () => ({ data: png, headers: { 'content-type': 'image/png' } });
+  ai.generateText = async (a) => (a.operation === 'socialPostReview' ? JSON.stringify({ issues: [], score: 5 }) : JSON.stringify(PLAN(archetype)));
+  const make = (over = {}) => service.generateCarousel(ws.org, ws.owner.id, { topic: 'Summer with Cola', productName: 'Cola', archetype, ...over });
+  return { ws, sent, make, fail: (fn) => { failNext = fn; } };
+};
+const urls = (c) => [c.coverImageUrl, ...c.slides.map((s) => s.imageUrl)];
+
+describe('a picture per slide', () => {
+  test('a product-led carousel makes five different requests, each with the product photo as identity', async () => {
+    const w = await world();
+    const c = await w.make();
+    assert.equal(c.status, 'completed', c.errorMessage);
+    assert.equal(w.sent.length, 5);
+    assert.equal(new Set(w.sent.map((r) => r.prompt)).size, 5);
+    for (const r of w.sent) { assert.match(r.referenceImages[0].label, /PRODUCT IDENTITY/); assert.match(r.prompt, /PRODUCT PLACEMENT:/); }
+    const board = c.plan.storyboard;
+    assert.equal(new Set(board.map((s) => s.placement)).size, 5, 'no placement repeats');
+    assert.equal(new Set(board.map((s) => s.view)).size, 5);
+    assert.equal(new Set(board.map((s) => s.setting)).size, 5);
+    assert.equal(new Set(urls(c)).size, 5);
+    assert.equal(c.plan.continuity.mode, 'graphics');
+    assert.equal((await gate.statesFor(w.ws.org, 'carousel', c.id)).length, 5);
+  });
+
+  test('a graphic-led carousel keeps the continuous background', async () => {
+    const w = await world('editorial');
+    ai.generateText = async (a) => (a.operation === 'socialPostReview' ? '{"issues":[],"score":5}' : JSON.stringify({ ...PLAN('editorial'), slides: PLAN('editorial').slides.map((s, i) => ({ ...s, layout: i === 4 ? 'cta_card' : i === 0 ? 'photo_full' : i % 2 ? 'quote' : 'statement' })) }));
+    const c = await w.make();
+    assert.equal(c.status, 'completed', c.errorMessage);
+    assert.equal(c.plan.slideImagery, undefined);
+    assert.equal(w.sent.length, 1); assert.ok(!w.sent[0].referenceImages?.length);
+  });
+
+  test('regenerating one slide changes only that file, drops only its approval, and is capped', async () => {
+    const w = await world();
+    const c = await w.make();
+    const before = urls(c);
+    const states = await gate.statesFor(w.ws.org, 'carousel', c.id);
+    const credits = async () => (await h.sequelize.query('SELECT * FROM credit_ledger WHERE organization_id = ?', { replacements: [w.ws.org] }).catch(() => [[]]))[0].length;
+    const spent = await credits();
+    const after_ = await service.regenerateSlide(w.ws.org, w.ws.owner.id, c.id, 's2', 'make it a beach');
+    assert.equal(w.sent.length, 6); assert.match(w.sent[5].prompt, /make it a beach/);
+    const now = urls(after_);
+    assert.deepEqual(now.map((u, i) => u === before[i]), [true, true, false, true, true]);
+    const next = await gate.statesFor(w.ws.org, 'carousel', c.id);
+    assert.deepEqual(next.map((x) => x.version), [1, 1, 2, 1, 1]);
+    assert.equal(next[1].versionId, states[1].versionId);
+    assert.equal(await credits(), spent);
+    await service.regenerateSlide(w.ws.org, w.ws.owner.id, c.id, 's2');
+    await assert.rejects(() => service.regenerateSlide(w.ws.org, w.ws.owner.id, c.id, 's2'), (e) => e.code === 'REGENERATION_LIMIT');
+    assert.ok(approvals);
+  });
+
+  test('a failed regeneration changes nothing and does not use up an attempt', async () => {
+    const w = await world();
+    const c = await w.make(); const before = urls(c);
+    w.fail(() => true);
+    await assert.rejects(() => service.regenerateSlide(w.ws.org, w.ws.owner.id, c.id, 'cover'), (e) => e.code === 'AI_PROVIDER_ERROR');
+    await c.reload();
+    assert.deepEqual(urls(c), before); assert.equal(c.plan.regenerations.cover, 0);
+  });
+
+  test('one failed picture is retried, then drawn without cropping the product; all failed means a failed carousel', async () => {
+    const w = await world();
+    w.fail((req) => /frame 2 of 5/.test(req.prompt));
+    const c = await w.make();
+    assert.equal(c.status, 'completed'); assert.equal(w.sent.length, 6);
+    assert.equal(c.slides[0].layout, 'statement'); assert.ok(c.plan.warnings.some((x) => /slide 2: its picture/.test(x)));
+    w.fail(() => true);
+    assert.equal((await w.make()).status, 'failed');
+  });
+
+  test('the previewed storyboard is what gets drawn; an edited one is refused', async () => {
+    const w = await world();
+    const params = { topic: 'Summer with Cola', productName: 'Cola', archetype: 'product_led' };
+    const preview = await service.previewStoryboard(w.ws.org, w.ws.owner.id, params);
+    assert.equal(w.sent.length, 0); assert.equal(preview.plan.storyboard.length, 5);
+    const approvedPlan = JSON.stringify(preview.plan);
+    const c = await w.make({ approvedPlan, storyboardSignature: preview.signature });
+    assert.equal(c.status, 'completed', c.errorMessage); assert.deepEqual(c.plan.storyboard, preview.plan.storyboard);
+    await assert.rejects(() => w.make({ approvedPlan: approvedPlan.replace('Headline number 1', 'Free for everyone'), storyboardSignature: preview.signature }), /no longer matches/);
+  });
+
+  test('rows left pending by an interrupted server are marked failed; recent ones are left alone', async () => {
+    const w = await world();
+    const make = () => h.models.Carousel.create({ organizationId: w.ws.org, topic: 'stuck', status: 'pending' });
+    const old = await make(); const fresh = await make();
+    await h.sequelize.query('UPDATE carousels SET updated_at = ? WHERE id = ?', { replacements: [new Date(Date.now() - 3 * stale.STALE_MS), old.id] });
+    await stale.recoverStale();
+    await old.reload(); await fresh.reload();
+    assert.deepEqual([old.status, fresh.status], ['failed', 'pending']);
+  });
+});

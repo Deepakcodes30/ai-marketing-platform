@@ -223,6 +223,11 @@ module.exports = {
     masterTimeoutMs: parseInt(process.env.CAROUSEL_MASTER_TIMEOUT_MS, 10) || 90000,
   },
 
+  carousel: {
+    // a separate generated picture per slide for product-led carousels; 'false' returns to the shared background (fewer image calls)
+    slideImages: process.env.CAROUSEL_SLIDE_IMAGES !== 'false',
+  },
+
   tts: {
     provider: process.env.TTS_PROVIDER || 'google',
     // Falls back to the Gemini key if a separate one isn't set - these are
