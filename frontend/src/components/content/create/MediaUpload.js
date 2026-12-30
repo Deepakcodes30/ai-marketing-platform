@@ -78,14 +78,15 @@ const COPY = {
   carousel: { title: 'Product photo or your own images (optional)', hint: 'Upload a product photo and the AI designs the slides around it, or use your own 2–10 images as the slides, in this order.' },
   video: { title: 'Your own video (optional)', hint: 'Upload a video to use as it is. Leave it empty to have the AI make a slideshow video from a script.' },
 };
+const ROLE_OPTIONS = [['product_identity', 'Product photo'], ['model_identity', 'Model (adult)'], ['brand_style', 'Style reference'], ['scene', 'Scene'], ['layout', 'Layout']];
 const USE = {
   post: [['reference', 'Make a new image from it', 'The AI keeps the product accurate and makes a finished image around it.'], ['asis', 'Post it as it is', 'Your upload is the image. Only the caption is written.']],
-  carousel: [['reference', 'Design the slides around it', 'The first image runs through the slides. Up to 3 can be uploaded.'], ['asis', 'Use my images as the slides', 'Your images are the slides, in this order. Only the caption is written.']],
+  carousel: [['reference', 'Design the slides around it', 'Up to 3 pictures. Say what each one is: product, model, style, scene or layout.'], ['asis', 'Use my images as the slides', 'Your images are the slides, in this order. Only the caption is written.']],
 };
 
 // The "upload media" part of the Create form, for all three kinds. For a post it can also be something already made in the app. For a post or a carousel, images are
 // by default a REFERENCE (the AI makes the finished image or the slides around them); the person can switch to using them as they are.
-export function MediaSection({ type, media, setMedia, source, setSource, organizationId, mediaUse = 'reference', setMediaUse = () => {} }) {
+export function MediaSection({ type, media, setMedia, source, setSource, organizationId, mediaUse = 'reference', setMediaUse = () => {}, roles = [], setRoles = () => {} }) {
   const [mode, setMode] = useState(source && source.id ? 'existing' : 'upload');
   const copy = COPY[type] || COPY.post;
   const problem = mediaProblem(type, media, mediaUse);
@@ -120,7 +121,18 @@ export function MediaSection({ type, media, setMedia, source, setSource, organiz
       )}
       {problem && <p role="alert" id="media-problem" className="mt-2 text-xs text-danger-500">{problem}</p>}
       {own && !problem && <p id="media-note" className="mt-2 text-xs text-gray-500">Your {type === 'carousel' ? 'images' : 'video'} will be used as they are. The AI writes the caption for them.</p>}
-      {reference && !problem && type === 'carousel' && media.length > 1 && <p id="media-ref-note" className="mt-2 text-xs text-gray-500">The first image is used as the photo. The others are ignored.</p>}
+      {reference && !problem && type === 'carousel' && media.length > 0 && (
+        <ul id="media-ref-roles" className="mt-2 space-y-1">
+          {media.map((file, i) => (
+            <li key={`${file.name}-${i}`} className="flex items-center gap-2 text-xs text-gray-600">
+              <span className="max-w-[12rem] truncate">{file.name}</span>
+              <select aria-label={`What ${file.name} is`} className="rounded border border-gray-300 px-1.5 py-1" value={roles[i] || 'product_identity'} onChange={(e) => setRoles(media.map((_, k) => (k === i ? e.target.value : roles[k] || 'product_identity')))}>
+                {ROLE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </li>
+          ))}
+        </ul>
+      )}
     </fieldset>
   );
 }

@@ -1,4 +1,5 @@
 const Joi = require('joi');
+const { ROLES } = require('../services/creativeDirection/referenceManifest');
 const { requestFields } = require('../services/contentRequest');
 const { ARCHETYPE_KEYS } = require('../services/carousel/archetypes');
 
@@ -16,6 +17,11 @@ const generateCarouselSchema = Joi.object({
   archetype: Joi.string().valid(...ARCHETYPE_KEYS).allow('', null),
   // Optional: the generated background picture that runs across the slides. Defaults to what the archetype calls for.
   useGeneratedBackdrop: Joi.boolean(),
+  // one role per uploaded image, in upload order, comma separated: e.g. "product_identity,model_identity,brand_style"
+  referenceRoles: Joi.string().allow('', null).custom((value, helpers) => {
+    const roles = value.split(',').map((r) => r.trim());
+    return roles.every((r) => ROLES.includes(r)) && roles.length <= 3 ? roles : helpers.error('any.invalid');
+  }),
   // 'auto' (default), 'per_slide' (a picture per slide) or 'background' (one shared background)
   slideImagery: Joi.string().valid('auto', 'per_slide', 'background'),
   // a previewed storyboard being drawn as shown

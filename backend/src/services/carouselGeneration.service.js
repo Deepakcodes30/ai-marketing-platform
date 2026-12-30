@@ -96,7 +96,7 @@ const planStory = async ({ topic, contextText, opportunity, photoAvailable, bran
   throw new AppError('Could not build a usable carousel from the generated plan. Please try again.', 502, 'AI_PARSE_ERROR');
 };
 
-// `referenceFiles`: images the person uploaded for this carousel (multer files). The first one is the photo that runs through the slides, in place of a product's
+// `referenceFiles`: images the person uploaded, each with a role (params.referenceRoles; none = product photo). The first product photo is the photo that runs through the slides, in place of a product's
 // photo; the AI designs the frames around it. Optional - without it the chosen product's photo is used, as before.
 const preparePlan = async (organizationId, userId, params, referenceFiles = [], approved = null) => {
   const { topic, pillarName, productName, useProductPhoto, useProductPhotoForCover, opportunityId, archetype: requestedArchetype, useGeneratedBackdrop, memoryText: givenMemory, memory: givenMemoryObject, dna: givenDna } = params;
@@ -131,9 +131,17 @@ const preparePlan = async (organizationId, userId, params, referenceFiles = [], 
   const loaded = givenMemory === undefined ? await forOrg(organizationId) : null;
   const memoryText = loaded ? loaded.text : givenMemory || '';
   const memory = loaded ? loaded.memory : givenMemoryObject || null;
-  const uploadedPhoto = (referenceFiles || []).find((f) => f && f.buffer && String(f.mimetype || '').startsWith('image/')) || null;
+  const roles = typeof params.referenceRoles === 'string' ? params.referenceRoles.split(',').map((r) => r.trim()) : params.referenceRoles || [];
+  const uploads = (referenceFiles || []).map((f, i) => ({ file: f, role: roles[i] || 'product_identity' }))
+    .filter((u) => u.file && u.file.buffer && String(u.file.mimetype || '').startsWith('image/'));
+  const uploadedPhoto = uploads.find((u) => u.role === 'product_identity')?.file || null;
+  const extras = uploads.filter((u) => u.file !== uploadedPhoto);
+  const guiding = extras.filter((u) => u.role !== 'product_identity');
+  if (extras.length && !uploadedPhoto && !product) {
+    throw new AppError('Add a product photo or select a product: model, style, scene and layout pictures cannot define the product.', 400, 'VALIDATION_ERROR');
+  }
   const planArgs = { topic, memoryText: [memoryText, dna && dna.text].filter(Boolean).join('\n\n'), contextText, opportunity, photoAvailable: !!product || !!uploadedPhoto, brandColors: brandProfile?.brandColors, archetype };
-  if (approved) return { plan: approved, opportunity, pack, brandProfile, product, uploadedPhoto, contentJudged: { sheet: null, history: [] } };
+  if (approved) return { plan: approved, opportunity, pack, brandProfile, product, uploadedPhoto, extras, contentJudged: { sheet: null, history: [] } };
   let plan = await planStory(planArgs);
 
   // GENERATE -> QUALITY JUDGE -> pass? final : improve (the planner gets the editor's notes) -> plan again. The best plan seen is kept.
@@ -155,9 +163,11 @@ const preparePlan = async (organizationId, userId, params, referenceFiles = [], 
     }
   }
 
-  const mode = slideImages.chooseMode(plan, { requested: params.slideImagery || 'auto', photoAvailable: !!product || !!uploadedPhoto, enabled: env.carousel.slideImages });
-  if (mode === 'per_slide') plan = slideImages.applyStoryboard(plan);
-  return { plan, opportunity, pack, brandProfile, product, uploadedPhoto, contentJudged };
+  const mode = slideImages.chooseMode(plan, { requested: params.slideImagery || (guiding.length ? 'per_slide' : 'auto'), // these references only guide generated pictures
+    photoAvailable: !!product || !!uploadedPhoto, enabled: env.carousel.slideImages });
+  if (mode === 'per_slide') plan = slideImages.applyStoryboard(plan, { roles: extras.map((u) => u.role) });
+  else if (extras.length) plan.warnings = [...(plan.warnings || []), `${extras.length} reference picture(s) not used: this carousel shares one background and makes no picture per slide.`];
+  return { plan, opportunity, pack, brandProfile, product, uploadedPhoto, extras, contentJudged };
 };
 
 // The storyboard a person approves is signed, so it can be sent back and drawn exactly as shown without trusting an edited copy.
@@ -185,7 +195,7 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
   await assertMembership(organizationId, userId, EDITOR_ROLES);
   const approved = readApproved(organizationId, topic, approvedPlan, storyboardSignature);
   const prepared = await preparePlan(organizationId, userId, params, referenceFiles, approved);
-  const { opportunity, pack, brandProfile, product, uploadedPhoto, contentJudged } = prepared;
+  const { opportunity, pack, brandProfile, product, uploadedPhoto, extras, contentJudged } = prepared;
   const { useGeneratedBackdrop } = params;
   const plan = prepared.plan;
   const perSlide = plan.slideImagery === 'per_slide';
@@ -231,7 +241,13 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
         ? (await storage.saveFile(photoBuffer, { folder: 'creative-references', filename: `reference-${organizationId}-${randomFilenameToken()}-c.${String(photoMime).split('/')[1] || 'png'}` })).url
         : product.images[0];
       plan.productPhotoUrl = reference;
-      const made = await makeSlideImages(carousel, plan, { buffer: photoBuffer, mimeType: photoMime }, brandLook);
+      const references = extras.map((u) => ({ role: u.role, buffer: u.file.buffer, mimeType: u.file.mimetype }));
+      plan.references = [];
+      for (const [i, r] of references.entries()) { // kept so one slide can be regenerated with the same person and style
+        const { url } = await storage.saveFile(r.buffer, { folder: 'creative-references', filename: `reference-${organizationId}-${randomFilenameToken()}-c${i}.${String(r.mimeType).split('/')[1] || 'png'}` });
+        plan.references.push({ role: r.role, url, mimeType: r.mimeType });
+      }
+      const made = await makeSlideImages(carousel, plan, { buffer: photoBuffer, mimeType: photoMime }, brandLook, references);
       pictures = made.buffers;
       const wanted = plan.storyboard.filter((s) => s.needsImage).length;
       if (wanted && !made.buffers.some(Boolean)) throw new AppError('No slide pictures could be generated. Please try again.', 502, 'AI_PROVIDER_ERROR');
@@ -340,13 +356,13 @@ const makeSlideImage = async (request) => {
   }
   return null;
 };
-const makeSlideImages = async (carousel, plan, product, brand) => {
+const makeSlideImages = async (carousel, plan, product, brand, references) => {
   const buffers = [];
   const failed = [];
   const wanted = plan.storyboard.filter((s) => s.needsImage).map((s) => s.index);
   for (let at = 0; at < wanted.length; at += 2) { // two at a time
     await Promise.all(wanted.slice(at, at + 2).map(async (i) => {
-      buffers[i] = await makeSlideImage(slideImages.buildSlideRequest({ plan, index: i, product, brand }));
+      buffers[i] = await makeSlideImage(slideImages.buildSlideRequest({ plan, index: i, product, references, brand }));
       if (!buffers[i]) failed.push(i);
     }));
     carousel.changed('status', true); // a heartbeat, so a long generation is not taken for a dead one
@@ -381,9 +397,16 @@ const regenerateSlide = async (organizationId, userId, carouselId, slideKey, ins
   try {
     let product;
     try { product = await fetchAsBuffer(plan.productPhotoUrl); } catch (err) { throw new AppError('The original product photo could not be read, so the slide was not changed.', 502, 'IMAGE_FETCH_ERROR'); }
+    let references;
+    try {
+      references = await Promise.all((plan.references || []).map(async (r) => ({ role: r.role, ...(await fetchAsBuffer(r.url)) })));
+    } catch (err) {
+      // never quietly swap the person or the style
+      throw new AppError('A reference picture of this carousel could not be read, so the slide was not changed.', 502, 'IMAGE_FETCH_ERROR');
+    }
     const brandProfile = await BrandProfile.findOne({ where: { organizationId } });
     const brand = { colors: brandProfile?.brandColors || [], visualStyle: brandProfile?.visualStyle || '' };
-    const picture = await makeSlideImage(slideImages.buildSlideRequest({ plan, index, product, brand, instruction: cleanLine(instruction, 300) }));
+    const picture = await makeSlideImage(slideImages.buildSlideRequest({ plan, index, product, references, brand, instruction: cleanLine(instruction, 300) }));
     if (!picture) throw new AppError('The new picture could not be generated. The slide was not changed.', 502, 'AI_PROVIDER_ERROR');
     const planNow = { ...plan, slides: plan.slides.map((s, i) => (i === index && s.layout === 'statement' ? { ...s, layout: 'photo_full' } : s)) };
     const pictures = [];

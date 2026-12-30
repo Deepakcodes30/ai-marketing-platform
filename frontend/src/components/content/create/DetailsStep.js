@@ -72,7 +72,7 @@ export default function DetailsStep({ form, set, idea, startedFrom = [], onClear
         <p className="mt-0.5">{personas.length > 0 ? `Written for ${personas.find((p) => p.isPrimary) ? `your main audience (${personas.find((p) => p.isPrimary).name})` : 'your customers'}, using your brand information and what has worked before. Pick a different audience, or a product, under Advanced settings.` : 'Written for your customers, using your brand information and what has worked before. Add an audience in Settings to sharpen this.'}</p>
       </div>
 
-      <MediaSection type={form.type} media={media} setMedia={setMedia} source={source} setSource={setSource} organizationId={organizationId} mediaUse={form.mediaUse || 'reference'} setMediaUse={(mediaUse) => set({ mediaUse })} />
+      <MediaSection type={form.type} media={media} setMedia={(files) => { setMedia(files); set({ refRoles: [] }); }} roles={form.refRoles} setRoles={(refRoles) => set({ refRoles })} source={source} setSource={setSource} organizationId={organizationId} mediaUse={form.mediaUse || 'reference'} setMediaUse={(mediaUse) => set({ mediaUse })} />
       {form.type === 'post' && (
         <div id="post-image" className="mt-3 rounded-xl bg-gray-50 px-4 py-3 text-sm text-gray-600">
           <label className="flex items-center gap-2 font-medium text-gray-700"><input type="checkbox" id="make-image" checked={form.makeImage !== false} onChange={(e) => set({ makeImage: e.target.checked })} />Make a finished image with the post <CreditCost action="creative_generate" className="font-normal" /></label>

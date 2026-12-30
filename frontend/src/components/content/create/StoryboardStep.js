@@ -1,5 +1,6 @@
 // What each slide will be, before any picture is made.
 const label = (v) => String(v || '').replace(/_/g, ' ');
+const ROLE = { product_identity: 'product', model_identity: 'model', brand_style: 'style', scene: 'scene', layout: 'layout' };
 
 export default function StoryboardStep({ plan, busy, error, onGenerate, onAgain, onBack }) {
   const perSlide = plan.slideImagery === 'per_slide';
@@ -8,6 +9,7 @@ export default function StoryboardStep({ plan, busy, error, onGenerate, onAgain,
     <section aria-label="Storyboard">
       <h2 className="font-display text-lg font-semibold text-ink-900">Storyboard</h2>
       <p className="mt-1 text-sm text-gray-500">{plan.concept} {perSlide ? `${pictures} separate pictures will be made.` : 'The slides share one continuous design.'}</p>
+      {(plan.warnings || []).filter((w) => /reference/.test(w)).map((w) => <p key={w} className="mt-2 text-xs text-amber-700">{w}</p>)}
       <ol className="mt-4 space-y-2">
         {plan.slides.map((s, i) => {
           const shot = perSlide ? plan.storyboard[i] : null;
@@ -17,6 +19,7 @@ export default function StoryboardStep({ plan, busy, error, onGenerate, onAgain,
               <p className="text-sm font-medium text-ink-900">{s.headline}</p>
               <p className="text-xs text-gray-600">{s.visual}</p>
               {shot?.needsImage && <p className="mt-1 text-xs text-gray-500">Product: {label(shot.placement)}. Camera: {shot.view}.</p>}
+              {shot?.uses && <p className="text-xs text-gray-500">References used: {shot.uses.map((r) => ROLE[r]).join(', ')}.{shot.leftOut.length > 0 && ` Did not fit (limit of 3): ${shot.leftOut.map((x) => ROLE[x.role]).join(', ')}.`}</p>}
             </li>
           );
         })}

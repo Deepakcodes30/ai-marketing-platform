@@ -125,3 +125,50 @@ describe('a picture per slide', () => {
     assert.deepEqual([old.status, fresh.status], ['failed', 'pending']);
   });
 });
+
+describe('reference roles in a carousel', () => {
+  const file = async (name) => ({ buffer: await sharp({ create: { width: 32, height: 32, channels: 3, background: name === 'can' ? '#c11' : name === 'person' ? '#da9' : '#19c' } }).png().toBuffer(), mimetype: 'image/png', originalname: `${name}.png` });
+  const roleNames = (req) => req.referenceImages.map((r) => /is ([A-Z ]+)\./.exec(r.label)[1]);
+  const run = async (w, roles, names, over = {}) => service.generateCarousel(w.ws.org, w.ws.owner.id, { topic: 'Summer with Cola', archetype: 'product_led', referenceRoles: roles, ...over }, await Promise.all(names.map(file)));
+
+  test('product, model and style each reach the pictures they belong to, with the same person on several slides', async () => {
+    const w = await world();
+    const c = await run(w, ['product_identity', 'model_identity', 'brand_style'], ['can', 'person', 'style']);
+    assert.equal(c.status, 'completed', c.errorMessage);
+    for (const r of w.sent) { assert.equal(roleNames(r)[0], 'PRODUCT IDENTITY'); assert.ok(roleNames(r).includes('BRAND STYLE ONLY')); }
+    const withPerson = w.sent.filter((r) => roleNames(r).includes('MODEL IDENTITY'));
+    assert.ok(withPerson.length >= 2 && withPerson.length < w.sent.length, `${withPerson.length}`);
+    for (const r of withPerson) assert.match(r.prompt, /Interaction: the person in the MODEL IDENTITY picture/);
+    assert.deepEqual(c.plan.references.map((x) => x.role), ['model_identity', 'brand_style']);
+    const i = c.plan.storyboard.findIndex((s) => s.person && s.index > 0);
+    await service.regenerateSlide(w.ws.org, w.ws.owner.id, c.id, c.slides[i - 1].id);
+    assert.ok(roleNames(w.sent.at(-1)).includes('MODEL IDENTITY'), 'regeneration keeps the same person');
+  });
+
+  test('a selected product stays the identity when only guiding pictures are uploaded; layout guides the cover only', async () => {
+    const w = await world();
+    const c = await run(w, 'scene,layout', ['place', 'grid'], { productName: 'Cola' });
+    assert.equal(c.status, 'completed', c.errorMessage);
+    for (const r of w.sent) assert.equal(roleNames(r)[0], 'PRODUCT IDENTITY');
+    assert.equal(w.sent.filter((r) => roleNames(r).includes('LAYOUT ONLY')).length, 1);
+  });
+
+  test('what does not fit on a slide is recorded, never the product', async () => {
+    const w = await world();
+    const c = await run(w, ['model_identity', 'brand_style', 'layout'], ['person', 'style', 'grid'], { productName: 'Cola' });
+    const cover = c.plan.storyboard[0];
+    assert.equal(cover.uses[0], 'product_identity');
+    assert.deepEqual(cover.leftOut.map((x) => x.role), cover.uses.includes('model_identity') ? ['layout'] : []);
+  });
+
+  test('guiding pictures without any product are refused, and unused ones are said so', async () => {
+    const w = await world();
+    const bare = await world();
+    await h.models.Product.destroy({ where: { organizationId: bare.ws.org } });
+    await assert.rejects(() => run(bare, ['model_identity'], ['person']), /cannot define the product/);
+    assert.equal(bare.sent.length, 0);
+    const c = await run(w, ['product_identity', 'brand_style'], ['can', 'style'], { slideImagery: 'background' });
+    assert.ok(c.plan.warnings.some((x) => /reference picture\(s\) not used/.test(x)));
+  });
+});
+

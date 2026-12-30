@@ -28,7 +28,21 @@ const chooseMode = (plan, { requested = 'auto', photoAvailable, enabled = true }
 };
 
 // Adds the storyboard to the plan and turns picture slides into photo layouts. No two picture slides share a placement until all have been used.
-const applyStoryboard = (plan) => {
+// Which of the extra references belong on which slide. Style guides them all; a person only slides with a person; a scene only the wider shots; a layout only the cover.
+const PERSON_PLACEMENTS = ['human_interaction', 'natural_scene', 'contextual'];
+const appliesTo = (role, shot) => ({
+  model_identity: !!shot.person,
+  scene: PERSON_PLACEMENTS.includes(shot.placement) || shot.index === 0,
+  layout: shot.index === 0,
+})[role] ?? true;
+
+// The references one slide is sent: the product first, then what applies, within the model's limit. `leftOut` says what applied but did not fit.
+const referencesFor = (shot, product, extras = []) => {
+  const { used, manifest } = buildManifest([{ role: 'product_identity', ...product }, ...extras.filter((e) => appliesTo(e.role, shot))]);
+  return { used, leftOut: manifest.filter((m) => !m.included).map((m) => ({ role: m.role, reason: m.excludedReason })) };
+};
+
+const applyStoryboard = (plan, { roles = [] } = {}) => {
   let used = [];
   let shot = 0;
   const storyboard = plan.slides.map((slide, i) => {
@@ -42,21 +56,36 @@ const applyStoryboard = (plan) => {
     shot += 1;
     return { ...base, needsImage: true, placement, view, setting: slide.visual };
   });
+  if (roles.includes('model_identity')) {
+    const pictures = storyboard.filter((s) => s.needsImage);
+    pictures.forEach((s) => { s.person = PERSON_PLACEMENTS.includes(s.placement); });
+    // the same person should carry the story: at least two slides
+    for (const s of pictures) if (pictures.filter((x) => x.person).length < 2 && s.placement !== 'close_up') s.person = true;
+  }
+  for (const shot of storyboard.filter((s) => s.needsImage)) {
+    const { used, leftOut } = referencesFor(shot, {}, roles.map((role) => ({ role })));
+    Object.assign(shot, { uses: used.map((u) => u.role), leftOut });
+  }
   const slides = plan.slides.map((s, i) => (storyboard[i].needsImage ? { ...s, layout: s.layout === 'photo_split' ? 'photo_split' : 'photo_full' } : s));
   return { ...plan, slides, slideImagery: 'per_slide', storyboard };
 };
 
-const buildSlideRequest = ({ plan, index, product, brand = {}, instruction }) => {
+const buildSlideRequest = ({ plan, index, product, references = [], brand = {}, instruction }) => {
   const shot = plan.storyboard[index];
   const slide = plan.slides[index];
-  const { used } = buildManifest([{ role: 'product_identity', buffer: product.buffer, mimeType: product.mimeType }]);
+  const { used } = referencesFor(shot, { buffer: product.buffer, mimeType: product.mimeType }, references);
+  const has = (role) => used.some((u) => u.role === role);
+  let composition = placementBlock(shot.placement, { textZone: slide.layout === 'photo_split' ? undefined : { position: 'bottom', sizePercent: 40 } });
+  if (has('model_identity')) {
+    composition = composition.replace(/^Interaction: .*$/m, 'Interaction: the person in the MODEL IDENTITY picture uses or holds the product naturally, with a new pose and expression for this frame.');
+  }
   const neighbour = (i, word) => (plan.storyboard[i] ? `The ${word} frame shows: ${plan.storyboard[i].setting}.` : '');
-  const textZone = slide.layout === 'photo_split' ? undefined : { position: 'bottom', sizePercent: 40 };
   const prompt = [
     `One photorealistic commercial photograph: frame ${index + 1} of ${plan.slides.length} of a single campaign. Purpose of this frame: ${shot.purpose}.`,
     `This frame shows: ${shot.setting}`,
     `Campaign idea: ${plan.concept}. Shared look across all frames: ${plan.visualTheme || brand.visualStyle || 'consistent natural light and colour'}.${brand.colors?.length ? ` Brand accent colours, used in the setting only: ${brand.colors.join(', ')}.` : ''}`,
-    placementBlock(shot.placement, { textZone }),
+    composition,
+    has('scene') ? 'Set this in the place shown in the SCENE picture, seen from this frame\'s own viewpoint. Do not reproduce that picture.' : '',
     slide.layout === 'photo_split' ? 'Keep the subject in the vertical middle: the top and bottom will be trimmed.' : '',
     `Viewpoint: ${shot.view}. Use a setting and composition clearly different from the other frames. ${neighbour(index - 1, 'previous')} ${neighbour(index + 1, 'next')}`.trim(),
     'Any person is an adult with natural anatomy, hands, skin and pose.',
@@ -67,4 +96,4 @@ const buildSlideRequest = ({ plan, index, product, brand = {}, instruction }) =>
   return { prompt, aspectRatio: '1:1', referenceImages: used.map((e, i) => ({ buffer: e.buffer, mimeType: e.mimeType, label: labelFor(e, i) })) };
 };
 
-module.exports = { MODES, GRAPHIC_LED, PLACEMENTS, chooseMode, applyStoryboard, buildSlideRequest };
+module.exports = { MODES, GRAPHIC_LED, PLACEMENTS, chooseMode, applyStoryboard, referencesFor, buildSlideRequest };

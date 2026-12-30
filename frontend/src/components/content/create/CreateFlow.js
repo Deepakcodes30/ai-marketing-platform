@@ -127,12 +127,18 @@ export default function CreateFlow({ type }) {
     await previewCarousel();
   };
 
+  // the person's pictures, when they chose to have the slides designed around them, each with what it is
+  const referenceFields = () => {
+    const files = referenceFilesFor(form, media);
+    return { files, referenceRoles: files.map((_, i) => form.refRoles?.[i] || 'product_identity').join(',') || undefined };
+  };
+
   // the storyboard is shown first; pictures are only made once it is accepted
   const previewCarousel = async () => {
     const req = requestFor(form, media);
     if (!req) return;
     setError('');
-    const res = await planStoryboard({ organizationId, ...req.args, files: referenceFilesFor(form, media) });
+    const res = await planStoryboard({ organizationId, ...req.args, ...referenceFields() });
     if (res.error) { setError(msg(res, 'Could not plan the carousel. Try again in a moment.')); return; }
     setStoryboard(res.data || null);
     setStep('storyboard');
@@ -142,8 +148,7 @@ export default function CreateFlow({ type }) {
     const req = requestFor(form, media);
     if (!req || !storyboard) return;
     setError('');
-    const files = referenceFilesFor(form, media); // the person's photo, when they chose to have the slides designed around it
-    const res = await genCarousel({ organizationId, ...req.args, files, approvedPlan: JSON.stringify(storyboard.plan), storyboardSignature: storyboard.signature });
+    const res = await genCarousel({ organizationId, ...req.args, ...referenceFields(), approvedPlan: JSON.stringify(storyboard.plan), storyboardSignature: storyboard.signature });
     if (res.error) { setError(msg(res, 'That did not work. Try again in a moment.')); return; }
     const made = carouselParts(res.data?.carousel);
     if (made.failed || made.images.length === 0) { setError(`The carousel could not be built${made.errorMessage ? `: ${made.errorMessage}` : ''}. Try again in a moment.`); return; }
