@@ -54,6 +54,31 @@ describe('real product artwork', () => {
     assert.deepEqual([cut.width, cut.height], [120, 320]);
   });
 
+  test('original artwork, generated background and final slide are kept as three separate files, also after regeneration', async () => {
+    const w = await world(await can());
+    const c = await w.make();
+    const shot = c.plan.storyboard.find((s2) => s2.composite);
+    const final = (x) => (shot.index === 0 ? x.coverImageUrl : x.slides[shot.index - 1].imageUrl);
+    const three = [c.plan.productPhotoUrl, shot.sceneUrl, final(c)];
+    assert.equal(new Set(three).size, 3); assert.ok(three.every((u) => w.files.get(u)));
+    assert.ok(near(await pixel(w.files.get(shot.sceneUrl), ...points(shot.placement).label), [51, 119, 170]), 'the background has no product in it');
+    const next = await service.regenerateSlide(w.ws.org, w.ws.owner.id, c.id, shot.index === 0 ? 'cover' : c.slides[shot.index - 1].id);
+    await next.reload();
+    assert.notEqual(next.plan.storyboard[shot.index].sceneUrl, shot.sceneUrl);
+  });
+
+  test('every text length fits under every placement', async () => {
+    const { renderCarousel } = require('../../src/services/carousel/render');
+    const art = await composite.getCutout(await can());
+    const text = 'summer refreshment for every warm afternoon outside with friends and family '.repeat(4);
+    for (const [head, body] of [[12, 0], [30, 60], [60, 140], [90, 220]]) {
+      const plan = { ...PLAN, storyboard: PLAN.slides.map(() => ({ composite: true })), slides: PLAN.slides.map((s2) => ({ ...s2, layout: 'photo_full', headline: text.slice(0, head).trim(), body: text.slice(0, body).trim() })) };
+      const overlays = await Promise.all(['hero', 'natural_scene', 'supporting', 'hero', 'supporting'].map((p) => composite.productLayers(art, p)));
+      const out = await renderCarousel({ plan, photoBuffer: await can(), overlays });
+      assert.ok(out.every((f) => !f.truncated), `${head}/${body}`);
+    }
+  });
+
   test('the longest allowed headline and body still fit under the product', async () => {
     const { renderCarousel } = require('../../src/services/carousel/render');
     const words = (n) => 'summer refreshment for every warm afternoon outside with friends and family '.repeat(5).slice(0, n).trim();

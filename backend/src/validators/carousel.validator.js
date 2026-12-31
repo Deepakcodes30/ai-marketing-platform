@@ -26,7 +26,7 @@ const generateCarouselSchema = Joi.object({
   slideImagery: Joi.string().valid('auto', 'per_slide', 'background'),
   // a previewed storyboard being drawn as shown
   approvedPlan: Joi.string().max(60000),
-  storyboardSignature: Joi.string().hex().length(64),
+  storyboardSignature: Joi.string().pattern(/^\d{13}\.[0-9a-f]{64}$/),
   ...requestFields,
 });
 

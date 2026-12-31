@@ -114,6 +114,12 @@ function CarouselCard({ carousel, organizationId }) {
               ›
             </button>
           </div>
+          {carousel.plan?.storyboard?.[slideIndex]?.sceneUrl && (
+            <p className="mt-1 flex flex-wrap gap-3 text-xs" aria-label="Files behind this slide">
+              {[['Original product', carousel.plan.productPhotoUrl], ['Generated background', carousel.plan.storyboard[slideIndex].sceneUrl], ['Final slide', slideIndex === 0 ? carousel.coverImageUrl : carousel.slides[slideIndex - 1]?.imageUrl]]
+                .map(([name, url]) => <a key={name} href={url} target="_blank" rel="noreferrer" className="text-primary-600 underline">{name}</a>)}
+            </p>
+          )}
           <RegenerateSlide key={slideIndex} carousel={carousel} organizationId={organizationId} index={slideIndex} />
           {posting ? (
             <>

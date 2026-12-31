@@ -26,7 +26,7 @@ const aiProvider = require('./ai');
 const storage = require('./storage');
 const AppError = require('../errors/AppError');
 const env = require('../config/env');
-const crypto = require('crypto');
+const storyboardSignature = require('./carousel/storyboardSignature');
 const slideImages = require('./carousel/slideImages');
 const composite = require('./carousel/composite');
 const imageProvider = require('./image');
@@ -142,7 +142,7 @@ const preparePlan = async (organizationId, userId, params, referenceFiles = [], 
     throw new AppError('Add a product photo or select a product: model, style, scene and layout pictures cannot define the product.', 400, 'VALIDATION_ERROR');
   }
   const planArgs = { topic, memoryText: [memoryText, dna && dna.text].filter(Boolean).join('\n\n'), contextText, opportunity, photoAvailable: !!product || !!uploadedPhoto, brandColors: brandProfile?.brandColors, archetype };
-  if (approved) return { plan: approved, opportunity, pack, brandProfile, product, uploadedPhoto, extras, contentJudged: { sheet: null, history: [] } };
+  if (approved) return { plan: approved, opportunity, pack, brandProfile, product, uploadedPhoto, extras, uploads, contentJudged: { sheet: null, history: [] } };
   let plan = await planStory(planArgs);
 
   // GENERATE -> QUALITY JUDGE -> pass? final : improve (the planner gets the editor's notes) -> plan again. The best plan seen is kept.
@@ -174,35 +174,38 @@ const preparePlan = async (organizationId, userId, params, referenceFiles = [], 
     if (env.carousel.composite && !cutout) plan.warnings = [...(plan.warnings || []), 'Product artwork will be redrawn by the image model. A product photo with a transparent background (PNG) keeps your exact artwork on stand-alone slides.'];
   }
   else if (extras.length) plan.warnings = [...(plan.warnings || []), `${extras.length} reference picture(s) not used: this carousel shares one background and makes no picture per slide.`];
-  return { plan, opportunity, pack, brandProfile, product, uploadedPhoto, extras, contentJudged };
+  return { plan, opportunity, pack, brandProfile, product, uploadedPhoto, extras, uploads, contentJudged };
 };
 
-// The storyboard a person approves is signed, so it can be sent back and drawn exactly as shown without trusting an edited copy.
-const sign = (organizationId, topic, plan) => crypto.createHmac('sha256', String(env.jwt.accessSecret)).update(JSON.stringify([Number(organizationId), topic, plan])).digest('hex');
-const readApproved = (organizationId, topic, approvedPlan, signature) => {
+// What the storyboard token binds, taken from what was actually submitted (see carousel/storyboardSignature.js).
+const signedInputs = async (organizationId, params, plan, { product, brandProfile, uploads }) => ({
+  organizationId, params, plan, product, brandProfile, uploads,
+  productPhoto: product?.images?.[0] && !uploads.some((u) => u.role === 'product_identity') ? await fetchAsBuffer(product.images[0]).then((f) => f.buffer).catch(() => null) : null,
+});
+const parsePlan = (approvedPlan) => {
   if (!approvedPlan) return null;
-  let plan = null;
-  try { plan = JSON.parse(approvedPlan); } catch (err) { /* refused below */ }
-  const expected = plan ? Buffer.from(sign(organizationId, topic, plan)) : null;
-  const given = Buffer.from(String(signature || ''));
-  if (!expected || expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) {
-    throw new AppError('That storyboard no longer matches this request. Preview it again.', 400, 'VALIDATION_ERROR');
-  }
-  return plan;
+  try { return JSON.parse(approvedPlan); } catch (err) { throw new AppError('That storyboard no longer matches this request. Preview it again.', 400, 'STORYBOARD_MISMATCH'); }
+};
+const verifyApproved = async (organizationId, params, plan, prepared, signature) => {
+  const problem = storyboardSignature.check(signature, await signedInputs(organizationId, params, plan, prepared));
+  if (problem === 'expired') throw new AppError('That storyboard has expired. Preview it again.', 400, 'STORYBOARD_EXPIRED');
+  if (problem) throw new AppError('That storyboard no longer matches this request (product, pictures, settings or plan changed). Preview it again.', 400, 'STORYBOARD_MISMATCH');
 };
 
 const previewStoryboard = async (organizationId, userId, params, referenceFiles = []) => {
-  const { plan } = await preparePlan(organizationId, userId, params, referenceFiles);
-  const copy = JSON.parse(JSON.stringify(plan));
-  return { plan: copy, signature: sign(organizationId, params.topic, copy) };
+  const prepared = await preparePlan(organizationId, userId, params, referenceFiles);
+  const copy = JSON.parse(JSON.stringify(prepared.plan));
+  return { plan: copy, signature: storyboardSignature.sign(await signedInputs(organizationId, params, copy, prepared)) };
 };
 
 const generateCarousel = async (organizationId, userId, params, referenceFiles = []) => {
-  const { topic, pillarName, approvedPlan, storyboardSignature } = params;
+  const { topic, pillarName, approvedPlan } = params;
   await assertMembership(organizationId, userId, EDITOR_ROLES);
-  const approved = readApproved(organizationId, topic, approvedPlan, storyboardSignature);
+  const approved = parsePlan(approvedPlan);
   const prepared = await preparePlan(organizationId, userId, params, referenceFiles, approved);
   const { opportunity, pack, brandProfile, product, uploadedPhoto, extras, contentJudged } = prepared;
+  // verified before any row is written or picture requested; a copy, because generation fills the plan in
+  if (approved) await verifyApproved(organizationId, params, JSON.parse(approvedPlan), prepared, params.storyboardSignature);
   const { useGeneratedBackdrop } = params;
   const plan = prepared.plan;
   const perSlide = plan.slideImagery === 'per_slide';
@@ -378,6 +381,9 @@ const slidePicture = async ({ plan, index, product, references, brand, instructi
   const image = await makeSlideImage(slideImages.buildSceneRequest({ plan, index, references, brand, instruction }));
   return image ? { image, overlay: await composite.productLayers(cutout, shot.placement) } : { image: null };
 };
+// The background as generated, before the product is placed: kept so a visual fault can be traced to its source. The original artwork is plan.productPhotoUrl.
+const keepScene = async (carouselId, i, buffer) => (await storage.saveFile(buffer, { folder: 'carousel-scenes', filename: `scene-${carouselId}-${i}-${randomFilenameToken()}.png` })
+  .catch(() => ({ url: null }))).url;
 const makeSlideImages = async (carousel, plan, product, brand, references) => {
   const cutout = await cutoutFor(plan, product);
   const overlays = [];
@@ -389,6 +395,7 @@ const makeSlideImages = async (carousel, plan, product, brand, references) => {
       const made = await slidePicture({ plan, index: i, product, references, brand, cutout });
       buffers[i] = made.image;
       overlays[i] = made.overlay;
+      if (made.overlay) plan.storyboard[i].sceneUrl = await keepScene(carousel.id, i, made.image);
       if (!buffers[i]) failed.push(i);
     }));
     carousel.changed('status', true); // a heartbeat, so a long generation is not taken for a dead one
@@ -444,13 +451,18 @@ const regenerateSlide = async (organizationId, userId, carouselId, slideKey, ins
     let { buffer } = frames[index];
     if (brandProfile?.logoUrl && (index === 0 || index === frames.length - 1)) buffer = await compositeLogo(buffer, buildDisplayUrl(organizationId, brandProfile.logoUrl));
     const url = await saveFrame(carouselId, index, frames.length, buffer);
+    const sceneUrl = overlay ? await keepScene(carouselId, index, picture) : null;
 
     await Carousel.sequelize.transaction(async (t) => {
       const row = await find({ transaction: t, lock: t.LOCK.UPDATE });
       const values = index === 0
         ? { coverImageUrl: url }
         : { slides: row.slides.map((s, i) => (i === index - 1 ? { ...s, imageUrl: url, layout: frames[index].layout } : s)) };
-      const current = { ...row.plan, slides: row.plan.slides.map((s, i) => (i === index ? planNow.slides[i] : s)) };
+      const current = {
+        ...row.plan,
+        slides: row.plan.slides.map((s, i) => (i === index ? planNow.slides[i] : s)),
+        storyboard: row.plan.storyboard.map((s, i) => (i === index ? { ...s, composite: !!overlay, sceneUrl } : s)),
+      };
       await row.update({ ...values, plan: current }, { transaction: t });
     });
     const carousel = await find();
