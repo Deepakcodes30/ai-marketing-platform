@@ -31,7 +31,8 @@ const RULES = [
   [10, 'human_interaction', 'a model reference was supplied', (c) => c.hasModelReference],
 ];
 
-const decide = (context = {}) => {
+// -> { score: {placement: points}, why: {placement: [reasons]} }. Shared by single images and carousel slides.
+const scorePlacements = (context = {}) => {
   const c = {
     creativeType: context.creativeType, aspectRatio: context.aspectRatio, hasModelReference: !!context.hasModelReference,
     category: String(context.category || '').toLowerCase(), objective: String(context.objective || '').toLowerCase(),
@@ -49,6 +50,11 @@ const decide = (context = {}) => {
     score.supporting = (score.supporting || 0) + 1;
     (why.supporting = why.supporting || []).push('space is reserved for text');
   }
+  return { score, why };
+};
+
+const decide = (context) => {
+  const { score, why } = scorePlacements(context);
   const [chosen] = Object.keys(score).sort((a, b) => score[b] - score[a]);
   return { chosen, reasons: why[chosen] || [] };
 };
@@ -67,4 +73,4 @@ const placementBlock = (chosen, { textZone } = {}) => {
   return lines.join('\n');
 };
 
-module.exports = { PLACEMENTS, OPTIONS, decide, resolvePlacement, placementBlock };
+module.exports = { PLACEMENTS, OPTIONS, scorePlacements, decide, resolvePlacement, placementBlock };

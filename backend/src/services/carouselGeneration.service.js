@@ -100,6 +100,16 @@ const planStory = async ({ topic, contextText, opportunity, photoAvailable, bran
 
 // `referenceFiles`: images the person uploaded, each with a role (params.referenceRoles; none = product photo). The first product photo is the photo that runs through the slides, in place of a product's
 // photo; the AI designs the frames around it. Optional - without it the chosen product's photo is used, as before.
+// What placement and the image prompt are told about the campaign. All from records already loaded: no extra AI call.
+const campaignContext = ({ topic, pillarName, product, pack, opportunity }) => {
+  const persona = pack?.facts?.persona || pack?.facts?.personas?.[0];
+  return {
+    category: cleanLine([product?.category, product?.name].filter(Boolean).join(' '), 120),
+    objective: cleanLine([opportunity?.businessObjective, pillarName, topic].filter(Boolean).join('. '), 300),
+    audience: cleanLine([opportunity?.audience, persona?.name, persona?.goals && JSON.stringify(persona.goals).replace(/[[\]{}"]/g, ' ')].filter(Boolean).join(', '), 200),
+  };
+};
+
 const preparePlan = async (organizationId, userId, params, referenceFiles = [], approved = null) => {
   const { topic, pillarName, productName, useProductPhoto, useProductPhotoForCover, opportunityId, archetype: requestedArchetype, useGeneratedBackdrop, memoryText: givenMemory, memory: givenMemoryObject, dna: givenDna } = params;
   await assertMembership(organizationId, userId, EDITOR_ROLES);
@@ -171,7 +181,7 @@ const preparePlan = async (organizationId, userId, params, referenceFiles = [], 
     let photo = uploadedPhoto?.buffer || null;
     if (!photo && product?.images?.[0]) photo = await fetchAsBuffer(product.images[0]).then((f) => f.buffer).catch(() => null);
     const cutout = env.carousel.composite && photo ? await composite.getCutout(photo) : null;
-    plan = slideImages.applyStoryboard(plan, { roles: extras.map((u) => u.role), cutout: !!cutout });
+    plan = slideImages.applyStoryboard(plan, { roles: extras.map((u) => u.role), cutout: !!cutout, context: campaignContext({ topic, pillarName, product, pack, opportunity }) });
     if (env.carousel.composite && !cutout) plan.warnings = [...(plan.warnings || []), 'Product artwork will be redrawn by the image model. A product photo with a transparent background (PNG) keeps your exact artwork on stand-alone slides.'];
   }
   else if (extras.length) plan.warnings = [...(plan.warnings || []), `${extras.length} reference picture(s) not used: this carousel shares one background and makes no picture per slide.`];

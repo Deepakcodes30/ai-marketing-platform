@@ -18,7 +18,7 @@ export default function StoryboardStep({ plan, busy, error, onGenerate, onAgain,
               <p className="text-xs font-medium uppercase text-gray-500">{i + 1}. {label(s.role)} · {label(s.layout)}{shot && !shot.needsImage ? ' (drawn, no picture)' : ''}</p>
               <p className="text-sm font-medium text-ink-900">{s.headline}</p>
               <p className="text-xs text-gray-600">{s.visual}</p>
-              {shot?.needsImage && <p className="mt-1 text-xs text-gray-500">Product: {label(shot.placement)}. Camera: {shot.view}.</p>}
+              {shot?.needsImage && <p className="mt-1 text-xs text-gray-500">Product: {label(shot.placement)}. Camera: {shot.view}.{shot.why?.length > 0 && ` Why: ${shot.why.join(', ')}.`}</p>}
               {shot?.composite && <p className="text-xs text-green-800">Your exact product artwork is placed into a generated scene.</p>}
               {shot?.uses && !shot.composite && <p className="text-xs text-gray-500">References used: {shot.uses.map((r) => ROLE[r]).join(', ')}.{shot.leftOut.length > 0 && ` Did not fit (limit of 3): ${shot.leftOut.map((x) => ROLE[x.role]).join(', ')}.`}</p>}
             </li>

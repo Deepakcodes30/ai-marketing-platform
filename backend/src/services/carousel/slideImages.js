@@ -1,6 +1,6 @@
 // Product-led and lifestyle carousels: every picture slide gets its own direction and its own photograph. The real product photo is the IDENTITY
 // reference for each one, never a background to crop. Words and graphics are drawn afterwards by render.js, so they are not part of the photograph.
-const { PLACEMENTS, placementBlock } = require('../creativeDirection/placement');
+const { PLACEMENTS, placementBlock, scorePlacements } = require('../creativeDirection/placement');
 const { canComposite, SPOTS, BASE_Y, SIZE, SPLIT_BASE_Y, SPLIT_HEIGHT } = require('./composite');
 const { buildManifest, referenceBlock, labelFor } = require('../creativeDirection/referenceManifest');
 
@@ -11,14 +11,41 @@ const GRAPHIC_LAYOUTS = ['split_compare', 'big_stat', 'checklist', 'statement', 
 const PHOTO = ['photo_full', 'photo_split', 'closeup', 'before_after'];
 const MODES = ['auto', 'per_slide', 'background'];
 
+// role -> [what the frame is for, the placement the story suggests first, a good second]
 const BY_ROLE = {
-  hook: ['stop the scroll with the product', 'hero'], problem: ['show the moment of need', 'contextual'], insight: ['reveal a detail worth noticing', 'close_up'],
-  solution: ['show the product in use', 'human_interaction'], proof: ['show it belonging in real life', 'natural_scene'], step: ['show this step being done', 'human_interaction'],
-  example: ['give a concrete everyday example', 'natural_scene'], tip: ['support the tip without competing with it', 'supporting'], comparison: ['set the product apart', 'supporting'],
-  recap: ['bring the story together', 'natural_scene'], cta: ['invite action with clear room for the words', 'supporting'],
+  hook: ['stop the scroll with the product', 'hero', 'contextual'], problem: ['show the moment of need', 'contextual', 'natural_scene'], insight: ['reveal a detail worth noticing', 'close_up', 'hero'],
+  solution: ['show the product in use', 'human_interaction', 'natural_scene'], proof: ['show it belonging in real life', 'natural_scene', 'human_interaction'], step: ['show this step being done', 'human_interaction', 'close_up'],
+  example: ['give a concrete everyday example', 'natural_scene', 'contextual'], tip: ['support the tip without competing with it', 'supporting', 'natural_scene'], comparison: ['set the product apart', 'supporting', 'hero'],
+  recap: ['bring the story together', 'natural_scene', 'contextual'], cta: ['invite action with clear room for the words', 'supporting', 'hero'],
 };
 const ORDER = ['hero', 'human_interaction', 'close_up', 'natural_scene', 'contextual', 'supporting'];
-const VIEWS = ['straight on at product height', 'three-quarter from the left', 'from directly above', 'low, looking slightly up', 'over the shoulder', 'three-quarter from the right'];
+// camera views that work for each placement, best first
+const VIEWS = {
+  hero: ['straight on at product height', 'low, looking slightly up', 'three-quarter from the left'],
+  close_up: ['straight on at product height', 'from directly above', 'three-quarter from the right'],
+  human_interaction: ['over the shoulder', 'three-quarter from the left', 'straight on at chest height'],
+  natural_scene: ['three-quarter from the right', 'from directly above', 'from seated eye level'],
+  contextual: ['wide, from standing height', 'low, through the foreground', 'from a slightly raised angle'],
+  supporting: ['three-quarter from the left', 'wide, from standing height', 'from directly above'],
+};
+const ROLE_FIRST = 4; // the story role leads; product, objective and audience context can outweigh it
+const ROLE_SECOND = 2;
+
+// The best placement for one slide: its role, the campaign context and what this slide's own description asks for. None repeats until all are used.
+const choosePlacement = (slide, context, used) => {
+  const [, first, second] = BY_ROLE[slide.role] || [null, 'natural_scene', 'hero'];
+  // campaign fit counts double: it is what makes one brand's carousel differ from another's. Room for words is asked for in the image prompt instead.
+  const common = { aspectRatio: '1:1', request: slide.visual };
+  const { score: asked } = scorePlacements(common);
+  const { score: all, why } = scorePlacements({ ...common, ...context });
+  const score = Object.fromEntries(ORDER.map((p) => [p, (asked[p] || 0) + 2 * ((all[p] || 0) - (asked[p] || 0))]));
+  score[first] = (score[first] || 0) + ROLE_FIRST;
+  score[second] = (score[second] || 0) + ROLE_SECOND;
+  const free = ORDER.filter((p) => !used.includes(p));
+  const placement = free.sort((a, b) => (score[b] || 0) - (score[a] || 0))[0];
+  const reasons = [...(placement === first || placement === second ? [`suits the ${slide.role} slide`] : []), ...(why[placement] || []).filter((r) => r !== 'default')];
+  return { placement, reasons: reasons.length ? reasons : ['adds variety'] };
+};
 
 // plan.slideImagery === 'per_slide' decides everything else. Returns the mode to use for a fresh plan.
 const chooseMode = (plan, { requested = 'auto', photoAvailable, enabled = true }) => {
@@ -43,20 +70,20 @@ const referencesFor = (shot, product, extras = []) => {
   return { used, leftOut: manifest.filter((m) => !m.included).map((m) => ({ role: m.role, reason: m.excludedReason })) };
 };
 
-const applyStoryboard = (plan, { roles = [], cutout = false } = {}) => {
+const applyStoryboard = (plan, { roles = [], cutout = false, context = {} } = {}) => {
   let used = [];
-  let shot = 0;
+  const views = [];
   const storyboard = plan.slides.map((slide, i) => {
-    const [purpose, preferred] = BY_ROLE[slide.role] || ['move the story forward', 'natural_scene'];
+    const [purpose] = BY_ROLE[slide.role] || ['move the story forward'];
     const base = { index: i, role: slide.role, layout: slide.layout, purpose, headline: slide.headline };
     if (GRAPHIC_LAYOUTS.includes(slide.layout)) return { ...base, needsImage: false, placement: null, view: null, setting: 'drawn graphic' };
     if (used.length === ORDER.length) used = [];
-    const free = used.includes(preferred) ? ORDER.find((p) => !used.includes(p)) : preferred;
-    const placement = slide.layout === 'closeup' ? 'close_up' : free; // the layout already says how close
+    const picked = slide.layout === 'closeup' ? { placement: 'close_up', reasons: ['the planned layout is a close-up'] } : choosePlacement(slide, context, used); // the layout already says how close
+    const { placement, reasons } = picked;
     if (!used.includes(placement)) used.push(placement);
-    const view = VIEWS[shot % VIEWS.length];
-    shot += 1;
-    return { ...base, needsImage: true, pictures: slide.layout === 'before_after' ? 2 : 1, placement, view, setting: slide.visual };
+    const view = VIEWS[placement].find((v) => !views.includes(v)) || VIEWS[placement][0];
+    views.push(view);
+    return { ...base, needsImage: true, pictures: slide.layout === 'before_after' ? 2 : 1, placement, why: reasons, view, setting: slide.visual };
   });
   if (roles.includes('model_identity')) {
     const pictures = storyboard.filter((s) => s.needsImage);
@@ -70,8 +97,10 @@ const applyStoryboard = (plan, { roles = [], cutout = false } = {}) => {
   }
   // with a transparent product picture, slides where the product stands alone get the real artwork placed in a generated scene
   if (cutout) storyboard.forEach((s, i) => { if (canComposite(s) && ['photo_full', 'photo_split'].includes(plan.slides[i].layout)) s.composite = true; });
-  return { ...plan, slideImagery: 'per_slide', storyboard };
+  return { ...plan, slideImagery: 'per_slide', storyboard, context };
 };
+
+const briefLine = (c = {}) => [c.category && `Product category: ${c.category}.`, c.objective && `Campaign objective: ${c.objective}.`, c.audience && `Audience to appeal to: ${c.audience}.`].filter(Boolean).join(' ');
 
 const buildSlideRequest = ({ plan, index, product, references = [], brand = {}, instruction }) => {
   const shot = plan.storyboard[index];
@@ -86,6 +115,7 @@ const buildSlideRequest = ({ plan, index, product, references = [], brand = {}, 
   const prompt = [
     `One photorealistic commercial photograph: frame ${index + 1} of ${plan.slides.length} of a single campaign. Purpose of this frame: ${shot.purpose}.`,
     `This frame shows: ${shot.setting}`,
+    briefLine(plan.context),
     `Campaign idea: ${plan.concept}. Shared look across all frames: ${plan.visualTheme || brand.visualStyle || 'consistent natural light and colour'}.${brand.colors?.length ? ` Brand accent colours, used in the setting only: ${brand.colors.join(', ')}.` : ''}`,
     composition,
     ['photo_split', 'before_after'].includes(slide.layout) ? '' : 'Fit the whole product within the top 60% of the frame, above the words. This overrides the scale above if they disagree.',
