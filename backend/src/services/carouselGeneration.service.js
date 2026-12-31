@@ -26,6 +26,7 @@ const aiProvider = require('./ai');
 const storage = require('./storage');
 const AppError = require('../errors/AppError');
 const env = require('../config/env');
+const sharp = require('sharp');
 const storyboardSignature = require('./carousel/storyboardSignature');
 const slideImages = require('./carousel/slideImages');
 const composite = require('./carousel/composite');
@@ -389,6 +390,8 @@ const slidePicture = async ({ plan, index, product, references, brand, instructi
   const image = await makeSlideImage(slideImages.buildSceneRequest({ plan, index, references, brand, instruction }));
   return image ? { image, overlay: await composite.productLayers(cutout, shot.placement) } : { image: null };
 };
+// What the model actually returned, recorded per slide so a wrong shape or a small picture can be seen.
+const sizeOf = async (buffer) => sharp(buffer).metadata().then((m) => `${m.width}x${m.height}`).catch(() => null);
 // The background as generated, before the product is placed: kept so a visual fault can be traced to its source. The original artwork is plan.productPhotoUrl.
 const keepScene = async (carouselId, i, buffer) => (await storage.saveFile(buffer, { folder: 'carousel-scenes', filename: `scene-${carouselId}-${i}-${randomFilenameToken()}.png` })
   .catch(() => ({ url: null }))).url;
@@ -402,6 +405,7 @@ const makeSlideImages = async (carousel, plan, product, brand, references) => {
     await Promise.all(wanted.slice(at, at + 2).map(async (i) => {
       const made = await slidePicture({ plan, index: i, product, references, brand, cutout });
       buffers[i] = made.image;
+      if (made.image) plan.storyboard[i].pictureSize = await sizeOf(made.image);
       overlays[i] = made.overlay;
       if (made.overlay) plan.storyboard[i].sceneUrl = await keepScene(carousel.id, i, made.image);
       if (!buffers[i]) failed.push(i);
@@ -460,6 +464,7 @@ const regenerateSlide = async (organizationId, userId, carouselId, slideKey, ins
     if (brandProfile?.logoUrl && (index === 0 || index === frames.length - 1)) buffer = await compositeLogo(buffer, buildDisplayUrl(organizationId, brandProfile.logoUrl));
     const url = await saveFrame(carouselId, index, frames.length, buffer);
     const sceneUrl = overlay ? await keepScene(carouselId, index, picture) : null;
+    const pictureSize = await sizeOf(picture);
 
     await Carousel.sequelize.transaction(async (t) => {
       const row = await find({ transaction: t, lock: t.LOCK.UPDATE });
@@ -469,7 +474,7 @@ const regenerateSlide = async (organizationId, userId, carouselId, slideKey, ins
       const current = {
         ...row.plan,
         slides: row.plan.slides.map((s, i) => (i === index ? planNow.slides[i] : s)),
-        storyboard: row.plan.storyboard.map((s, i) => (i === index ? { ...s, composite: !!overlay, sceneUrl } : s)),
+        storyboard: row.plan.storyboard.map((s, i) => (i === index ? { ...s, composite: !!overlay, sceneUrl, pictureSize } : s)),
       };
       await row.update({ ...values, plan: current }, { transaction: t });
     });

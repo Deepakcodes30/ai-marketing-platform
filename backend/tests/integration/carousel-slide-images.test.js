@@ -111,7 +111,8 @@ describe('a picture per slide', () => {
     assert.equal(w.sent.length, 0); assert.equal(preview.plan.storyboard.length, 5);
     const approvedPlan = JSON.stringify(preview.plan);
     const c = await w.make({ approvedPlan, storyboardSignature: preview.signature });
-    assert.equal(c.status, 'completed', c.errorMessage); assert.deepEqual(c.plan.storyboard, preview.plan.storyboard);
+    assert.equal(c.status, 'completed', c.errorMessage); assert.deepEqual(c.plan.storyboard.map(({ pictureSize, ...shot }) => shot), preview.plan.storyboard); // pictureSize is recorded at generation
+    assert.ok(c.plan.storyboard.every((shot) => shot.pictureSize === '256x256'));
     await assert.rejects(() => w.make({ approvedPlan: approvedPlan.replace('Headline number 1', 'Free for everyone'), storyboardSignature: preview.signature }), /no longer matches/);
   });
 

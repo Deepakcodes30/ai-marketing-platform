@@ -397,6 +397,20 @@ const preparePan = async (photoBuffer, plan, height) => {
 };
 
 // `slideImages[i]`: a photograph made for that frame alone. It is never panned, zoomed or colour-treated (that would alter the product).
+// Puts a generated picture into its frame without cutting the product off. Only a negligible difference in shape is trimmed; anything more and the WHOLE
+// picture is shown, over a blurred enlargement of itself.
+const MAX_TRIM = 0.02;
+const fitPicture = async (buffer, width, height) => {
+  const upright = await sharp(buffer).rotate().png().toBuffer();
+  const meta = await sharp(upright).metadata();
+  const have = meta.width / meta.height;
+  const want = width / height;
+  if (1 - Math.min(have, want) / Math.max(have, want) <= MAX_TRIM) return sharp(upright).resize(width, height, { fit: 'cover', position: 'centre' }).png().toBuffer();
+  const backdrop = await sharp(upright).resize(width, height, { fit: 'cover' }).blur(30).png().toBuffer();
+  const whole = await sharp(upright).resize(width, height, { fit: 'inside' }).png().toBuffer();
+  return sharp(backdrop).composite([{ input: whole, gravity: 'centre' }]).png().toBuffer();
+};
+
 const renderCarousel = async ({ plan, photoBuffer, masterSlices, scrimAlpha, slideImages = [], overlays = [] }) => {
   const hasPhoto = !!photoBuffer;
   const n = plan.slides.length;
@@ -415,9 +429,9 @@ const renderCarousel = async ({ plan, photoBuffer, masterSlices, scrimAlpha, sli
     let base;
     const own = slideImages[i];
     if (own && built.base === 'photo_full') {
-      base = sharp(own).rotate().resize(SIZE, SIZE, { fit: 'cover', position: 'centre' });
+      base = sharp(await fitPicture(own, SIZE, SIZE));
     } else if (own && built.base === 'photo_split') {
-      const crop = await sharp(own).rotate().resize(SIZE, SPLIT_PHOTO_HEIGHT, { fit: 'cover', position: 'centre' }).png().toBuffer();
+      const crop = await fitPicture(own, SIZE, SPLIT_PHOTO_HEIGHT);
       base = solid(SIZE, SIZE, built.bg).composite([{ input: crop, top: 0, left: 0 }]);
     } else if (built.base === 'photo_full') {
       base = sharp(panFull).extract({ left, top: 0, width: SIZE, height: SIZE });

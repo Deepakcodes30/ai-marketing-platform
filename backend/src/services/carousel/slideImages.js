@@ -89,14 +89,16 @@ const buildSlideRequest = ({ plan, index, product, references = [], brand = {}, 
     `Campaign idea: ${plan.concept}. Shared look across all frames: ${plan.visualTheme || brand.visualStyle || 'consistent natural light and colour'}.${brand.colors?.length ? ` Brand accent colours, used in the setting only: ${brand.colors.join(', ')}.` : ''}`,
     composition,
     has('scene') ? 'Set this in the place shown in the SCENE picture, seen from this frame\'s own viewpoint. Do not reproduce that picture.' : '',
-    slide.layout === 'photo_split' ? 'Keep the subject in the vertical middle: the top and bottom will be trimmed.' : '',
+    'Keep the whole product and any logo inside the frame with a clear margin on every side.',
     `Viewpoint: ${shot.view}. Use a setting and composition clearly different from the other frames. ${neighbour(index - 1, 'previous')} ${neighbour(index + 1, 'next')}`.trim(),
     'Any person is an adult with natural anatomy, hands, skin and pose.',
     instruction ? `Change requested for this frame: ${instruction}` : '',
     'No headline, caption, watermark or added logo. The only text is what is printed on the real product.',
     referenceBlock(used),
   ].filter(Boolean).join('\n');
-  return { prompt, aspectRatio: '1:1', referenceImages: used.map((e, i) => ({ buffer: e.buffer, mimeType: e.mimeType, label: labelFor(e, i) })) };
+  // the shape is sent as the model's own setting, not only as words. A split slide's picture area is wide (1080x560), so it asks for the nearest wide shape.
+  const aspectRatio = slide.layout === 'photo_split' ? '16:9' : '1:1';
+  return { prompt, aspectRatio, exactAspect: true, referenceImages: used.map((e, i) => ({ buffer: e.buffer, mimeType: e.mimeType, label: labelFor(e, i) })) };
 };
 
 // The scene alone, for compositing: the product is NOT sent, so the model cannot draw its own version of it.
