@@ -386,12 +386,17 @@ const cutoutFor = async (plan, product) => {
 };
 const slidePicture = async ({ plan, index, product, references, brand, instruction, cutout }) => {
   const shot = plan.storyboard[index];
+  if (plan.slides[index].layout === 'before_after') {
+    const before = await makeSlideImage(slideImages.buildBeforeRequest({ plan, index, references, brand, instruction }));
+    const after = before && await makeSlideImage(slideImages.buildSlideRequest({ plan, index, product, references, brand, instruction }));
+    return { image: after ? { before, after } : null };
+  }
   if (!shot.composite) return { image: await makeSlideImage(slideImages.buildSlideRequest({ plan, index, product, references, brand, instruction })) };
   const image = await makeSlideImage(slideImages.buildSceneRequest({ plan, index, references, brand, instruction }));
-  return image ? { image, overlay: await composite.productLayers(cutout, shot.placement) } : { image: null };
+  return image ? { image, overlay: await composite.productLayers(cutout, shot.placement, plan.slides[index].layout === 'photo_split' ? composite.SPLIT_BASE_Y : undefined) } : { image: null };
 };
 // What the model actually returned, recorded per slide so a wrong shape or a small picture can be seen.
-const sizeOf = async (buffer) => sharp(buffer).metadata().then((m) => `${m.width}x${m.height}`).catch(() => null);
+const sizeOf = async (image) => sharp(image.after || image).metadata().then((m) => `${m.width}x${m.height}`).catch(() => null);
 // The background as generated, before the product is placed: kept so a visual fault can be traced to its source. The original artwork is plan.productPhotoUrl.
 const keepScene = async (carouselId, i, buffer) => (await storage.saveFile(buffer, { folder: 'carousel-scenes', filename: `scene-${carouselId}-${i}-${randomFilenameToken()}.png` })
   .catch(() => ({ url: null }))).url;
@@ -452,9 +457,11 @@ const regenerateSlide = async (organizationId, userId, carouselId, slideKey, ins
     const brandProfile = await BrandProfile.findOne({ where: { organizationId } });
     const brand = { colors: brandProfile?.brandColors || [], visualStyle: brandProfile?.visualStyle || '' };
     const cutout = await cutoutFor(plan, product);
-    const { image: picture, overlay } = await slidePicture({ plan, index, product, references, brand, instruction: cleanLine(instruction, 300), cutout });
+    // the picture is requested for the planned layout, even if a failed first attempt left a drawn stand-in
+    const { image: picture, overlay } = await slidePicture({ plan: { ...plan, slides: plan.slides.map((x, n) => (n === index ? { ...x, layout: plan.storyboard[index].layout || 'photo_full' } : x)) }, index, product, references, brand, instruction: cleanLine(instruction, 300), cutout });
     if (!picture) throw new AppError('The new picture could not be generated. The slide was not changed.', 502, 'AI_PROVIDER_ERROR');
-    const planNow = { ...plan, slides: plan.slides.map((s, i) => (i === index && s.layout === 'statement' ? { ...s, layout: 'photo_full' } : s)) };
+    const planned = plan.storyboard[index].layout || 'photo_full';
+    const planNow = { ...plan, slides: plan.slides.map((s, i) => (i === index ? { ...s, layout: planned } : s)) };
     const pictures = [];
     pictures[index] = picture;
     const overlays = [];
@@ -491,7 +498,7 @@ const regenerateSlide = async (organizationId, userId, carouselId, slideKey, ins
 const reviewSlides = async (organizationId, carousel, rendered, { photoBuffer, productName, brand }) => {
   const items = assetGate.carouselItems(carousel);
   for (const [i, frame] of rendered.entries()) {
-    const productExpected = !!photoBuffer && ['photo_full', 'photo_split'].includes(frame.layout);
+    const productExpected = !!photoBuffer && ['photo_full', 'photo_split', 'closeup', 'before_after'].includes(frame.layout);
     const review = env.socialPost.visionReview
       ? await reviewPicture({
         ai: aiProvider, picture: frame.buffer, reference: productExpected ? { buffer: photoBuffer } : null,

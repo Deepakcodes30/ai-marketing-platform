@@ -1,13 +1,13 @@
 // Product-led and lifestyle carousels: every picture slide gets its own direction and its own photograph. The real product photo is the IDENTITY
 // reference for each one, never a background to crop. Words and graphics are drawn afterwards by render.js, so they are not part of the photograph.
 const { PLACEMENTS, placementBlock } = require('../creativeDirection/placement');
-const { canComposite, SPOTS, BASE_Y, SIZE } = require('./composite');
+const { canComposite, SPOTS, BASE_Y, SIZE, SPLIT_BASE_Y, SPLIT_HEIGHT } = require('./composite');
 const { buildManifest, referenceBlock, labelFor } = require('../creativeDirection/referenceManifest');
 
 // editorial, data and list-like stories keep the shared continuous background
 const GRAPHIC_LED = ['editorial', 'educational', 'data', 'list', 'comparison', 'contrarian'];
-// slides whose content IS a graphic (two columns, a number, a checklist) stay drawn
-const GRAPHIC_LAYOUTS = ['split_compare', 'big_stat', 'checklist'];
+// Every planned layout is kept. These are typography or data designs, so they are drawn, not photographed; the rest get pictures of their own.
+const GRAPHIC_LAYOUTS = ['split_compare', 'big_stat', 'checklist', 'statement', 'quote', 'numbered', 'cta_card', 'poster'];
 const PHOTO = ['photo_full', 'photo_split', 'closeup', 'before_after'];
 const MODES = ['auto', 'per_slide', 'background'];
 
@@ -48,14 +48,15 @@ const applyStoryboard = (plan, { roles = [], cutout = false } = {}) => {
   let shot = 0;
   const storyboard = plan.slides.map((slide, i) => {
     const [purpose, preferred] = BY_ROLE[slide.role] || ['move the story forward', 'natural_scene'];
-    const base = { index: i, role: slide.role, purpose, headline: slide.headline };
+    const base = { index: i, role: slide.role, layout: slide.layout, purpose, headline: slide.headline };
     if (GRAPHIC_LAYOUTS.includes(slide.layout)) return { ...base, needsImage: false, placement: null, view: null, setting: 'drawn graphic' };
     if (used.length === ORDER.length) used = [];
-    const placement = used.includes(preferred) ? ORDER.find((p) => !used.includes(p)) : preferred;
-    used.push(placement);
+    const free = used.includes(preferred) ? ORDER.find((p) => !used.includes(p)) : preferred;
+    const placement = slide.layout === 'closeup' ? 'close_up' : free; // the layout already says how close
+    if (!used.includes(placement)) used.push(placement);
     const view = VIEWS[shot % VIEWS.length];
     shot += 1;
-    return { ...base, needsImage: true, placement, view, setting: slide.visual };
+    return { ...base, needsImage: true, pictures: slide.layout === 'before_after' ? 2 : 1, placement, view, setting: slide.visual };
   });
   if (roles.includes('model_identity')) {
     const pictures = storyboard.filter((s) => s.needsImage);
@@ -68,9 +69,8 @@ const applyStoryboard = (plan, { roles = [], cutout = false } = {}) => {
     Object.assign(shot, { uses: used.map((u) => u.role), leftOut });
   }
   // with a transparent product picture, slides where the product stands alone get the real artwork placed in a generated scene
-  if (cutout) storyboard.forEach((s, i) => { if (canComposite(s) && !GRAPHIC_LAYOUTS.includes(plan.slides[i].layout)) s.composite = true; });
-  const slides = plan.slides.map((s, i) => (storyboard[i].needsImage ? { ...s, layout: s.layout === 'photo_split' && !storyboard[i].composite ? 'photo_split' : 'photo_full' } : s));
-  return { ...plan, slides, slideImagery: 'per_slide', storyboard };
+  if (cutout) storyboard.forEach((s, i) => { if (canComposite(s) && ['photo_full', 'photo_split'].includes(plan.slides[i].layout)) s.composite = true; });
+  return { ...plan, slideImagery: 'per_slide', storyboard };
 };
 
 const buildSlideRequest = ({ plan, index, product, references = [], brand = {}, instruction }) => {
@@ -78,7 +78,7 @@ const buildSlideRequest = ({ plan, index, product, references = [], brand = {}, 
   const slide = plan.slides[index];
   const { used } = referencesFor(shot, { buffer: product.buffer, mimeType: product.mimeType }, references);
   const has = (role) => used.some((u) => u.role === role);
-  let composition = placementBlock(shot.placement, { textZone: slide.layout === 'photo_split' ? undefined : { position: 'bottom', sizePercent: 40 } });
+  let composition = placementBlock(shot.placement, { textZone: ['photo_split', 'before_after'].includes(slide.layout) ? undefined : { position: 'bottom', sizePercent: 40 } });
   if (has('model_identity')) {
     composition = composition.replace(/^Interaction: .*$/m, 'Interaction: the person in the MODEL IDENTITY picture uses or holds the product naturally, with a new pose and expression for this frame.');
   }
@@ -88,8 +88,10 @@ const buildSlideRequest = ({ plan, index, product, references = [], brand = {}, 
     `This frame shows: ${shot.setting}`,
     `Campaign idea: ${plan.concept}. Shared look across all frames: ${plan.visualTheme || brand.visualStyle || 'consistent natural light and colour'}.${brand.colors?.length ? ` Brand accent colours, used in the setting only: ${brand.colors.join(', ')}.` : ''}`,
     composition,
+    ['photo_split', 'before_after'].includes(slide.layout) ? '' : 'Fit the whole product within the top 60% of the frame, above the words. This overrides the scale above if they disagree.',
     has('scene') ? 'Set this in the place shown in the SCENE picture, seen from this frame\'s own viewpoint. Do not reproduce that picture.' : '',
     'Keep the whole product and any logo inside the frame with a clear margin on every side.',
+    slide.layout === 'before_after' ? `This is the AFTER half of a before-and-after slide: ${slide.compare?.rightText || ''} Keep the product in the upper middle; the lower 45% is calm, for words.` : '',
     `Viewpoint: ${shot.view}. Use a setting and composition clearly different from the other frames. ${neighbour(index - 1, 'previous')} ${neighbour(index + 1, 'next')}`.trim(),
     'Any person is an adult with natural anatomy, hands, skin and pose.',
     instruction ? `Change requested for this frame: ${instruction}` : '',
@@ -97,8 +99,24 @@ const buildSlideRequest = ({ plan, index, product, references = [], brand = {}, 
     referenceBlock(used),
   ].filter(Boolean).join('\n');
   // the shape is sent as the model's own setting, not only as words. A split slide's picture area is wide (1080x560), so it asks for the nearest wide shape.
-  const aspectRatio = slide.layout === 'photo_split' ? '16:9' : '1:1';
+  const aspectRatio = slide.layout === 'photo_split' ? '16:9' : slide.layout === 'before_after' ? '9:16' : '1:1';
   return { prompt, aspectRatio, exactAspect: true, referenceImages: used.map((e, i) => ({ buffer: e.buffer, mimeType: e.mimeType, label: labelFor(e, i) })) };
+};
+
+// The 'before' half: the moment without the product, so no product picture is sent.
+const buildBeforeRequest = ({ plan, index, references = [], brand = {}, instruction }) => {
+  const shot = plan.storyboard[index];
+  const { used } = buildManifest(references.filter((r) => r.role === 'brand_style'));
+  const prompt = [
+    'One photorealistic photograph: the BEFORE half of a before-and-after slide.',
+    `Show this moment: ${plan.slides[index].compare?.leftText || shot.setting}`,
+    `Setting: ${shot.setting}. Ignore any product mentioned there.`,
+    `Shared look across the campaign: ${plan.visualTheme || brand.visualStyle || 'consistent natural light and colour'}. Keep the lower 45% calm, for words.`,
+    instruction ? `Change requested for this frame: ${instruction}` : '',
+    'No product, packaging, logo or text. Any person is an adult with natural anatomy.',
+    referenceBlock(used),
+  ].filter(Boolean).join('\n');
+  return { prompt, aspectRatio: '9:16', exactAspect: true, referenceImages: used.map((e, i) => ({ buffer: e.buffer, mimeType: e.mimeType, label: labelFor(e, i) })) };
 };
 
 // The scene alone, for compositing: the product is NOT sent, so the model cannot draw its own version of it.
@@ -106,17 +124,18 @@ const buildSceneRequest = ({ plan, index, references = [], brand = {}, instructi
   const shot = plan.storyboard[index];
   const { used } = buildManifest(references.filter((r) => r.role !== 'product_identity' && r.role !== 'model_identity' && appliesTo(r.role, shot)));
   const spot = SPOTS[shot.placement];
+  const split = plan.slides[index].layout === 'photo_split';
   const prompt = [
     `One photorealistic commercial background photograph: frame ${index + 1} of ${plan.slides.length} of a single campaign. It will have a real product photographed into it afterwards.`,
     `Setting: ${shot.setting}. Ignore any product mentioned there.`,
     `Shared look across all frames: ${plan.visualTheme || brand.visualStyle || 'consistent natural light and colour'}.`,
-    `Leave a clear, flat, level surface seen from the front at about ${Math.round((BASE_Y / SIZE) * 100)}% of the way down the frame, empty around ${Math.round(spot.x * 100)}% across, with nothing in the space above that spot.`,
-    'Soft light from the front-left. The lower 40% is calm and uncluttered for a headline.',
+    `Leave a clear, flat, level surface seen from the front at about ${split ? Math.round((SPLIT_BASE_Y / SPLIT_HEIGHT) * 100) : Math.round((BASE_Y / SIZE) * 100)}% of the way down the frame, empty around ${Math.round(spot.x * 100)}% across, with nothing in the space above that spot.`,
+    split ? 'Soft light from the front-left.' : 'Soft light from the front-left. The lower 40% is calm and uncluttered for a headline.',
     instruction ? `Change requested for this frame: ${instruction}` : '',
     'Absolutely NO product, bottle, can, box, packaging, logo, text or people anywhere in the picture.',
     referenceBlock(used),
   ].filter(Boolean).join('\n');
-  return { prompt, aspectRatio: '1:1', exactAspect: true, referenceImages: used.map((e, i) => ({ buffer: e.buffer, mimeType: e.mimeType, label: labelFor(e, i) })) };
+  return { prompt, aspectRatio: split ? '16:9' : '1:1', exactAspect: true, referenceImages: used.map((e, i) => ({ buffer: e.buffer, mimeType: e.mimeType, label: labelFor(e, i) })) };
 };
 
-module.exports = { buildSceneRequest, MODES, GRAPHIC_LED, PLACEMENTS, chooseMode, applyStoryboard, referencesFor, buildSlideRequest };
+module.exports = { buildBeforeRequest, buildSceneRequest, MODES, GRAPHIC_LED, PLACEMENTS, chooseMode, applyStoryboard, referencesFor, buildSlideRequest };

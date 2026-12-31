@@ -4,6 +4,9 @@ const sharp = require('sharp');
 
 const SIZE = 1080;
 const BASE_Y = Math.round(SIZE * 0.52); // where the product stands; the headline lives below this
+// a split slide's picture area is only the top 560px, so the product stands lower within it
+const SPLIT_HEIGHT = 560;
+const SPLIT_BASE_Y = 510;
 const SPOTS = { hero: { height: 0.4, x: 0.5 }, natural_scene: { height: 0.32, x: 0.34 }, supporting: { height: 0.22, x: 0.76 } };
 const MAX_WIDTH = 0.6;
 
@@ -29,18 +32,18 @@ const getCutout = async (buffer) => {
 };
 
 // -> sharp composite layers (shadow, then product) for a finished 1080x1080 frame
-const productLayers = async (cutout, placement) => {
+const productLayers = async (cutout, placement, baseY = BASE_Y) => {
   const spot = SPOTS[placement];
   const scale = Math.min((spot.height * SIZE) / cutout.height, (MAX_WIDTH * SIZE) / cutout.width);
   const width = Math.round(cutout.width * scale); const height = Math.round(cutout.height * scale);
   const left = Math.max(0, Math.min(SIZE - width, Math.round(spot.x * SIZE - width / 2)));
-  const top = BASE_Y - height;
+  const top = baseY - height;
   const cx = left + width / 2;
-  const shadow = `<svg width="${SIZE}" height="${SIZE}" xmlns="http://www.w3.org/2000/svg"><defs><filter id="a" x="-1" y="-3" width="3" height="7"><feGaussianBlur stdDeviation="${Math.max(3, width * 0.07)}"/></filter><filter id="b" x="-1" y="-3" width="3" height="7"><feGaussianBlur stdDeviation="3"/></filter></defs><ellipse cx="${cx}" cy="${BASE_Y}" rx="${width * 0.65}" ry="${width * 0.11}" fill="#000" fill-opacity="0.35" filter="url(#a)"/><ellipse cx="${cx}" cy="${BASE_Y - 2}" rx="${width * 0.44}" ry="${Math.max(3, width * 0.035)}" fill="#000" fill-opacity="0.55" filter="url(#b)"/></svg>`;
+  const shadow = `<svg width="${SIZE}" height="${SIZE}" xmlns="http://www.w3.org/2000/svg"><defs><filter id="a" x="-1" y="-3" width="3" height="7"><feGaussianBlur stdDeviation="${Math.max(3, width * 0.07)}"/></filter><filter id="b" x="-1" y="-3" width="3" height="7"><feGaussianBlur stdDeviation="3"/></filter></defs><ellipse cx="${cx}" cy="${baseY}" rx="${width * 0.65}" ry="${width * 0.11}" fill="#000" fill-opacity="0.35" filter="url(#a)"/><ellipse cx="${cx}" cy="${baseY - 2}" rx="${width * 0.44}" ry="${Math.max(3, width * 0.035)}" fill="#000" fill-opacity="0.55" filter="url(#b)"/></svg>`;
   const product = await sharp(cutout.buffer).resize(width, height, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer();
   return [{ input: Buffer.from(shadow), left: 0, top: 0 }, { input: product, left, top }];
 };
 
 const canComposite = (shot) => !!shot && shot.needsImage && !shot.person && !!SPOTS[shot.placement];
 
-module.exports = { SIZE, BASE_Y, SPOTS, getCutout, productLayers, canComposite };
+module.exports = { SIZE, BASE_Y, SPLIT_BASE_Y, SPLIT_HEIGHT, SPOTS, getCutout, productLayers, canComposite };

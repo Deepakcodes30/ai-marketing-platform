@@ -21,7 +21,7 @@ const slide = (role, layout, i) => ({ role, layout, headline: `Headline number $
 const PLAN = (archetype) => ({
   concept: 'A cold drink for every part of a summer day', format: 'story', visualTheme: 'bright summer light', archetype,
   designSystem: { primaryColor: '#B00020', secondaryColor: '#222222', accentColor: '#FFCC00', typography: 'sans', imageTreatment: 'natural', graphicLanguage: 'minimal' },
-  slides: [slide('hook', 'photo_full', 1), slide('problem', 'photo_full', 2), slide('solution', 'photo_split', 3), slide('example', 'closeup', 4), slide('cta', 'cta_card', 5)],
+  slides: [slide('hook', 'photo_full', 1), slide('problem', 'photo_full', 2), slide('solution', 'photo_split', 3), slide('example', 'closeup', 4), slide('cta', 'photo_full', 5)],
 });
 
 const world = async (archetype = 'product_led') => {

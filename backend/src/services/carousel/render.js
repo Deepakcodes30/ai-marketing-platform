@@ -276,15 +276,18 @@ const buildSlideSvg = ({ plan, index, hasPhoto, masterAlpha }) => {
     layoutInfo = head;
   } else if (layout === 'before_after') {
     const c = slide.compare;
-    parts.push(`<rect x="${SIZE / 2 - 3}" y="440" width="6" height="${SIZE - 440}" fill="#FFFFFF"/><circle cx="${SIZE / 2}" cy="540" r="46" fill="#FFFFFF"/><polygon points="${SIZE / 2 - 26},540 ${SIZE / 2 - 10},527 ${SIZE / 2 - 10},553" fill="#111111"/><polygon points="${SIZE / 2 + 26},540 ${SIZE / 2 + 10},527 ${SIZE / 2 + 10},553" fill="#111111"/>`);
-    parts.push(pill({ x: MARGIN, y: 130, text: c.leftLabel }) + pill({ x: SIZE - MARGIN, y: 130, text: c.rightLabel, right: true }));
-    const head = stackText({ headline: slide.headline, body: '', type, region: { top: 214, bottom: 420, width: TEXT_WIDTH }, headMax: 68, headMin: 36, bodyMax: 32, bodyMin: 32, fill: '#FFFFFF', anchor, x, align: 'top' });
+    // with real pictures the words move below the product (upper middle of the 'after' picture); the drawn version keeps its layout
+    const pictured = !!plan.storyboard?.[index]?.needsImage;
+    const at = pictured ? { line: 0, knob: 360, pill: 56, head: [630, 765], text: 785 } : { line: 440, knob: 540, pill: 130, head: [214, 420], text: 640 };
+    parts.push(`<rect x="${SIZE / 2 - 3}" y="${at.line}" width="6" height="${(pictured ? 610 : SIZE) - at.line}" fill="#FFFFFF"/><circle cx="${SIZE / 2}" cy="${at.knob}" r="46" fill="#FFFFFF"/><polygon points="${SIZE / 2 - 26},${at.knob} ${SIZE / 2 - 10},${at.knob - 13} ${SIZE / 2 - 10},${at.knob + 13}" fill="#111111"/><polygon points="${SIZE / 2 + 26},${at.knob} ${SIZE / 2 + 10},${at.knob - 13} ${SIZE / 2 + 10},${at.knob + 13}" fill="#111111"/>`);
+    parts.push(pill({ x: MARGIN, y: at.pill, text: c.leftLabel }) + pill({ x: SIZE - MARGIN, y: at.pill, text: c.rightLabel, right: true }));
+    const head = stackText({ headline: slide.headline, body: '', type, region: { top: at.head[0], bottom: at.head[1], width: TEXT_WIDTH }, headMax: pictured ? 52 : 68, headMin: pictured ? 32 : 36, bodyMax: 32, bodyMin: 32, fill: '#FFFFFF', anchor, x, align: 'top' });
     parts.push(head.svg);
     const colW = 430;
     [[c.leftText, MARGIN], [c.rightText, SIZE / 2 + 36]].forEach(([text, cx]) => {
-      const fit = fitText({ text, width: colW, maxHeight: TEXT_BOTTOM - 640, maxSize: 38, minSize: 32, lineHeight: 1.28, charW: bodyStrong.charW });
+      const fit = fitText({ text, width: colW, maxHeight: TEXT_BOTTOM - at.text, maxSize: pictured ? 32 : 38, minSize: pictured ? 28 : 32, lineHeight: 1.28, charW: bodyStrong.charW });
       noteFit(fit);
-      parts.push(textLines({ lines: fit.lines, x: cx, y: 640, size: fit.size, lineHeight: 1.28, font: bodyStrong, fill: '#FFFFFF' }));
+      parts.push(textLines({ lines: fit.lines, x: cx, y: at.text, size: fit.size, lineHeight: 1.28, font: bodyStrong, fill: '#FFFFFF' }));
     });
     layoutInfo = head;
   } else if (layout === 'big_stat') {
@@ -428,7 +431,13 @@ const renderCarousel = async ({ plan, photoBuffer, masterSlices, scrimAlpha, sli
     const left = i * PAN_STEP;
     let base;
     const own = slideImages[i];
-    if (own && built.base === 'photo_full') {
+    if (own && built.base === 'before_after') {
+      // two pictures, neither recoloured: the muted 'before' of the drawn version would alter the product
+      const half = SIZE / 2;
+      const before = await sharp(own.before).rotate().resize(half, SIZE, { fit: 'cover', position: 'centre' }).png().toBuffer();
+      const after = await fitPicture(own.after, half, SIZE);
+      base = solid(SIZE, SIZE, '#000000').composite([{ input: before, left: 0, top: 0 }, { input: after, left: half, top: 0 }]);
+    } else if (own && (built.base === 'photo_full' || built.base === 'closeup')) {
       base = sharp(await fitPicture(own, SIZE, SIZE));
     } else if (own && built.base === 'photo_split') {
       const crop = await fitPicture(own, SIZE, SPLIT_PHOTO_HEIGHT);

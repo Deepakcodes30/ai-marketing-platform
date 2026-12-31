@@ -4,7 +4,7 @@ const ROLE = { product_identity: 'product', model_identity: 'model', brand_style
 
 export default function StoryboardStep({ plan, busy, error, onGenerate, onAgain, onBack }) {
   const perSlide = plan.slideImagery === 'per_slide';
-  const pictures = perSlide ? plan.storyboard.filter((s) => s.needsImage).length : null;
+  const pictures = perSlide ? plan.storyboard.reduce((n, s) => n + (s.needsImage ? s.pictures || 1 : 0), 0) : null;
   return (
     <section aria-label="Storyboard">
       <h2 className="font-display text-lg font-semibold text-ink-900">Storyboard</h2>
@@ -15,7 +15,7 @@ export default function StoryboardStep({ plan, busy, error, onGenerate, onAgain,
           const shot = perSlide ? plan.storyboard[i] : null;
           return (
             <li key={i} className="rounded-xl border border-gray-200 p-3">
-              <p className="text-xs font-medium uppercase text-gray-500">{i + 1}. {label(s.role)}</p>
+              <p className="text-xs font-medium uppercase text-gray-500">{i + 1}. {label(s.role)} · {label(s.layout)}{shot && !shot.needsImage ? ' (drawn, no picture)' : ''}</p>
               <p className="text-sm font-medium text-ink-900">{s.headline}</p>
               <p className="text-xs text-gray-600">{s.visual}</p>
               {shot?.needsImage && <p className="mt-1 text-xs text-gray-500">Product: {label(shot.placement)}. Camera: {shot.view}.</p>}
