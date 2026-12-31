@@ -12,6 +12,12 @@ const generate = catchAsync(async (req, res) => {
   return success(res, { carousel }, null, 201);
 });
 
+// a middleware: a storyboard that does not verify is refused before anything is charged
+const verifyStoryboard = catchAsync(async (req, res, next) => {
+  await carouselGeneration.verifyStoryboardRequest(req.params.organizationId, req.user.id, req.body, req.files);
+  next();
+});
+
 const preview = catchAsync(async (req, res) => success(res, await carouselGeneration.previewStoryboard(req.params.organizationId, req.user.id, req.body, req.files)));
 
 const regenerateSlide = catchAsync(async (req, res) => success(res, {
@@ -23,4 +29,4 @@ const remove = catchAsync(async (req, res) => {
   return success(res, { message: 'Carousel deleted.' });
 });
 
-module.exports = { list, generate, preview, regenerateSlide, remove };
+module.exports = { list, generate, verifyStoryboard, preview, regenerateSlide, remove };

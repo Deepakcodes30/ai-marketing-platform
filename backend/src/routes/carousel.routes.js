@@ -17,6 +17,7 @@ router.post('/:organizationId/carousels/generate', requireFeature('carousel_gene
   aiRateLimiter,
   uploadMultiple('referenceImages', 3), // optional: the person's own photos (a plain JSON request passes straight through)
   validate(generateCarouselSchema),
+  controller.verifyStoryboard, // must stay ahead of creditGate
   // a carousel that comes back "failed" is not charged for
   creditGate('carousel_generate', { failedWhen: (b) => !!(b && b.data && b.data.carousel && b.data.carousel.status === 'failed') }), controller.generate
 );

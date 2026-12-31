@@ -192,6 +192,14 @@ const verifyApproved = async (organizationId, params, plan, prepared, signature)
   if (problem) throw new AppError('That storyboard no longer matches this request (product, pictures, settings or plan changed). Preview it again.', 400, 'STORYBOARD_MISMATCH');
 };
 
+// Run BEFORE credits are reserved (see the route): reads the database and storage only, never an AI provider. generateCarousel checks again.
+const verifyStoryboardRequest = async (organizationId, userId, params, referenceFiles = []) => {
+  if (!params.approvedPlan) return;
+  await assertMembership(organizationId, userId, EDITOR_ROLES);
+  const prepared = await preparePlan(organizationId, userId, params, referenceFiles, parsePlan(params.approvedPlan));
+  await verifyApproved(organizationId, params, parsePlan(params.approvedPlan), prepared, params.storyboardSignature);
+};
+
 const previewStoryboard = async (organizationId, userId, params, referenceFiles = []) => {
   const prepared = await preparePlan(organizationId, userId, params, referenceFiles);
   const copy = JSON.parse(JSON.stringify(prepared.plan));
@@ -502,4 +510,4 @@ const deleteCarousel = async (organizationId, userId, carouselId) => {
   await carousel.destroy();
 };
 
-module.exports = { generateCarousel, previewStoryboard, regenerateSlide, listCarousels, deleteCarousel, ARCHETYPES, MAX_SLIDE_REGENERATIONS };
+module.exports = { generateCarousel, previewStoryboard, verifyStoryboardRequest, regenerateSlide, listCarousels, deleteCarousel, ARCHETYPES, MAX_SLIDE_REGENERATIONS };

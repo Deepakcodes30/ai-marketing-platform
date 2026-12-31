@@ -310,7 +310,8 @@ describe('housekeeping', () => {
     const { hold: dead } = await credits.reserve({ organizationId: org, actionKey: 'x', amount: 7 });
     await CreditHold.update({ createdAt: new Date(Date.now() - 3 * 3600000) }, { where: { id: [alive.id, dead.id] }, silent: true });
     assert.equal(await credits.touch(alive.id), true);
-    assert.equal(await credits.sweepStaleHolds(), 1);
+    // the sweeper works on the whole database, so holds other tests left open may be swept too: only these two are judged
+    assert.ok((await credits.sweepStaleHolds()) >= 1);
     assert.equal((await CreditHold.findByPk(alive.id)).status, 'held');
     assert.equal((await CreditHold.findByPk(dead.id)).status, 'released');
     assert.equal(await credits.touch(dead.id), false); // a released hold cannot be revived
