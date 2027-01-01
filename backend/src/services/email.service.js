@@ -149,4 +149,16 @@ const sendInvitationEmail = async ({ to, organizationName, inviterName, role, ra
   });
 };
 
-module.exports = { sendEmail, sendInvitationEmail, assertPlainRecipient, sendVerificationEmail, sendPasswordResetEmail, assertEmailReady, describeEmail, createSmtpProvider, createResendProvider, providers };
+// An invitation to the Admin panel. The link is a credential: it is in the message only, never logged.
+const sendAdminInvitationEmail = async ({ to, inviterName, roleLabel, rawToken }) => sendEmail({
+  to,
+  subject: 'You are invited to the Admin panel',
+  text: `${inviterName} invited you to the Admin panel as ${roleLabel}.\n\nOpen this link, then sign in (or sign up) with this email address:\n${env.clientUrl}/admin/accept?token=${rawToken}\n\nThe link works once and expires in 72 hours. If you were not expecting it, ignore this email.`,
+});
+const sendAdminSecurityEmail = async ({ to, what }) => sendEmail({
+  to,
+  subject: 'Security notice for your admin access',
+  text: `${what}\n\nIf this was not you, tell a Super Admin and change your password now.`,
+});
+
+module.exports = { sendAdminInvitationEmail, sendAdminSecurityEmail, sendEmail, sendInvitationEmail, assertPlainRecipient, sendVerificationEmail, sendPasswordResetEmail, assertEmailReady, describeEmail, createSmtpProvider, createResendProvider, providers };

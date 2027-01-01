@@ -11,12 +11,12 @@ export const sanitizeEvent = (e) => {
   const status = e.status === 'ok' || e.status === 'error' ? e.status : null;
   if (e.kind === 'route') {
     const name = String(e.name || '').split('?')[0].split('#')[0];
-    if (!/^\/[A-Za-z0-9/_\-.[\]]{0,118}$/.test(name) || PUBLIC.includes(name)) return null;
+    if (!/^\/[A-Za-z0-9/_\-.[\]]{0,118}$/.test(name) || PUBLIC.includes(name) || /^\/admin(\/|$)/.test(name)) return null; // the Admin panel is not part of any workspace
     return { kind: 'route', name, status: null };
   }
   if (e.kind === 'action') {
     const name = String(e.name || '');
-    if (!/^[A-Za-z][A-Za-z0-9_]{0,99}$/.test(name) || IGNORED_ACTIONS.includes(name)) return null;
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,99}$/.test(name) || IGNORED_ACTIONS.includes(name) || /^admin[A-Z]/.test(name)) return null;
     return { kind: 'action', name, status };
   }
   return null;

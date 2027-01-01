@@ -7,6 +7,7 @@ const { NAV_SECTIONS, PRIMARY_SECTION_KEYS, FOOTER_SECTION_KEYS } = await import
 const { LEGACY_ROUTES } = await import('../src/constants/legacyRoutes.js');
 const { LIBRARY_KINDS } = await import('../src/utils/library.js');
 const SV = await import('../src/utils/settingsViews.js');
+const { ADMIN_SECTIONS } = await import('../src/utils/admin.js');
 const SRC = join(import.meta.dirname, '..', 'src');
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 const walk = (d) => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
@@ -31,7 +32,9 @@ describe('Navigation', () => {
   });
   test('no orphaned pages: every page is in a section, is a sign-in/public page, or is a registered old address', () => {
     const owned = (r) => all.some((i) => [i.href, ...(i.also || [])].some((h) => r === h || r.startsWith(h + '/'))); const legacy = new Set(LEGACY_ROUTES.map((r) => r.from));
-    assert.deepEqual(routes.filter((r) => !owned(r) && !AUTH_AND_PUBLIC.includes(r) && !legacy.has(r)), []);
+    // the Admin panel is its own area with its own menu: a page there must be in that menu (or be the invitation page)
+    const inAdmin = (r) => r === '/admin/accept' || ADMIN_SECTIONS.some((s) => s.href === r);
+    assert.deepEqual(routes.filter((r) => !owned(r) && !inAdmin(r) && !AUTH_AND_PUBLIC.includes(r) && !legacy.has(r)), []);
   });
   test('no dead links: every address written into the code, the navigation and the old-address list is a real page', () => {
     const dead = [];

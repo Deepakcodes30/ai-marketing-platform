@@ -1,5 +1,6 @@
 // Team and invitations (Settings > Workspace > Team). Pure helpers: nothing here talks to the network.
 // The server decides who may do what; these only decide what to offer, using the same rules, so nobody is shown a button that will be refused.
+import { adminDestination } from './admin';
 
 export const ROLE_LABEL = { owner: 'Owner', admin: 'Admin', editor: 'Editor', viewer: 'Viewer' };
 export const ROLE_HELP = {
@@ -43,8 +44,8 @@ export const pendingInvite = () => { try { return window.localStorage.getItem(KE
 export const forgetInvite = () => { try { window.localStorage.removeItem(KEY); } catch { /* nothing to do */ } };
 export const acceptPath = (token) => `/accept-invite?token=${encodeURIComponent(token)}`;
 
-// The page the person lands on after signing in: their invitation if one is waiting, otherwise the dashboard.
-export const afterLoginPath = () => { const t = pendingInvite(); return t ? acceptPath(t) : '/dashboard'; };
+// The page the person lands on after signing in: their invitation if one is waiting, then an Admin panel page they were on their way to, otherwise the dashboard.
+export const afterLoginPath = () => { const t = pendingInvite(); return t ? acceptPath(t) : (adminDestination() || '/dashboard'); };
 
 // Plain words for the answers the server gives when an invitation cannot be used.
 export const inviteProblem = (state) => ({

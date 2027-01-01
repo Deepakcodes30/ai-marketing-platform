@@ -134,7 +134,7 @@ describe('every encrypted column is on the list', () => {
   test('every service that writes an encrypted value writes only to listed columns (encrypt( is used only for these models)', () => {
     const { execSync } = require('child_process');
     const files = execSync("grep -rln 'encrypt(' src --include=*.js | grep -v tokenEncryption.util", { cwd: require('path').join(__dirname, '../..') }).toString().trim().split('\n').sort();
-    assert.deepEqual(files, ['src/services/aiDebugCapture.service.js', 'src/services/encryptionRotation.service.js', 'src/services/googleAds.service.js', 'src/services/metaAds.service.js', 'src/services/socialAccount.service.js', 'src/services/storeConnections.service.js'], 'a new service that encrypts something: add its column to config/encryptedColumns.js, then to this list');
+    assert.deepEqual(files, ['src/services/admin/access.service.js', 'src/services/aiDebugCapture.service.js', 'src/services/encryptionRotation.service.js', 'src/services/googleAds.service.js', 'src/services/metaAds.service.js', 'src/services/socialAccount.service.js', 'src/services/storeConnections.service.js'], 'a new service that encrypts something: add its column to config/encryptedColumns.js, then to this list');
   });
 });
 

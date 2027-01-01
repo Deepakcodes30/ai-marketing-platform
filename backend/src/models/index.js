@@ -50,6 +50,7 @@ db.Carousel = require('./carousel.model')(sequelize, DataTypes);
 db.MediaAssetVersion = require('./mediaAssetVersion.model')(sequelize, DataTypes);
 db.MediaAssetApproval = require('./mediaAssetApproval.model')(sequelize, DataTypes);
 Object.assign(db, require('./pricing.models')(sequelize, DataTypes));
+Object.assign(db, require('./admin.models')(sequelize, DataTypes));
 db.SocialAccount = require('./socialAccount.model')(sequelize, DataTypes);
 db.SocialPost = require('./socialPost.model')(sequelize, DataTypes);
 db.InboxItem = require('./inboxItem.model')(sequelize, DataTypes);

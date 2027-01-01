@@ -130,4 +130,14 @@ const webhookRateLimiter = rateLimit({
   message: { success: false, data: null, error: { code: 'RATE_LIMITED', message: 'Too many requests.' }, meta: null },
 });
 
-module.exports = { authRateLimiter, aiRateLimiter, uploadRateLimiter, videoRateLimiter, batchGenerationRateLimiter, billingRateLimiter, webhookRateLimiter };
+// Admin panel: guessing a password or a code is limited per person (successful requests do not count).
+const adminPasswordRateLimiter = rateLimit({
+  store: makeStore('admin-password'), keyGenerator: keyByUserOrIp, windowMs: 15 * 60 * 1000, max: 10, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false,
+  message: { success: false, data: null, error: { code: 'RATE_LIMITED', message: 'Too many attempts. Please try again in a few minutes.' }, meta: null },
+});
+const adminLinkRateLimiter = rateLimit({
+  store: makeStore('admin-link'), keyGenerator: keyByIp, windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false,
+  message: { success: false, data: null, error: { code: 'RATE_LIMITED', message: 'Too many attempts. Please try again later.' }, meta: null },
+});
+
+module.exports = { adminPasswordRateLimiter, adminLinkRateLimiter, authRateLimiter, aiRateLimiter, uploadRateLimiter, videoRateLimiter, batchGenerationRateLimiter, billingRateLimiter, webhookRateLimiter };

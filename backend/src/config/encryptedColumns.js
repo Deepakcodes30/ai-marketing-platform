@@ -8,4 +8,5 @@ module.exports = [
   { table: 'store_connections', column: 'access_token' },
   { table: 'store_connections', column: 'refresh_token' },
   { table: 'ai_debug_captures', column: 'payload' },
+  { table: 'admin_members', column: 'totp_secret' },
 ];

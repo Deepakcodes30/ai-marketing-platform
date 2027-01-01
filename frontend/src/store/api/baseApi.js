@@ -1,13 +1,17 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import { setCredentials, logout } from '../slices/authSlice';
 import { clearActiveOrganization } from '../slices/workspaceSlice';
+import { clearAdminSession } from '../slices/adminSlice';
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5050/api/v1',
   credentials: 'include', // sends the httpOnly refresh-token cookie automatically
-  prepareHeaders: (headers, { getState }) => {
+  prepareHeaders: (headers, { getState, endpoint }) => {
     const token = getState().auth.accessToken;
     if (token) headers.set('Authorization', `Bearer ${token}`);
+    // The Admin panel's own session travels only with the Admin panel's requests (endpoint names that start with "admin").
+    const adminToken = /^admin[A-Z]/.test(endpoint || '') ? getState().admin?.token : null;
+    if (adminToken) headers.set('X-Admin-Session', adminToken);
     return headers;
   },
 });
@@ -83,6 +87,13 @@ const baseQueryWithReauth = async (args, api, extraOptions) => {
     endSession(api.dispatch);
   }
 
+  // The admin session timed out or was closed (or this person's access changed): go back to the Admin panel's sign-in, without signing them out of the app.
+  if (result.error && result.error.status === 403 && /^admin[A-Z]/.test(api.endpoint || '')) {
+    const code = result.error.data && result.error.data.code;
+    if (code === 'ADMIN_SESSION_REQUIRED') api.dispatch(clearAdminSession());
+    if (code === 'FORBIDDEN') api.dispatch(baseApi.util.invalidateTags(['AdminMe']));
+  }
+
   return result;
 };
 
@@ -151,6 +162,9 @@ export const baseApi = createApi({
     'BrandSetup',
     'GoogleCampaignPlan',
     'GoogleCampaignDraft',
+    'AdminMe',
+    'AdminTeam',
+    'AdminAudit',
   ],
   endpoints: () => ({}),
 });
