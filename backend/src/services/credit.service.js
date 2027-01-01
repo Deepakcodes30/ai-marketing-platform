@@ -172,6 +172,8 @@ const history = async (organizationId, { limit = 50, beforeId = null } = {}) => 
 const reserve = async ({ organizationId, actionKey, amount, userId = null, requestId = null, route = null, idempotencyKey = null }) => {
   int(amount, 'amount');
   if (idempotencyKey && String(idempotencyKey).length > 160) throw new AppError('Idempotency key is too long.', 422, 'VALIDATION_ERROR');
+  // comparison only (PRICING_SHADOW=true): the amount charged is still `amount`
+  if (env.pricing.shadow) await require('./pricing/shadow').observe(Number(organizationId), actionKey);
   return withLock(organizationId, async (t, account) => {
     if (idempotencyKey) {
       const prior = await CreditHold.findOne({ where: { idempotencyKey }, transaction: t });

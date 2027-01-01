@@ -44,6 +44,7 @@ const start = async () => {
     if (env.runSchedulers) {
       startAllSchedulers();
       require('./services/staleGeneration.service').startStaleRecovery();
+      require('./services/pricing/sync').start();
     }
     else console.log('Background jobs are disabled in this process (RUN_SCHEDULERS=false); a worker process must run them.');
   } catch (err) {

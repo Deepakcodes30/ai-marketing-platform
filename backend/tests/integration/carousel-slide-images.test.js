@@ -120,7 +120,7 @@ describe('a picture per slide', () => {
     const w = await world();
     const make = () => h.models.Carousel.create({ organizationId: w.ws.org, topic: 'stuck', status: 'pending' });
     const old = await make(); const fresh = await make();
-    await h.sequelize.query('UPDATE carousels SET updated_at = ? WHERE id = ?', { replacements: [new Date(Date.now() - 3 * stale.STALE_MS), old.id] });
+    await h.sequelize.query('UPDATE carousels SET updated_at = ? WHERE id = ?', { replacements: [new Date(Date.now() - 3 * stale.STALE_MS).toISOString().slice(0, 19).replace('T', ' '), old.id] });
     await stale.recoverStale();
     await old.reload(); await fresh.reload();
     assert.deepEqual([old.status, fresh.status], ['failed', 'pending']);

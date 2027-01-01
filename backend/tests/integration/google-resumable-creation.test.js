@@ -204,7 +204,7 @@ describe('an edit or removal made on Google between attempts is respected', () =
   test('every ad carries the marker that names the draft ad it came from', async () => {
     const c = await setup(); await approve(c);
     const markers = adsIn().map((o) => o.body.ad.urlCustomParameters[0]);
-    assert.ok(markers.every((m) => m.key === 'mkt_ad'));
+    assert.ok(markers.every((m) => m.key === 'mktad'));
     assert.equal(new Set(markers.map((m) => m.value)).size, 4);
   });
   test('an ad from before markers existed is still recognised by its landing page and headlines', async () => {

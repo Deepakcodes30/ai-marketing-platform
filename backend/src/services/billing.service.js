@@ -89,6 +89,8 @@ const startCheckout = async (organizationId, userId, { kind, item, months = 1, a
   assertSellerConfigured();
   const profile = await BillingProfile.findByPk(orgId(organizationId), { raw: true });
   if (!profile) throw new AppError('Add your billing details first.', 422, 'BILLING_PROFILE_REQUIRED');
+  // record any price change first, so the purchase snapshot shows what this checkout showed (history only; the amount comes from priceItem as before)
+  try { await require('./pricing/sync').mirror(); } catch (err) { console.error('[pricing-sync]', err.message); }
   const priced = await priceItem({ kind, item, months });
   if (kind === 'plan' && !acknowledgeForfeit) {
     const effect = await planChangeEffect(organizationId, item);
@@ -178,6 +180,12 @@ const fulfil = async (paymentId) => {
   // step C
   await BillingPayment.update({ fulfilledAt: clock.now() }, { where: { id: todo.id, fulfilledAt: null } });
   log('payment_fulfilled', { paymentId: String(todo.id), kind: todo.kind });
+  // a snapshot of what was bought, for the prepaid price protection; a problem here must never undo a delivered purchase (the sync picks it up later)
+  try {
+    const pricing = require('./pricing/sync');
+    await pricing.mirror();
+    await pricing.captureForPayment(todo.id);
+  } catch (err) { console.error('[pricing-term]', err.message); }
   try { await require('./billingNotify.service').receipt(todo.id); } catch (err) { /* a receipt problem must never undo or fail a delivered purchase */ }
   return true;
 };
