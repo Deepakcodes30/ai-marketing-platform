@@ -31,11 +31,11 @@ const world = async (archetype = 'product_led') => {
   const sent = []; let failNext = () => false; let n = 0;
   env.quality.enabled = false;
   imageProvider.generateImage = async (req) => { sent.push(req); if (failNext(req, sent.length)) throw new Error('provider down'); return png; };
-  fakeStorage(async (b, { folder, filename }) => { n += 1; return { url: `https://files.example.test/${folder}/${n}-${filename}` }; });
+  const kept = fakeStorage(async (b, { folder, filename }) => { n += 1; return { url: `https://files.example.test/${folder}/${n}-${filename}` }; });
   axios.get = async () => ({ data: png, headers: { 'content-type': 'image/png' } });
   ai.generateText = async (a) => (a.operation === 'socialPostReview' ? JSON.stringify({ issues: [], score: 5 }) : JSON.stringify(PLAN(archetype)));
   const make = (over = {}) => service.generateCarousel(ws.org, ws.owner.id, { topic: 'Summer with Cola', productName: 'Cola', archetype, ...over });
-  return { ws, sent, make, fail: (fn) => { failNext = fn; } };
+  return { ws, sent, make, kept, fail: (fn) => { failNext = fn; } };
 };
 const urls = (c) => [c.coverImageUrl, ...c.slides.map((s) => s.imageUrl)];
 
@@ -144,6 +144,14 @@ describe('reference roles in a carousel', () => {
     const i = c.plan.storyboard.findIndex((s) => s.person && s.index > 0);
     await service.regenerateSlide(w.ws.org, w.ws.owner.id, c.id, c.slides[i - 1].id);
     assert.ok(roleNames(w.sent.at(-1)).includes('MODEL IDENTITY'), 'regeneration keeps the same person');
+  });
+
+  test('a carousel deleted while it is being made leaves none of its uploaded photos behind', async () => {
+    const w = await world(); let during = 0;
+    const draw = imageProvider.generateImage;
+    imageProvider.generateImage = async (r) => { if (!during) { during = w.kept.size; await h.models.Carousel.destroy({ where: { organizationId: w.ws.org } }); } return draw(r); };
+    await run(w, ['product_identity', 'model_identity'], ['can', 'person']);
+    assert.deepEqual([during, w.kept.size], [2, 0]);
   });
 
   test('a selected product stays the identity when only guiding pictures are uploaded; layout guides the cover only', async () => {

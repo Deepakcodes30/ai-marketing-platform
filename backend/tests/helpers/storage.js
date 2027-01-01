@@ -1,6 +1,6 @@
 // Storage without a disk. `save` answers for public files as each test wants; private ones (uploaded reference photos) are kept in memory and read back.
 const storage = require('../../src/services/storage');
-const real = { saveFile: storage.saveFile, readPrivate: storage.readPrivate };
+const real = { saveFile: storage.saveFile, readPrivate: storage.readPrivate, removePrivate: storage.removePrivate };
 
 const fakeStorage = (save, { unreadable = () => false } = {}) => {
   const kept = new Map();
@@ -11,6 +11,7 @@ const fakeStorage = (save, { unreadable = () => false } = {}) => {
     return { url: null, key, private: true };
   };
   storage.readPrivate = async (key) => (unreadable(key) ? null : kept.get(key) || null);
+  storage.removePrivate = async (key) => { kept.delete(key); };
   return kept;
 };
 const restoreStorage = () => Object.assign(storage, real);

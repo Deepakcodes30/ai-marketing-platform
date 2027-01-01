@@ -64,9 +64,49 @@ const show = (organizationId, ref) => {
   return found.owner === Number(organizationId) ? buildDisplayUrl(organizationId, found.key) : null;
 };
 
+// ---- deleting ------------------------------------------------------------------------------------------------------------------------------------------------
+const COLUMNS = { creative: [Creative, ['referenceImageUrls', 'referenceManifest']], carousel: [Carousel, ['plan']] };
+const asText = (Model, column) => cast(col(Model.rawAttributes[column].field || column), 'CHAR');
+const stringsIn = (value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(stringsIn) : []);
+
+// Call after the row of a deleted creative or carousel is gone. Deletes the photos uploaded for it, except one that another picture of the business still uses
+// (the candidates made together share their photos). Catalogue photos and other businesses' photos are never touched. The deletion the person asked for has
+// already happened, so a photo that could not be deleted is logged and not an error for them. -> number of photos deleted
+const removeUnused = async (organizationId, row) => {
+  const found = new Map();
+  for (const text of Object.values(COLUMNS).flatMap(([, columns]) => columns).flatMap((c) => stringsIn(row[c]))) {
+    const photo = locate(text);
+    if (photo && photo.owner === Number(organizationId)) found.set(photo.key, { ...found.get(photo.key), ...photo });
+  }
+  let removed = 0;
+  for (const photo of found.values()) {
+    try {
+      const name = photo.key.split('/').pop().replace(/\.\w+$/, ''); // the same in the old address and the new one
+      let used = 0;
+      for (const [Model, columns] of Object.values(COLUMNS)) used += await Model.count({ where: { organizationId, [Op.or]: columns.map((c) => whereFn(asText(Model, c), { [Op.like]: `%${name}%` })) } });
+      if (used) continue;
+      const provider = storage.providerOf(photo.key);
+      await provider.removePrivate(photo.key);
+      if (photo.from) await provider.removePublic(photo.from);
+      removed += 1;
+    } catch (err) {
+      console.error(JSON.stringify({ event: 'reference_photo_not_deleted', alert: true, organizationId: Number(organizationId), key: photo.key, error: String(err.message || err.http_code || 'unknown').slice(0, 200) }));
+    }
+  }
+  return removed;
+};
+
+// Writes a photo back where it was. For candidates still being made when the first of them, and with it their shared photo, was deleted.
+const putBack = async (organizationId, ref, buffer) => {
+  const found = owned(organizationId, ref);
+  const parts = found.key.replace(/^ai-marketing-platform\//, '').split('/');
+  const filename = parts.pop();
+  await storage.saveFile(buffer, { folder: parts.join('/'), filename, private: true });
+};
+
 // ---- moving what was saved before ----------------------------------------------------------------------------------------------------------------------------
-const ROWS = [[Creative, ['referenceImageUrls', 'referenceManifest']], [Carousel, ['plan']]];
-const oldRows = (Model, columns) => ({ [Op.or]: columns.map((c) => whereFn(cast(col(Model.rawAttributes[c].field || c), 'CHAR'), { [Op.like]: `%/${FOLDER}/reference-%` })) });
+const ROWS = Object.values(COLUMNS);
+const oldRows = (Model, columns) => ({ [Op.or]: columns.map((c) => whereFn(asText(Model, c), { [Op.like]: `%/${FOLDER}/reference-%` })) });
 const countOld = async () => { let n = 0; for (const [Model, columns] of ROWS) n += await Model.count({ where: oldRows(Model, columns) }); return n; };
 
 // Safe to run any number of times, on several servers, and to stop half-way: a row changes only after its photo has moved, and a photo whose row has not changed
@@ -120,4 +160,4 @@ const start = () => {
   return run();
 };
 
-module.exports = { save, read, show, countOld, secureAll, start };
+module.exports = { save, read, show, removeUnused, putBack, countOld, secureAll, start };

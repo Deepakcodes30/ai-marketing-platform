@@ -218,6 +218,11 @@ const previewStoryboard = async (organizationId, userId, params, referenceFiles 
   return { plan: copy, signature: storyboardSignature.sign(await signedInputs(organizationId, params, copy, prepared)) };
 };
 
+// A carousel deleted while it was being made: the photos saved for it after that go as well.
+const forgetPhotosIfDeleted = async (carousel, plan) => {
+  if (!(await Carousel.count({ where: { id: carousel.id } }))) await referencePhotos.removeUnused(carousel.organizationId, { plan });
+};
+
 const generateCarousel = async (organizationId, userId, params, referenceFiles = []) => {
   const { topic, pillarName, approvedPlan } = params;
   await assertMembership(organizationId, userId, EDITOR_ROLES);
@@ -374,10 +379,12 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
     await qualityStore.record({ organizationId, subjectType: 'carousel', subjectId: carousel.id, kind: 'content', sheet: contentJudged.sheet, history: contentJudged.history });
     await qualityStore.record({ organizationId, subjectType: 'carousel', subjectId: carousel.id, kind: 'creative', sheet: visual, history: visualHistory });
     if (opportunity && ['suggested', 'approved'].includes(opportunity.status)) await opportunity.update({ status: 'used' });
+    await forgetPhotosIfDeleted(carousel, plan);
     return shownWithLimit(carousel, organizationId);
   } catch (err) {
     console.error(JSON.stringify({ event: 'carousel_render_failed', errorType: err && err.name }));
     await carousel.update({ status: 'failed', errorMessage: cleanLine(err.message, 300) || 'Unknown error' });
+    await forgetPhotosIfDeleted(carousel, plan);
     return shownWithLimit(carousel, organizationId);
   }
 };
@@ -544,6 +551,7 @@ const deleteCarousel = async (organizationId, userId, carouselId) => {
   const carousel = await Carousel.findOne({ where: { id: carouselId, organizationId } });
   if (!carousel) throw new AppError('Carousel not found.', 404, 'NOT_FOUND');
   await carousel.destroy();
+  await referencePhotos.removeUnused(organizationId, carousel);
 };
 
 module.exports = { generateCarousel, previewStoryboard, verifyStoryboardRequest, regenerateSlide, listCarousels, deleteCarousel, ARCHETYPES };

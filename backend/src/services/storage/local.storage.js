@@ -54,6 +54,10 @@ const moveToPrivate = async (publicKey, privateKey) => {
   fs.rmSync(from, { force: true });
   return true;
 };
+// Deletes a file from the private folder, or from the public one. One that is not there is fine.
+const inside = (root, key) => { const full = path.resolve(root, key); if (!full.startsWith(path.resolve(root) + path.sep)) throw new Error('not a stored file'); return full; };
+const removePrivate = async (key) => fs.rmSync(inside(PRIVATE_ROOT, key), { force: true });
+const removePublic = async (key) => fs.rmSync(inside(UPLOADS_ROOT, key), { force: true });
 const listPublic = (folder) => { const dir = path.join(UPLOADS_ROOT, folder); return fs.existsSync(dir) ? fs.readdirSync(dir) : []; };
 
-module.exports = { saveFile, readPrivateFile, readPrivate, moveToPrivate, listPublic };
+module.exports = { saveFile, readPrivateFile, readPrivate, moveToPrivate, removePrivate, removePublic, listPublic };

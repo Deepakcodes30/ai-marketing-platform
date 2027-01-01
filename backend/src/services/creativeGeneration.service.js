@@ -487,6 +487,10 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles, opt
     if (options.stopWhenPassed && creative.status === 'completed' && (!finish || !creative.quality || creative.quality.passed !== false)) break;
   }
 
+  // somebody deleted one of these while the others were still being made: their shared photos went with it, and the ones that are left need them
+  const left = await Creative.count({ where: { id: candidates.map((c) => c.id) } });
+  if (left && left < candidates.length) for (const item of items) if (item.upload) await referencePhotos.putBack(organizationId, item.sourceUrl, item.upload.buffer);
+
   // best first: passed the quality check, then completed with remarks, then failed (a stable sort, so ordinary creatives keep their order)
   const rank = (c) => (c.status !== 'completed' ? 2 : c.quality && c.quality.passed === false ? 1 : 0);
   return candidates.map((c, i) => ({ c, i })).sort((x, y) => rank(x.c) - rank(y.c) || x.i - y.i).map((x) => x.c);
@@ -630,6 +634,7 @@ const deleteCreative = async (organizationId, userId, creativeId) => {
   const creative = await Creative.findOne({ where: { id: creativeId, organizationId } });
   if (!creative) throw new AppError('Creative not found.', 404, 'NOT_FOUND');
   await creative.destroy();
+  await referencePhotos.removeUnused(organizationId, creative);
 };
 
 // Converts the stored (always-PNG) image to the requested downloadable

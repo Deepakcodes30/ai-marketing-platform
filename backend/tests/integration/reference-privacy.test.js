@@ -190,3 +190,76 @@ describe('on Cloudinary', () => {
     await c.destroy();
   });
 });
+
+describe('deleting a picture', () => {
+  const at = (ref) => path.join(ROOT, 'private-uploads', ref.slice(8));
+  const save = (org = ws.org, label = 0) => references.save(org, png, 'image/png', label);
+  const remove = (kind, id, w = ws) => api.call('DELETE', `/organizations/${w.org}/${kind}/${id}`, { token: w.owner.token });
+  const fine = (r) => assert.ok(r.status < 300, JSON.stringify(r.json));
+
+  test('deletes the photos uploaded for it, every one it names, and the link stops working', async () => {
+    const [product, model, later] = [await save(), await save(), await save()];
+    const c = await creative(ws.org, { referenceImageUrls: [product], referenceManifest: { references: [{ role: 'product_identity', sourceUrl: product }, { role: 'model_identity', sourceUrl: model }], lastRevision: { references: [{ sourceUrl: later }] } } });
+    const url = references.show(ws.org, model); assert.equal((await file(url)).status, 200);
+    fine(await remove('creatives', c.id));
+    for (const ref of [product, model, later]) assert.ok(!fs.existsSync(at(ref)), ref);
+    assert.equal((await file(url)).status, 404);
+  });
+
+  test('a photo shared by several candidates stays until the last of them is deleted, also when they go at the same moment', async () => {
+    const shared = await save(); const own = await save();
+    const [a, b, c, d] = await Promise.all([[shared, own], [shared], [shared], [shared]].map((refs) => creative(ws.org, { referenceImageUrls: refs })));
+    fine(await remove('creatives', a.id)); assert.ok(fs.existsSync(at(shared))); assert.ok(!fs.existsSync(at(own)));
+    fine(await remove('creatives', b.id)); assert.ok(fs.existsSync(at(shared)));
+    (await Promise.all([remove('creatives', c.id), remove('creatives', d.id)])).forEach(fine);
+    assert.ok(!fs.existsSync(at(shared)));
+  });
+
+  test('carousels too, and a photo used by both kinds is kept for the one that is left', async () => {
+    const [both, model] = [await save(ws.org, 'c'), await save(ws.org, 'c0')];
+    const k = await Carousel.create({ organizationId: ws.org, topic: 't', plan: { productPhotoUrl: both, references: [{ role: 'model_identity', url: model }] } });
+    const c = await creative(ws.org, { referenceManifest: { references: [{ role: 'product_identity', sourceUrl: both }] } });
+    fine(await remove('carousels', k.id)); assert.ok(fs.existsSync(at(both))); assert.ok(!fs.existsSync(at(model)));
+    fine(await remove('creatives', c.id)); assert.ok(!fs.existsSync(at(both)));
+  });
+
+  test('never touches catalogue photos, another business’s photos, or anything when the person may not delete', async () => {
+    const shop = path.join(ROOT, 'uploads', 'products', `keep-${h.unique()}.png`); fs.mkdirSync(path.dirname(shop), { recursive: true }); fs.writeFileSync(shop, png);
+    const [theirs, mine] = [await save(other.org), await save()];
+    const c = await creative(ws.org, { referenceImageUrls: [`${env.appUrl}/uploads/products/${path.basename(shop)}`, theirs, `private:creative-references/${ws.org}/..`, 'https://shop.test/p.png'] });
+    fine(await remove('creatives', c.id));
+    assert.ok(fs.existsSync(shop)); assert.ok(fs.existsSync(at(theirs))); fs.rmSync(shop);
+    const kept = await creative(ws.org, { referenceImageUrls: [mine] }); const viewer = await ws.withRole('viewer');
+    assert.equal((await api.call('DELETE', `/organizations/${ws.org}/creatives/${kept.id}`, { token: viewer.token })).status, 403);
+    assert.equal((await remove('creatives', kept.id, other)).status, 404);
+    assert.ok(fs.existsSync(at(mine)));
+  });
+
+  test('a photo still waiting in the old public folder goes too; storage trouble is logged and does not undo the deletion', async () => {
+    const old = putOld(ws.org, 'ab77'); const c = await creative(ws.org, { referenceImageUrls: [old] });
+    fine(await remove('creatives', c.id)); assert.ok(!fs.existsSync(path.join(OPEN, path.basename(old))));
+    const ref = await save(); const d = await creative(ws.org, { referenceImageUrls: [ref] }); const lines = [];
+    stub(storage, 'removePrivate', async () => { throw new Error('disk'); }); stub(console, 'error', (l) => lines.push(String(l)));
+    fine(await remove('creatives', d.id));
+    assert.equal(await Creative.findByPk(d.id), null); assert.ok(lines.some((l) => /reference_photo_not_deleted/.test(l) && l.includes(ref.slice(8))));
+  });
+
+  test('deleting the first candidate while the next is being made does not leave the next without its photo', async () => {
+    stub(ai, 'generateText', async () => '{}'); stub(axios, 'get', async () => ({ data: png })); stub(imageProvider, 'generateImage', async () => png);
+    const real = Creative.create; let count = 0;
+    stub(Creative, 'create', async function create(...a) { count += 1; if (count === 2) { const first = await Creative.findOne({ where: { organizationId: ws.org } }); fine(await remove('creatives', first.id)); assert.ok(!fs.existsSync(at(first.referenceImageUrls[0]))); } return real.apply(this, a); });
+    const upload = { buffer: png, mimetype: 'image/png', originalname: 'p.png', size: png.length };
+    const out = await creatives.generateCreative(ws.org, ws.owner.id, { creativeType: 'social_post', prompt: 'a bottle', includeLogo: false, referenceRoles: ['product_identity'] }, [upload], { candidates: 2 });
+    const second = out.find((c) => c.id === Math.max(...out.map((x) => x.id)));
+    assert.ok(fs.existsSync(at(second.referenceImageUrls[0])));
+    assert.equal((await creatives.regenerateCreative(ws.org, ws.owner.id, second.id)).status, 'completed');
+  });
+
+  test('on Cloudinary the authenticated picture is destroyed and withdrawn from delivery', async () => {
+    const calls = []; let answer = 'ok'; stub(cloudinary.uploader, 'destroy', async (...a) => { calls.push(a); return { result: answer }; });
+    const key = `ai-marketing-platform/creative-references/${ws.org}/reference-${ws.org}-cd34-0`;
+    fine(await remove('creatives', (await creative(ws.org, { referenceImageUrls: [`private:${key}`] })).id));
+    assert.deepEqual(calls, [[key, { resource_type: 'image', type: 'authenticated', invalidate: true }]]);
+    answer = 'not found'; await cloud.removePrivate('x'); answer = 'error'; await assert.rejects(cloud.removePrivate('x'));
+  });
+});

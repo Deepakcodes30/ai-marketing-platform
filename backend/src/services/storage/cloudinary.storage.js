@@ -68,4 +68,12 @@ const moveToPrivate = async (publicKey, privateKey) => {
   }
 };
 
-module.exports = { saveFile, getSignedUrl, readPrivate, moveToPrivate };
+// Deletes a picture, also from Cloudinary's delivery network. One that is not there is fine.
+const destroy = async (key, type) => {
+  const { result } = await cloudinary.uploader.destroy(key, { resource_type: 'image', type, invalidate: true });
+  if (!['ok', 'not found'].includes(result)) throw new Error(`Cloudinary answered "${result}"`);
+};
+const removePrivate = (key) => destroy(key, 'authenticated');
+const removePublic = (key) => destroy(key, 'upload');
+
+module.exports = { saveFile, getSignedUrl, readPrivate, moveToPrivate, removePrivate, removePublic };
