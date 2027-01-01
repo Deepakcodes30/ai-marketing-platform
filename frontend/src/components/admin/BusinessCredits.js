@@ -53,7 +53,7 @@ function Adjust({ business, onDone }) {
   );
 }
 
-function Business({ id, canAdjust, onBack }) {
+function Business({ id, canAdjust, named, onBack }) {
   const { data, error, refetch } = useAdminBusinessQuery(id);
   const [notice, setNotice] = useState('');
   if (error) return <ErrorState error={error} onRetry={refetch} />;
@@ -64,7 +64,7 @@ function Business({ id, canAdjust, onBack }) {
       <Notice message={notice} />
       <section className={CARD}>
         <h2 className="font-display text-lg font-semibold text-ink-900">{data.name} <span className="text-sm font-normal text-gray-400">#{data.id}</span></h2>
-        <p className="break-words text-sm text-gray-600">{data.owner ? `${data.owner.name} · ${data.owner.email}` : 'No owner'}</p>
+        {named && <p className="break-words text-sm text-gray-600">{data.owner ? `${data.owner.name} · ${data.owner.email}` : 'No owner'}</p>}
         <p className="mt-3 text-2xl font-semibold text-ink-900" data-balance>{data.balance.toLocaleString('en-IN')} <span className="text-sm font-normal text-gray-500">credits{data.pending ? `, ${data.pending} held for running work` : ''}</span></p>
         <p className="text-sm text-gray-600">{MODE_WORDS[data.mode] || data.mode} · {data.plan ? `${data.plan.name} plan` : 'no plan'}{data.complimentary ? ' (complimentary)' : ''}{data.paidUntil ? ` · paid until ${dateText(data.paidUntil)}` : ''}</p>
         {data.lots.length > 0 && (
@@ -78,7 +78,7 @@ function Business({ id, canAdjust, onBack }) {
         <section className={CARD} id="past-adjustments">
           <h3 className="mb-2 font-display text-base font-semibold text-ink-900">Corrections by the team</h3>
           <ul className="divide-y divide-gray-100 text-sm">
-            {data.adjustments.map((a) => <li key={a.id} className="py-2"><p className="text-ink-900">{a.direction === 'add' ? '+' : '−'}{a.credits} · {a.reason}</p><p className="break-words text-xs text-gray-500">{a.by} · {dateText(a.createdAt)}</p></li>)}
+            {data.adjustments.map((a) => <li key={a.id} className="py-2"><p className="text-ink-900">{a.direction === 'add' ? '+' : '−'}{a.credits}{a.reason ? ` · ${a.reason}` : ''}</p><p className="break-words text-xs text-gray-500">{a.by ? `${a.by} · ` : ''}{dateText(a.createdAt)}</p></li>)}
           </ul>
         </section>
       )}
@@ -94,16 +94,16 @@ function Business({ id, canAdjust, onBack }) {
   );
 }
 
-export default function BusinessCredits({ canAdjust }) {
+export default function BusinessCredits({ canAdjust, named }) {
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
   const [chosen, setChosen] = useState(null);
   const { data, error, refetch } = useAdminBusinessesQuery(search, { skip: chosen !== null });
-  if (chosen !== null) return <Business key={chosen} id={chosen} canAdjust={canAdjust} onBack={() => setChosen(null)} />;
+  if (chosen !== null) return <Business key={chosen} id={chosen} canAdjust={canAdjust} named={named} onBack={() => setChosen(null)} />;
   return (
     <div className="flex flex-col gap-4">
       <form id="business-search" role="search" onSubmit={(e) => { e.preventDefault(); setSearch(text.trim()); }} className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1"><TextField id="business-q" label="Find a business" placeholder="Business name, owner’s email or business number" value={text} onChange={(e) => setText(e.target.value)} maxLength={100} /></div>
+        <div className="min-w-0 flex-1"><TextField id="business-q" label="Find a business" placeholder={named ? 'Business name, owner’s email or business number' : 'Business name or number'} value={text} onChange={(e) => setText(e.target.value)} maxLength={100} /></div>
         <Button type="submit">Search</Button>
       </form>
       {error ? <ErrorState error={error} onRetry={refetch} /> : !data ? <Skeleton lines={4} /> : !data.businesses.length ? <p className="text-sm text-gray-500">No business matches that.</p> : (
@@ -111,7 +111,7 @@ export default function BusinessCredits({ canAdjust }) {
           {data.businesses.map((b) => (
             <li key={b.id}>
               <button type="button" data-business={b.id} onClick={() => setChosen(b.id)} className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-3 text-left hover:bg-primary-50">
-                <span className="min-w-0"><span className="block text-sm font-medium text-ink-900">{b.name}</span><span className="block break-words text-xs text-gray-500">{b.owner ? b.owner.email : 'No owner'} · #{b.id}</span></span>
+                <span className="min-w-0"><span className="block text-sm font-medium text-ink-900">{b.name}</span><span className="block break-words text-xs text-gray-500">{named ? `${b.owner ? b.owner.email : 'No owner'} · ` : ''}#{b.id}</span></span>
                 <span className="text-xs text-gray-500">{MODE_WORDS[b.mode] || b.mode}</span>
               </button>
             </li>

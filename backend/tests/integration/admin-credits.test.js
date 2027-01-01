@@ -18,7 +18,7 @@ const { Plan, CreditAction, CreditPack, CreditLot, CreditHold, CreditTransaction
 const PASSWORD = 'correct horse battery staple';
 const DAY = 86400000;
 const ACTION = 'carousel_generate';
-const TABLES = ['price_version_events', 'plan_version_events', 'plan_versions', 'action_price_versions', 'pack_versions', 'credit_policy_versions', 'subscription_terms', 'admin_audit_log', 'admin_sessions', 'admin_members'];
+const TABLES = ['subscription_terms', 'price_version_events', 'plan_version_events', 'plan_versions', 'action_price_versions', 'pack_versions', 'credit_policy_versions', 'admin_audit_log', 'admin_sessions', 'admin_members'];
 const wipe = async () => { for (const t of TABLES) await h.sequelize.query(`DELETE FROM ${t}`); };
 let api; let passwordHash; let originalActions; let originalPacks; let originalTopupDays; let boss;
 

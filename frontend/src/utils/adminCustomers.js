@@ -2,6 +2,10 @@
 import { dateText, rupees } from './adminPricing';
 
 export const CUSTOMER_TABS = [['people', 'People'], ['businesses', 'Businesses']];
+// Names, emails and sign-in details are for the roles that need them; the server leaves them out for the others.
+export const seesPeople = (permissions = []) => permissions.includes('customers.pii.view');
+export const PEOPLE_HIDDEN = 'Names and email addresses are not shown to your role.';
+export const peopleText = (people = []) => people.map((p) => `${p.count} ${(ROLE_WORDS[p.role] || p.role).toLowerCase()}${p.count === 1 ? '' : 's'}`).join(', ') || 'None';
 export const ROLE_WORDS = { owner: 'Owner', admin: 'Admin', editor: 'Editor', viewer: 'Viewer' };
 const some = (n, one, many) => `${Number(n).toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 

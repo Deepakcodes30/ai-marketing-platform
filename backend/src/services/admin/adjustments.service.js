@@ -7,7 +7,7 @@ const access = require('./access.service');
 const { record } = require('./pricing.service');
 const credits = require('../credit.service');
 const billingAudit = require('../billingAudit.service');
-const { LIMITS } = require('../../config/adminRoles');
+const { LIMITS, can } = require('../../config/adminRoles');
 
 const DAY = 86400000;
 const like = (text) => `%${String(text).replace(/[\\%_]/g, '\\$&')}%`;
@@ -26,20 +26,23 @@ const modesOf = async (organizationIds) => {
   return (id) => credits.resolveMode(byId.get(id));
 };
 
-// By business name, owner's email, or business number. Newest first when there is no search text.
-const search = async (text = '') => {
+const seesPeople = (actor) => can(actor.member.role, 'customers.pii.view');
+
+// By business name or number, and by the owner's email for a role that may see it. Newest first when there is no search text.
+const search = async (actor, text = '') => {
+  const named = seesPeople(actor);
   const q = String(text).trim();
   let where = {};
   if (q) {
-    const users = await m.User.findAll({ where: { email: { [Op.like]: like(q) } }, attributes: ['id'], limit: 50 });
+    const users = !named ? [] : await m.User.findAll({ where: { email: { [Op.like]: like(q) } }, attributes: ['id'], limit: 50 });
     const owned = users.length ? await m.OrganizationMember.findAll({ where: { userId: users.map((u) => u.id), role: 'owner' }, attributes: ['organizationId'] }) : [];
     where = { [Op.or]: [{ name: { [Op.like]: like(q) } }, ...(owned.length ? [{ id: owned.map((o) => o.organizationId) }] : []), ...(/^\d{1,9}$/.test(q) ? [{ id: Number(q) }] : [])] };
   }
   const orgs = await m.Organization.findAll({ where, attributes: ['id', 'name'], order: [['id', 'DESC']], limit: 20 });
   const ids = orgs.map((o) => o.id);
-  const owners = await ownersOf(ids);
+  const owners = named ? await ownersOf(ids) : null;
   const modeOf = await modesOf(ids);
-  return { businesses: orgs.map((o) => ({ id: o.id, name: o.name, owner: owners.get(o.id) || null, mode: modeOf(o.id) })) };
+  return { businesses: orgs.map((o) => ({ id: o.id, name: o.name, ...(named ? { owner: owners.get(o.id) || null } : {}), mode: modeOf(o.id) })) };
 };
 
 const organizationOr404 = async (id) => {
@@ -64,11 +67,14 @@ const business = async (actor, organizationId) => {
   const sub = await m.BillingSubscription.findByPk(org.id);
   const paidUntil = sub && sub.status === 'active' && sub.paidThrough > new Date() ? sub.paidThrough : null;
   const entries = await m.AdminAuditLog.findAll({ where: { organizationId: org.id, action: ['credits.added', 'credits.removed'] }, order: [['id', 'DESC']], limit: 20 });
+  const named = seesPeople(actor);
+  const ledger = await ledgerOf(org.id);
+  if (!named && ledger.complimentary) ledger.complimentary = { until: ledger.complimentary.until }; // its note is free text
   return {
-    id: org.id, name: org.name, owner: (await ownersOf([org.id])).get(org.id) || null, paidUntil,
-    ...await ledgerOf(org.id),
-    history: await credits.history(org.id, { limit: 25 }),
-    adjustments: entries.map((e) => ({ id: e.id, direction: e.action === 'credits.added' ? 'add' : 'remove', credits: e.newValue?.credits ?? null, by: e.actorLabel, reason: e.reason, createdAt: e.createdAt })),
+    id: org.id, name: org.name, ...(named ? { owner: (await ownersOf([org.id])).get(org.id) || null } : {}), paidUntil,
+    ...ledger,
+    history: (await credits.history(org.id, { limit: 25 })).map((t) => (named ? t : { ...t, note: null })),
+    adjustments: entries.map((e) => ({ id: e.id, direction: e.action === 'credits.added' ? 'add' : 'remove', credits: e.newValue?.credits ?? null, ...(named ? { by: e.actorLabel, reason: e.reason } : {}), createdAt: e.createdAt })),
     maxAdjustment: limitFor(actor.member.role),
   };
 };

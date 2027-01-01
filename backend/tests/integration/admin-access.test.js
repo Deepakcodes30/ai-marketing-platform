@@ -59,10 +59,11 @@ describe('the permission table', () => {
     assert.deepEqual(who('pricing.publish'), ['super_admin', 'admin', 'finance_admin']);
     assert.deepEqual(who('credits.adjust'), ['super_admin', 'admin', 'finance_admin', 'support_admin']);
     assert.deepEqual(who('access.complimentary'), ['super_admin', 'admin', 'operations_admin']);
+    assert.deepEqual(who('customers.pii.view'), ALL.filter((r) => r !== 'analyst'));
     assert.deepEqual(who('accounts.suspend'), ['super_admin', 'admin', 'operations_admin']);
     assert.deepEqual(who('providers.manage'), ['super_admin', 'admin', 'finance_admin']);
     assert.equal(roles.LIMITS.support_admin.creditAdjustment, 100);
-    for (const p of Object.keys(roles.PERMISSIONS)) assert.equal(roles.can('analyst', p), p.endsWith('.view') && p !== 'audit.view', `analyst is read only: ${p}`);
+    for (const p of Object.keys(roles.PERMISSIONS)) assert.equal(roles.can('analyst', p), p.endsWith('.view') && !['audit.view', 'customers.pii.view'].includes(p), `analyst is read only: ${p}`);
     assert.deepEqual(roles.MFA_ROLES, ['super_admin', 'finance_admin']);
   });
 });
@@ -84,7 +85,7 @@ describe('who can reach the panel', () => {
     ['POST', '/providers/rates', 'providers.manage'], ['POST', '/providers/fx', 'providers.manage'], ['POST', '/providers/versions/1/1/withdraw', 'providers.manage'],
     ['POST', '/providers/recalculate/preview', 'providers.manage'], ['POST', '/providers/recalculate', 'providers.manage'],
     ['POST', '/providers/invoices', 'providers.manage'], ['POST', '/providers/invoices/1/remove', 'providers.manage'],
-    ['GET', '/customers/users', 'customers.view'], ['GET', '/customers/users/1', 'customers.view'], ['POST', '/customers/users/1/suspend', 'accounts.suspend'], ['POST', '/customers/users/1/restore', 'accounts.suspend'],
+    ['GET', '/customers/users', 'customers.pii.view'], ['GET', '/customers/users/1', 'customers.pii.view'], ['POST', '/customers/users/1/suspend', 'accounts.suspend'], ['POST', '/customers/users/1/restore', 'accounts.suspend'],
     ['GET', '/customers/businesses', 'customers.view'], ['GET', '/customers/businesses/1', 'customers.view'], ['POST', '/customers/businesses/1/suspend', 'accounts.suspend'], ['POST', '/customers/businesses/1/restore', 'accounts.suspend'],
     ['POST', '/customers/businesses/1/free-access', 'access.complimentary'], ['POST', '/customers/businesses/1/free-access/end', 'access.complimentary'],
     ['GET', '/dashboard', null], ['GET', '/checks', 'system.check'], ['POST', '/checks/confirm-prices', 'pricing.publish'],

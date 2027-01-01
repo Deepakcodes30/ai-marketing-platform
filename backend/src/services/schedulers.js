@@ -12,6 +12,7 @@ const { startCreditScheduler } = require('./credit.scheduler');
 const { startBillingScheduler } = require('./billing.scheduler');
 const { startBillingAuditScheduler } = require('./billingAudit.scheduler');
 const { startStoreOrdersScheduler } = require('./storeOrders.scheduler');
+const { startAdminSessionScheduler } = require('./adminSession.scheduler');
 const { startContentBatchScheduler } = require('./contentBatch.scheduler');
 
 const startAllSchedulers = () => {
@@ -29,6 +30,7 @@ const startAllSchedulers = () => {
   startBillingAuditScheduler();
   startStoreOrdersScheduler();
   startContentBatchScheduler();
+  startAdminSessionScheduler();
 };
 
 module.exports = { startAllSchedulers };

@@ -22,6 +22,7 @@ const PERMISSIONS = {
   'providers.view': [S, A, F, R],
   'providers.manage': [S, A, F],
   'customers.view': [S, A, F, O, H, R],
+  'customers.pii.view': [S, A, F, O, H], // names, emails and sign-in details of customers, and what the team wrote about them
   'accounts.suspend': [S, A, O],
   'transactions.view': [S, A, F, R],
   'audit.view': [S, A],

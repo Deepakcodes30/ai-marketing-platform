@@ -120,9 +120,11 @@ const termsOfPurchase = async (payment, planId) => {
 
 const writeTerm = async ({ organizationId, planId, paymentId, months, startsAt, endsAt, source, terms }, { transaction } = {}) => {
   if (!terms) return null;
+  // the version is a reference, the values below are what protects the customer: a version that is no longer there must not stop them being written down
+  const version = terms.planVersionId ? await m.PlanVersion.findByPk(terms.planVersionId, { attributes: ['id'], transaction }) : null;
   try {
     return await m.SubscriptionTerm.create({
-      organizationId, planId, planVersionId: terms.planVersionId, paymentId, months, startsAt, endsAt, source,
+      organizationId, planId, planVersionId: version ? version.id : null, paymentId, months, startsAt, endsAt, source,
       monthlyCredits: terms.monthlyCredits, pricePaise: terms.pricePaise, limits: terms.limits, features: terms.features, actionCosts: terms.actionCosts,
     }, { transaction });
   } catch (err) {

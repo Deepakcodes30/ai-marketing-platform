@@ -63,6 +63,14 @@ const createSession = async (user, member, mfa, ctx) => {
 
 const revokeSessions = (memberId, options = {}) => m.AdminSession.update({ revokedAt: new Date() }, { where: { memberId, revokedAt: null }, ...options });
 
+// `keepDays` after a session ended (ran out or was closed) its row is deleted, in small pieces.
+const cleanSessions = async ({ now = new Date(), keepDays = 30, piece = 1000 } = {}) => {
+  const before = new Date(now.getTime() - keepDays * 86400000);
+  let total = 0;
+  for (let n = piece; n === piece; total += n) n = await m.AdminSession.destroy({ where: { [Op.or]: [{ expiresAt: { [Op.lt]: before } }, { revokedAt: { [Op.lt]: before } }] }, limit: piece });
+  return total;
+};
+
 // -> { member, session } for a request that carries an admin session token, or throws.
 const resolveSession = async (user, token) => {
   const member = await requireMember(user.id);
@@ -162,4 +170,4 @@ const clearMfa = async (member, options) => {
   await revokeSessions(member.id, options);
 };
 
-module.exports = { me, signIn, signOut, startMfaSetup, enableMfa, resolveSession, assertPassword, assertHasPassword, SET_PASSWORD, revokeSessions, clearMfa, actorOf, needsMfa, sha, SESSION_MS, IDLE_MS };
+module.exports = { cleanSessions, me, signIn, signOut, startMfaSetup, enableMfa, resolveSession, assertPassword, assertHasPassword, SET_PASSWORD, revokeSessions, clearMfa, actorOf, needsMfa, sha, SESSION_MS, IDLE_MS };

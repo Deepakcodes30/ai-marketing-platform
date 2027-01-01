@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freeAccessValues, standingText, suspensionLines, paymentText, paymentDetails, HISTORY_WORDS } from '../src/utils/adminCustomers.js';
+import { freeAccessValues, standingText, suspensionLines, paymentText, paymentDetails, HISTORY_WORDS, seesPeople, peopleText } from '../src/utils/adminCustomers.js';
 import { actionLabel } from '../src/utils/admin.js';
 import { businessInUrl } from '../src/utils/suspension.js';
 
@@ -36,4 +36,11 @@ test('the business a request was about is read from its address', () => {
   assert.equal(businessInUrl('/organizations/12/posts'), 12);
   assert.equal(businessInUrl({ url: '/brand-profile/7' }), 7);
   for (const other of ['/organizations', '/users/me', { url: '/admin/customers/businesses/4' }, undefined]) assert.equal(businessInUrl(other), null);
+});
+
+test('a role without personal details sees counts, not people', () => {
+  assert.equal(seesPeople(['customers.view']), false);
+  assert.equal(seesPeople(['customers.view', 'customers.pii.view']), true);
+  assert.equal(peopleText([{ role: 'owner', count: 1 }, { role: 'editor', count: 2 }]), '1 owner, 2 editors');
+  assert.equal(peopleText([]), 'None');
 });

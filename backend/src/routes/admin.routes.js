@@ -8,6 +8,8 @@ const { adminPasswordRateLimiter, adminLinkRateLimiter } = require('../middlewar
 const v = require('../validators/admin.validator');
 
 const router = express.Router();
+// Nothing from the Admin panel is kept by a browser or anything in between, refusals and errors included.
+router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 const id = validate(v.idSchema, 'params');
 
 // An invitation link is opened before sign-in. The token travels in the body, so it never appears in an access log.
@@ -74,8 +76,9 @@ router.post('/providers/invoices/:id/remove', ...costManagers, id, validate(v.co
 
 // Users & Businesses: looking them up, suspending and restoring them, and free access. Each change asks for the password and a reason.
 const suspenders = [requireAdmin('accounts.suspend'), adminPasswordRateLimiter, id, validate(v.statusChangeSchema)];
-router.get('/customers/users', requireAdmin('customers.view'), validate(v.customerListSchema, 'query'), controller.users);
-router.get('/customers/users/:id', requireAdmin('customers.view'), id, controller.user);
+// People are personal details through and through; a business is shown to every role that may see customers, without its people for a role that may not.
+router.get('/customers/users', requireAdmin('customers.pii.view'), validate(v.customerListSchema, 'query'), controller.users);
+router.get('/customers/users/:id', requireAdmin('customers.pii.view'), id, controller.user);
 router.post('/customers/users/:id/suspend', ...suspenders, controller.userSuspend);
 router.post('/customers/users/:id/restore', ...suspenders, controller.userRestore);
 router.get('/customers/businesses', requireAdmin('customers.view'), validate(v.customerListSchema, 'query'), controller.customerBusinesses);

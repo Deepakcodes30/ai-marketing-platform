@@ -18,7 +18,7 @@ const ACTION = 'carousel_generate';
 const DAY = 86400000;
 let api; let originalCost; const saved = [];
 const stub = (o, k, v) => { saved.push([o, k, o[k]]); o[k] = v; };
-const TABLES = ['plan_versions', 'action_price_versions', 'pack_versions', 'credit_policy_versions', 'subscription_terms', 'admin_audit_log', 'pricing_shadow_diffs'];
+const TABLES = ['subscription_terms', 'plan_version_events', 'plan_versions', 'action_price_versions', 'pack_versions', 'credit_policy_versions', 'admin_audit_log', 'pricing_shadow_diffs'];
 const wipe = async () => { for (const t of TABLES) await h.sequelize.query(`DELETE FROM ${t}`); }; // raw SQL: the models themselves refuse to delete
 
 before(async () => {
@@ -134,6 +134,16 @@ describe('prepaid price protection', () => {
     await setPrice(ACTION, 25); // changed directly in the database; nothing has recorded it
     await buy(ws);
     assert.equal((await terms(ws))[0].actionCosts[ACTION].credits, 25);
+  });
+
+  test('what was bought is recorded even if the plan version it was shown from is gone', async () => {
+    const ws = await workspace();
+    const c = await checkout(ws, 'starter');
+    const payment = await h.models.BillingPayment.findByPk(c.paymentId);
+    await payment.update({ planTerms: { ...payment.planTerms, planVersionId: 999999999 } });
+    await pay(ws, c);
+    const [term] = await terms(ws);
+    assert.deepEqual([term.planVersionId, term.monthlyCredits, term.actionCosts[ACTION].credits], [null, payment.planTerms.monthlyCredits, 10]);
   });
 
   test('an early renewal gets its own terms from the day the first one ends', async () => {

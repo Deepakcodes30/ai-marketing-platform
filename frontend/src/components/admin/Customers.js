@@ -4,7 +4,7 @@ import { Skeleton, ErrorState } from '../common/states';
 import SearchList from './SearchList';
 import { PersonStatus, BusinessStatus, FreeAccess, EndFreeAccess } from './CustomerActions';
 import { useAdminCustomersQuery, useAdminCustomerQuery } from '../../store/api/adminApi';
-import { ROLE_WORDS, HISTORY_WORDS, standingText } from '../../utils/adminCustomers';
+import { ROLE_WORDS, HISTORY_WORDS, PEOPLE_HIDDEN, standingText, peopleText } from '../../utils/adminCustomers';
 import { MODE_WORDS } from '../../utils/adminCredits';
 import { dateText } from '../../utils/adminPricing';
 
@@ -27,7 +27,7 @@ const History = ({ list }) => (list.length ? (
   <section className={CARD}>
     <h3 className="mb-2 font-display text-base font-semibold text-ink-900">History</h3>
     <ul data-history className="divide-y divide-gray-100 text-sm">
-      {list.map((e) => <li key={e.id} className="py-2"><p className="break-words text-ink-900">{HISTORY_WORDS[e.action] || e.action}{e.next?.plan ? `: ${e.next.plan}${e.next.until ? ` until ${dateText(e.next.until)}` : ''}` : ''} · {e.reason}</p><p className="break-words text-xs text-gray-500">{e.by} · {dateText(e.at)}</p></li>)}
+      {list.map((e) => <li key={e.id} className="py-2"><p className="break-words text-ink-900">{HISTORY_WORDS[e.action] || e.action}{e.next?.plan ? `: ${e.next.plan}${e.next.until ? ` until ${dateText(e.next.until)}` : ''}` : ''}{e.reason ? ` · ${e.reason}` : ''}</p><p className="break-words text-xs text-gray-500">{e.by ? `${e.by} · ` : ''}{dateText(e.at)}</p></li>)}
     </ul>
   </section>
 ) : null);
@@ -38,9 +38,9 @@ export const People = ({ onOpen }) => (
   </SearchList>
 );
 
-export const Businesses = ({ onOpen }) => (
-  <SearchList id="businesses" label="Find a business" placeholder="Business name, a member’s email or number" useList={(q) => useAdminCustomersQuery({ kind: 'businesses', ...q })} choices={{ ...STATUS, all: 'All' }} empty="No business matches that.">
-    {(b) => <Row key={b.id} id={b.id} name={b.name} suspended={b.status === 'suspended'} detail={`${b.owner ? b.owner.email : 'No owner'} · #${b.id}`} right={standingText(b)} onOpen={() => onOpen(b.id)} />}
+export const Businesses = ({ onOpen, named }) => (
+  <SearchList id="businesses" label="Find a business" placeholder={named ? 'Business name, a member’s email or number' : 'Business name or number'} useList={(q) => useAdminCustomersQuery({ kind: 'businesses', ...q })} choices={{ ...STATUS, all: 'All' }} empty="No business matches that.">
+    {(b) => <Row key={b.id} id={b.id} name={b.name} suspended={b.status === 'suspended'} detail={named ? `${b.owner ? b.owner.email : 'No owner'} · #${b.id}` : `#${b.id}`} right={standingText(b)} onOpen={() => onOpen(b.id)} />}
   </SearchList>
 );
 
@@ -115,7 +115,7 @@ export function Business({ id, permissions, onBack, onPerson }) {
       </section>
       <section className={CARD}>
         <h3 className="mb-1 font-display text-base font-semibold text-ink-900">People</h3>
-        <ul className="divide-y divide-gray-100 text-sm">{data.members.map((p) => <li key={p.id} className="flex flex-wrap justify-between gap-2 py-2"><button type="button" data-person={p.id} onClick={() => onPerson(p.id)} className={`min-w-0 break-all text-left ${LINK}`}>{p.name} · {p.email}</button><span className="text-gray-500">{ROLE_WORDS[p.role] || p.role}{p.status === 'suspended' && <Suspended />}</span></li>)}</ul>
+        {!data.members ? <p id="people-hidden" className="text-sm text-gray-600">{peopleText(data.people)}. {PEOPLE_HIDDEN}</p> : <ul className="divide-y divide-gray-100 text-sm">{data.members.map((p) => <li key={p.id} className="flex flex-wrap justify-between gap-2 py-2"><button type="button" data-person={p.id} onClick={() => onPerson(p.id)} className={`min-w-0 break-all text-left ${LINK}`}>{p.name} · {p.email}</button><span className="text-gray-500">{ROLE_WORDS[p.role] || p.role}{p.status === 'suspended' && <Suspended />}</span></li>)}</ul>}
       </section>
       <History list={data.history} />
       {open === 'status' && <BusinessStatus business={data} onClose={close} onDone={done} />}

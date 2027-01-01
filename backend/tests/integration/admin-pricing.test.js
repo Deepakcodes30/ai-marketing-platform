@@ -17,7 +17,7 @@ const { Plan, Feature, PlanFeature, AdminMember, AdminAuditLog, BillingSubscript
 
 const PASSWORD = 'correct horse battery staple';
 const DAY = 86400000;
-const TABLES = ['plan_version_events', 'plan_versions', 'action_price_versions', 'pack_versions', 'credit_policy_versions', 'subscription_terms', 'admin_audit_log', 'admin_sessions', 'admin_members'];
+const TABLES = ['subscription_terms', 'plan_version_events', 'plan_versions', 'action_price_versions', 'pack_versions', 'credit_policy_versions', 'admin_audit_log', 'admin_sessions', 'admin_members'];
 const wipe = async () => { for (const t of TABLES) await h.sequelize.query(`DELETE FROM ${t}`); };
 let api; let passwordHash; let originalPlans; let originalLinks; let boss;
 

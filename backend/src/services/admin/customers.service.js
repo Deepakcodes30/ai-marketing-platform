@@ -11,6 +11,8 @@ const tokens = require('../token.service');
 const { SUSPENDED, MISSED_WHILE_SUSPENDED } = require('../accountStatus.service');
 const { ROLES, can } = require('../../config/adminRoles');
 
+const seesPeople = (actor) => can(actor.member.role, 'customers.pii.view');
+
 const PAGE = 25;
 const number = (text) => (/^\d{1,9}$/.test(text) ? Number(text) : null);
 const page = (rows, shape) => ({ items: rows.slice(0, PAGE).map(shape), nextBefore: rows.length > PAGE ? rows[PAGE - 1].id : null });
@@ -38,6 +40,9 @@ const users = async ({ search = '', status, before } = {}) => {
 
 const historyOf = async (where) => (await m.AdminAuditLog.findAll({ where: { ...where, action: { [Op.like]: 'customers.%' } }, order: [['id', 'DESC']], limit: 20 }))
   .map((e) => ({ id: e.id, action: e.action, by: e.actorLabel, reason: e.reason, at: e.createdAt, previous: e.previousValue, next: e.newValue }));
+
+// For a role that may not see personal details: what happened and when, without who or the free text (which can name people).
+const withoutPeople = (list) => list.map((e) => ({ id: e.id, action: e.action, at: e.at, next: e.next?.plan ? { plan: e.next.plan, until: e.next.until } : null }));
 
 const userOr404 = async (id, options) => {
   const u = await m.User.findByPk(id, { attributes: PERSON, ...options });
@@ -75,10 +80,12 @@ const standing = async (ids) => {
   }));
 };
 
-const businesses = async ({ search = '', status, before } = {}) => {
+const businesses = async (actor, { search = '', status, before } = {}) => {
+  const named = seesPeople(actor);
   const where = {};
   if (search) {
-    const people = await m.User.findAll({ where: { email: { [Op.like]: like(search) } }, attributes: ['id'], limit: 200 });
+    // searching by an address would tell a role without personal details whether that person is a customer, and where
+    const people = !named ? [] : await m.User.findAll({ where: { email: { [Op.like]: like(search) } }, attributes: ['id'], limit: 200 });
     const theirs = people.length ? await m.OrganizationMember.findAll({ where: { userId: people.map((p) => p.id) }, attributes: ['organizationId'] }) : [];
     where[Op.or] = [{ name: { [Op.like]: like(search) } }, ...(theirs.length ? [{ id: theirs.map((t) => t.organizationId) }] : []), ...(number(search) ? [{ id: number(search) }] : [])];
   }
@@ -86,8 +93,8 @@ const businesses = async ({ search = '', status, before } = {}) => {
   if (before) where.id = { [Op.lt]: before };
   const rows = await m.Organization.findAll({ where, attributes: ['id', 'name', 'status', 'createdAt'], order: [['id', 'DESC']], limit: PAGE + 1 });
   const ids = rows.map((o) => o.id);
-  const [owners, where_] = [await ownersOf(ids), await standing(ids)];
-  return page(rows, (o) => ({ id: o.id, name: o.name, status: o.status, createdAt: o.createdAt, owner: owners.get(o.id) || null, ...where_.get(o.id) }));
+  const [owners, where_] = [named ? await ownersOf(ids) : null, await standing(ids)];
+  return page(rows, (o) => ({ id: o.id, name: o.name, status: o.status, createdAt: o.createdAt, ...(named ? { owner: owners.get(o.id) || null } : {}), ...where_.get(o.id) }));
 };
 
 const businessOr404 = async (id, options) => {
@@ -104,14 +111,15 @@ const business = async (actor, id) => {
   return {
     id: o.id, name: o.name, status: o.status, suspendedAt: o.suspendedAt, website: o.website, industry: o.industry, country: o.country, createdAt: o.createdAt,
     ...(await standing([id])).get(id),
-    members: members.filter((x) => x.user).map((x) => ({ id: x.user.id, name: x.user.name, email: x.user.email, status: x.user.status, role: x.role })),
+    members: seesPeople(actor) ? members.filter((x) => x.user).map((x) => ({ id: x.user.id, name: x.user.name, email: x.user.email, status: x.user.status, role: x.role })) : null,
+    people: [...count(members, 'role')].map(([role, n]) => ({ role, count: n })),
     connections: { social: await connected(m.SocialAccount), meta: await connected(m.MetaAdAccount), google: await connected(m.GoogleAdAccount), stores: await connected(m.StoreConnection) },
     // what a suspension does and does not stop: posts wait, but ads already live belong to the customer's own ad account and keep running there
     scheduledPosts: await m.SocialPost.count({ where: { organizationId: id, status: 'scheduled' } }),
     liveCampaigns: await m.MetaCampaign.count({ where: { organizationId: id, status: 'ACTIVE' } }) + await m.GoogleCampaign.count({ where: { organizationId: id, status: 'ENABLED' } }),
     credits: may('credits.view') ? Number(await m.CreditLot.sum('remaining', { where: { organizationId: id, [Op.or]: [{ expiresAt: null }, { expiresAt: { [Op.gt]: now } }] } })) || 0 : null,
     freePlans: may('access.complimentary') ? (await m.Plan.findAll({ where: { billingPeriod: 'monthly', monthlyCredits: { [Op.gt]: 0 } }, attributes: ['id', 'name', 'monthlyCredits'], order: [['monthlyCredits', 'ASC']] })).map((p) => ({ id: p.id, name: p.name, monthlyCredits: p.monthlyCredits })) : [],
-    history: await historyOf({ organizationId: id }),
+    history: await historyOf({ organizationId: id }).then((list) => (seesPeople(actor) ? list : withoutPeople(list))),
   };
 };
 

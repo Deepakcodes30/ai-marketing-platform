@@ -223,7 +223,7 @@ function Credits({ admin }) {
         ))}
       </div>
       <div className="mb-4"><Notice message={notice} /></div>
-      {tab === 'business' && <BusinessCredits canAdjust={admin.permissions.includes('credits.adjust')} />}
+      {tab === 'business' && <BusinessCredits canAdjust={admin.permissions.includes('credits.adjust')} named={admin.permissions.includes('customers.pii.view')} />}
       {tab === 'check' && <LedgerCheck />}
       {catalogTab && (error ? <ErrorState error={error} onRetry={refetch} /> : !data ? <Skeleton lines={6} /> : (
         <>

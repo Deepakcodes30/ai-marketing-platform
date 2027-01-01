@@ -10,6 +10,7 @@
     "prices": "node scripts/sync-prices.js",
     "pricing:check": "node scripts/pricing-check.js",
     "admin": "node scripts/admin.js",
+    "db:links": "node scripts/table-links.js",
     "ai-debug": "node scripts/ai-debug.js",
     "migrate:undo": "sequelize-cli db:migrate:undo",
     "test": "node tests/setup/prepare.js && node --test --test-concurrency=1 \"tests/**/*.test.js\"",

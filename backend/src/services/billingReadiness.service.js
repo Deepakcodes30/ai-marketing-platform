@@ -71,6 +71,10 @@ const dataFindings = async (cfg = defaultEnv) => {
   out.push(trial ? item('ok', 'trial', 'The Trial plan exists.') : item('fail', 'trial', 'There is no active Trial plan: lapsed plans have nothing to fall back to.'));
   const open = await require('./referencePhotos.service').countOld();
   if (open) out.push(item('warn', 'reference-photos', `${open} picture(s) or carousel(s) still name an uploaded reference photo by its old public address. They are moved when the server starts; if this stays, the photo could not be found or the storage refused.`));
+  const links = require('./tableLinks.service');
+  const absent = await links.missing();
+  if (!absent.length) out.push(item('ok', 'table-links', 'The database refuses records that name a payment, plan, credit grant or administrator that does not exist.'));
+  for (const l of absent) out.push(item('warn', `link-${l.table}-${l.column}`, `The database does not yet protect ${l.table}.${l.column}: ${await links.strays(l)} row(s) name something that no longer exists. Look at them, then run: npm run db:links.`));
   out.push(...await schemaFindings());
   return out;
 };

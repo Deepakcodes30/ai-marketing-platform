@@ -157,7 +157,7 @@ describe('background jobs', () => {
     'socialPost.autoPublish': 'skips it (findDuePosts, publishToPlatform)', 'inbox.sync': 'skips it', 'socialGrowth.snapshots': 'skips it', 'metaAds.sync': 'skips it, and its automatic ad changes',
     'googleAds.sync': 'skips it, and its automatic ad changes', 'healthScore.check': 'skips it', 'weeklyReport.check': 'skips it', 'learning.refresh': 'skips it', 'storeOrders.metaPurchases': 'sends nothing for it',
     'contentBatch.recover': 'does not start its batches', 'social.tokenRefresh': 'kept: its logins stay alive for a restore', 'credits.sweep': 'kept: settles credits for work already started',
-    'billing.sweep': 'kept: settles payments; no renewal emails', 'billing.audit': 'kept: a read-only check',
+    'billing.sweep': 'kept: settles payments; no renewal emails', 'billing.audit': 'kept: a read-only check', 'admin.sessions': 'not about businesses: deletes old admin sessions',
   };
   test('each one has a decision', () => {
     const dir = path.join(__dirname, '../../src');
