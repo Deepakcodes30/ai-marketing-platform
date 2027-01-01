@@ -7,7 +7,7 @@
 //   * Every grant and hold can carry an idempotency key, so a retried request or a re-run job can never create the credits (or the charge) twice.
 const crypto = require('crypto');
 const { Op, literal } = require('sequelize');
-const { sequelize, BillingAccount, CreditLot, CreditHold, CreditTransaction, CreditAction, Organization, Plan } = require('../models');
+const { sequelize, BillingAccount, CreditLot, CreditHold, CreditTransaction, CreditAction, Organization, Plan, BillingSubscription } = require('../models');
 const AppError = require('../errors/AppError');
 const env = require('../config/env');
 const resolver = require('./pricing/resolver');
@@ -46,10 +46,15 @@ const log = (t, row) => CreditTransaction.create(row, { transaction: t });
 
 // ---- plan and grants ----------------------------------------------------------------------------------------------------------------------------------
 const compActive = (account, now) => !!account.compPlanId && (!account.compUntil || account.compUntil > now);
+const paidUntil = async (organizationId, now, t) => {
+  const sub = await BillingSubscription.findByPk(Number(organizationId), { transaction: t });
+  return sub && sub.status === 'active' && sub.paidThrough > now ? sub.paidThrough : null;
+};
 
 // `plan` is the plan as it applies to this business: during a paid term its credits and limits are the ones that were bought.
 const effectivePlan = async (organizationId, account, t, now = clock.now()) => {
-  if (compActive(account, now)) {
+  // What was paid for comes first: free access never replaces a plan during its paid term. It counts again afterwards if it has not ended.
+  if (compActive(account, now) && !(await paidUntil(organizationId, now, t))) {
     const plan = await Plan.findByPk(account.compPlanId, { transaction: t });
     if (plan) return { plan, comp: true };
   }
@@ -59,6 +64,12 @@ const effectivePlan = async (organizationId, account, t, now = clock.now()) => {
   const term = plan ? await resolver.paidTerm(organizationId, plan.id, { at: now, transaction: t }) : null;
   if (!term) return { plan, comp: false, org };
   return { plan: { ...plan.get({ plain: true }), monthlyCredits: term.monthlyCredits ?? plan.monthlyCredits, limits: term.limits }, comp: false, org };
+};
+
+// The plan given free of charge that applies right now, or null.
+const freePlanId = async (organizationId, now = clock.now()) => {
+  const account = await BillingAccount.findByPk(Number(organizationId));
+  return account && compActive(account, now) && !(await paidUntil(organizationId, now)) ? account.compPlanId : null;
 };
 
 // The plan a business is on right now (a granted trial/comp plan counts), or null. Read-only.
@@ -364,19 +375,30 @@ const setMode = async (organizationId, mode) => {
 };
 
 // A free plan with no payment (testing, partners). Grants the plan's credits straight away.
-const setComp = async (organizationId, { planSlug, until = null, note = null }) => {
+// `record(t, { before, after })` lets the Admin panel write its log entry in the same transaction. Not during a paid term: it would do nothing until that ends.
+const freeAccessOf = async (account, t) => (account.compPlanId ? { plan: (await Plan.findByPk(account.compPlanId, { transaction: t }))?.slug || null, until: account.compUntil } : null);
+const setComp = async (organizationId, { planSlug, until = null, note = null, record = null }) => {
   const plan = await Plan.findOne({ where: { slug: planSlug } });
   if (!plan) throw new AppError(`No plan with slug "${planSlug}".`, 404, 'NOT_FOUND');
   if (until && (Number.isNaN(new Date(until).getTime()) || new Date(until) <= clock.now())) throw new AppError('"until" must be a date in the future.', 422, 'VALIDATION_ERROR');
   const org = await Organization.findByPk(organizationId, { attributes: ['id'] });
   if (!org) throw new AppError('Business not found.', 404, 'NOT_FOUND');
   return withLock(organizationId, async (t, account) => {
+    if (await paidUntil(organizationId, clock.now(), t)) throw new AppError('This business is in a paid term, which free access would not change. Add credits instead, or give free access when the term ends.', 409, 'PAID_TERM');
+    const before = await freeAccessOf(account, t);
     await account.update({ compPlanId: plan.id, compUntil: until ? new Date(until) : null, compNote: note }, { transaction: t });
     await ensurePeriodGrant(Number(organizationId), account, t);
+    if (record) await record(t, { before, after: await freeAccessOf(account, t) });
     return { plan: plan.slug, until: account.compUntil };
   });
 };
-const revokeComp = async (organizationId) => withLock(organizationId, async (t, account) => { await account.update({ compPlanId: null, compUntil: null, compNote: null }, { transaction: t }); return true; });
+const revokeComp = async (organizationId, { record = null } = {}) => withLock(organizationId, async (t, account) => {
+  const before = await freeAccessOf(account, t);
+  if (record && !before) throw new AppError('This business has no free access.', 409, 'NO_FREE_ACCESS');
+  await account.update({ compPlanId: null, compUntil: null, compNote: null }, { transaction: t });
+  if (record) await record(t, { before, after: null });
+  return true;
+});
 
 // The command line's way of changing a cost. An action published in the Admin panel is changed there.
 const setPrice = async (actionKey, credits) => {
@@ -417,6 +439,6 @@ const sweepExpired = async () => {
 };
 
 module.exports = {
-  clock, MODES, getMode, resolveMode, withLock, planOf, priceOf, priceFor, prices, balance, history, adjust,
+  clock, MODES, getMode, resolveMode, withLock, planOf, freePlanId, priceOf, priceFor, prices, balance, history, adjust,
   reserve, commit, release, touch, attachOperation, recordAdminEvent, refund, grant, debit, setMode, setComp, revokeComp, setPrice, ensurePeriodGrant, syncPlanCredits, revokeLot, sweepStaleHolds, sweepExpired,
 };

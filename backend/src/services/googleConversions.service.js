@@ -156,7 +156,7 @@ const sendOne = async (order, conn, now) => {
 const processDue = async ({ limit = 50, now = new Date() } = {}) => {
   const dueWhere = { googleStatus: ['pending', 'waiting'], [Op.or]: [{ googleNextAttemptAt: null }, { googleNextAttemptAt: { [Op.lte]: now } }] };
   const due = await StoreOrder.findAll({
-    where: dueWhere,
+    where: { ...dueWhere, ...await require('./accountStatus.service').activeOnly() },
     include: [{ model: StoreConnection.unscoped(), as: 'storeConnection', required: true, where: { status: 'connected', sendToGoogle: true } }],
     order: [['placedAt', 'ASC']], limit,
   });

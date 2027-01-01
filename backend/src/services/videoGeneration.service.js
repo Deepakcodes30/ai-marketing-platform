@@ -377,7 +377,7 @@ const recoverVideos = async ({ now = new Date(), minAgeMs = env.fal.waitTimeoutM
         if (hold && hold.status !== 'held' && hold.status !== 'committed') { await fail('Credits for this video had already been returned, so it was not delivered.'); continue; }
         if (!/^post-processing/.test(row.errorMessage || '')) {
           // the original attempt did not record the provider's usage (it timed out or the process died), so the finished job is recorded now - once
-          await runAs({ organizationId: row.organizationId, job: 'video.recover' }, () => guardProviderCall({ kind: 'video', provider: 'fal', model: env.fal.videoModel, operation: 'recover' }, async (report) => { report({ videos: 1 }); }));
+          await runAs({ organizationId: row.organizationId, job: 'video.recover' }, () => guardProviderCall({ kind: 'video', provider: 'fal', model: env.fal.videoModel, operation: 'recover', settling: true }, async (report) => { report({ videos: 1 }); }));
         }
         const done = await finishReel(row, r.buffer, { narration: row.topic });
         if (done.status === 'completed') { await settleCredits(true); stats.completed += 1; }

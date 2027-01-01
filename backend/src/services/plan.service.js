@@ -54,12 +54,16 @@ const setOrganizationPlan = async (organizationId, userId, planId) => {
 // this for existing organizations before this logic takes effect.
 const organizationHasFeature = async (organizationId, featureKey) => {
   const org = await Organization.findByPk(organizationId);
-  if (!org || !org.planId) return false;
+  if (!org) return false;
 
   const feature = await Feature.findOne({ where: { key: featureKey } });
   if (!feature) return false;
+  const includes = async (planId) => !!planId && !!(await PlanFeature.findOne({ where: { planId, featureId: feature.id } }));
 
-  if (await PlanFeature.findOne({ where: { planId: org.planId, featureId: feature.id } })) return true;
+  if (await includes(org.planId)) return true;
+  // a plan given free of charge comes with its features, added to whatever the business already has
+  if (await includes(await require('./credit.service').freePlanId(org.id))) return true;
+  if (!org.planId) return false;
 
   // Nothing that was bought is taken away during a paid term, even if the plan no longer has it.
   const term = await resolver.paidTerm(org.id, org.planId);

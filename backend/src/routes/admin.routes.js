@@ -72,6 +72,23 @@ router.get('/providers/invoices', requireAdmin('providers.view'), controller.inv
 router.post('/providers/invoices', ...costManagers, validate(v.invoiceSchema), controller.invoiceAdd);
 router.post('/providers/invoices/:id/remove', ...costManagers, id, validate(v.confirmSchema), controller.invoiceRemove);
 
+// Users & Businesses: looking them up, suspending and restoring them, and free access. Each change asks for the password and a reason.
+const suspenders = [requireAdmin('accounts.suspend'), adminPasswordRateLimiter, id, validate(v.statusChangeSchema)];
+router.get('/customers/users', requireAdmin('customers.view'), validate(v.customerListSchema, 'query'), controller.users);
+router.get('/customers/users/:id', requireAdmin('customers.view'), id, controller.user);
+router.post('/customers/users/:id/suspend', ...suspenders, controller.userSuspend);
+router.post('/customers/users/:id/restore', ...suspenders, controller.userRestore);
+router.get('/customers/businesses', requireAdmin('customers.view'), validate(v.customerListSchema, 'query'), controller.customerBusinesses);
+router.get('/customers/businesses/:id', requireAdmin('customers.view'), id, controller.customerBusiness);
+router.post('/customers/businesses/:id/suspend', ...suspenders, controller.businessSuspend);
+router.post('/customers/businesses/:id/restore', ...suspenders, controller.businessRestore);
+router.post('/customers/businesses/:id/free-access', requireAdmin('access.complimentary'), adminPasswordRateLimiter, id, validate(v.freeAccessSchema), controller.freeAccessGive);
+router.post('/customers/businesses/:id/free-access/end', requireAdmin('access.complimentary'), adminPasswordRateLimiter, id, validate(v.confirmSchema), controller.freeAccessEnd);
+
+// Transactions: reading only. Money and credits are changed by payments, refunds and the credit corrections above.
+router.get('/transactions/payments', requireAdmin('transactions.view'), validate(v.paymentListSchema, 'query'), controller.payments);
+router.get('/transactions/credits', requireAdmin('transactions.view'), validate(v.creditListSchema, 'query'), controller.creditMovements);
+
 // The audit log can be read. There is no route that changes it.
 const auditQuery = (req, res, next) => {
   const { error, value } = v.auditQuerySchema.validate(req.query);

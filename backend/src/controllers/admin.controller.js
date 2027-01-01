@@ -6,6 +6,8 @@ const pricing = require('../services/admin/pricing.service');
 const creditAdmin = require('../services/admin/credits.service');
 const adjustments = require('../services/admin/adjustments.service');
 const providerAdmin = require('../services/admin/providers.service');
+const customers = require('../services/admin/customers.service');
+const transactions = require('../services/admin/transactions.service');
 const { contextOf } = require('../middlewares/requireAdmin.middleware');
 const { ROLES } = require('../config/adminRoles');
 
@@ -50,6 +52,19 @@ module.exports = {
   business: handler((req) => adjustments.business(req.admin, Number(req.params.id))),
   adjustCredits: handler((req) => adjustments.adjust(req.admin, Number(req.params.id), req.body)),
   creditCheck: handler(() => adjustments.check()),
+
+  users: handler((req) => customers.users(req.query)),
+  user: handler((req) => customers.user(Number(req.params.id))),
+  userSuspend: handler((req) => customers.setUserStatus(req.admin, Number(req.params.id), 'suspended', req.body)),
+  userRestore: handler((req) => customers.setUserStatus(req.admin, Number(req.params.id), 'active', req.body)),
+  customerBusinesses: handler((req) => customers.businesses(req.query)),
+  customerBusiness: handler((req) => customers.business(req.admin, Number(req.params.id))),
+  businessSuspend: handler((req) => customers.setBusinessStatus(req.admin, Number(req.params.id), 'suspended', req.body)),
+  businessRestore: handler((req) => customers.setBusinessStatus(req.admin, Number(req.params.id), 'active', req.body)),
+  freeAccessGive: handler((req) => customers.giveFreeAccess(req.admin, Number(req.params.id), req.body)),
+  freeAccessEnd: handler((req) => customers.endFreeAccess(req.admin, Number(req.params.id), req.body)),
+  payments: handler((req) => transactions.payments(req.query)),
+  creditMovements: handler((req) => transactions.creditMovements(req.query)),
 
   costOverview: handler((req) => providerAdmin.overview(req.query)),
   costActions: handler((req) => providerAdmin.actions(req.query)),

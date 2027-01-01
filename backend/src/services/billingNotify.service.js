@@ -136,9 +136,11 @@ const notifyDue = async () => {
   const out = { renewal: 0, ended: 0, trial: 0, credits: 0, retried: 0, caughtUp: 0 };
   out.retried = (await flushOutbox({ now })).sent;
   out.caughtUp = await catchUp(now);
+  // a suspended business is not asked to renew or buy: it cannot open the page. Receipts and credit notes still go out.
+  const active = await require('./accountStatus.service').activeOnly();
   const in7 = new Date(now.getTime() + 7 * 86400000); const in1 = new Date(now.getTime() + 86400000);
 
-  for (const sub of await BillingSubscription.findAll({ where: { status: 'active', paidThrough: { [Op.gt]: now, [Op.lte]: in7 } }, limit: 1000 })) {
+  for (const sub of await BillingSubscription.findAll({ where: { status: 'active', paidThrough: { [Op.gt]: now, [Op.lte]: in7 }, ...active }, limit: 1000 })) {
     const plan = await Plan.findByPk(sub.planId);
     const soon = sub.paidThrough <= in1;
     const sent = await sendOnce(sub.organizationId, soon ? 'renewal_1' : 'renewal_7', day(sub.paidThrough), async () => ({
@@ -148,7 +150,7 @@ const notifyDue = async () => {
     }));
     if (sent) out.renewal += 1;
   }
-  for (const sub of await BillingSubscription.findAll({ where: { status: 'expired', paidThrough: { [Op.gte]: new Date(now.getTime() - 3 * 86400000) } }, limit: 1000 })) {
+  for (const sub of await BillingSubscription.findAll({ where: { status: 'expired', paidThrough: { [Op.gte]: new Date(now.getTime() - 3 * 86400000) }, ...active }, limit: 1000 })) {
     const sent = await sendOnce(sub.organizationId, 'term_ended', day(sub.paidThrough), async () => ({
       to: await recipients(sub.organizationId),
       subject: 'Your plan has ended',
@@ -158,7 +160,7 @@ const notifyDue = async () => {
   }
   const trials = await Plan.findAll({ where: { billingPeriod: 'one_time' } });
   for (const plan of trials.filter((p) => p.trialDays)) {
-    const orgs = await Organization.findAll({ where: { planId: plan.id, createdAt: { [Op.gt]: new Date(now.getTime() - plan.trialDays * 86400000), [Op.lte]: new Date(now.getTime() - (plan.trialDays - 3) * 86400000) } }, attributes: ['id', 'createdAt'], limit: 1000 });
+    const orgs = await Organization.findAll({ where: { status: 'active', planId: plan.id, createdAt: { [Op.gt]: new Date(now.getTime() - plan.trialDays * 86400000), [Op.lte]: new Date(now.getTime() - (plan.trialDays - 3) * 86400000) } }, attributes: ['id', 'createdAt'], limit: 1000 });
     for (const o of orgs) {
       const ends = new Date(o.createdAt.getTime() + plan.trialDays * 86400000);
       if (await sendOnce(o.id, 'trial_ending', 'once', async () => ({
@@ -171,7 +173,7 @@ const notifyDue = async () => {
   // Low / empty credits: only for the billing modes the policy names (env.billing.lowBalanceEmailModes; default 'enforce' = businesses that are really charged). A business that is
   // low but not covered by the policy is COUNTED in a log line, so a suppressed warning is never silent.
   const cutoff = new Date(now.getTime() - 70 * 86400000);
-  const rows = await CreditLot.findAll({ where: { createdAt: { [Op.gt]: cutoff } }, attributes: ['organizationId'], group: ['organization_id'], limit: 2000 });
+  const rows = await CreditLot.findAll({ where: { createdAt: { [Op.gt]: cutoff }, ...active }, attributes: ['organizationId'], group: ['organization_id'], limit: 2000 });
   const suppressed = {};
   for (const r of rows) {
     const mode = await credits.getMode(r.organizationId);

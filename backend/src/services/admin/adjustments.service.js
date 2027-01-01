@@ -96,4 +96,4 @@ const check = async () => {
   return { ok: !findings.some((f) => f.severity === 'error'), checkedAt: new Date(), errors: findings.filter((f) => f.severity === 'error').length, warnings: findings.filter((f) => f.severity === 'warn').length, findings: findings.slice(0, 100) };
 };
 
-module.exports = { search, business, adjust, check };
+module.exports = { search, business, adjust, check, like, ownersOf, modesOf };

@@ -274,9 +274,10 @@ const detectAllForOrganization = async (organizationId, userId) => {
 // platform in the entire system.
 // `platform` ('meta' | 'google') limits the run to that platform's campaigns, so each platform's scheduler checks its own data right after its own sync; omitted = both.
 const detectAndPersistAllCampaigns = async ({ platform } = {}) => {
+  const where = await require('./accountStatus.service').activeOnly();
   const [metaCampaigns, googleCampaigns] = await Promise.all([
-    platform && platform !== 'meta' ? [] : MetaCampaign.findAll(),
-    platform && platform !== 'google' ? [] : GoogleCampaign.findAll(),
+    platform && platform !== 'meta' ? [] : MetaCampaign.findAll({ where }),
+    platform && platform !== 'google' ? [] : GoogleCampaign.findAll({ where }),
   ]);
   let totalNew = 0;
   for (const campaign of metaCampaigns) {

@@ -15,6 +15,8 @@ import CreditsNotice from './CreditsNotice';
 import ViewerNotice from './ViewerNotice';
 import AttentionBell from './AttentionBell';
 import BrandMark from './BrandMark';
+import SuspendedBusiness from './SuspendedBusiness';
+import { useGetOrganizationsQuery } from '../../store/api/organizationApi';
 import { showQuickCreate } from '../../utils/quickCreate';
 
 // One sidebar, seven rows: the five places the person works in, a divider, then Settings. Everything else is a page inside one of them (SectionNav), so no page
@@ -70,12 +72,15 @@ export default function AppLayout({ children, user }) {
   const dispatch = useDispatch();
   const [logoutRequest] = useLogoutMutation();
   const activeOrganizationId = useSelector((state) => state.workspace.activeOrganizationId);
-  const { data: summaryData } = useGetHomeSummaryQuery(activeOrganizationId, { skip: !activeOrganizationId, pollingInterval: 60000 });
+  const { data: organizationData, isFetching: isCheckingBusiness, refetch: checkBusiness } = useGetOrganizationsQuery();
+  const activeBusiness = (organizationData?.organizations || []).find((o) => o.id === activeOrganizationId);
+  const suspended = activeBusiness?.status === 'suspended' && router.pathname !== '/workspace/new'; // starting another business is still possible
+  const { data: summaryData } = useGetHomeSummaryQuery(activeOrganizationId, { skip: !activeOrganizationId || activeBusiness?.status === 'suspended', pollingInterval: 60000 });
   const urgentInboxCount =
     (summaryData?.summary?.needsAttention?.escalatedComplaintCount || 0) + (summaryData?.summary?.needsAttention?.unreadInboxCount || 0);
 
   const currentSection = sectionForPath(router.pathname);
-  const quickCreate = showQuickCreate(currentSection && currentSection.key);
+  const quickCreate = !suspended && showQuickCreate(currentSection && currentSection.key);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuButtonRef = useRef(null);
   const closeButtonRef = useRef(null);
@@ -155,10 +160,14 @@ export default function AppLayout({ children, user }) {
 
         <main className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-6xl px-4 py-6 md:px-6 md:py-10">
-            <ViewerNotice />
-            <CreditsNotice />
-            <SectionNav />
-            {children}
+            {suspended ? <SuspendedBusiness name={activeBusiness.name} onCheck={checkBusiness} isChecking={isCheckingBusiness} /> : (
+              <>
+                <ViewerNotice />
+                <CreditsNotice />
+                <SectionNav />
+                {children}
+              </>
+            )}
           </div>
         </main>
       </div>

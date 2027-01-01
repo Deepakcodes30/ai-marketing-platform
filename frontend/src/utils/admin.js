@@ -7,7 +7,7 @@ export const ADMIN_SECTIONS = [
   { key: 'pricing', href: '/admin/pricing', label: 'Subscription & Pricing', needs: ['pricing.view'] },
   { key: 'credits', href: '/admin/credits', label: 'Credit Management', needs: ['credits.view'] },
   { key: 'providers', href: '/admin/providers', label: 'AI Provider & Cost', needs: ['providers.view'] },
-  { key: 'customers', href: '/admin/customers', label: 'Users & Businesses', needs: ['customers.view'], phase: 7, will: 'Find a person or business, see their plan and credits, suspend or restore access, and give complimentary access.' },
+  { key: 'customers', href: '/admin/customers', label: 'Users & Businesses', needs: ['customers.view'] },
   { key: 'transactions', href: '/admin/transactions', label: 'Transactions & Audit Logs', needs: ['transactions.view', 'audit.view'] },
   { key: 'administrators', href: '/admin/administrators', label: 'Administrators', needs: ['admins.manage'] },
 ];
@@ -42,6 +42,12 @@ const ACTION_WORDS = {
   'costs.recalculated': 'Recalculated AI costs',
   'costs.invoice_added': 'Entered a provider invoice',
   'costs.invoice_removed': 'Removed a provider invoice',
+  'customers.user_suspended': 'Suspended a person',
+  'customers.user_restored': 'Restored a person',
+  'customers.business_suspended': 'Suspended a business',
+  'customers.business_restored': 'Restored a business',
+  'customers.free_access_given': 'Gave free access',
+  'customers.free_access_ended': 'Ended free access',
 };
 export const actionLabel = (action) => ACTION_WORDS[action] || String(action || '').replace(/[._]/g, ' ');
 

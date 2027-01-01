@@ -31,7 +31,8 @@ const organizationsToRefresh = async () => {
   for (const [name, lookup] of Object.entries(lookups)) {
     try { found.push(...(await lookup())); } catch (err) { console.error(`[learning.scheduler] could not list organisations from ${name}:`, err.message); }
   }
-  return [...new Set(found.map((r) => r.organizationId))];
+  const suspended = new Set(await require('./accountStatus.service').suspendedBusinessIds());
+  return [...new Set(found.map((r) => r.organizationId))].filter((id) => !suspended.has(id));
 };
 
 const runLearningRefresh = async (ctx) => {

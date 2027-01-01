@@ -126,10 +126,13 @@ const resetMfa = async (actor, id, { reason, password }) => {
   if (user) await email.sendAdminSecurityEmail({ to: user.email, what: 'Your two-factor sign-in was reset by a Super Admin. You will set it up again at your next sign-in.' }).catch(() => {});
 };
 
-const auditEntries = async ({ before, action, limit = 50 }) => {
+// `area` is the first part of an action's name: admin, pricing, credits, costs, customers.
+const auditEntries = async ({ before, action, area, organizationId, limit = 50 }) => {
   const where = {};
   if (before) where.id = { [Op.lt]: before };
   if (action) where.action = action;
+  else if (area) where.action = { [Op.like]: `${area}.%` };
+  if (organizationId) where.organizationId = organizationId;
   const rows = await m.AdminAuditLog.findAll({ where, order: [['id', 'DESC']], limit: limit + 1 });
   return {
     entries: rows.slice(0, limit).map((r) => ({ id: r.id, at: r.createdAt, actor: r.actorLabel, role: r.actorRole, action: r.action, entityType: r.entityType, entityId: r.entityId, previous: r.previousValue, next: r.newValue, reason: r.reason, ip: r.ip, organizationId: r.organizationId, targetUserId: r.targetUserId })),

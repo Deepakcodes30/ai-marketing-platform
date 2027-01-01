@@ -3,6 +3,7 @@ const env = require('../config/env');
 const AppError = require('../errors/AppError');
 const { signAssetAccess, verifyAssetAccess } = require('../utils/assetSigning.util');
 const storage = require('./storage');
+const { assertBusinessActive } = require('./accountStatus.service');
 
 // Called whenever a service returns a private asset's URL to the
 // frontend (e.g. a brand logo, a product photo) - never store or reuse
@@ -20,10 +21,11 @@ const buildDisplayUrl = (organizationId, key) => {
 // can't send one - the signature itself (minted only after a real,
 // authenticated request already passed assertMembership when the URL
 // was built) is what stands in for authorization here.
-const resolvePrivateAsset = (organizationId, key, exp, sig) => {
+const resolvePrivateAsset = async (organizationId, key, exp, sig) => {
   if (!verifyAssetAccess(organizationId, key, exp, sig)) {
     throw new AppError('This link has expired or is invalid.', 403, 'FORBIDDEN');
   }
+  await assertBusinessActive(organizationId); // after the signature, so only the holder of a real link learns anything
 
   if (env.storage.provider === 'cloudinary') {
     const resourceType = path.extname(key).match(/mp4|mov|webm/i) ? 'video' : 'image';

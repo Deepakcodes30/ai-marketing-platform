@@ -5,7 +5,7 @@
 // auto-expiring table instead (aiDebugCapture.service) and is read only with a script on the server.
 const crypto = require('crypto');
 const env = require('../config/env');
-const { getRequestId } = require('./requestContext.util');
+const { getRequestId, getActor } = require('./requestContext.util');
 
 // What a failed parse looks like, described without quoting any of it.
 const structureHints = (raw) => {
@@ -118,6 +118,9 @@ const guardProviderCall = async (meta, fn) => {
       require('../services/metering/aiMeter.service').record({ kind: meta.kind || 'text', provider: meta.provider, model: meta.model, operation, status, durationMs: Date.now() - startedAt, usage });
     } catch (err) { /* measurement must never affect the call */ }
   };
+  // no paid call is made for a suspended business, whoever started the work. `settling` = recording a job the provider already did, which must still be booked.
+  const { organizationId } = getActor();
+  if (organizationId && !meta.settling) await require('../services/accountStatus.service').assertBusinessActive(organizationId);
   await require('../services/metering/aiMeter.service').assertSystemBudget(); // upkeep only; throws before any paid call is made
   try {
     const result = await fn(report);

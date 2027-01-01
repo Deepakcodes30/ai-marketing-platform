@@ -131,7 +131,7 @@ const sendOne = async (order, now) => {
 // One pass: sends every order that is due. Safe to call from more than one process - an order is claimed with a conditional update before it is sent.
 const processDue = async ({ limit = 50, now = new Date() } = {}) => {
   const due = await StoreOrder.findAll({
-    where: { metaStatus: ['pending', 'waiting'], [Op.or]: [{ metaNextAttemptAt: null }, { metaNextAttemptAt: { [Op.lte]: now } }] },
+    where: { metaStatus: ['pending', 'waiting'], [Op.or]: [{ metaNextAttemptAt: null }, { metaNextAttemptAt: { [Op.lte]: now } }], ...await require('./accountStatus.service').activeOnly() },
     include: [{ model: StoreConnection, as: 'storeConnection', required: true, where: { status: 'connected', sendToMeta: true }, attributes: ['id'] }],
     order: [['placedAt', 'ASC']],
     limit,

@@ -194,7 +194,7 @@ const snapshotIfDue = async (organizationId, { now = Date.now() } = {}) => {
 
 // Every business, each on its own: one that fails does not stop the rest.
 const snapshotHealthScoresForAll = async () => {
-  const organizations = await Organization.findAll({ attributes: ['id'] });
+  const organizations = await Organization.findAll({ where: { status: 'active' }, attributes: ['id'] });
   let recorded = 0; let failed = 0;
   for (const org of organizations) {
     try {

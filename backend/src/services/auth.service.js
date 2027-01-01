@@ -4,6 +4,7 @@ const { hashPassword, comparePassword } = require('../utils/password.util');
 const { generateRawToken, hashToken } = require('../utils/generateToken.util');
 const tokenService = require('./token.service');
 const emailService = require('./email.service');
+const { SUSPENDED, personError } = require('./accountStatus.service');
 const env = require('../config/env');
 
 // Email verification is mandatory: an account that has not proven it controls its address cannot sign in, refresh a session or call the API. The same
@@ -59,6 +60,7 @@ const login = async ({ email, password }, meta) => {
   // Checked AFTER the password, so this answer is only ever given to someone who knows it: a stranger cannot use it to learn which emails are
   // registered or unverified. Nothing is issued and no login is recorded.
   if (!user.isEmailVerified) throw unverifiedError();
+  if (user.status === SUSPENDED) throw personError();
 
   user.lastLoginAt = new Date();
   await user.save();
@@ -95,6 +97,10 @@ const refreshSession = async (rawRefreshToken, meta) => {
   if (!user.isEmailVerified) {
     await tokenService.revokeAllUserTokens(user.id); // an unverified account keeps no session at all
     throw unverifiedError();
+  }
+  if (user.status === SUSPENDED) {
+    await tokenService.revokeAllUserTokens(user.id);
+    throw personError();
   }
 
   const tokens = await tokenService.issueTokenPair(user, meta);

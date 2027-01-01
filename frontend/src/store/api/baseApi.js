@@ -2,6 +2,7 @@ import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import { setCredentials, logout } from '../slices/authSlice';
 import { clearActiveOrganization } from '../slices/workspaceSlice';
 import { clearAdminSession } from '../slices/adminSlice';
+import { businessInUrl } from '../../utils/suspension';
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5050/api/v1',
@@ -79,6 +80,17 @@ const baseQueryWithReauth = async (args, api, extraOptions) => {
     } else {
       endSession(api.dispatch);
     }
+  }
+
+  const refused = result.error && result.error.status === 403 && result.error.data ? result.error.data.code : null;
+  // The account was suspended while it was open: back to the login screen, which says so.
+  if (refused === 'ACCOUNT_SUSPENDED' && args?.url !== '/auth/login') endSession(api.dispatch);
+  // The business was suspended while it was open: fetch the list of businesses again, which is what the layout reads to show the notice. Only while the
+  // list still says otherwise, so the failing requests of a suspended business do not ask for it over and over.
+  if (refused === 'BUSINESS_SUSPENDED') {
+    const list = baseApi.endpoints.getOrganizations;
+    const known = list?.select()(api.getState())?.data?.organizations?.find((o) => o.id === businessInUrl(args));
+    if (known && known.status !== 'suspended') api.dispatch(list.initiate(undefined, { forceRefetch: true, subscribe: false }));
   }
 
   // An open session whose account turned out to be unverified (verification became mandatory, or the account was changed): end it here so the person lands
@@ -168,6 +180,7 @@ export const baseApi = createApi({
     'AdminPricing',
     'AdminCredits',
     'AdminCosts',
+    'AdminCustomers',
   ],
   endpoints: () => ({}),
 });

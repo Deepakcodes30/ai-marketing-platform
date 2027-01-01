@@ -36,7 +36,18 @@ const currency = Joi.string().valid('USD', 'INR').required();
 const providerName = Joi.string().pattern(/^[a-z0-9_-]{1,30}$/).required();
 const recalc = { from: day.required(), scope: Joi.string().valid('unknown', 'all').required() };
 
+// Users & Businesses, Transactions
+const text = Joi.string().trim().max(100).allow('');
+const before = Joi.number().integer().positive();
+const accountState = Joi.string().valid('active', 'suspended');
+const statusChange = Joi.object({ withBusinesses: Joi.boolean().default(false), reason, password });
+
 module.exports = {
+  customerListSchema: Joi.object({ search: text, status: accountState, before }),
+  statusChangeSchema: statusChange,
+  freeAccessSchema: Joi.object({ planId: Joi.number().integer().positive().required(), until: Joi.date().iso().allow(null).required(), reason, password }),
+  paymentListSchema: Joi.object({ search: text, status: Joi.string().valid('created', 'paid', 'failed', 'refunded'), before }),
+  creditListSchema: Joi.object({ search: text, type: Joi.string().valid('grant', 'spend', 'refund', 'expire', 'adjust'), before }),
   monthQuerySchema: Joi.object({ month: Joi.string().pattern(/^20\d{2}-(0[1-9]|1[0-2])$/) }),
   rateSchema: Joi.object({
     provider: providerName, model: Joi.string().pattern(/^[A-Za-z0-9._:\/-]{1,80}$/).required(), currency,
@@ -74,5 +85,5 @@ module.exports = {
   idSchema: Joi.object({ id: Joi.number().integer().positive().required() }),
   planPreviewSchema: Joi.object({ values: planValues, effectiveAt }),
   planPublishSchema: Joi.object({ values: planValues, effectiveAt, expectedVersionId: Joi.number().integer().positive().allow(null).required(), reason, password }),
-  auditQuerySchema: Joi.object({ before: Joi.number().integer().positive(), action: Joi.string().max(80), limit: Joi.number().integer().min(1).max(100).default(50) }),
+  auditQuerySchema: Joi.object({ before: Joi.number().integer().positive(), action: Joi.string().max(80), area: Joi.string().valid('admin', 'pricing', 'credits', 'costs', 'customers'), organizationId: Joi.number().integer().positive(), limit: Joi.number().integer().min(1).max(100).default(50) }),
 };

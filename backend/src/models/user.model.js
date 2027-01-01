@@ -70,6 +70,8 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: true,
         field: 'last_active_organization_id',
       },
+      status: { type: DataTypes.STRING(12), allowNull: false, defaultValue: 'active' }, // active | suspended, see accountStatus.service
+      suspendedAt: { type: DataTypes.DATE, allowNull: true, field: 'suspended_at' },
     },
     {
       tableName: 'users',

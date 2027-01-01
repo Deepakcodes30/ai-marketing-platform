@@ -1,5 +1,7 @@
 import { baseApi } from './baseApi';
 
+const filled = (params) => Object.fromEntries(Object.entries(params || {}).filter(([, v]) => v !== '' && v !== null && v !== undefined));
+
 // Every endpoint name starts with "admin": that is how baseApi knows to send the admin session with it (and nothing else).
 export const adminApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -42,7 +44,15 @@ export const adminApi = baseApi.injectEndpoints({
     adminInvoices: builder.query({ query: () => '/admin/providers/invoices', providesTags: ['AdminCosts'], keepUnusedDataFor: 0 }),
     adminAddInvoice: builder.mutation({ query: (body) => ({ url: '/admin/providers/invoices', method: 'POST', body }), invalidatesTags: ['AdminCosts', 'AdminAudit'] }),
     adminRemoveInvoice: builder.mutation({ query: ({ id, ...body }) => ({ url: `/admin/providers/invoices/${id}/remove`, method: 'POST', body }), invalidatesTags: ['AdminCosts', 'AdminAudit'] }),
-    adminAuditLog: builder.query({ query: (before) => `/admin/audit-log?limit=50${before ? `&before=${before}` : ''}`, providesTags: ['AdminAudit'], keepUnusedDataFor: 0 }),
+    // Users & Businesses. `kind` is users or businesses.
+    adminCustomers: builder.query({ query: ({ kind, ...params }) => ({ url: `/admin/customers/${kind}`, params: filled(params) }), providesTags: ['AdminCustomers'], keepUnusedDataFor: 0 }),
+    adminCustomer: builder.query({ query: ({ kind, id }) => `/admin/customers/${kind}/${id}`, providesTags: ['AdminCustomers'], keepUnusedDataFor: 0 }),
+    adminSetStatus: builder.mutation({ query: ({ kind, id, to, ...body }) => ({ url: `/admin/customers/${kind}/${id}/${to}`, method: 'POST', body }), invalidatesTags: ['AdminCustomers', 'AdminAudit', 'Organization'] }),
+    adminGiveFreeAccess: builder.mutation({ query: ({ id, ...body }) => ({ url: `/admin/customers/businesses/${id}/free-access`, method: 'POST', body }), invalidatesTags: ['AdminCustomers', 'AdminCredits', 'AdminAudit'] }),
+    adminEndFreeAccess: builder.mutation({ query: ({ id, ...body }) => ({ url: `/admin/customers/businesses/${id}/free-access/end`, method: 'POST', body }), invalidatesTags: ['AdminCustomers', 'AdminCredits', 'AdminAudit'] }),
+    adminPayments: builder.query({ query: (params) => ({ url: '/admin/transactions/payments', params: filled(params) }), keepUnusedDataFor: 0 }),
+    adminCreditMovements: builder.query({ query: (params) => ({ url: '/admin/transactions/credits', params: filled(params) }), keepUnusedDataFor: 0 }),
+    adminAuditLog: builder.query({ query: (params) => ({ url: '/admin/audit-log', params: filled({ limit: 50, ...params }) }), providesTags: ['AdminAudit'], keepUnusedDataFor: 0 }),
   }),
 });
 
@@ -52,6 +62,7 @@ export const {
   useAdminPlansQuery, useAdminPlanHistoryQuery, useAdminPlanPreviewMutation, useAdminPlanPublishMutation, useAdminCancelPlanChangeMutation,
   useAdminCreditCatalogQuery, useAdminCreditHistoryQuery, useAdminCreditPreviewMutation, useAdminCreditPublishMutation, useAdminCreatePackMutation,
   useAdminCancelCreditChangeMutation, useAdminBusinessesQuery, useAdminBusinessQuery, useAdminAdjustCreditsMutation, useAdminCreditCheckQuery,
+  useAdminCustomersQuery, useAdminCustomerQuery, useAdminSetStatusMutation, useAdminGiveFreeAccessMutation, useAdminEndFreeAccessMutation, useAdminPaymentsQuery, useAdminCreditMovementsQuery,
   useAdminCostOverviewQuery, useAdminCostActionsQuery, useAdminProviderPricesQuery, useAdminPublishProviderPriceMutation, useAdminWithdrawProviderPriceMutation,
   useAdminRecalculatePreviewMutation, useAdminRecalculateMutation, useAdminInvoicesQuery, useAdminAddInvoiceMutation, useAdminRemoveInvoiceMutation,
 } = adminApi;

@@ -47,6 +47,9 @@ const verifyState = async (state) => {
     throw new AppError('This connection attempt has already been used or is invalid. Please try connecting again.', 400, 'VALIDATION_ERROR');
   }
 
+  // these callbacks carry no sign-in, so a person suspended since they started is stopped here (their business: assertMembership in each callback)
+  if (payload.userId) await require('../services/accountStatus.service').assertPersonActive(payload.userId);
+
   return payload;
 };
 

@@ -27,7 +27,7 @@ const hasSnapshotToday = async (socialAccountId) => {
 // to need finer granularity, and daily keeps the table from growing
 // unnecessarily large over time.
 const captureSnapshotsForAllAccounts = async () => {
-  const accounts = await SocialAccount.unscoped().findAll({ where: { status: 'connected' } });
+  const accounts = await SocialAccount.unscoped().findAll({ where: { status: 'connected', ...await require('./accountStatus.service').activeOnly() } });
   let captured = 0;
 
   for (const account of accounts) {

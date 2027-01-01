@@ -355,6 +355,7 @@ const publishToPlatform = async (post) => {
     if (outcome === 'published') return post.platformPostId;
     if (outcome !== 'not_published') throw checkError(post, outcome === 'too_early' ? Math.max(1, Math.ceil((RECONCILE_AFTER_MS - (Date.now() - new Date(post.publishAttemptAt).getTime())) / 60000)) : 0);
   }
+  await require('./accountStatus.service').assertBusinessActive(post.organizationId);
   // the last check before anything reaches a platform (publish now, the scheduler and "post this" all pass here)
   await assetGate.assertPostEligible(post.organizationId, post);
   return runIdempotent(`social-post-publish-${post.id}`, () => publishToPlatformInternal(post));
@@ -433,6 +434,7 @@ const findDuePosts = async () => {
       status: 'scheduled',
       approvalStatus: 'approved',
       scheduledAt: { [Op.lte]: new Date() },
+      ...await require('./accountStatus.service').activeOnly(),
     },
   });
 };
@@ -446,7 +448,7 @@ const autoPublishDuePost = async (post) => {
     // Someone else (a manual publish, or another scheduler instance) is
     // already publishing this exact post - nothing for this run to do,
     // and definitely not a failure to record against the post.
-    if (err.code === 'OPERATION_IN_PROGRESS') return;
+    if (err.code === 'OPERATION_IN_PROGRESS' || err.code === 'BUSINESS_SUSPENDED') return; // suspended a moment ago: it waits, and is not a failure
     if (err.code === 'ASSET_NOT_APPROVED') {
       // not a publishing failure. Its time has come, so it goes back to drafts for a new time instead of going out the moment someone approves the picture.
       await post.update({ status: 'draft', scheduledAt: null, holdReason: err.message });
@@ -462,7 +464,7 @@ const autoPublishDuePost = async (post) => {
 // The background check: posts whose outcome is unknown and old enough to ask the platform about. Never publishes anything itself.
 const reconcileUncertainPublishes = async ({ organizationId = null } = {}) => {
   const posts = await SocialPost.findAll({
-    where: { ...(organizationId ? { organizationId } : {}), publishAttemptAt: { [Op.ne]: null, [Op.lt]: new Date(Date.now() - RECONCILE_AFTER_MS) }, platformPostId: null, status: { [Op.in]: ['scheduled', 'failed'] } },
+    where: { ...(organizationId ? { organizationId } : await require('./accountStatus.service').activeOnly()), publishAttemptAt: { [Op.ne]: null, [Op.lt]: new Date(Date.now() - RECONCILE_AFTER_MS) }, platformPostId: null, status: { [Op.in]: ['scheduled', 'failed'] } },
     limit: 50,
   });
   const counts = { published: 0, not_published: 0, unknown: 0 };

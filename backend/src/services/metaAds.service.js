@@ -467,7 +467,7 @@ const syncNow = async (organizationId, userId) => {
 
 // Called by the background poller.
 const syncAllAdAccounts = async () => {
-  const accounts = await MetaAdAccount.unscoped().findAll({ where: { status: 'connected' } });
+  const accounts = await MetaAdAccount.unscoped().findAll({ where: { status: 'connected', ...await require('./accountStatus.service').activeOnly() } });
   let synced = 0;
   for (const account of accounts) {
     try {

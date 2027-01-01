@@ -3,6 +3,7 @@ const { Op } = require('sequelize');
 const { MediaAssetVersion, MediaAssetApproval, BrandProfile, SocialPost } = require('../models');
 const AppError = require('../errors/AppError');
 const { assertMembership } = require('./organizationAccess.service');
+const { MISSED_WHILE_SUSPENDED } = require('./accountStatus.service');
 const gate = require('./assetGate.service');
 const { classify } = require('./qualityJudge/state');
 const { reviewPicture } = require('./socialPost/review');
@@ -103,7 +104,7 @@ const heldPosts = async (organizationId, userId) => {
       if (err.code !== 'ASSET_NOT_APPROVED') throw err;
       blocked = err.details.blocked;
     }
-    if (!blocked.length && !post.holdReason) continue; // a scheduled post with nothing wrong
+    if (!blocked.length && (!post.holdReason || post.holdReason === MISSED_WHILE_SUSPENDED)) continue; // nothing wrong with its pictures
     const sources = new Map();
     for (const url of post.mediaUrls || []) {
       const ref = (post.assetRefs || []).find((r) => r.urls.includes(url)) || (await gate.refFromUrl(organizationId, url));

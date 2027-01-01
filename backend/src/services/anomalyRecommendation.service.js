@@ -292,7 +292,7 @@ const generateMissingRecommendations = async (organizationId, userId) => {
 const generateMissingRecommendationsForAll = async ({ platform } = {}) => {
   await reconsiderHeld({});
   const anomalies = await CampaignAnomaly.findAll({
-    where: { status: 'active', recommendationText: null, ...(platform ? { platform } : {}) },
+    where: { status: 'active', recommendationText: null, ...(platform ? { platform } : {}), ...await require('./accountStatus.service').activeOnly() },
     include: includeBothCampaigns,
   });
   let generated = 0;

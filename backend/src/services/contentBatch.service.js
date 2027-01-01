@@ -25,6 +25,7 @@ const { parseAiJson } = require('../utils/parseAiJson.util');
 const aiProvider = require('./ai');
 const AppError = require('../errors/AppError');
 const { runDetached } = require('../utils/requestContext.util');
+const { isBusinessSuspended } = require('./accountStatus.service');
 
 const EDITOR_ROLES = ['owner', 'admin', 'editor'];
 const MAX_COUNT = 20; // matches Content Calendar's own cap, for consistency
@@ -527,6 +528,8 @@ const runItem = async (batch, item, { availableProducts, reelState, mode }) => {
 };
 
 const runBatch = async (batchId) => {
+  const owner = await ContentBatch.findByPk(batchId, { attributes: ['organizationId'] });
+  if (owner && await isBusinessSuspended(owner.organizationId)) return { skipped: true };
   const token = newToken();
   if (!(await acquireBatch(batchId, token))) return { skipped: true };
   let held = true;
@@ -558,6 +561,7 @@ const runBatch = async (batchId) => {
         // paused or deleted while a post was being made: that post finishes, no further post is started (so nothing more is charged)
         const live = await ContentBatch.findOne({ where: { id: batchId }, attributes: ['status'] });
         if (!live || live.status !== 'generating') break;
+        if (await isBusinessSuspended(batch.organizationId)) return { suspended: true }; // stays as it is; the scheduler carries on when the business is restored
         const next = await ContentBatchItem.findOne({ where: { batchId, status: 'queued' }, order: [['id', 'ASC']] });
         if (!next) break;
         const [claimed] = await ContentBatchItem.update(
@@ -590,7 +594,7 @@ const idle = async () => { while (inflight.size) await Promise.all([...inflight]
 // Called by the scheduler: a batch still generating whose worker's lease has run out lost its worker (a restart, a crash) - carry on from where it stopped.
 const recoverBatches = async ({ limit = 20, organizationId = null } = {}) => {
   const now = new Date();
-  const rows = await ContentBatch.findAll({ where: { status: 'generating', ...(organizationId ? { organizationId } : {}), [Op.or]: [{ runnerUntil: null }, { runnerUntil: { [Op.lt]: now } }] }, attributes: ['id'], order: [['id', 'ASC']], limit });
+  const rows = await ContentBatch.findAll({ where: { status: 'generating', ...(organizationId ? { organizationId } : await require('./accountStatus.service').activeOnly()), [Op.or]: [{ runnerUntil: null }, { runnerUntil: { [Op.lt]: now } }] }, attributes: ['id'], order: [['id', 'ASC']], limit });
   rows.forEach((r) => startInBackground(r.id));
   return rows.length;
 };

@@ -415,7 +415,7 @@ const rejectAction = async (organizationId, userId, actionId) => {
 // `platform` ('meta' | 'google') limits it to that platform's anomalies; omitted = both.
 const processAllForAutomation = async ({ assertHeld, platform } = {}) => {
   const anomalies = await CampaignAnomaly.findAll({
-    where: { status: 'active', ...(platform ? { platform } : {}) },
+    where: { status: 'active', ...(platform ? { platform } : {}), ...await require('./accountStatus.service').activeOnly() },
     include: [
       { model: MetaAd, as: 'targetAd' },
       { model: GoogleAd, as: 'targetGoogleAd' },
@@ -426,6 +426,7 @@ const processAllForAutomation = async ({ assertHeld, platform } = {}) => {
     if (!anomaly.recommendationText) continue;
     // Fencing: if this process lost its scheduler lease (it was paused, or the database was unreachable) another process is now responsible. Stop before touching a campaign.
     if (assertHeld) assertHeld();
+    if (await require('./accountStatus.service').isBusinessSuspended(anomaly.organizationId)) continue; // suspended since this run began: its ads are not touched
     try {
       const action = await processRecommendationForAutomation(anomaly);
       if (action) processed++;

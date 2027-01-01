@@ -361,7 +361,7 @@ const syncNow = async (organizationId, userId) => {
 };
 
 const syncAllAdAccounts = async () => {
-  const accounts = await GoogleAdAccount.unscoped().findAll({ where: { status: 'connected' } });
+  const accounts = await GoogleAdAccount.unscoped().findAll({ where: { status: 'connected', ...await require('./accountStatus.service').activeOnly() } });
   let synced = 0;
   for (const account of accounts) {
     try {

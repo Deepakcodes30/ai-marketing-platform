@@ -202,7 +202,7 @@ const listReports = async (organizationId, userId) => {
 // report is 7+ days old (or has never had one), for a scheduled weekly
 // job rather than requiring someone to remember to click a button.
 const generateWeeklyReportsForAll = async () => {
-  const organizations = await Organization.findAll();
+  const organizations = await Organization.findAll({ where: { status: 'active' } });
   let generated = 0;
   for (const org of organizations) {
     const latest = await WeeklyReport.findOne({ where: { organizationId: org.id }, order: [['createdAt', 'DESC']] });

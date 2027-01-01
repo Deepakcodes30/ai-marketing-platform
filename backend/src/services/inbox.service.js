@@ -215,7 +215,7 @@ const classifyItem = async (item) => {
 // API shapes throughout, but untested from this environment - no network
 // route to Meta's servers, same situation as every Graph call in this app.
 const syncAllAccounts = async (organizationId = null) => {
-  const accounts = await SocialAccount.unscoped().findAll({ where: { status: 'connected', ...(organizationId ? { organizationId } : {}) } });
+  const accounts = await SocialAccount.unscoped().findAll({ where: { status: 'connected', ...(organizationId ? { organizationId } : await require('./accountStatus.service').activeOnly()) } });
   let totalNew = 0;
 
   for (const account of accounts) {

@@ -61,7 +61,7 @@ export default function WorkspaceSwitcher() {
                   : 'text-gray-700 hover:bg-gray-50'
               }`}
             >
-              {org.name}
+              {org.name}{org.status === 'suspended' ? ' (suspended)' : ''}
             </button>
           ))}
           <div className="my-1 border-t border-gray-100" />

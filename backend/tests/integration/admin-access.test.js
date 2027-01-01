@@ -79,6 +79,10 @@ describe('who can reach the panel', () => {
     ['POST', '/providers/rates', 'providers.manage'], ['POST', '/providers/fx', 'providers.manage'], ['POST', '/providers/versions/1/1/withdraw', 'providers.manage'],
     ['POST', '/providers/recalculate/preview', 'providers.manage'], ['POST', '/providers/recalculate', 'providers.manage'],
     ['POST', '/providers/invoices', 'providers.manage'], ['POST', '/providers/invoices/1/remove', 'providers.manage'],
+    ['GET', '/customers/users', 'customers.view'], ['GET', '/customers/users/1', 'customers.view'], ['POST', '/customers/users/1/suspend', 'accounts.suspend'], ['POST', '/customers/users/1/restore', 'accounts.suspend'],
+    ['GET', '/customers/businesses', 'customers.view'], ['GET', '/customers/businesses/1', 'customers.view'], ['POST', '/customers/businesses/1/suspend', 'accounts.suspend'], ['POST', '/customers/businesses/1/restore', 'accounts.suspend'],
+    ['POST', '/customers/businesses/1/free-access', 'access.complimentary'], ['POST', '/customers/businesses/1/free-access/end', 'access.complimentary'],
+    ['GET', '/transactions/payments', 'transactions.view'], ['GET', '/transactions/credits', 'transactions.view'],
   ];
   const OPEN_TO_SIGNED_IN = ['GET /me', 'POST /invitations/accept', 'POST /mfa/setup', 'POST /mfa/enable', 'POST /session'];
 
