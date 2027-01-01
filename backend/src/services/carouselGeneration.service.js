@@ -364,7 +364,12 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
     }));
     carousel.changed('plan', true); // the same object was filled in since the row was created, which would otherwise not be saved
     await carousel.update({ status: 'completed', coverImageUrl: rendered[0].url, slides, plan });
-    await reviewSlides(organizationId, carousel, rendered, { photoBuffer, productName: product ? product.name : null, brand });
+    await reviewSlides(organizationId, carousel, rendered, {
+      photoBuffer, productName: product ? product.name : null, brand,
+      // the carousel-wide judge sees one contact sheet, so a weak result cannot be pinned on a slide: none of them counts as passed on its own
+      weakDesign: !!visual && !visual.passed,
+      missing: (plan.storyboard || []).filter((s) => s.needsImage && plan.slides[s.index].layout !== s.layout).map((s) => s.index),
+    });
     await qualityStore.record({ organizationId, subjectType: 'carousel', subjectId: carousel.id, kind: 'content', sheet: contentJudged.sheet, history: contentJudged.history });
     await qualityStore.record({ organizationId, subjectType: 'carousel', subjectId: carousel.id, kind: 'creative', sheet: visual, history: visualHistory });
     if (opportunity && ['suggested', 'approved'].includes(opportunity.status)) await opportunity.update({ status: 'used' });
@@ -505,7 +510,7 @@ const regenerateSlide = async (organizationId, userId, carouselId, slideKey, ins
 };
 
 // Every finished frame (cover and slides) gets its own review and quality state. A frame that cannot be reviewed stays 'unjudged'; nothing here fails the carousel.
-const reviewSlides = async (organizationId, carousel, rendered, { photoBuffer, productName, brand }) => {
+const reviewSlides = async (organizationId, carousel, rendered, { photoBuffer, productName, brand, weakDesign = false, missing = [] }) => {
   const items = assetGate.carouselItems(carousel);
   for (const [i, frame] of rendered.entries()) {
     const productExpected = !!photoBuffer && ['photo_full', 'photo_split', 'closeup', 'before_after'].includes(frame.layout);
@@ -516,7 +521,9 @@ const reviewSlides = async (organizationId, carousel, rendered, { photoBuffer, p
       })
       : { status: 'disabled' };
     const item = items.find((x) => x.imageUrl === frame.url);
-    if (item) await assetGate.record(organizationId, { ...item, quality: { review }, productExpected, hasReference: productExpected }, frame.buffer);
+    const doubts = [...(weakDesign ? ['carousel_design_weak'] : []), ...(missing.includes(i) ? ['picture_missing'] : [])];
+    const quality = doubts.length ? { review, passed: false, issues: doubts } : { review };
+    if (item) await assetGate.record(organizationId, { ...item, quality, productExpected, hasReference: productExpected }, frame.buffer);
   }
 };
 

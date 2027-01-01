@@ -6,7 +6,7 @@ const REASONS = {
   product_not_visible: 'The product is not clearly visible', product_differs: 'The product looks different from your photo', text_in_image: 'Unwanted text in the picture',
   distorted: 'Distorted shapes or anatomy', low_quality: 'Low image quality', scene_mismatch: 'The scene does not match the brief', zone_not_clear: 'The text area is busy',
   text_unreadable: 'Text is hard to read', low_score: 'Scored too low', middling_score: 'Only an average score', judge_rejected: 'Rejected by the quality judge',
-  judge_weak: 'The quality judge had doubts', busy_text_zone: 'The text area is busy', no_product_reference: 'No product photo to compare with',
+  judge_weak: 'The quality judge had doubts', carousel_design_weak: 'The carousel as a whole scored poorly on design', picture_missing: 'Its picture could not be generated', busy_text_zone: 'The text area is busy', no_product_reference: 'No product photo to compare with',
 };
 const LOOK = {
   passed: ['Passed automated check', 'bg-green-100 text-green-800'], needs_review: ['Needs review', 'bg-amber-100 text-amber-800'],
@@ -14,6 +14,8 @@ const LOOK = {
 };
 const BUTTON = 'rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-ink-900 hover:bg-gray-100 disabled:opacity-50';
 const reasonText = (r) => REASONS[r] || r.replace(/^(review|judge)_/, '').replace(/_/g, ' ');
+
+export { LOOK, reasonText };
 
 export default function AssetReview({ organizationId, sourceType, sourceId }) {
   const skip = !organizationId || !sourceId || !['creative', 'carousel'].includes(sourceType);

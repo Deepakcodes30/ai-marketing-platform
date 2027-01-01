@@ -11,6 +11,11 @@ import PublishCarousel from '../PublishCarousel';
 import { carouselFromParts } from '../../../utils/carouselPublish';
 import QualityBadge, { Notes, isBlocked } from '../QualityBadge';
 import AssetReview from '../../common/AssetReview';
+import CarouselAttention, { useSlideProblems } from '../../common/CarouselAttention';
+
+function ResultAttention({ organizationId, carousel }) {
+  return <CarouselAttention problems={useSlideProblems(organizationId, carousel)} />;
+}
 
 const errText = (e) => e?.data?.message || (e ? 'That did not go through. Try again.' : '');
 const btn = 'rounded-lg bg-primary-500 px-3.5 py-2 text-sm font-medium text-white hover:bg-primary-600 disabled:opacity-50';
@@ -196,6 +201,7 @@ export function CarouselGenerated({ parts, caption, captionError, captionQuality
       <Notes notes={notes} />
       {parts.warnings.length > 0 && <ul className="mt-4 list-disc pl-5 text-xs text-amber-700" id="warnings">{parts.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
       {saveError && <p role="alert" className="mt-2 text-xs text-danger-500">{errText(saveError)}</p>}
+      {parts.id && <ResultAttention organizationId={organizationId} carousel={parts} />}
       {parts.id && <AssetReview organizationId={organizationId} sourceType="carousel" sourceId={parts.id} />}
       {parts.id && parts.images.length > 0 && <PublishCarousel key={parts.id} carousel={carouselFromParts(parts)} organizationId={organizationId} caption={text} onCaptionChange={setText} hideCaption={!captionError} hashtags={tags} idPrefix="made" />}
       <div className="mt-5 flex flex-wrap items-center gap-4">

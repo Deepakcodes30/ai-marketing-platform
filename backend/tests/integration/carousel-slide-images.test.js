@@ -173,3 +173,33 @@ describe('reference roles in a carousel', () => {
   });
 });
 
+
+describe('bad slides are not passed', () => {
+  test('a slide whose picture failed needs review even though its drawn stand-in reviews cleanly', async () => {
+    const w = await world();
+    w.fail((req) => /frame 2 of 5/.test(req.prompt));
+    const vision = ai.capabilities.vision; ai.capabilities.vision = true;
+    try {
+      const c = await w.make();
+      const states = await gate.statesFor(w.ws.org, 'carousel', c.id);
+      assert.deepEqual(states.map((x) => x.state), ['passed', 'needs_review', 'passed', 'passed', 'passed']);
+      assert.ok(states[1].reasons.includes('picture_missing'));
+      await assert.rejects(() => gate.assertEligible(w.ws.org, [{ sourceType: 'carousel', sourceId: c.id }]), (e) => e.code === 'ASSET_NOT_APPROVED');
+    } finally { ai.capabilities.vision = vision; }
+  });
+
+  test('a weak carousel-wide score holds every slide for review', async () => {
+    const w = await world();
+    env.quality.enabled = true;
+    const base = ai.generateText; const vision = ai.capabilities.vision; ai.capabilities.vision = true;
+    const metrics = Object.fromEntries(['visual_quality', 'composition', 'brand_consistency', 'readability', 'mobile_suitability', 'product_accuracy'].map((k) => [k, { score: 2, reason: 'weak', fix: 'fix it' }]));
+    ai.generateText = async (a) => (a.operation === 'carouselVisualJudge' ? JSON.stringify({ metrics }) : a.operation === 'contentQualityJudge' ? '{}' : base(a));
+    try {
+      const c = await w.make();
+      assert.equal(c.status, 'completed', c.errorMessage);
+      const states = await gate.statesFor(w.ws.org, 'carousel', c.id);
+      assert.deepEqual([...new Set(states.map((x) => x.state))], ['needs_review']);
+      assert.ok(states.every((x) => x.reasons.includes('carousel_design_weak')));
+    } finally { ai.capabilities.vision = vision; }
+  });
+});

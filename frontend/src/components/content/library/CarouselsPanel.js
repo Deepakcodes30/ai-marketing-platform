@@ -8,6 +8,7 @@ import JumpToList from '../create/JumpToList';
 import PublishCarousel from '../PublishCarousel';
 import { hasPendingWithin, PENDING_POLL_MS } from '../../../utils/carouselPublish';
 import AssetReview from '../../common/AssetReview';
+import CarouselAttention, { SlideFlag, useSlideProblems } from '../../common/CarouselAttention';
 
 // Remakes the picture of the slide on screen; the other slides are not touched.
 function RegenerateSlide({ carousel, organizationId, index }) {
@@ -23,7 +24,7 @@ function RegenerateSlide({ carousel, organizationId, index }) {
         <input aria-label="What to change on this slide" className="min-w-0 flex-1 rounded-lg border border-gray-300 px-2 py-1.5 text-xs" placeholder="What to change (optional)" maxLength={300} value={instruction} onChange={(e) => setInstruction(e.target.value)} />
         <button type="button" disabled={isLoading || left <= 0} onClick={() => regenerate({ organizationId, carouselId: carousel.id, slideKey, instruction })} className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium disabled:opacity-50">{isLoading ? 'Working…' : 'Regenerate slide'}</button>
       </div>
-      <p className="mt-1 text-xs text-gray-400">{left} of {limit} left for this slide</p>
+      <p className="mt-1 text-xs text-gray-400">{left} of {limit} left for this slide{left === 0 && '. If it is still not right, create the carousel again.'}</p>
       {error && <p className="text-xs text-danger-700">{error.data?.error?.message || 'That did not work.'}</p>}
     </div>
   );
@@ -31,6 +32,7 @@ function RegenerateSlide({ carousel, organizationId, index }) {
 
 function CarouselCard({ carousel, organizationId }) {
   const [slideIndex, setSlideIndex] = useState(0);
+  const problems = useSlideProblems(organizationId, carousel.status === 'completed' ? carousel : null);
   const [deleteCarousel, { isLoading: deleting }] = useDeleteCarouselMutation();
   const [posting, setPosting] = useState(false);
 
@@ -85,11 +87,15 @@ function CarouselCard({ carousel, organizationId }) {
           <p className="mt-1 text-xs text-danger-500">{carousel.errorMessage}</p>
         </div>
       )}
+      {carousel.status === 'completed' && <CarouselAttention problems={problems} onSelect={setSlideIndex} />}
       {carousel.status === 'completed' && <AssetReview organizationId={organizationId} sourceType="carousel" sourceId={carousel.id} />}
       {carousel.status === 'completed' && current && (
         <div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={current.imageUrl} alt={current.heading} className="w-full rounded-lg object-cover" />
+          <div className="relative">
+            <img src={current.imageUrl} alt={current.heading} className="w-full rounded-lg object-cover" />
+            <SlideFlag problems={problems} index={slideIndex} />
+          </div>
           <div className="mt-2 flex items-center justify-between">
             <button
               type="button"
