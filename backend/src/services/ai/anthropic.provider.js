@@ -24,7 +24,7 @@ const generateText = async ({ system, prompt, maxTokens = 4096, images }, hooks 
     const u = message.usage;
     const cached = (u.cache_read_input_tokens || 0);
     // input_tokens excludes cache reads/writes; the meter wants the total fed in, with the cheaper cached part named
-    hooks.onUsage({ inputTokens: (u.input_tokens || 0) + cached + (u.cache_creation_input_tokens || 0), outputTokens: u.output_tokens || 0, cachedTokens: cached });
+    hooks.onUsage({ inputTokens: (u.input_tokens || 0) + cached + (u.cache_creation_input_tokens || 0), outputTokens: u.output_tokens || 0, cachedTokens: cached, ...(message.model ? { servedModel: message.model } : {}) });
   }
 
   return message.content

@@ -17,6 +17,7 @@ module.exports = (sequelize, D) => {
     SubscriptionTerm: define('SubscriptionTerm', 'subscription_terms', { organizationId: I, planId: I, planVersionId: I, paymentId: I, monthlyCredits: I, pricePaise: I, months: I, limits: J, features: J, actionCosts: J, startsAt: W, endsAt: W, source: s(20) }),
     ProviderRateVersion: define('ProviderRateVersion', 'provider_rate_versions', { provider: s(40), model: s(160), rates: J, currency: s(3), sourceRef: s(300), ...version }),
     FxRateVersion: define('FxRateVersion', 'fx_rate_versions', { base: s(3), quote: s(3), rate: D.DECIMAL(14, 6), sourceRef: s(300), ...version }),
+    ProviderInvoice: define('ProviderInvoice', 'provider_invoices', { provider: s(40), periodStart: D.DATEONLY, periodEnd: D.DATEONLY, amountMicros: D.BIGINT, currency: s(3), invoiceRef: s(120), createdBy: I }),
     AdminAuditLog: define('AdminAuditLog', 'admin_audit_log', { actorUserId: I, actorLabel: s(120), actorRole: s(30), action: s(80), entityType: s(40), entityId: s(120), previousValue: J, newValue: J, reason: s(500), ip: s(64), session: J, organizationId: I, targetUserId: I }),
     PricingShadowDiff: define('PricingShadowDiff', 'pricing_shadow_diffs', { organizationId: I, actionKey: s(80), currentCredits: I, resolvedCredits: I, explanation: s(60) }),
   };

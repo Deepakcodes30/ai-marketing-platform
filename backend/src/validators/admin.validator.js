@@ -29,7 +29,28 @@ const version = Joi.number().integer().positive().allow(null).required();
 const previewOf = (values) => Joi.object({ values, effectiveAt });
 const publishOf = (values) => Joi.object({ values, effectiveAt, expectedVersionId: version, reason, password });
 
+// AI Provider & Cost
+const day = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/);
+const price = Joi.number().min(0).max(1000000).allow(null);
+const currency = Joi.string().valid('USD', 'INR').required();
+const providerName = Joi.string().pattern(/^[a-z0-9_-]{1,30}$/).required();
+const recalc = { from: day.required(), scope: Joi.string().valid('unknown', 'all').required() };
+
 module.exports = {
+  monthQuerySchema: Joi.object({ month: Joi.string().pattern(/^20\d{2}-(0[1-9]|1[0-2])$/) }),
+  rateSchema: Joi.object({
+    provider: providerName, model: Joi.string().pattern(/^[A-Za-z0-9._:\/-]{1,80}$/).required(), currency,
+    prices: Joi.object({ inputPerMTok: price, outputPerMTok: price, cachedInputPerMTok: price, perImage: price, perVideo: price, perMillionCharacters: price }).required(),
+    effectiveFrom: day.required(), source: Joi.string().trim().min(3).max(300).required(), reason, password,
+  }),
+  fxSchema: Joi.object({ rate: Joi.number().greater(0).max(100000).precision(6).required(), effectiveFrom: day.required(), source: Joi.string().trim().min(3).max(300).required(), reason, password }),
+  costVersionSchema: Joi.object({ kind: Joi.string().valid('rate', 'fx').required(), id: Joi.number().integer().positive().required() }),
+  recalculatePreviewSchema: Joi.object(recalc),
+  recalculateSchema: Joi.object({ ...recalc, reason, password }),
+  invoiceSchema: Joi.object({
+    provider: providerName, periodStart: day.required(), periodEnd: day.required(), amount: Joi.number().min(0).max(1000000000).required(), currency,
+    reference: Joi.string().trim().min(1).max(120).required(), reason, password,
+  }),
   actionPreviewSchema: previewOf(actionValues),
   actionPublishSchema: publishOf(actionValues),
   packPreviewSchema: previewOf(packValues),

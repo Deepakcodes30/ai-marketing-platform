@@ -75,6 +75,10 @@ describe('who can reach the panel', () => {
     ['POST', '/credits/rules/preview', 'pricing.publish'], ['POST', '/credits/rules/publish', 'pricing.publish'], ['POST', '/credits/versions/1/1/cancel', 'pricing.publish'],
     ['GET', '/credits/businesses', 'credits.view'], ['GET', '/credits/businesses/1', 'credits.view'], ['POST', '/credits/businesses/1/adjust', 'credits.adjust'],
     ['GET', '/credits/check', 'credits.view'],
+    ['GET', '/providers/overview', 'providers.view'], ['GET', '/providers/actions', 'providers.view'], ['GET', '/providers/prices', 'providers.view'], ['GET', '/providers/invoices', 'providers.view'],
+    ['POST', '/providers/rates', 'providers.manage'], ['POST', '/providers/fx', 'providers.manage'], ['POST', '/providers/versions/1/1/withdraw', 'providers.manage'],
+    ['POST', '/providers/recalculate/preview', 'providers.manage'], ['POST', '/providers/recalculate', 'providers.manage'],
+    ['POST', '/providers/invoices', 'providers.manage'], ['POST', '/providers/invoices/1/remove', 'providers.manage'],
   ];
   const OPEN_TO_SIGNED_IN = ['GET /me', 'POST /invitations/accept', 'POST /mfa/setup', 'POST /mfa/enable', 'POST /session'];
 

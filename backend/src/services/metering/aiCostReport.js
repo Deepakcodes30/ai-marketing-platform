@@ -14,7 +14,7 @@ const { AiUsageEvent, CreditAction } = require('../../models');
 const rateCard = require('./rateCard');
 
 const UNITS = ['inputTokens', 'outputTokens', 'cachedTokens', 'images', 'videos', 'characters'];
-const COLUMNS = ['id', 'createdAt', 'requestId', 'organizationId', 'source', 'job', 'route', 'actionKey', 'kind', 'operation', 'provider', 'model', 'status', ...UNITS];
+const COLUMNS = ['id', 'createdAt', 'requestId', 'organizationId', 'source', 'job', 'route', 'actionKey', 'kind', 'operation', 'provider', 'model', 'status', 'costMicros', 'costCurrency', ...UNITS];
 const OPEN_WINDOW_MS = 30 * 60 * 1000;
 
 const blank = () => ({ calls: 0, errors: 0, requests: 0, micros: 0, unknownCostCalls: 0, failedNoUsageCalls: 0, ...Object.fromEntries(UNITS.map((u) => [u, 0])) });
@@ -72,8 +72,14 @@ const spreadStats = (s) => {
   };
 };
 
-// buildReport({ since, until, organizationId, pageSize, maxCalls, maxSpreadSamples }) -> { window, coverage, pricing, totals, byKind, byOperation, byAction, byCreditAction, byJob, byOrganization, unattributed, modelsWithoutPrices }
-const buildReport = async ({ since, until, organizationId, pageSize = 20000, maxCalls = 10_000_000, maxSpreadSamples = 200_000 } = {}) => {
+// A call's cost as saved when it was made (in the report's currency), else worked out from the rate file.
+const savedOrFile = (row, at) => (row.costMicros !== null && row.costMicros !== undefined && row.costCurrency === (rateCard.load().currency || 'USD')
+  ? { micros: Number(row.costMicros), state: 'priced' }
+  : rateCard.priceCall(row, at));
+
+// buildReport({ since, until, organizationId, pageSize, maxCalls, maxSpreadSamples, price, columns }) -> { window, coverage, pricing, totals, byKind, byOperation, byAction, byCreditAction, byJob, byOrganization, unattributed, modelsWithoutPrices }
+// `price(row, at)` -> { micros, state } says what each call cost; the Admin panel passes one that reads the saved rupee cost (with its `columns`).
+const buildReport = async ({ since, until, organizationId, pageSize = 20000, maxCalls = 10_000_000, maxSpreadSamples = 200_000, price = savedOrFile, columns = [] } = {}) => {
   const started = Date.now();
   const from = since || new Date(Date.now() - 30 * 864e5);
   const to = until ? new Date(until) : null;
@@ -110,7 +116,7 @@ const buildReport = async ({ since, until, organizationId, pageSize = 20000, max
     if (cursor) {
       where[Op.and] = [{ [Op.or]: [{ createdAt: { [Op.gt]: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { [Op.gt]: cursor.id } }] }];
     }
-    const rows = await AiUsageEvent.findAll({ where, attributes: COLUMNS, order: [['createdAt', 'ASC'], ['id', 'ASC']], limit: pageSize, raw: true });
+    const rows = await AiUsageEvent.findAll({ where, attributes: [...COLUMNS, ...columns], order: [['createdAt', 'ASC'], ['id', 'ASC']], limit: pageSize, raw: true });
     if (!rows.length) break;
     pages += 1;
     for (const row of rows) {
@@ -119,7 +125,7 @@ const buildReport = async ({ since, until, organizationId, pageSize = 20000, max
       row.id = Number(row.id);
       const at = new Date(row.createdAt);
       lastSeen = at;
-      const priced = rateCard.priceCall(row, at);
+      const priced = price(row, at);
       state[priced.state] += 1;
       if (priced.state === 'no_price') { const k = `${row.provider}/${row.model}`; unpricedModels.set(k, (unpricedModels.get(k) || 0) + 1); }
 

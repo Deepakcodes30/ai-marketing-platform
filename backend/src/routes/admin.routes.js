@@ -57,6 +57,21 @@ router.get('/credits/businesses/:id', requireAdmin('credits.view'), id, controll
 router.post('/credits/businesses/:id/adjust', requireAdmin('credits.adjust'), adminPasswordRateLimiter, id, validate(v.adjustSchema), controller.adjustCredits);
 router.get('/credits/check', requireAdmin('credits.view'), controller.creditCheck);
 
+// AI Provider & Cost: our own cost accounting. Saving prices, rates or invoices and recalculating ask for the password and a reason.
+const costManagers = [requireAdmin('providers.manage'), adminPasswordRateLimiter];
+const monthQuery = validate(v.monthQuerySchema, 'query');
+router.get('/providers/overview', requireAdmin('providers.view'), monthQuery, controller.costOverview);
+router.get('/providers/actions', requireAdmin('providers.view'), monthQuery, controller.costActions);
+router.get('/providers/prices', requireAdmin('providers.view'), controller.providerPrices);
+router.post('/providers/rates', ...costManagers, validate(v.rateSchema), controller.ratePublish);
+router.post('/providers/fx', ...costManagers, validate(v.fxSchema), controller.fxPublish);
+router.post('/providers/versions/:kind/:id/withdraw', ...costManagers, validate(v.costVersionSchema, 'params'), validate(v.confirmSchema), controller.costVersionWithdraw);
+router.post('/providers/recalculate/preview', requireAdmin('providers.manage'), validate(v.recalculatePreviewSchema), controller.recalculatePreview);
+router.post('/providers/recalculate', ...costManagers, validate(v.recalculateSchema), controller.recalculate);
+router.get('/providers/invoices', requireAdmin('providers.view'), controller.invoices);
+router.post('/providers/invoices', ...costManagers, validate(v.invoiceSchema), controller.invoiceAdd);
+router.post('/providers/invoices/:id/remove', ...costManagers, id, validate(v.confirmSchema), controller.invoiceRemove);
+
 // The audit log can be read. There is no route that changes it.
 const auditQuery = (req, res, next) => {
   const { error, value } = v.auditQuerySchema.validate(req.query);

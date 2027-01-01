@@ -68,7 +68,7 @@ const generateText = async ({ system, prompt, maxTokens = 4096, images, thinking
   if (hooks.onUsage && response.usageMetadata) {
     const m = response.usageMetadata;
     // thinking tokens are billed as output
-    hooks.onUsage({ inputTokens: m.promptTokenCount || 0, outputTokens: (m.candidatesTokenCount || 0) + (m.thoughtsTokenCount || 0), cachedTokens: m.cachedContentTokenCount || 0 });
+    hooks.onUsage({ inputTokens: m.promptTokenCount || 0, outputTokens: (m.candidatesTokenCount || 0) + (m.thoughtsTokenCount || 0), cachedTokens: m.cachedContentTokenCount || 0, ...(response.modelVersion ? { servedModel: response.modelVersion } : {}) });
   }
 
   const candidate = response.candidates?.[0];

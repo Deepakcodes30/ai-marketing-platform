@@ -22,6 +22,14 @@ module.exports = (sequelize, DataTypes) => sequelize.define(
     actionKey: { type: DataTypes.STRING(60), allowNull: true, field: 'action_key' },
     contextFingerprint: { type: DataTypes.STRING(16), allowNull: true, field: 'context_fingerprint' },
     durationMs: { type: DataTypes.INTEGER, allowNull: true, field: 'duration_ms' },
+    // what the call cost us (an estimate from the price version named here), see services/metering/costing
+    servedModel: { type: DataTypes.STRING(80), allowNull: true, field: 'served_model' },
+    costMicros: { type: DataTypes.BIGINT, allowNull: true, field: 'cost_micros' },
+    costCurrency: { type: DataTypes.STRING(3), allowNull: true, field: 'cost_currency' },
+    costInrMicros: { type: DataTypes.BIGINT, allowNull: true, field: 'cost_inr_micros' },
+    costState: { type: DataTypes.STRING(16), allowNull: true, field: 'cost_state' },
+    rateVersionId: { type: DataTypes.INTEGER, allowNull: true, field: 'rate_version_id' },
+    fxVersionId: { type: DataTypes.INTEGER, allowNull: true, field: 'fx_version_id' },
   },
   { tableName: 'ai_usage_events', underscored: true, timestamps: true, updatedAt: false }
 );

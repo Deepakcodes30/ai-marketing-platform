@@ -5,6 +5,7 @@ const team = require('../services/admin/team.service');
 const pricing = require('../services/admin/pricing.service');
 const creditAdmin = require('../services/admin/credits.service');
 const adjustments = require('../services/admin/adjustments.service');
+const providerAdmin = require('../services/admin/providers.service');
 const { contextOf } = require('../middlewares/requireAdmin.middleware');
 const { ROLES } = require('../config/adminRoles');
 
@@ -49,4 +50,16 @@ module.exports = {
   business: handler((req) => adjustments.business(req.admin, Number(req.params.id))),
   adjustCredits: handler((req) => adjustments.adjust(req.admin, Number(req.params.id), req.body)),
   creditCheck: handler(() => adjustments.check()),
+
+  costOverview: handler((req) => providerAdmin.overview(req.query)),
+  costActions: handler((req) => providerAdmin.actions(req.query)),
+  providerPrices: handler(() => providerAdmin.prices()),
+  ratePublish: handler((req) => providerAdmin.publishRate(req.admin, req.body)),
+  fxPublish: handler((req) => providerAdmin.publishFx(req.admin, req.body)),
+  costVersionWithdraw: handler((req) => providerAdmin.withdraw(req.admin, req.params.kind, Number(req.params.id), req.body)),
+  recalculatePreview: handler((req) => providerAdmin.previewRecalculate(req.body)),
+  recalculate: handler((req) => providerAdmin.applyRecalculate(req.admin, req.body)),
+  invoices: handler(() => providerAdmin.invoices()),
+  invoiceAdd: handler((req) => providerAdmin.addInvoice(req.admin, req.body)),
+  invoiceRemove: handler((req) => providerAdmin.removeInvoice(req.admin, Number(req.params.id), req.body)),
 };

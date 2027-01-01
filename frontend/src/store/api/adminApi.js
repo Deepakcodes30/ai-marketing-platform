@@ -31,6 +31,17 @@ export const adminApi = baseApi.injectEndpoints({
     adminBusiness: builder.query({ query: (id) => `/admin/credits/businesses/${id}`, providesTags: ['AdminCredits'], keepUnusedDataFor: 0 }),
     adminAdjustCredits: builder.mutation({ query: ({ id, ...body }) => ({ url: `/admin/credits/businesses/${id}/adjust`, method: 'POST', body }), invalidatesTags: ['AdminCredits', 'AdminAudit', 'Credits'] }),
     adminCreditCheck: builder.query({ query: () => '/admin/credits/check', keepUnusedDataFor: 0 }),
+    // AI Provider & Cost
+    adminCostOverview: builder.query({ query: (month) => ({ url: '/admin/providers/overview', params: month ? { month } : {} }), providesTags: ['AdminCosts'], keepUnusedDataFor: 0 }),
+    adminCostActions: builder.query({ query: (month) => ({ url: '/admin/providers/actions', params: month ? { month } : {} }), providesTags: ['AdminCosts'], keepUnusedDataFor: 0 }),
+    adminProviderPrices: builder.query({ query: () => '/admin/providers/prices', providesTags: ['AdminCosts'], keepUnusedDataFor: 0 }),
+    adminPublishProviderPrice: builder.mutation({ query: ({ kind, ...body }) => ({ url: `/admin/providers/${kind === 'fx' ? 'fx' : 'rates'}`, method: 'POST', body }), invalidatesTags: ['AdminCosts', 'AdminAudit'] }),
+    adminWithdrawProviderPrice: builder.mutation({ query: ({ kind, id, ...body }) => ({ url: `/admin/providers/versions/${kind}/${id}/withdraw`, method: 'POST', body }), invalidatesTags: ['AdminCosts', 'AdminAudit'] }),
+    adminRecalculatePreview: builder.mutation({ query: (body) => ({ url: '/admin/providers/recalculate/preview', method: 'POST', body }) }),
+    adminRecalculate: builder.mutation({ query: (body) => ({ url: '/admin/providers/recalculate', method: 'POST', body }), invalidatesTags: ['AdminCosts', 'AdminAudit'] }),
+    adminInvoices: builder.query({ query: () => '/admin/providers/invoices', providesTags: ['AdminCosts'], keepUnusedDataFor: 0 }),
+    adminAddInvoice: builder.mutation({ query: (body) => ({ url: '/admin/providers/invoices', method: 'POST', body }), invalidatesTags: ['AdminCosts', 'AdminAudit'] }),
+    adminRemoveInvoice: builder.mutation({ query: ({ id, ...body }) => ({ url: `/admin/providers/invoices/${id}/remove`, method: 'POST', body }), invalidatesTags: ['AdminCosts', 'AdminAudit'] }),
     adminAuditLog: builder.query({ query: (before) => `/admin/audit-log?limit=50${before ? `&before=${before}` : ''}`, providesTags: ['AdminAudit'], keepUnusedDataFor: 0 }),
   }),
 });
@@ -41,4 +52,6 @@ export const {
   useAdminPlansQuery, useAdminPlanHistoryQuery, useAdminPlanPreviewMutation, useAdminPlanPublishMutation, useAdminCancelPlanChangeMutation,
   useAdminCreditCatalogQuery, useAdminCreditHistoryQuery, useAdminCreditPreviewMutation, useAdminCreditPublishMutation, useAdminCreatePackMutation,
   useAdminCancelCreditChangeMutation, useAdminBusinessesQuery, useAdminBusinessQuery, useAdminAdjustCreditsMutation, useAdminCreditCheckQuery,
+  useAdminCostOverviewQuery, useAdminCostActionsQuery, useAdminProviderPricesQuery, useAdminPublishProviderPriceMutation, useAdminWithdrawProviderPriceMutation,
+  useAdminRecalculatePreviewMutation, useAdminRecalculateMutation, useAdminInvoicesQuery, useAdminAddInvoiceMutation, useAdminRemoveInvoiceMutation,
 } = adminApi;

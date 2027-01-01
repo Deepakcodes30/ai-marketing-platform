@@ -39,8 +39,13 @@ const record = (call) => {
       characters: int(usage.characters),
       contextFingerprint: kindUsesContext(call.kind) ? getContextFingerprint() : null,
       durationMs: int(call.durationMs),
+      servedModel: typeof usage.servedModel === 'string' ? usage.servedModel.slice(0, 80) : null,
     };
-    work = AiUsageEvent.create(row).then(() => true, (err) => {
+    // the usage is saved even if its cost cannot be worked out just now: the panel can fill it in later
+    work = require('./costing').book().then((prices) => prices.costOf(row, new Date())).catch((err) => {
+      console.error(JSON.stringify({ event: 'ai_cost_failed', errorType: err && err.name }));
+      return {};
+    }).then((cost) => AiUsageEvent.create({ ...row, ...cost })).then(() => true, (err) => {
       console.error(JSON.stringify({ event: 'ai_usage_record_failed', errorType: err && err.name }));
       return false;
     });

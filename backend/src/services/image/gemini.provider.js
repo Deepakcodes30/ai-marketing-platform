@@ -46,7 +46,7 @@ const generateImage = async (options, hooks = {}) => {
   const response = await client.models.generateContent(buildRequest(options));
   if (hooks.onUsage && response.usageMetadata) {
     const m = response.usageMetadata;
-    hooks.onUsage({ inputTokens: m.promptTokenCount || 0, outputTokens: (m.candidatesTokenCount || 0) + (m.thoughtsTokenCount || 0) });
+    hooks.onUsage({ inputTokens: m.promptTokenCount || 0, outputTokens: (m.candidatesTokenCount || 0) + (m.thoughtsTokenCount || 0), ...(response.modelVersion ? { servedModel: response.modelVersion } : {}) });
   }
 
   const responseParts = response.candidates?.[0]?.content?.parts || [];

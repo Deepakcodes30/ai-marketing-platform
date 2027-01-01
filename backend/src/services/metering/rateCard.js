@@ -96,12 +96,14 @@ const reported = (call) => (EXPECTED[call.kind] || EXPECTED.text).some((u) => ca
 //   state 'unreported'        the call succeeded but the provider reported no usage: cost unknown
 //   state 'no_price'          usage is known but a needed price is missing/invalid/not yet in force: cost unknown
 //   state 'failed_no_usage'   the call failed and reported no usage; providers generally do not bill these, so it is counted as 0 but disclosed
-const priceCall = (call, at) => {
+// the same, with the set of prices already chosen (see costing.js, which takes them from the Admin panel first)
+const priceUnder = (rates, call) => {
   const isError = call.status === 'error';
   if (!reported(call)) return isError ? { micros: 0, state: 'failed_no_usage' } : { micros: null, state: 'unreported' };
-  const micros = costOfUnits(rateFor(call.provider, call.model, at), call);
+  const micros = costOfUnits(rates, call);
   return micros === null ? { micros: null, state: 'no_price' } : { micros, state: 'priced' };
 };
+const priceCall = (call, at) => priceUnder(rateFor(call.provider, call.model, at), call);
 
 // Every configured rate with its provenance, so a report can show where each number came from and what is unverified.
 const describe = () => {
@@ -117,4 +119,4 @@ const describe = () => {
   return out;
 };
 
-module.exports = { costMicros, costOfUnits, priceCall, describe, rateFor, load, reset };
+module.exports = { costMicros, costOfUnits, priceCall, priceUnder, nano, describe, rateFor, load, reset };

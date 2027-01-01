@@ -6,7 +6,7 @@ export const ADMIN_SECTIONS = [
   { key: 'overview', href: '/admin', label: 'Overview' },
   { key: 'pricing', href: '/admin/pricing', label: 'Subscription & Pricing', needs: ['pricing.view'] },
   { key: 'credits', href: '/admin/credits', label: 'Credit Management', needs: ['credits.view'] },
-  { key: 'providers', href: '/admin/providers', label: 'AI Provider & Cost', needs: ['providers.view'], phase: 6, will: 'Which AI models are used, what each request costs us, and the margin.' },
+  { key: 'providers', href: '/admin/providers', label: 'AI Provider & Cost', needs: ['providers.view'] },
   { key: 'customers', href: '/admin/customers', label: 'Users & Businesses', needs: ['customers.view'], phase: 7, will: 'Find a person or business, see their plan and credits, suspend or restore access, and give complimentary access.' },
   { key: 'transactions', href: '/admin/transactions', label: 'Transactions & Audit Logs', needs: ['transactions.view', 'audit.view'] },
   { key: 'administrators', href: '/admin/administrators', label: 'Administrators', needs: ['admins.manage'] },
@@ -34,6 +34,14 @@ const ACTION_WORDS = {
   'pricing.change_applied': 'A scheduled pricing change took effect',
   'credits.added': 'Added credits to a business',
   'credits.removed': 'Removed credits from a business',
+  'costs.rate_published': 'Saved a provider price',
+  'costs.fx_published': 'Saved an exchange rate',
+  'costs.rate_withdrawn': 'Withdrew a provider price',
+  'costs.fx_withdrawn': 'Withdrew an exchange rate',
+  'costs.recalculation_started': 'Started recalculating AI costs',
+  'costs.recalculated': 'Recalculated AI costs',
+  'costs.invoice_added': 'Entered a provider invoice',
+  'costs.invoice_removed': 'Removed a provider invoice',
 };
 export const actionLabel = (action) => ACTION_WORDS[action] || String(action || '').replace(/[._]/g, ' ');
 
