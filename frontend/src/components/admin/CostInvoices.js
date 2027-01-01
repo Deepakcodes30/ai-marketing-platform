@@ -58,9 +58,9 @@ export default function CostInvoices({ canManage, notify }) {
           <li key={i.id} data-invoice={i.reference} className="px-4 py-3 text-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="min-w-0 break-words font-medium text-ink-900">{providerName(i.provider)} · {i.reference}</span>
-              <span className="font-semibold text-ink-900">{amount(i.amount, i.currency)}</span>
+              <span className="font-semibold text-ink-900">{amount(i.amount, i.currency)} billed</span>
             </div>
-            <p className="text-xs text-gray-500">{dayText(i.periodStart)} to {dayText(i.periodEnd)} · estimate {amount(i.estimated, i.currency)} from {count(i.calls)} call(s)</p>
+            <p className="text-xs text-gray-500">{dayText(i.periodStart)} to {dayText(i.periodEnd)} · our estimate {amount(i.estimated, i.currency)} from {count(i.calls)} call(s)</p>
             <p data-difference className="text-gray-700">{differenceText(i)}</p>
             {(i.unknownCalls > 0 || i.chargeUnknownCalls > 0) && <p className="text-xs text-danger-700">The estimate leaves out {[i.unknownCalls ? `${count(i.unknownCalls)} call(s) with no cost` : '', i.chargeUnknownCalls ? `${count(i.chargeUnknownCalls)} failed call(s) with unknown charge` : ''].filter(Boolean).join(' and ')}.</p>}
             {canManage && <button type="button" data-remove onClick={() => setOpen({ type: 'remove', invoice: i })} className="text-sm font-medium text-primary-600 hover:underline">Remove</button>}

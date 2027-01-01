@@ -1,5 +1,6 @@
 // AI Provider & Cost: the providers' prices and the exchange rate, what the AI calls cost, what that leaves from the money taken, and a check against
 // the providers' invoices. This is our own cost accounting: nothing here changes what a customer is charged or their credits.
+const crypto = require('crypto');
 const { Op, QueryTypes } = require('sequelize');
 const m = require('../../models');
 const env = require('../../config/env');
@@ -288,10 +289,12 @@ const USAGE = ['id', 'createdAt', 'provider', 'model', 'servedModel', 'kind', 's
 const FILLABLE = [null, 'no_price', 'no_fx'];
 const same = (a, b) => COST_COLUMNS.every((c) => (a[c] === null || a[c] === undefined ? null : String(a[c])) === (b[c] === null ? null : String(b[c])));
 
+// Names the exact prices and rates a check was made with. A published one is never edited, so which ones are in use says everything: adding or withdrawing one changes this.
+const priceSetOf = (book) => crypto.createHash('sha256').update(JSON.stringify([book.rates, book.fx].map((l) => l.map((v) => v.id).sort((a, b) => a - b)))).digest('hex').slice(0, 32);
+
 // scope 'unknown': only calls with no rupee cost yet. 'all': every call from that day, replacing saved estimates (to correct a wrong price).
-const recalculate = async ({ from, scope }, { apply }) => {
+const recalculate = async ({ from, scope }, { apply, book }) => {
   const since = dayStart(from);
-  const book = await costing.book();
   const where = { createdAt: { [Op.gte]: since }, ...(scope === 'unknown' ? { [Op.or]: FILLABLE.map((s) => ({ costState: s })) } : {}) };
   const out = { calls: 0, changed: 0, nowPriced: 0, stillUnknown: 0, becameUnknown: 0, beforeMicros: 0, afterMicros: 0 };
   let last = 0;
@@ -320,18 +323,35 @@ const recalculate = async ({ from, scope }, { apply }) => {
   return { ...counts, before: money(beforeMicros), after: money(afterMicros) };
 };
 
-const previewRecalculate = (input) => recalculate(input, { apply: false });
+const previewRecalculate = async (input) => {
+  const book = await costing.book();
+  return { ...await recalculate(input, { apply: false, book }), priceSet: priceSetOf(book) };
+};
+
+// One at a time, on any server: two at once with different prices would leave a mixture. The database gives the lock back by itself if the server stops.
+const alone = (work) => m.sequelize.transaction(async (transaction) => {
+  const name = `${m.sequelize.config.database}:ai-costs`.slice(-64);
+  const ask = async (sql) => (await m.sequelize.query(sql, { replacements: { name }, transaction, type: QueryTypes.SELECT }))[0].got;
+  if (Number(await ask('SELECT GET_LOCK(:name, 0) AS got')) !== 1) throw new AppError('Costs are being recalculated at this moment. Try again when that is done.', 409, 'ALREADY_RUNNING');
+  try { return await work(); } finally { await ask('SELECT RELEASE_LOCK(:name) AS got').catch(() => {}); }
+});
+
 const applyRecalculate = async (actor, input) => {
   await access.assertPassword(actor.user.id, input.password);
-  // the intention is on record before any cost is touched, and the outcome after it
-  const about = { from: input.from, calls: input.scope === 'all' ? 'all from that day' : 'only those with no cost' };
-  await record(actor, { action: 'costs.recalculation_started', entityType: 'ai_costs', entityId: input.from, reason: input.reason, next: about });
-  const result = await recalculate(input, { apply: true });
-  await record(actor, {
-    action: 'costs.recalculated', entityType: 'ai_costs', entityId: input.from, reason: input.reason,
-    previous: { cost: result.before }, next: { cost: result.after, changed: result.changed, ...about },
+  return alone(async () => {
+    // the same prices that were checked, and those same ones to the end, whatever is published meanwhile
+    const book = await costing.book();
+    if (priceSetOf(book) !== input.priceSet) throw new AppError('A price or the exchange rate has changed since you checked, so nothing was saved. Close this and check again.', 409, 'STALE');
+    // the intention is on record before any cost is touched, and the outcome after it
+    const about = { from: input.from, calls: input.scope === 'all' ? 'all from that day' : 'only those with no cost' };
+    await record(actor, { action: 'costs.recalculation_started', entityType: 'ai_costs', entityId: input.from, reason: input.reason, next: about });
+    const result = await recalculate(input, { apply: true, book });
+    await record(actor, {
+      action: 'costs.recalculated', entityType: 'ai_costs', entityId: input.from, reason: input.reason,
+      previous: { cost: result.before }, next: { cost: result.after, changed: result.changed, ...about },
+    });
+    return { ...result, pricesChanged: priceSetOf(await costing.book()) !== input.priceSet };
   });
-  return result;
 };
 
 // ---- provider invoices ---------------------------------------------------------------------------------------------------------------------------------
@@ -372,6 +392,15 @@ const invoices = async () => {
   };
 };
 
+// What the providers billed for a period that touches this month, in their own currency. Shown beside the estimate and never added to it.
+const invoicedIn = async ({ month } = {}) => {
+  const { since, until } = monthRange(month);
+  const [first, last] = [since.toISOString().slice(0, 10), new Date(until.getTime() - DAY).toISOString().slice(0, 10)];
+  const gone = await removedInvoices();
+  return (await m.ProviderInvoice.findAll({ where: { periodStart: { [Op.lte]: last }, periodEnd: { [Op.gte]: first } }, order: [['provider', 'ASC'], ['periodStart', 'ASC'], ['id', 'ASC']] })).filter((r) => !gone.has(r.id))
+    .map((r) => ({ id: r.id, provider: r.provider, reference: r.invoiceRef, amount: money(r.amountMicros), currency: r.currency, periodStart: r.periodStart, periodEnd: r.periodEnd, onlyThisMonth: r.periodStart >= first && r.periodEnd <= last }));
+};
+
 const addInvoice = async (actor, input) => {
   await access.assertPassword(actor.user.id, input.password);
   const start = dayStart(input.periodStart);
@@ -405,4 +434,4 @@ const removeInvoice = async (actor, invoiceId, { reason, password }) => {
   return { removed: true };
 };
 
-module.exports = { overview, actions, prices, publishRate, publishFx, withdraw, previewRecalculate, applyRecalculate, invoices, addInvoice, removeInvoice, revenueOf, monthRange, addMonths, FIELDS };
+module.exports = { overview, actions, prices, publishRate, publishFx, withdraw, previewRecalculate, applyRecalculate, invoices, invoicedIn, addInvoice, removeInvoice, revenueOf, monthRange, addMonths, FIELDS };

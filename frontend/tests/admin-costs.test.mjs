@@ -44,3 +44,16 @@ test('the section is open and its audit entries have words', () => {
   assert.equal(ADMIN_SECTIONS.find((s) => s.key === 'providers').phase, undefined);
   assert.equal(actionLabel('costs.rate_published'), 'Saved a provider price');
 });
+
+test('an estimate is never shown as a bill, and costs are saved only with the prices that were checked', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  const { ESTIMATE } = await import('../src/utils/adminCosts.js');
+  assert.match(ESTIMATE, /estimates/); assert.match(ESTIMATE, /invoice/);
+  for (const f of ['components/admin/CostMonth.js', 'pages/admin/index.js', 'components/admin/MoneyTrend.js']) {
+    for (const [, label] of read(f).matchAll(/'((?:AI cost|Left after)[^']*)'/g)) assert.match(label, /estimate/, `${f}: ${label}`);
+  }
+  assert.equal(read('components/admin/CostMonth.js').match(/data-estimate/g).length, 2, 'on the month and on the actions');
+  assert.match(read('components/admin/CostMonth.js'), /What the providers billed/);
+  assert.match(read('components/admin/CostPrices.js'), /priceSet: review\.priceSet/);
+});

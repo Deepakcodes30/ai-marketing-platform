@@ -152,7 +152,9 @@ describe('publishing prices', () => {
 });
 
 describe('filling in and correcting costs', () => {
-  const recalc = (scope, extra = {}) => req(boss, 'POST', '/providers/recalculate', sure({ from: '2020-01-01', scope, ...extra }));
+  const check = async (scope) => ok(await req(boss, 'POST', '/providers/recalculate/preview', { from: '2020-01-01', scope }));
+  const save = (scope, priceSet, extra = {}) => req(boss, 'POST', '/providers/recalculate', sure({ from: '2020-01-01', scope, priceSet, ...extra }));
+  const recalc = async (scope, extra = {}) => save(scope, (await check(scope)).priceSet, extra);
 
   test('fills calls that had no cost, without touching the priced ones; "all" replaces estimates', async () => {
     const old = await event({ requestId: 'old' }); // recorded before costs were saved
@@ -176,6 +178,44 @@ describe('filling in and correcting costs', () => {
     assert.equal(Number(wrong.costMicros), 3_000_000);
     assert.equal(await AdminAuditLog.count({ where: { action: 'costs.recalculated' } }), 2);
     assert.equal(await AdminAuditLog.count({ where: { action: 'costs.recalculation_started' } }), 2);
+  });
+
+  test('saves only with the prices that were checked: any price or rate added or withdrawn since stops it, and nothing is touched', async () => {
+    const rate = ok(await publishRate({ inputPerMTok: 3 })); const fx = ok(await publishFx(90));
+    const old = await event({ requestId: 'old' });
+    const changes = [
+      () => publishRate({ inputPerMTok: 300 }, { effectiveFrom: '2021-01-01' }),
+      () => publishRate({ inputPerMTok: 1 }, { model: 'another-model' }),
+      () => publishFx(95, { effectiveFrom: '2021-01-01' }),
+      () => req(boss, 'POST', `/providers/versions/rate/${rate.versionId}/withdraw`, sure()),
+      () => req(boss, 'POST', `/providers/versions/fx/${fx.versionId}/withdraw`, sure()),
+    ];
+    for (const [i, change] of changes.entries()) {
+      const { priceSet } = await check('all'); ok(await change());
+      const r = await save('all', priceSet); assert.deepEqual([r.status, codeOf(r)], [409, 'STALE'], `change ${i}`); assert.match(r.json.error.message, /check again/);
+    }
+    await old.reload(); assert.equal(old.costState, null);
+    assert.equal(await AdminAuditLog.count({ where: { action: ['costs.recalculation_started', 'costs.recalculated'] } }), 0);
+    const again = await check('all'); assert.equal((await check('all')).priceSet, again.priceSet, 'the same prices, the same mark');
+    ok(await save('all', again.priceSet)); await old.reload(); assert.deepEqual([old.costState, Number(old.costMicros)], ['priced', 300_000_000], 'by the price of 2021');
+    for (const priceSet of [undefined, '', 'x'.repeat(32)]) assert.equal((await save('all', priceSet)).status, 422);
+  });
+
+  test('two at once: one runs, the other is told; a price published meanwhile does not get mixed in, and the answer says so', async () => {
+    const first = ok(await publishRate({ inputPerMTok: 3 })); ok(await publishFx(1));
+    for (let i = 0; i < 4500; i += 1500) await AiUsageEvent.bulkCreate(Array.from({ length: 1500 }, () => ({ organizationId: org.id, source: 'request', route: 'POST /x', requestId: 'r', kind: 'text', operation: 'test', ...MODEL, status: 'ok', inputTokens: 1_000_000, outputTokens: 0, createdAt: new Date() })));
+    const { priceSet } = await check('all');
+    const find = AiUsageEvent.findAll; let published = null; let other = null; let pages = 0;
+    AiUsageEvent.findAll = async function paged(...a) { // after the first page is saved: a new price, and somebody else who starts too
+      const rows = await find.apply(this, a); pages += 1;
+      if (pages === 2) { published = await publishRate({ inputPerMTok: 300 }, { effectiveFrom: '2021-01-01' }); other = await save('all', priceSet); }
+      return rows;
+    };
+    let result; try { result = ok(await save('all', priceSet)); } finally { AiUsageEvent.findAll = find; }
+    ok(published); assert.deepEqual([other.status, codeOf(other)], [409, 'ALREADY_RUNNING']);
+    assert.deepEqual([result.changed, result.pricesChanged], [4500, true]);
+    assert.deepEqual((await AiUsageEvent.findAll({ attributes: ['rateVersionId'], group: ['rateVersionId'] })).map((r) => r.rateVersionId), [first.versionId], 'every call by the price that was checked');
+    const after = ok(await recalc('all')); assert.deepEqual([after.changed, after.pricesChanged], [4500, false], 'free again, with the new price');
   });
 });
 
@@ -203,6 +243,13 @@ describe('cost and margin', () => {
     assert.deepEqual(view.margin, { amount: Math.round((spread - 250) * 100) / 100, percent: Math.round(((spread - 250) / spread) * 1000) / 10 });
     assert.equal(view.models[0].model, MODEL.model);
     assert.equal((await req(boss, 'GET', '/providers/overview?month=2026-13')).status, 422);
+    // what a provider billed stands beside the estimate and changes no figure of it
+    const bill = (reference, periodStart, periodEnd, amount = 12) => req(boss, 'POST', '/providers/invoices', sure({ provider: 'gemini', periodStart, periodEnd, amount, currency: 'USD', reference }));
+    const seen = async (m) => ok(await req(boss, 'GET', `/providers/overview?month=${m}`)); const empty = await seen('2026-02'); assert.deepEqual(empty.invoiced, []);
+    ok(await bill('FEB', '2026-02-01', '2026-02-28')); ok(await bill('Q1', '2026-01-01', '2026-03-31', 40)); ok(await bill('JAN', '2026-01-01', '2026-01-31')); const mistake = ok(await bill('WRONG', '2026-02-01', '2026-02-28'));
+    ok(await req(boss, 'POST', `/providers/invoices/${mistake.invoiceId}/remove`, sure()));
+    const feb = await seen('2026-02'); assert.deepEqual(feb.invoiced.map((i) => [i.reference, i.amount, i.currency, i.onlyThisMonth]), [['Q1', 40, 'USD', false], ['FEB', 12, 'USD', true]]);
+    assert.deepEqual({ ...feb, invoiced: [] }, empty);
     assert.equal(ok(await req(boss, 'GET', '/providers/overview?month=2020-05')).margin, null, 'no money and no calls: no margin');
   });
 

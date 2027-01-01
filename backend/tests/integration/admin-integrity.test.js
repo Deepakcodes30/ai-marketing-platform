@@ -98,7 +98,13 @@ describe('the one source of roles', () => {
 
 describe('the primary owner', () => {
   test('the server command run twice, or by two people at once, makes one owner', async () => {
-    const [a, b] = [await person(), await person()]; const mail = async (u) => (await h.models.User.findByPk(u.id)).email;
+    const mail = async (u) => (await h.models.User.findByPk(u.id)).email;
+    for (let i = 0; i < 25; i += 1) { // the same person, at the same moment
+      await wipe(); const address = await mail(await person());
+      const both = await Promise.all([team.bootstrap(address), team.bootstrap(address), team.bootstrap(address)]);
+      assert.deepEqual([both.filter((r) => !r.already).length, await AdminMember.count(), await AdminAuditLog.count()], [1, 1, 1]);
+    }
+    await wipe(); const [a, b] = [await person(), await person()];
     const results = await Promise.allSettled([team.bootstrap(await mail(a)), team.bootstrap(await mail(b)), team.bootstrap(await mail(a))]);
     for (const r of results) if (r.status === 'rejected') assert.match(r.reason.message, /already exists/);
     assert.deepEqual([await AdminMember.count(), await AdminMember.count({ where: { isPrimaryOwner: true, role: 'super_admin', status: 'active' } }), await AdminAuditLog.count({ where: { action: 'admin.bootstrapped' } })], [1, 1, 1]);

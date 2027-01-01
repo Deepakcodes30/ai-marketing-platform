@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { axisFor, axisText, monthText } from '../../utils/adminDashboard';
 import { amount } from '../../utils/adminCosts';
 
-const SERIES = [['earned', 'Earned', 'bg-primary-500'], ['cost', 'AI cost', 'bg-accent-600']];
+const SERIES = [['earned', 'Earned', 'bg-primary-500'], ['cost', 'AI cost (estimate)', 'bg-accent-600']];
 const Swatch = ({ color }) => <span aria-hidden="true" className={`inline-block h-2.5 w-2.5 rounded-sm ${color}`} />;
 
 // Earned and AI cost, month by month. Each month is one target for the pointer and the keyboard; the same numbers are in the table underneath.
@@ -12,11 +12,11 @@ export default function MoneyTrend({ months }) {
   const { top, ticks } = axisFor(Math.max(...months.flatMap((m) => [m.earned, m.cost])));
   const height = (v) => (v > 0 ? `max(2px, ${(v / top) * 100}%)` : '0');
   const shown = active === null ? null : months[active];
-  const label = (m) => `${monthText(m.month, 'long')}: earned ${amount(m.earned)}, AI cost ${amount(m.cost)}${m.unknownCalls ? ' so far known' : ''}, left ${amount(m.left)}`;
+  const label = (m) => `${monthText(m.month, 'long')}: earned ${amount(m.earned)}, estimated AI cost ${amount(m.cost)}${m.unknownCalls ? ' so far known' : ''}, left ${amount(m.left)}`;
   return (
     <section id="money-trend" className="rounded-2xl border border-gray-200 bg-white p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-base font-semibold text-ink-900">Earned and AI cost, last {months.length} months</h2>
+        <h2 className="font-display text-base font-semibold text-ink-900">Earned and estimated AI cost, last {months.length} months</h2>
         <ul className="flex gap-4 text-xs text-gray-600">{SERIES.map(([key, words, color]) => <li key={key} className="flex items-center gap-1.5"><Swatch color={color} />{words}</li>)}</ul>
       </div>
       <p className="mt-1 min-h-[1.25rem] text-sm text-gray-600" data-readout aria-live="polite">{shown ? label(shown) : 'Before GST. Point at a month for its figures.'}</p>
@@ -41,10 +41,10 @@ export default function MoneyTrend({ months }) {
       {table && (
         <div className="mt-2 overflow-x-auto">
           <table id="money-table" className="w-full text-sm">
-            <thead><tr className="text-left text-xs text-gray-500"><th className="py-1.5 pr-3 font-medium">Month</th><th className="py-1.5 pr-3 text-right font-medium">Earned</th><th className="py-1.5 pr-3 text-right font-medium">AI cost</th><th className="py-1.5 text-right font-medium">Left</th></tr></thead>
+            <thead><tr className="text-left text-xs text-gray-500"><th className="py-1.5 pr-3 font-medium">Month</th><th className="py-1.5 pr-3 text-right font-medium">Earned</th><th className="py-1.5 pr-3 text-right font-medium">AI cost (estimate)</th><th className="py-1.5 text-right font-medium">Left</th></tr></thead>
             <tbody className="divide-y divide-gray-100 tabular-nums">{months.map((m) => <tr key={m.month}><td className="py-1.5 pr-3">{monthText(m.month)}</td><td className="py-1.5 pr-3 text-right">{amount(m.earned)}</td><td className="py-1.5 pr-3 text-right">{amount(m.cost)}{m.unknownCalls ? '*' : ''}</td><td className="py-1.5 text-right">{amount(m.left)}</td></tr>)}</tbody>
           </table>
-          {months.some((m) => m.unknownCalls) && <p className="mt-1 text-xs text-gray-500">* Some calls have no cost yet, so the real cost is higher.</p>}
+          {months.some((m) => m.unknownCalls) && <p className="mt-1 text-xs text-gray-500">* Some calls have no cost yet, so the estimate is too low.</p>}
         </div>
       )}
     </section>

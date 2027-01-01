@@ -173,7 +173,7 @@ const ownerAccount = async (to) => {
 
 // Creates the FIRST Super Admin, who is the primary owner. Refuses if there is or ever was one. Run again for the same person it changes nothing and says so; run twice at
 // once, one of them wins (one member per account and one primary owner are unique in the database).
-const bootstrap = async (address) => {
+const bootstrap = async (address, tries = 5) => {
   const to = normalise(address);
   if (!to) throw new Error('Set ADMIN_SUPER_EMAIL to the email address of the account that should become Super Admin.');
   const user = await ownerAccount(to);
@@ -184,12 +184,17 @@ const bootstrap = async (address) => {
   };
   if (await m.AdminMember.count({ where: { role: SUPER } })) return already();
   return m.sequelize.transaction(async (transaction) => {
-    let member = await m.AdminMember.findOne({ where: { userId: user.id }, transaction });
+    let member = await m.AdminMember.findOne({ where: { userId: user.id }, transaction, lock: transaction.LOCK.UPDATE });
+    if (member?.isPrimaryOwner) return { email: user.email, already: true }; // the same command, run a moment earlier
     const values = { role: SUPER, status: 'active', grantedBy: null, isPrimaryOwner: true };
     member = member ? await member.update(values, { transaction }) : await m.AdminMember.create({ userId: user.id, ...values }, { transaction });
     await audit.record({ ...SERVER, action: 'admin.bootstrapped', entityType: 'admin_member', entityId: member.id, next: { role: SUPER, primaryOwner: true }, targetUserId: user.id }, { transaction });
     return { email: user.email };
-  }).catch((err) => { if (err.name === 'SequelizeUniqueConstraintError' || err.parent?.code === 'ER_LOCK_DEADLOCK') return already(); throw err; });
+  }).catch((err) => {
+    if (err.name === 'SequelizeUniqueConstraintError') return already();
+    if (err.parent?.code === 'ER_LOCK_DEADLOCK' && tries > 1) return bootstrap(address, tries - 1); // the other one may not have finished yet: look again
+    throw err;
+  });
 };
 
 // Only for an installation whose owner could not be told from the audit log. Once there is an owner it stays.

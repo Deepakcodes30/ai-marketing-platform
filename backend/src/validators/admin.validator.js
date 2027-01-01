@@ -62,7 +62,7 @@ module.exports = {
   fxSchema: Joi.object({ rate: Joi.number().greater(0).max(100000).precision(6).required(), effectiveFrom: day.required(), source: Joi.string().trim().min(3).max(300).required(), reason, password }),
   costVersionSchema: Joi.object({ kind: Joi.string().valid('rate', 'fx').required(), id: Joi.number().integer().positive().required() }),
   recalculatePreviewSchema: Joi.object(recalc),
-  recalculateSchema: Joi.object({ ...recalc, reason, password }),
+  recalculateSchema: Joi.object({ ...recalc, priceSet: Joi.string().hex().length(32).required().messages({ 'any.required': 'Check the costs first, then save them. If this page has been open for a while, reload it.' }), reason, password }),
   invoiceSchema: Joi.object({
     provider: providerName, periodStart: day.required(), periodEnd: day.required(), amount: Joi.number().min(0).max(1000000000).required(), currency,
     reference: Joi.string().trim().min(1).max(120).required(), reason, password,

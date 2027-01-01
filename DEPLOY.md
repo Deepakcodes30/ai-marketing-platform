@@ -246,6 +246,10 @@ A new table that stores encrypted values must be added to `backend/src/config/en
 
 **Roles.** The six roles and what each may do are in `backend/src/config/adminRoles.js`; changing them needs a code change and a restart. Everything asks `src/services/admin/roles.service.js`, so that roles made in the panel can be added later without touching the routes. Managing administrators always stays with Super Admin.
 
+**AI costs are estimates.** They are the usage of each call times the prices entered in the panel. What a provider billed is entered on the Invoices tab, is shown next to the estimate and is never mixed into it. "Fill in costs" saves only with the prices that were checked: if a price or the exchange rate changed in between, nothing is saved and it asks to check again. One recalculation runs at a time.
+
+**Files to delete by hand.** Copying an update over the code never removes a file. These belong to earlier versions, nothing uses them, and no script, migration or start command needs them: `backend/src/services/priceSync.service.js`, `backend/src/config/aiRateCard.json`, `backend/src/middlewares/requirePlatformAdmin.middleware.js`, `frontend/src/components/admin/ComingLater.js`. **Keep** `backend/src/config/creditPrices.json` (migration 138 reads it when a database is created) and `backend/src/worker.js` (the optional separate process for background jobs).
+
 **One AI price per model and day (migration 187).** A second price for the same model and start date, or a second dollar rate for the same date, is refused: withdraw the first one, then add the new one. Prices entered twice before this update are kept, and the newest still counts.
 
 **Who sees personal details.** Every admin role except Analyst (`customers.pii.view` in `backend/src/config/adminRoles.js`). An analyst sees businesses, plans, credits, payments and counts, without names, email addresses, sign-in details or the team's notes.

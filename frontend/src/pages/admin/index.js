@@ -38,8 +38,8 @@ const Money = ({ money }) => {
     <>
       <Stats>
         <Stat id="earned" label="Earned this month" value={amount(m.earned)} note="Before GST; longer plans spread over their months" />
-        <Stat id="cost" label={m.unknownCalls ? 'AI cost known so far' : 'AI cost'} value={amount(m.cost)} note={m.unknownCalls ? `${count(m.unknownCalls)} call(s) have no cost yet` : 'Estimate from usage'} />
-        <Stat id="left" label={m.unknownCalls ? 'Left after AI cost (at most)' : 'Left after AI cost'} value={amount(m.left)} note="Not counting servers, fees or staff" />
+        <Stat id="cost" label={m.unknownCalls ? 'AI cost known so far (estimate)' : 'AI cost (estimate)'} value={amount(m.cost)} note={m.unknownCalls ? `${count(m.unknownCalls)} call(s) have no cost yet` : 'From usage, not from provider invoices'} />
+        <Stat id="left" label={m.unknownCalls ? 'Left after estimated AI cost (at most)' : 'Left after estimated AI cost'} value={amount(m.left)} note="Not counting servers, fees or staff" />
         <Stat id="received" label="Money received" value={amount(m.received)} note="Less refunds" />
       </Stats>
       <MoneyTrend months={money.trend} />

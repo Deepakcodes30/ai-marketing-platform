@@ -1,6 +1,9 @@
 // AI Provider & Cost screen: wording and form checks. Pure helpers; the server validates everything again.
 export const COST_TABS = [['month', 'Month'], ['actions', 'By action'], ['prices', 'Prices'], ['invoices', 'Invoices']];
 
+// The one sentence that keeps an estimate from being taken for a bill.
+export const ESTIMATE = 'AI costs are estimates: the usage of each call times the prices entered here. What a provider really charged is on its invoice.';
+
 export const PROVIDER_NAMES = { anthropic: 'Anthropic', gemini: 'Google Gemini', 'google-tts': 'Google Text-to-Speech', fal: 'fal.ai' };
 export const providerName = (p) => PROVIDER_NAMES[p] || p;
 

@@ -103,9 +103,9 @@ function Recalculate() {
       {message && <p data-recalc-done className="mt-2 text-sm text-primary-700">{message}</p>}
       {review && (
         <CostDialog id="recalc-form" title="Save these costs?" submit="Save costs" state={applyState} onClose={() => setReview(null)}
-          done={(r) => `${count(r.changed)} call(s) updated.`} onDone={(text) => { setReview(null); setMessage(text); }} send={(body) => apply({ from: review.from, scope: review.scope, ...body })}>
+          done={(r) => `${count(r.changed)} call(s) updated.${r.pricesChanged ? ' A price was changed meanwhile and is not in these costs: check again.' : ''}`} onDone={(text) => { setReview(null); setMessage(text); }} send={(body) => apply({ from: review.from, scope: review.scope, priceSet: review.priceSet, ...body })}>
           <p data-recalc-preview className="text-sm text-gray-700">
-            {count(review.calls)} call(s) looked at, {count(review.changed)} would change. Their total cost goes from {amount(review.before)} to {amount(review.after)}.
+            {count(review.calls)} call(s) looked at, {count(review.changed)} would change. Their total estimated cost goes from {amount(review.before)} to {amount(review.after)}.
             {review.stillUnknown ? ` ${count(review.stillUnknown)} would still have no cost.` : ''}{review.becameUnknown ? ` ${count(review.becameUnknown)} that have a cost now would lose it.` : ''}
           </p>
         </CostDialog>

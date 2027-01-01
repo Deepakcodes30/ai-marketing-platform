@@ -72,7 +72,7 @@ module.exports = {
   checks: handler(() => checks.all()),
   pricesConfirm: handler((req) => checks.confirmPrices(req.admin, req.body)),
 
-  costOverview: handler((req) => providerAdmin.overview(req.query)),
+  costOverview: handler(async (req) => ({ ...await providerAdmin.overview(req.query), invoiced: await providerAdmin.invoicedIn(req.query) })),
   costActions: handler((req) => providerAdmin.actions(req.query)),
   providerPrices: handler(() => providerAdmin.prices()),
   ratePublish: handler((req) => providerAdmin.publishRate(req.admin, req.body)),

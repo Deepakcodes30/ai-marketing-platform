@@ -167,7 +167,8 @@ test('one journey: price, sell, use, raise, refund, suspend, free access; the bo
   const use = async () => { const price = await credits.priceFor(ws.org, 'carousel_generate'); const { hold } = await credits.reserve({ organizationId: ws.org, actionKey: 'carousel_generate', amount: price }); await credits.commit(hold.id); return price; };
   assert.equal(await use(), cost);
   await AiUsageEvent.create({ organizationId: ws.org, source: 'request', route: 'POST /c', requestId: 'j1', actionKey: 'carousel_generate', kind: 'text', provider: 'gemini', model: 'm1', status: 'ok', inputTokens: 500000, outputTokens: 0, createdAt: new Date() });
-  await post('/providers/recalculate', { from: '2026-01-01', scope: 'unknown' });
+  const calls = { from: '2026-01-01', scope: 'unknown' };
+  await post('/providers/recalculate', { ...calls, priceSet: ok(await req(boss, 'POST', '/providers/recalculate/preview', calls)).priceSet });
   const d = (await get('/dashboard')).money.current;
   assert.deepEqual([d.cost - earnedBefore.cost, Math.round(d.earned - earnedBefore.earned), Math.round(d.received - earnedBefore.received)], [50, 1200, 3600], '₹50 of AI, a third of ₹3,600 earned this month');
 

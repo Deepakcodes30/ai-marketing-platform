@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Skeleton, ErrorState } from '../common/states';
 import { useAdminCostOverviewQuery, useAdminCostActionsQuery } from '../../store/api/adminApi';
-import { amount, count, usageText, reasonLines, providerName, thisMonth } from '../../utils/adminCosts';
+import { amount, count, dayText, usageText, reasonLines, providerName, thisMonth, ESTIMATE } from '../../utils/adminCosts';
 import { FieldRow } from './CostParts';
 
 const CARD = 'rounded-2xl border border-gray-200 bg-white';
@@ -31,19 +31,31 @@ export function MonthView() {
         <div id="cost-month-view" className="flex flex-col gap-4">
           {!data.complete && (
             <div data-incomplete role="status" className="rounded-xl border border-danger-500 bg-danger-50 px-4 py-3 text-sm text-danger-700">
-              <p className="font-medium">{count(data.unknownCalls)} call(s) have no cost yet, so the real cost is higher and the margin lower than shown.</p>
+              <p className="font-medium">{count(data.unknownCalls)} call(s) have no cost yet, so the estimate is too low and the margin too high.</p>
               <p>{reasonLines(data.reasons).join(' · ')}. Add the missing prices, then use “Fill in costs” on the Prices tab.</p>
             </div>
           )}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat id="cost" label={data.complete ? 'AI cost (estimate)' : 'AI cost known so far'} value={amount(data.cost)} note={data.chargeUnknownCalls ? `${count(data.chargeUnknownCalls)} failed call(s): charge unknown, not included` : null} />
+            <Stat id="cost" label={data.complete ? 'AI cost (estimate)' : 'AI cost known so far (estimate)'} value={amount(data.cost)} note={data.chargeUnknownCalls ? `${count(data.chargeUnknownCalls)} failed call(s): charge unknown, not included` : null} />
             <Stat id="revenue" label="Earned in this month" value={amount(data.revenue.spread)} note="Before GST. Multi-month plans are spread over their months." />
-            <Stat id="margin" label={data.complete ? 'Left after AI cost' : 'Left after AI cost (at most)'} value={data.margin ? amount(data.margin.amount) : '—'} note={data.margin ? `${data.margin.percent}% of earnings` : 'Nothing earned in this month'} />
+            <Stat id="margin" label={data.complete ? 'Left after estimated AI cost' : 'Left after estimated AI cost (at most)'} value={data.margin ? amount(data.margin.amount) : '—'} note={data.margin ? `${data.margin.percent}% of earnings` : 'Nothing earned in this month'} />
             <Stat id="cash" label="Money received" value={amount(data.revenue.net)} note={`${amount(data.revenue.received)} paid, ${amount(data.revenue.refunded)} refunded`} />
           </div>
-          <p className="text-xs text-gray-500">The margin takes off AI provider costs only: not servers, payment fees, staff or tax on profit.</p>
+          <p data-estimate className="text-sm text-gray-600">{ESTIMATE}</p>
           <section className={CARD}>
-            <h2 className="border-b border-gray-100 px-4 py-3 text-sm font-semibold text-ink-900">{count(data.calls)} AI calls, by model</h2>
+            <h2 className="border-b border-gray-100 px-4 py-3 text-sm font-semibold text-ink-900">What the providers billed</h2>
+            <ul id="cost-invoiced" className="divide-y divide-gray-100">
+              {data.invoiced.map((i) => (
+                <FieldRow key={i.id} data={i.reference} title={`${providerName(i.provider)} · invoice ${i.reference}`} right={amount(i.amount, i.currency)}>
+                  {dayText(i.periodStart)} to {dayText(i.periodEnd)}{i.onlyThisMonth ? '' : ' · covers more than this month'}
+                </FieldRow>
+              ))}
+              {!data.invoiced.length && <li className="px-4 py-3 text-sm text-gray-500">No provider invoice entered for this month, so the estimate has not been compared with a real bill.</li>}
+            </ul>
+          </section>
+          <p className="text-xs text-gray-500">The margin takes off estimated AI provider costs only: not servers, payment fees, staff or tax on profit.</p>
+          <section className={CARD}>
+            <h2 className="border-b border-gray-100 px-4 py-3 text-sm font-semibold text-ink-900">{count(data.calls)} AI calls, by model (estimated cost)</h2>
             <ul id="cost-models" className="divide-y divide-gray-100">
               {data.models.map((r) => (
                 <FieldRow key={`${r.provider}/${r.model}/${r.kind}`} title={`${providerName(r.provider)} · ${r.model}`} right={r.unknown === r.calls ? '—' : amount(r.cost)}>
@@ -67,6 +79,7 @@ export function ActionView() {
       <MonthPicker month={month} setMonth={setMonth} />
       {error ? <ErrorState error={error} onRetry={refetch} /> : !data ? <Skeleton lines={5} /> : (
         <div id="cost-actions-view" className="flex flex-col gap-4">
+          <p data-estimate className="text-sm text-gray-600">{ESTIMATE}</p>
           {data.creditPrice && <p className="text-sm text-gray-600" data-credit-price>One credit sells for {amount(data.creditPrice.low)} to {amount(data.creditPrice.high)} before GST. The margin below uses the lower figure.</p>}
           <section className={CARD}>
             <ul id="cost-actions" className="divide-y divide-gray-100">
