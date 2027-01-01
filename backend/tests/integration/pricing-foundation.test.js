@@ -181,14 +181,14 @@ describe('prepaid price protection', () => {
     assert.equal((await priceFor(ws)).credits, 30);
   });
 
-  test('refunding only the renewal does not leave its protection behind', async () => {
+  test('refunding only the renewal leaves the term before it, and nothing of its own', async () => {
     const ws = await workspace();
     await buy(ws);
     await cost(20);
     const renewal = await buy(ws);
     await billing.refund(renewal);
     await cost(30);
-    assert.equal((await priceFor(ws)).credits, 30, 'billing ended the subscription, so nothing is protected');
+    assert.equal((await priceFor(ws)).credits, 10, 'the first purchase was not refunded: it goes on as it was bought');
     assert.equal((await priceFor(ws, new Date(Date.now() + 40 * DAY))).credits, 30);
   });
 

@@ -1,5 +1,6 @@
 const Joi = require('joi');
 const { ROLES } = require('../config/adminRoles');
+const { CHARGE_UNIT } = require('../services/pricing/chargeUnit');
 
 const password = Joi.string().max(200).required();
 const reason = Joi.string().trim().min(3).max(500).required();
@@ -22,7 +23,9 @@ const effectiveAt = Joi.date().iso().allow(null);
 
 // Credit Management
 const count = (min, max) => Joi.number().integer().min(min).max(max).required();
-const actionValues = Joi.object({ charged: Joi.boolean().required(), credits: count(1, 100000) }).required();
+// Any other unit is refused, not ignored: it would look published and be charged per request.
+const unit = Joi.string().valid(CHARGE_UNIT).messages({ 'any.only': 'Costs can only be charged per request. Charging per picture is not available yet.' });
+const actionValues = Joi.object({ charged: Joi.boolean().required(), credits: count(1, 100000), unit }).required();
 const packValues = Joi.object({ onSale: Joi.boolean().required(), credits: count(1, 10000000), pricePaise: count(100, 100000000) }).required();
 const ruleValues = Joi.object({ topupValidDays: count(30, 3650), refundValidDays: count(1, 365), slideRegenerations: count(0, 10) }).required();
 const version = Joi.number().integer().positive().allow(null).required();

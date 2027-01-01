@@ -2,7 +2,7 @@
 // including while the system is serving traffic. Each finding names the business or payment so it can be followed up.
 const { Op, fn, col } = require('sequelize');
 const env = require('../config/env');
-const { sequelize, CreditLot, CreditHold, CreditTransaction, BillingPayment, BillingInvoice, BillingCreditNote, CreditNoteCounter, BillingSubscription, BillingWebhookEvent, InvoiceCounter, Organization } = require('../models');
+const { sequelize, CreditLot, CreditHold, CreditTransaction, BillingPayment, BillingInvoice, BillingCreditNote, CreditNoteCounter, BillingSubscription, BillingWebhookEvent, InvoiceCounter, Organization, SubscriptionTerm } = require('../models');
 
 const clock = { now: () => new Date() };
 const finding = (severity, code, text, ref = {}) => ({ severity, code, text, ...ref });
@@ -102,6 +102,14 @@ const subscriptions = async (organizationId) => {
     if (!org) out.push(finding('error', 'orphan_subscription', 'A paid term belongs to a business that no longer exists.', { organizationId: s.organizationId }));
     else if (org.planId !== s.planId && s.paidThrough > clock.now()) out.push(finding('warn', 'plan_differs_from_term', `Paid term is for plan ${s.planId} but the business is on plan ${org.planId}.`, { organizationId: s.organizationId }));
     else if (s.paidThrough < new Date(clock.now().getTime() - 2 * 3600000)) out.push(finding('warn', 'term_not_lapsed', `Paid term ended ${s.paidThrough.toISOString()} but is still active. Is the hourly billing job running?`, { organizationId: s.organizationId }));
+    // The running term was refunded while an early renewal was already paid: the renewal keeps its dates, so the refunded days are still being given. A person decides.
+    const terms = s.paidThrough > clock.now() ? await SubscriptionTerm.findAll({ where: { organizationId: s.organizationId, planId: s.planId, paymentId: { [Op.ne]: null }, endsAt: { [Op.gt]: clock.now() } } }) : [];
+    if (terms.length < 2) continue;
+    const gone = new Set((await BillingPayment.findAll({ where: { id: terms.map((t) => t.paymentId), status: 'refunded' }, attributes: ['id'] })).map((p) => Number(p.id)));
+    const kept = terms.filter((t) => !gone.has(t.paymentId));
+    for (const t of terms) {
+      if (gone.has(t.paymentId) && t.endsAt <= s.paidThrough && !kept.some((k) => k.startsAt < t.endsAt && k.endsAt > t.startsAt)) out.push(finding('warn', 'refunded_time_left', `Payment ${t.paymentId} was refunded, but its days (until ${t.endsAt.toISOString().slice(0, 10)}) are still part of the paid time because a later renewal keeps its own dates.`, { organizationId: s.organizationId, paymentId: t.paymentId }));
+    }
   }
   return out;
 };

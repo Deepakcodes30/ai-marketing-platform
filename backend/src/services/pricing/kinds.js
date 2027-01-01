@@ -25,7 +25,9 @@ const KINDS = {
     where: () => ({}),
     keyOf: () => 'credit_rules',
     entityType: 'credit_policy',
-    liveRow: async () => null, // the rules are read straight from their versions
+    // The rules are read straight from their versions, so there is no live row. Their very first version stands in for it, only to be locked. Not the newest: locking
+    // the end of the table lets two people in at once, and the database then throws one of them out when both add a version.
+    liveRow: (v, options) => m.CreditPolicyVersion.findOne({ order: [['id', 'ASC']], ...options }),
     write: async () => {},
   },
 };

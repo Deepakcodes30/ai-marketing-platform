@@ -27,7 +27,7 @@ const Check = ({ id, checked, onChange, children }) => (
 const actionFields = (form, set) => (
   <>
     <Check id="charged" checked={form.charged} onChange={(v) => set('charged', v)}>Charge for this</Check>
-    {form.charged && <TextField id="credits" inputMode="numeric" label="Credits each time" value={form.credits} onChange={(e) => set('credits', e.target.value)} />}
+    {form.charged && <TextField id="credits" inputMode="numeric" label="Credits per request" hint="Taken once per request, however many pictures it makes." value={form.credits} onChange={(e) => set('credits', e.target.value)} />}
   </>
 );
 const packFields = (form, set) => (
@@ -63,6 +63,7 @@ function ActionCosts({ data, canPublish, open }) {
   const shown = data.actions.filter((a) => `${a.name} ${a.id}`.toLowerCase().includes(filter.trim().toLowerCase()));
   return (
     <>
+      <p id="charge-unit" className="mb-3 text-sm text-gray-600">Each cost is taken once per request, however many pictures the request makes: a carousel costs the same with few slides or many. In a content batch, each post counts as one request. Charging per picture is not available yet.</p>
       <div className="mb-3"><TextField id="action-filter" label="Find an action" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
       <ul id="action-costs" className={`${CARD} divide-y divide-gray-100`}>
         {shown.map((a) => (

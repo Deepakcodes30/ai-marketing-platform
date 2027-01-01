@@ -11,6 +11,7 @@ const { sequelize, BillingAccount, CreditLot, CreditHold, CreditTransaction, Cre
 const AppError = require('../errors/AppError');
 const env = require('../config/env');
 const resolver = require('./pricing/resolver');
+const { CHARGE_UNIT } = require('./pricing/chargeUnit');
 
 const MODES = ['default', 'off', 'shadow', 'enforce'];
 const SOURCES = ['plan', 'topup', 'comp', 'adjustment'];
@@ -49,6 +50,12 @@ const compActive = (account, now) => !!account.compPlanId && (!account.compUntil
 const paidUntil = async (organizationId, now, t) => {
   const sub = await BillingSubscription.findByPk(Number(organizationId), { transaction: t });
   return sub && sub.status === 'active' && sub.paidThrough > now ? sub.paidThrough : null;
+};
+
+// The paid time is over but the hourly billing job has not moved the business to the trial plan yet: nothing more is given for the plan that ended.
+const termRanOut = async (organizationId, planId, now, t) => {
+  const sub = await BillingSubscription.findByPk(Number(organizationId), { transaction: t });
+  return !!sub && sub.status === 'active' && sub.planId === planId && sub.paidThrough <= now;
 };
 
 // `plan` is the plan as it applies to this business: during a paid term its credits and limits are the ones that were bought.
@@ -112,6 +119,7 @@ const ensurePeriodGrant = async (organizationId, account, t, now = clock.now()) 
   }
   const key = comp ? `comp:${organizationId}:${monthKey(now)}:${plan.id}` : `plan:${organizationId}:${monthKey(now)}:${plan.id}`;
   if (await granted(key)) return null;
+  if (!comp && await termRanOut(organizationId, plan.id, now, t)) return null;
   return addLot(t, { organizationId, source, amount: plan.monthlyCredits, expiresAt: nextMonthStart(now), idempotencyKey: key, note: `${plan.name} monthly credits` });
 };
 
@@ -160,7 +168,7 @@ const priceOf = async (actionKey) => {
 // What THIS business is charged: during a paid term the lower of the cost at purchase and today's cost. null = free.
 const costFor = (current, term, actionKey) => {
   const bought = term?.actionCosts?.[actionKey];
-  return resolver.protectedCost({ credits: current, unit: 'per_request' }, bought).credits;
+  return resolver.protectedCost({ credits: current, unit: CHARGE_UNIT }, bought).credits;
 };
 const protectingTerm = (organizationId) => (env.pricing.termProtection && organizationId ? resolver.termAt(Number(organizationId), clock.now()) : null);
 const priceFor = async (organizationId, actionKey) => {

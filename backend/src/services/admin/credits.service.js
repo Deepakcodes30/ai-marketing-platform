@@ -8,6 +8,7 @@ const { record, effectiveTime, wholeSecond, money } = require('./pricing.service
 const sync = require('../pricing/sync');
 const publishing = require('../pricing/apply');
 const kinds = require('../pricing/kinds');
+const { CHARGE_UNIT } = require('../pricing/chargeUnit');
 const resolver = require('../pricing/resolver');
 const { MONTHS } = require('../pricing/terms');
 
@@ -32,10 +33,10 @@ const ITEMS = {
     name: (row) => row.label,
     live: async (row) => ({ charged: !!row.isActive, credits: row.credits }),
     values: (v) => ({ charged: v.isActive !== false, credits: v.credits }),
-    columns: (values, row) => ({ actionKey: row.actionKey, credits: values.credits, unit: 'per_request', label: row.label, isActive: values.charged }),
+    columns: (values, row) => ({ actionKey: row.actionKey, credits: values.credits, unit: CHARGE_UNIT, label: row.label, isActive: values.charged }),
     changes: (from, to) => {
       const cost = (v) => (v.charged ? plural(v.credits, 'credit', 'credits') : 'free');
-      return cost(from) === cost(to) ? [] : [{ field: 'cost', label: 'Cost each time', from: cost(from), to: cost(to) }];
+      return cost(from) === cost(to) ? [] : [{ field: 'cost', label: 'Cost per request', from: cost(from), to: cost(to) }];
     },
     assess: async (from, to, { paid, charged }) => {
       const before = from.charged ? from.credits : 0;
@@ -131,6 +132,7 @@ const catalog = async () => {
     packs: await describeAll('pack', packs),
     rules: (await describeAll('policy', [{}]))[0],
     ruleLabels: RULE_LABELS,
+    chargeUnit: CHARGE_UNIT, // the only one billing supports
     paidBusinesses: await paidBusinesses(),
     chargedBusinesses: await chargedBusinesses(),
     defaultMode: env.billing.defaultMode,
@@ -189,10 +191,9 @@ const publish = async (actor, kind, key, input) => {
   const { Model, where, entityType, liveRow } = kinds.KINDS[kind];
   const id = item.id(row);
   const versionId = await m.sequelize.transaction(async (transaction) => {
-    // a lock makes two people publishing the same thing take turns: on the live row, or (the rules have none) on the newest version
+    // a lock makes two people publishing the same thing take turns (see liveRow in kinds.js for what is locked)
     const probe = kind === 'action' ? { actionKey: id } : { packId: id };
     const locked = await liveRow(probe, { transaction, lock: transaction.LOCK.UPDATE });
-    if (kind === 'policy') await Model().findOne({ order: [['id', 'DESC']], transaction, lock: transaction.LOCK.UPDATE });
     const [waiting] = await kinds.pending(kind, where(id), { transaction });
     if (waiting) throw new AppError('A change is already scheduled. Cancel it before publishing another.', 409, 'ALREADY_SCHEDULED');
     const newest = await Model().findOne({ where: await versionsWhere(kind, id), order: [['effectiveFrom', 'DESC'], ['id', 'DESC']], transaction });
@@ -214,7 +215,7 @@ const publish = async (actor, kind, key, input) => {
 const createPack = async (actor, { values, reason, password }) => {
   await access.assertPassword(actor.user.id, password);
   await sync.mirror();
-  return m.sequelize.transaction(async (transaction) => {
+  const add = () => m.sequelize.transaction(async (transaction) => {
     const taken = new Set((await m.CreditPack.findAll({ attributes: ['slug'], transaction })).map((p) => p.slug));
     let slug = `pack_${values.credits}`;
     for (let n = 2; taken.has(slug); n += 1) slug = `pack_${values.credits}_${n}`;
@@ -224,6 +225,9 @@ const createPack = async (actor, { values, reason, password }) => {
     await record(actor, { action: 'pricing.published', entityType: 'credit_pack', entityId: pack.id, reason, next: { versionId: version.id, slug, created: true, ...values } }, { transaction });
     return { packId: pack.id, slug };
   });
+  for (let tries = 1; ; tries += 1) {
+    try { return await add(); } catch (err) { if (err.name !== 'SequelizeUniqueConstraintError' || tries >= 5) throw err; } // somebody else took that name this very moment: take the next one
+  }
 };
 
 const cancel = async (actor, kind, versionId, { reason, password }) => {

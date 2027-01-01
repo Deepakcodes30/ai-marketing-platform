@@ -4,7 +4,7 @@
 //     the payment row is locked, the amount must match what was ordered, and the invoice number is allocated in the same transaction as the "paid" flag.
 //   * Delivering what was bought (plan, credits) is a separate, repeatable step (fulfil), so a failure part-way is finished by the next webhook retry, never lost or doubled.
 const { Op } = require('sequelize');
-const { sequelize, Organization, Plan, Feature, CreditPack, BillingProfile, BillingSubscription, BillingPayment, BillingInvoice, InvoiceCounter, BillingCreditNote, CreditNoteCounter, BillingWebhookEvent, CreditLot } = require('../models');
+const { sequelize, Organization, Plan, Feature, CreditPack, BillingProfile, BillingSubscription, BillingPayment, BillingInvoice, InvoiceCounter, BillingCreditNote, CreditNoteCounter, BillingWebhookEvent, CreditLot, SubscriptionTerm } = require('../models');
 const AppError = require('../errors/AppError');
 const env = require('../config/env');
 const payments = require('./payments');
@@ -287,7 +287,7 @@ const handleWebhook = async (providerName, raw, headers) => {
 };
 
 // A refunded payment: the GST credit note is issued with it (a tax invoice cannot just be cancelled), top-up credits are taken back (as far as they are still there),
-// and a plan term ends now. Only a refund of the WHOLE payment is handled here; for a partial one nothing changes and { partial: true } comes back for a person to deal with.
+// and a plan term ends (an early renewal that is refunded leaves the term before it as it was). Only a refund of the WHOLE payment is handled here; for a partial one nothing changes and { partial: true } comes back for a person to deal with.
 // How much of an invoice a refund of `amount` (GST included) gives back. Tax is shared out in proportion and the taxable value is whatever is left, so the parts always add up
 // to the refunded amount to the paisa. When the refund finishes the invoice off, it is exactly what remains after the earlier credit notes.
 const refundParts = (inv, earlier, amount) => {
@@ -350,6 +350,7 @@ const backfillCreditNotes = async () => {
 // taken back as far as they are still there. A refund of only PART of the payment issues its note and changes nothing else: whether to take credits back or end the term is a person's
 // decision, so it comes back as { partial: true } and is flagged for review. Without an amount the whole remaining payment is refunded.
 const refund = async (paymentId, { amountPaise = null, eventId = null } = {}) => {
+  await require('./pricing/sync').captureForPayment(paymentId).catch((err) => console.error('[pricing-term]', err.message)); // which days this purchase covers, in case that was missed
   await CreditNoteCounter.findOrCreate({ where: { financialYear: tax.financialYear(clock.now()) }, defaults: { lastSeq: 0 } }).catch((e) => { if (e.name !== 'SequelizeUniqueConstraintError') throw e; }); // outside the transaction, like invoices
   const result = await sequelize.transaction(async (t) => {
     const p = await BillingPayment.findByPk(paymentId, { transaction: t, lock: t.LOCK.UPDATE });
@@ -364,7 +365,7 @@ const refund = async (paymentId, { amountPaise = null, eventId = null } = {}) =>
     await p.update({ status: 'refunded' }, { transaction: t });
     if (p.kind === 'plan') {
       const sub = await BillingSubscription.findByPk(p.organizationId, { transaction: t, lock: t.LOCK.UPDATE });
-      if (sub && sub.lastPaymentId === p.id) await lapse(sub, t);
+      if (sub && sub.lastPaymentId === p.id) await endLastPurchase(sub, p, t);
     }
     return { payment: p };
   });
@@ -377,6 +378,23 @@ const refund = async (paymentId, { amountPaise = null, eventId = null } = {}) =>
   else await credits.revokeLot(changed.organizationId, `topup:payment:${changed.id}`, 'payment refunded');
   try { await require('./billingNotify.service').creditNote(changed.id); } catch (err) { console.error(JSON.stringify({ event: 'credit_note_email_failed', paymentId: changed.id, errorType: err && err.name })); }
   return true;
+};
+
+// The newest purchase was refunded. If it was an early renewal, what was paid for before it is still the customer's: the subscription goes back to ending where the
+// renewal began. Otherwise it ends now.
+const endLastPurchase = async (sub, payment, t) => {
+  const where = { organizationId: sub.organizationId, planId: sub.planId };
+  const term = await SubscriptionTerm.findOne({ where: { ...where, paymentId: payment.id, source: 'purchase' }, transaction: t });
+  let end = term ? term.startsAt : addMonths(sub.paidThrough, -payment.months);
+  // the purchase before it may have been refunded as well
+  for (let before = true; before;) {
+    before = await SubscriptionTerm.findOne({ where: { ...where, endsAt: end, paymentId: { [Op.ne]: null } }, order: [['id', 'DESC']], transaction: t });
+    if (before && await BillingPayment.findOne({ where: { id: before.paymentId, status: 'refunded' }, attributes: ['id'], transaction: t })) end = before.startsAt;
+    else before = null;
+  }
+  if (end <= clock.now()) return lapse(sub, t);
+  const kept = await BillingPayment.findOne({ where: { organizationId: sub.organizationId, kind: 'plan', status: 'paid', id: { [Op.ne]: payment.id } }, order: [['paidAt', 'DESC'], ['id', 'DESC']], transaction: t });
+  return sub.update({ paidThrough: end, lastPaymentId: kept ? kept.id : null }, { transaction: t });
 };
 
 // ---- lapse --------------------------------------------------------------------------------------------------------------------------------------------

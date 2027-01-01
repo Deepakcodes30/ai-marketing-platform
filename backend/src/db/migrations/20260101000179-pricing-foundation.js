@@ -36,5 +36,12 @@ module.exports = {
     await index('subscription_terms', ['organization_id', 'ends_at'], { name: 'st_org' });
     await index('subscription_terms', ['payment_id'], { unique: true, name: 'st_payment' });
   },
-  down: async (q, S) => { for (const name of Object.keys(tables(S))) await q.dropTable(name).catch(() => {}); },
+  down: async (q, S) => {
+    // What was published and what customers bought cannot be worked out again, so once there is any of it these tables stay. Earlier versions of the code simply do not read them.
+    const have = (await q.showAllTables()).map((t) => String(t.tableName || t));
+    const counts = Object.entries(tables(S)).filter(([name]) => have.includes(name)).flatMap(([name, c]) => (c.source ? [`(SELECT COUNT(*) FROM ${name} WHERE source IN ('admin', 'purchase'))`] : []));
+    const [[used]] = counts.length ? await q.sequelize.query(`SELECT ${counts.join(' + ')} AS n`) : [[{ n: 0 }]];
+    if (Number(used.n)) { console.log('Price history is in use: kept.'); return; }
+    for (const name of Object.keys(tables(S))) await q.dropTable(name).catch(() => {});
+  },
 };

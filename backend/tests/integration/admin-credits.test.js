@@ -108,7 +108,7 @@ describe('what each action costs', () => {
     const before_ = await actionOf();
     assert.deepEqual([before_.current, before_.scheduled], [{ charged: true, credits: 10 }, null]);
     const preview = ok(await req(boss, 'POST', `/credits/actions/${ACTION}/preview`, { values: { charged: true, credits: 14 } }));
-    assert.deepEqual(preview.changes, [{ field: 'cost', label: 'Cost each time', from: '10 credits', to: '14 credits' }]);
+    assert.deepEqual(preview.changes, [{ field: 'cost', label: 'Cost per request', from: '10 credits', to: '14 credits' }]);
     assert.equal(await credits.priceOf(ACTION), 10, 'a preview changes nothing');
     ok(await publishAction({ credits: 14 }));
     assert.equal(await credits.priceOf(ACTION), 14);

@@ -6,6 +6,7 @@ const audit = require('./audit');
 const resolver = require('./resolver');
 const publishing = require('./apply');
 const kinds = require('./kinds');
+const { CHARGE_UNIT } = require('./chargeUnit');
 
 const EPOCH = new Date('2000-01-01T00:00:00Z'); // the first version applies to any earlier moment
 const { MONTHS } = require('./terms');
@@ -16,7 +17,7 @@ const wholeSecond = (d) => new Date(Math.floor(d.getTime() / 1000) * 1000); // t
 
 // What a plan (loaded with its features) says now, in the shape a version keeps it.
 const planValues = (p) => ({ planSlug: p.slug || `plan-${p.id}`, pricePaise: p.pricePaise ?? null, monthlyCredits: p.monthlyCredits ?? null, trialDays: p.trialDays ?? null, limits: p.limits ?? null, features: (p.features || []).map((f) => f.key).sort(), termOptions: p.termOptions ?? null, isActive: !!p.isActive });
-const actionValues = (a) => ({ credits: a.credits, unit: 'per_request', label: a.label, isActive: !!a.isActive });
+const actionValues = (a) => ({ credits: a.credits, unit: CHARGE_UNIT, label: a.label, isActive: !!a.isActive });
 const packValues = (p) => ({ slug: p.slug, credits: p.credits, pricePaise: p.pricePaise ?? null, isActive: !!p.isActive });
 const loadPlan = (planId, transaction) => m.Plan.findByPk(planId, { include: [{ model: m.Feature, as: 'features' }], transaction });
 
@@ -102,7 +103,7 @@ const actionCostsAt = async (at) => {
   return Object.fromEntries(rows.map((r) => [r.actionKey, { credits: r.isActive === false ? 0 : r.credits, unit: r.unit }])); // the last one wins
 };
 // What each action is charged right now: the same rows the charge itself reads.
-const actionCostsNow = async () => Object.fromEntries((await m.CreditAction.findAll()).map((a) => [a.actionKey, { credits: a.isActive ? a.credits : 0, unit: 'per_request' }]));
+const actionCostsNow = async () => Object.fromEntries((await m.CreditAction.findAll()).map((a) => [a.actionKey, { credits: a.isActive ? a.credits : 0, unit: CHARGE_UNIT }]));
 
 // The plan as a checkout shows it, kept on the payment so the term is exactly what was offered, whatever happens to the plan before the money arrives.
 const checkoutSnapshot = async (plan, { discountPercent = 0, at = new Date() } = {}) => {
