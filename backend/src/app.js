@@ -7,6 +7,7 @@ const path = require('path');
 const env = require('./config/env');
 const routes = require('./routes');
 const errorHandler = require('./middlewares/errorHandler.middleware');
+const { asksForReferences } = require('./utils/referenceKey.util');
 
 const app = express();
 
@@ -32,6 +33,8 @@ app.use(
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     next();
   },
+  // Reference photos are private and are not kept here any more. One still waiting to be moved must not be served meanwhile.
+  (req, res, next) => (asksForReferences(req.path) ? res.status(404).end() : next()),
   express.static(path.join(__dirname, '..', 'uploads'))
 );
 

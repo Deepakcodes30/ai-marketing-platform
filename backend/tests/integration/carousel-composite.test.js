@@ -1,18 +1,18 @@
 // The real product artwork placed into a generated scene. A stand-in "can" with known colours, checked pixel by pixel in the finished slides.
 const h = require('../helpers/db');
+const { fakeStorage, restoreStorage } = require('../helpers/storage');
 const { test, describe, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const axios = require('axios');
 const sharp = require('sharp');
 const service = require('../../src/services/carouselGeneration.service');
 const composite = require('../../src/services/carousel/composite');
-const storage = require('../../src/services/storage');
 const imageProvider = require('../../src/services/image');
 const ai = require('../../src/services/ai');
 const env = require('../../src/config/env');
 
-const real = { img: imageProvider.generateImage, save: storage.saveFile, gen: ai.generateText, get: axios.get, q: env.quality.enabled };
-afterEach(() => { imageProvider.generateImage = real.img; storage.saveFile = real.save; ai.generateText = real.gen; axios.get = real.get; env.quality.enabled = real.q; env.carousel.composite = true; });
+const real = { img: imageProvider.generateImage, gen: ai.generateText, get: axios.get, q: env.quality.enabled };
+afterEach(() => { imageProvider.generateImage = real.img; restoreStorage(); ai.generateText = real.gen; axios.get = real.get; env.quality.enabled = real.q; env.carousel.composite = true; });
 after(() => h.sequelize.close());
 
 const RED = [200, 16, 46]; const WHITE = [255, 255, 255];
@@ -29,11 +29,11 @@ const world = async (photo) => {
   const sent = []; const files = new Map(); let n = 0;
   env.quality.enabled = false;
   imageProvider.generateImage = async (req) => { sent.push(req); return scene; };
-  storage.saveFile = async (b, { folder, filename }) => { n += 1; const url = `https://files.example.test/${folder}/${n}-${filename}`; files.set(url, b); return { url }; };
+  const kept = fakeStorage(async (b, { folder, filename }) => { n += 1; const url = `https://files.example.test/${folder}/${n}-${filename}`; files.set(url, b); return { url }; });
   axios.get = async (url) => ({ data: files.get(url) || photo, headers: { 'content-type': 'image/png' } });
   ai.generateText = async (a) => (a.operation === 'socialPostReview' ? '{"issues":[],"score":5}' : JSON.stringify(PLAN));
   const make = () => service.generateCarousel(ws.org, ws.owner.id, { topic: 'Summer drink', archetype: 'product_led' }, [{ buffer: photo, mimetype: 'image/png', originalname: 'can.png' }]);
-  return { ws, sent, files, make };
+  return { ws, sent, files, make, stored: (ref) => files.get(ref) || kept.get(String(ref).replace(/^private:/, '')) };
 };
 const frames = (w, c) => [c.coverImageUrl, ...c.slides.map((s) => s.imageUrl)].map((u) => w.files.get(u));
 const pixel = async (buffer, x, y) => [...(await sharp(buffer).extract({ left: x, top: y, width: 1, height: 1 }).removeAlpha().raw().toBuffer())];
@@ -60,7 +60,8 @@ describe('real product artwork', () => {
     const shot = c.plan.storyboard.find((s2) => s2.composite);
     const final = (x) => (shot.index === 0 ? x.coverImageUrl : x.slides[shot.index - 1].imageUrl);
     const three = [c.plan.productPhotoUrl, shot.sceneUrl, final(c)];
-    assert.equal(new Set(three).size, 3); assert.ok(three.every((u) => w.files.get(u)));
+    assert.equal(new Set(three).size, 3); assert.ok(three.every((u) => w.stored(u)));
+    assert.match(three[0], /^private:/, 'the uploaded photo has no public address');
     assert.ok(near(await pixel(w.files.get(shot.sceneUrl), ...points(shot.placement).label), [51, 119, 170]), 'the background has no product in it');
     const next = await service.regenerateSlide(w.ws.org, w.ws.owner.id, c.id, shot.index === 0 ? 'cover' : c.slides[shot.index - 1].id);
     await next.reload();

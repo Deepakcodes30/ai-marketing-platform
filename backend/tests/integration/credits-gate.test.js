@@ -1,4 +1,5 @@
 const h = require('../helpers/db');
+const { setPrice } = require('../helpers/prices');
 const { test, describe, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const env = require('../../src/config/env');
@@ -125,7 +126,7 @@ describe('enforce: pay on success, free on failure', () => {
   });
   test('a changed price takes effect on the next action', async () => {
     const ws = await workspace(10);
-    await credits.setPrice('hook_generate', 4);
+    await setPrice('hook_generate', 4);
     try { await gen(ws); } finally { await h.models.CreditAction.update({ credits: 1, provisional: true }, { where: { actionKey: 'hook_generate' } }); }
     assert.equal(await bal(ws.org), 6);
   });

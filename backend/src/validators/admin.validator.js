@@ -43,6 +43,9 @@ const accountState = Joi.string().valid('active', 'suspended');
 const statusChange = Joi.object({ withBusinesses: Joi.boolean().default(false), reason, password });
 
 module.exports = {
+  confirmPricesSchema: Joi.object({
+    actions: Joi.object().pattern(/^[a-z0-9_]{1,60}$/, Joi.number().integer().positive()).max(500).required(), plans: Joi.object().pattern(/^[a-z0-9_-]{1,60}$/, Joi.number().integer().positive()).max(50).required(), reason, password,
+  }),
   customerListSchema: Joi.object({ search: text, status: accountState, before }),
   statusChangeSchema: statusChange,
   freeAccessSchema: Joi.object({ planId: Joi.number().integer().positive().required(), until: Joi.date().iso().allow(null).required(), reason, password }),

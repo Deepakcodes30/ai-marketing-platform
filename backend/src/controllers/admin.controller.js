@@ -8,6 +8,8 @@ const adjustments = require('../services/admin/adjustments.service');
 const providerAdmin = require('../services/admin/providers.service');
 const customers = require('../services/admin/customers.service');
 const transactions = require('../services/admin/transactions.service');
+const dashboard = require('../services/admin/dashboard.service');
+const checks = require('../services/admin/checks.service');
 const { contextOf } = require('../middlewares/requireAdmin.middleware');
 const { ROLES } = require('../config/adminRoles');
 
@@ -65,6 +67,10 @@ module.exports = {
   freeAccessEnd: handler((req) => customers.endFreeAccess(req.admin, Number(req.params.id), req.body)),
   payments: handler((req) => transactions.payments(req.query)),
   creditMovements: handler((req) => transactions.creditMovements(req.query)),
+
+  dashboard: handler((req) => dashboard.dashboard(req.admin)),
+  checks: handler(() => checks.all()),
+  pricesConfirm: handler((req) => checks.confirmPrices(req.admin, req.body)),
 
   costOverview: handler((req) => providerAdmin.overview(req.query)),
   costActions: handler((req) => providerAdmin.actions(req.query)),

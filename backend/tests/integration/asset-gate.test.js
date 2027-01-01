@@ -1,5 +1,6 @@
 // The image quality gate: versions, manual approval, audit trail, and every road out of the app. No network: platform and AI calls are stubbed.
 const h = require('../helpers/db');
+const { fakeStorage, restoreStorage } = require('../helpers/storage');
 const { start } = require('../helpers/http');
 const { test, describe, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -11,14 +12,13 @@ const builder = require('../../src/services/campaignBuilder.service');
 const ai = require('../../src/services/ai');
 const { encrypt } = require('../../src/utils/tokenEncryption.util');
 const creatives = require('../../src/services/creativeGeneration.service');
-const storage = require('../../src/services/storage');
 const imageProvider = require('../../src/services/image');
 const { Creative, Carousel, SocialPost, MediaAssetVersion, MediaAssetApproval } = h.models;
 
 let api;
-const real = { img: imageProvider.generateImage, save: storage.saveFile, gen: ai.generateText, get: axios.get, post: axios.post };
+const real = { img: imageProvider.generateImage, gen: ai.generateText, get: axios.get, post: axios.post };
 before(async () => { api = await start(); });
-afterEach(() => { ai.generateText = real.gen; imageProvider.generateImage = real.img; storage.saveFile = real.save; axios.get = real.get; axios.post = real.post; });
+afterEach(() => { ai.generateText = real.gen; imageProvider.generateImage = real.img; restoreStorage(); axios.get = real.get; axios.post = real.post; });
 after(async () => { await api.close(); await h.sequelize.close(); });
 
 const UNJUDGED = null;
@@ -180,7 +180,7 @@ describe('every single-image path is reviewed', () => {
   const stub = async (answer) => {
     const png = await require('sharp')({ create: { width: 64, height: 64, channels: 3, background: '#357' } }).png().toBuffer();
     imageProvider.generateImage = async () => png;
-    storage.saveFile = async (b, { filename }) => ({ url: `https://files.example.test/creatives/${filename}` });
+    fakeStorage(async (b, { filename }) => ({ url: `https://files.example.test/creatives/${filename}` }));
     axios.get = async () => ({ data: png });
     const seen = [];
     ai.generateText = async (a) => { if (a.operation !== 'socialPostReview') return '{}'; seen.push(a); if (!answer) throw new Error('vision down'); return JSON.stringify(answer); };

@@ -20,7 +20,7 @@ module.exports = (sequelize, DataTypes) => {
       // sent with every carousel so the screen never keeps its own copy of the number
       slideRegenerationLimit: { // the service sets this from the published credit rules before returning a carousel
         type: DataTypes.VIRTUAL,
-        get() { return this.getDataValue('slideRegenerationLimit') ?? require('../config/creditPrices.json').limits.carouselSlideRegenerations; },
+        get() { return this.getDataValue('slideRegenerationLimit') ?? require('../config/creditRules')().slideRegenerations; },
       },
       status: {
         type: DataTypes.ENUM('pending', 'completed', 'failed'),
@@ -40,6 +40,15 @@ module.exports = (sequelize, DataTypes) => {
       timestamps: true,
     }
   );
+
+  // What a browser gets: the product photo behind the slides is private when the person uploaded it, so it goes out as a signed link that runs out.
+  const plain = Carousel.prototype.toJSON;
+  Carousel.prototype.toJSON = function toJSON() {
+    const out = plain.call(this);
+    if (!out.plan?.productPhotoUrl && !out.plan?.references) return out;
+    const { show } = require('../services/referencePhotos.service');
+    return { ...out, plan: { ...out.plan, productPhotoUrl: show(out.organizationId, out.plan.productPhotoUrl), references: (out.plan.references || []).map(({ url, ...r }) => r) } };
+  };
 
   return Carousel;
 };

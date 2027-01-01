@@ -56,3 +56,33 @@ describe('a plan changes its credits after this period was granted', () => {
     assert.equal((await credits.balance(org)).balance, original[p.id]);
   });
 });
+
+describe('leaving a plan and coming back within the month', () => {
+  const go = async (org, slug) => { await h.models.Organization.update({ planId: (await plan(slug)).id }, { where: { id: org } }); await credits.syncPlanCredits(org); return (await credits.balance(org)).balance; };
+  const clean = async (org) => assert.deepEqual(await require('../../src/services/billingAudit.service').ledger(org), []);
+
+  test('gives back what was taken, not what was used, however often it happens', async () => {
+    const [starter, pro] = [await plan('starter'), await plan('pro')];
+    const org = await h.makeOrg({ plan_id: starter.id });
+    at('2026-10-10T10:00:00Z');
+    assert.equal((await credits.balance(org)).balance, starter.monthlyCredits);
+    const { hold } = await credits.reserve({ organizationId: org, actionKey: 'test', amount: 100 }); await credits.commit(hold.id);
+    for (let i = 0; i < 3; i += 1) {
+      assert.equal(await go(org, 'pro'), pro.monthlyCredits);
+      assert.equal(await go(org, 'starter'), starter.monthlyCredits - 100);
+    }
+    await credits.syncPlanCredits(org);
+    assert.equal((await credits.balance(org)).balance, starter.monthlyCredits - 100, 'asking again gives nothing more');
+    await clean(org);
+  });
+
+  test('nothing comes back after the month has ended', async () => {
+    const starter = await plan('starter');
+    const org = await h.makeOrg({ plan_id: starter.id });
+    at('2026-10-30T10:00:00Z');
+    await credits.balance(org); await go(org, 'pro');
+    at('2026-11-02T10:00:00Z');
+    assert.equal(await go(org, 'starter'), starter.monthlyCredits, 'only the new month’s credits');
+    await clean(org);
+  });
+});

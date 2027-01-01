@@ -18,6 +18,7 @@ const contentDnaGuidance = require('./contentDna/guidance');
 const contentMemory = require('./contentMemory');
 const imageProvider = require('./image');
 const storage = require('./storage');
+const referencePhotos = require('./referencePhotos.service');
 const AppError = require('../errors/AppError');
 const assetGate = require('./assetGate.service');
 const { buildManifest, referenceBlock, labelFor, EDIT_BASE } = require('./creativeDirection/referenceManifest');
@@ -135,6 +136,9 @@ const fetchAsBuffer = async (url) => {
   }
 };
 
+// A saved reference: an uploaded photo (private), or a catalogue photo at its ordinary address.
+const readReference = async (organizationId, ref) => (await referencePhotos.read(organizationId, ref)) || fetchAsBuffer(ref);
+
 // Resolves the actual reference images for a NEW generation, from whichever
 // source was given. This is the core fix for the original design flaw:
 // without a real photo of the real product, generation is refused outright
@@ -167,7 +171,7 @@ const storedReferences = async (creative) => {
   const unreadable = [];
   for (const ref of saved) {
     try {
-      items.push({ role: ref.role, productId: ref.productId, sourceUrl: ref.sourceUrl, ...(await fetchAsBuffer(ref.sourceUrl)) });
+      items.push({ role: ref.role, productId: ref.productId, sourceUrl: ref.sourceUrl, ...(await readReference(creative.organizationId, ref.sourceUrl)) });
     } catch (err) {
       unreadable.push({ role: ref.role, sourceUrl: ref.sourceUrl, mimeType: ref.mimeType, reason: 'The stored file could not be read.' });
     }
@@ -426,8 +430,7 @@ const generateCreative = async (organizationId, userId, data, uploadedFiles, opt
 
   for (const [i, item] of items.entries()) {
     if (!item.upload) continue;
-    const filename = `reference-${organizationId}-${randomFilenameToken()}-${i}.${item.upload.mimetype.split('/')[1] || 'jpg'}`;
-    item.sourceUrl = (await storage.saveFile(item.upload.buffer, { folder: 'creative-references', filename })).url;
+    item.sourceUrl = await referencePhotos.save(organizationId, item.upload.buffer, item.upload.mimetype, i);
   }
   // product photos only: this is what reviews compare against
   const referenceImageUrls = items.filter((x) => x.role === 'product_identity').map((x) => x.sourceUrl);
@@ -657,5 +660,6 @@ module.exports = {
   deleteCreative,
   downloadCreative,
   compositeLogo,
+  readReference,
   fetchAsBuffer,
 };

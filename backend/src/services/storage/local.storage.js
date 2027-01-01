@@ -38,4 +38,22 @@ const readPrivateFile = (key) => {
   return fs.readFileSync(resolved);
 };
 
-module.exports = { saveFile, readPrivateFile };
+const readPrivate = async (key) => readPrivateFile(key);
+
+// Takes a file out of the public folder. True when it is private now (also if it already was); false when this server does not have it.
+const moveToPrivate = async (publicKey, privateKey) => {
+  const from = path.join(UPLOADS_ROOT, publicKey);
+  const to = path.join(PRIVATE_ROOT, privateKey);
+  if (!fs.existsSync(to)) {
+    if (!fs.existsSync(from)) return false;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    const part = `${to}.${process.pid}.part`; // the two folders may be on different disks: copied whole, then put in place in one step
+    fs.copyFileSync(from, part);
+    fs.renameSync(part, to);
+  }
+  fs.rmSync(from, { force: true });
+  return true;
+};
+const listPublic = (folder) => { const dir = path.join(UPLOADS_ROOT, folder); return fs.existsSync(dir) ? fs.readdirSync(dir) : []; };
+
+module.exports = { saveFile, readPrivateFile, readPrivate, moveToPrivate, listPublic };

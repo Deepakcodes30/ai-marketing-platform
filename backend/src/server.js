@@ -39,6 +39,8 @@ const start = async () => {
       console.log(`Google Ads API: ${env.google.adsApiVersion}${env.google.adsDeveloperToken ? ' (developer-token header configured - optional since 2026-09-09)' : ''}`);
     });
 
+    require('./services/referencePhotos.service').start(); // on every web server: the photos may be on this one's disk
+
     // Background jobs run here unless a dedicated worker does (RUN_SCHEDULERS=false). Either way each job is guarded by a database lease, so running them in
     // several processes at once is safe - they take turns rather than duplicating the work.
     if (env.runSchedulers) {

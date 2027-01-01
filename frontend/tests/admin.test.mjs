@@ -15,8 +15,8 @@ const read = (p) => readFileSync(join(SRC, p), 'utf8');
 
 describe('which sections a role is shown', () => {
   const keys = (p) => a.visibleSections(p).map((s) => s.key);
-  test('the six sections plus Administrators', () => {
-    assert.deepEqual(a.ADMIN_SECTIONS.map((s) => s.label), ['Overview', 'Subscription & Pricing', 'Credit Management', 'AI Provider & Cost', 'Users & Businesses', 'Transactions & Audit Logs', 'Administrators']);
+  test('the six sections, the checks and Administrators', () => {
+    assert.deepEqual(a.ADMIN_SECTIONS.map((s) => s.label), ['Overview', 'Subscription & Pricing', 'Credit Management', 'AI Provider & Cost', 'Users & Businesses', 'Transactions & Audit Logs', 'Checks', 'Administrators']);
   });
   test('by permission', () => {
     assert.deepEqual(keys([]), ['overview']);
@@ -25,15 +25,13 @@ describe('which sections a role is shown', () => {
     assert.ok(!keys(['pricing.view', 'transactions.view']).includes('administrators'));
     assert.ok(keys(['admins.manage']).includes('administrators'));
   });
-  test('every section has a page, and the pages still to be built say their phase', () => {
+  test('every section has a page', () => {
     const pages = readdirSync(join(SRC, 'pages', 'admin'));
     for (const s of a.ADMIN_SECTIONS) {
       const file = s.key === 'overview' ? 'index.js' : `${s.key}.js`;
       assert.ok(pages.includes(file), file);
       const source = read(`pages/admin/${file}`);
       assert.ok(source.includes(`section="${s.key}"`), `${file} is wrapped in the shell for its own section`);
-      assert.equal(source.includes('ComingLater'), !!s.phase, file);
-      if (s.phase) assert.ok(s.will.length > 20);
     }
   });
 });

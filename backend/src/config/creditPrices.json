@@ -1,5 +1,5 @@
 {
-  "_note": "Prices for credits, plans and packs. Editing this file changes nothing by itself: run 'npm run prices' to see the differences with the database, then 'npm run prices -- --apply'. pricePaise is in paise (99900 = Rs 999). A plan without pricePaise keeps whatever the database has.",
+  "_note": "What a NEW installation starts with. The migrations write these to the database; the app never reads this file, and editing it changes no price. Prices are changed in the Admin panel. Tests use it to check that every paid action has a price.",
   "actions": {
     "hook_generate":            { "credits": 1,  "label": "Generate hooks" },
     "caption_generate":         { "credits": 1,  "label": "Generate captions" },
@@ -64,6 +64,5 @@
     "pack_100":  { "credits": 100,  "pricePaise": 39900 },
     "pack_500":  { "credits": 500,  "pricePaise": 169900 },
     "pack_2000": { "credits": 2000, "pricePaise": 599900 }
-  },
-  "limits": { "carouselSlideRegenerations": 2 }
+  }
 }

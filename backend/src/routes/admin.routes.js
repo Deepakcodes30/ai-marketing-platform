@@ -85,6 +85,11 @@ router.post('/customers/businesses/:id/restore', ...suspenders, controller.busin
 router.post('/customers/businesses/:id/free-access', requireAdmin('access.complimentary'), adminPasswordRateLimiter, id, validate(v.freeAccessSchema), controller.freeAccessGive);
 router.post('/customers/businesses/:id/free-access/end', requireAdmin('access.complimentary'), adminPasswordRateLimiter, id, validate(v.confirmSchema), controller.freeAccessEnd);
 
+// Overview (each role gets the parts it may see) and the Checks page. Nothing here switches billing on.
+router.get('/dashboard', requireAdmin(), controller.dashboard);
+router.get('/checks', requireAdmin('system.check'), controller.checks);
+router.post('/checks/confirm-prices', requireAdmin('pricing.publish'), adminPasswordRateLimiter, validate(v.confirmPricesSchema), controller.pricesConfirm);
+
 // Transactions: reading only. Money and credits are changed by payments, refunds and the credit corrections above.
 router.get('/transactions/payments', requireAdmin('transactions.view'), validate(v.paymentListSchema, 'query'), controller.payments);
 router.get('/transactions/credits', requireAdmin('transactions.view'), validate(v.creditListSchema, 'query'), controller.creditMovements);

@@ -181,6 +181,7 @@ export const baseApi = createApi({
     'AdminCredits',
     'AdminCosts',
     'AdminCustomers',
+    'AdminChecks',
   ],
   endpoints: () => ({}),
 });

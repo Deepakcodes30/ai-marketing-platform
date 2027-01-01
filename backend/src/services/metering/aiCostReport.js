@@ -1,5 +1,5 @@
 // Turns the recorded provider calls into the numbers credit prices are set from: what each kind of call and each user action really uses (and costs, once prices are in
-// config/aiRateCard.json). Read-only. Money is micro-dollars internally and dollars in the output; a cost is null when it is not known - never guessed, never silently zero.
+// the Admin panel: AI Provider & Cost, Prices). Read-only. Money is micro-dollars internally and dollars in the output; a cost is null when it is not known - never guessed, never silently zero.
 //
 // SCALE: the report READS THE TABLE IN PAGES (keyset pagination on created_at, id, so it uses the time index) and folds every call into small running totals. Memory
 // does not grow with the number of calls: it holds the running totals (one per operation / job / business / action), the requests currently "open" (a request is closed
@@ -11,10 +11,10 @@
 // they are a floor. `pricing.complete` is true only when nothing was unknown.
 const { Op } = require('sequelize');
 const { AiUsageEvent, CreditAction } = require('../../models');
-const rateCard = require('./rateCard');
+const costing = require('./costing');
 
 const UNITS = ['inputTokens', 'outputTokens', 'cachedTokens', 'images', 'videos', 'characters'];
-const COLUMNS = ['id', 'createdAt', 'requestId', 'organizationId', 'source', 'job', 'route', 'actionKey', 'kind', 'operation', 'provider', 'model', 'status', 'costMicros', 'costCurrency', ...UNITS];
+const COLUMNS = ['id', 'createdAt', 'requestId', 'organizationId', 'source', 'job', 'route', 'actionKey', 'kind', 'operation', 'provider', 'model', 'status', 'servedModel', 'costMicros', 'costCurrency', ...UNITS];
 const OPEN_WINDOW_MS = 30 * 60 * 1000;
 
 const blank = () => ({ calls: 0, errors: 0, requests: 0, micros: 0, unknownCostCalls: 0, failedNoUsageCalls: 0, ...Object.fromEntries(UNITS.map((u) => [u, 0])) });
@@ -72,14 +72,21 @@ const spreadStats = (s) => {
   };
 };
 
-// A call's cost as saved when it was made (in the report's currency), else worked out from the rate file.
-const savedOrFile = (row, at) => (row.costMicros !== null && row.costMicros !== undefined && row.costCurrency === (rateCard.load().currency || 'USD')
-  ? { micros: Number(row.costMicros), state: 'priced' }
-  : rateCard.priceCall(row, at));
+// A call's dollar cost as saved when it was made; for a call with none yet, what the published prices make it.
+const CURRENCY = 'USD';
+const savedOrPublished = (book) => (row, at) => {
+  if (row.costMicros !== null && row.costMicros !== undefined && row.costCurrency === CURRENCY) return { micros: Number(row.costMicros), state: 'priced' };
+  const cost = book.costOf(row, at);
+  if (cost.costState === 'charge_unknown') return { micros: 0, state: 'failed_no_usage' };
+  if (cost.costState === 'unreported') return { micros: null, state: 'unreported' };
+  return cost.costMicros !== null && cost.costCurrency === CURRENCY ? { micros: cost.costMicros, state: 'priced' } : { micros: null, state: 'no_price' };
+};
 
 // buildReport({ since, until, organizationId, pageSize, maxCalls, maxSpreadSamples, price, columns }) -> { window, coverage, pricing, totals, byKind, byOperation, byAction, byCreditAction, byJob, byOrganization, unattributed, modelsWithoutPrices }
 // `price(row, at)` -> { micros, state } says what each call cost; the Admin panel passes one that reads the saved rupee cost (with its `columns`).
-const buildReport = async ({ since, until, organizationId, pageSize = 20000, maxCalls = 10_000_000, maxSpreadSamples = 200_000, price = savedOrFile, columns = [] } = {}) => {
+const buildReport = async ({ since, until, organizationId, pageSize = 20000, maxCalls = 10_000_000, maxSpreadSamples = 200_000, price = null, columns = [] } = {}) => {
+  const book = await costing.book();
+  const priceOf = price || savedOrPublished(book);
   const started = Date.now();
   const from = since || new Date(Date.now() - 30 * 864e5);
   const to = until ? new Date(until) : null;
@@ -125,7 +132,7 @@ const buildReport = async ({ since, until, organizationId, pageSize = 20000, max
       row.id = Number(row.id);
       const at = new Date(row.createdAt);
       lastSeen = at;
-      const priced = price(row, at);
+      const priced = priceOf(row, at);
       state[priced.state] += 1;
       if (priced.state === 'no_price') { const k = `${row.provider}/${row.model}`; unpricedModels.set(k, (unpricedModels.get(k) || 0) + 1); }
 
@@ -172,18 +179,17 @@ const buildReport = async ({ since, until, organizationId, pageSize = 20000, max
   }).sort((x, y) => y.requests - x.requests);
   const orgTable = table(buckets.org, 'organizationId').map((o) => ({ ...o, systemShareOfCalls: o.calls ? round((sysByOrg.get(o.organizationId) || 0) / o.calls) : 0 }));
 
-  const rates = rateCard.describe();
+  const rates = book.rates.map((v) => ({ model: `${v.provider}/${v.model}`, effectiveFrom: new Date(v.effectiveFrom).toISOString().slice(0, 10), source: v.sourceRef, currency: v.currency, pricesSet: Object.keys(v.rates || {}) }));
   const unknownCalls = state.unreported + state.no_price;
   return {
     window: { since: from.toISOString(), until: (to || new Date()).toISOString() },
-    currency: rateCard.load().currency || 'USD',
+    currency: CURRENCY,
     coverage: { callsScanned: scanned, pages, truncated, scannedThrough: lastSeen ? lastSeen.toISOString() : null, durationMs: Date.now() - started, note: truncated ? `STOPPED at ${maxCalls} calls: everything after ${lastSeen ? lastSeen.toISOString() : 'the start'} is NOT included. Use a shorter window.` : 'The whole window was read.' },
     pricing: {
       complete: unknownCalls === 0,
       pricedCalls: state.priced, unreportedUsageCalls: state.unreported, noPriceCalls: state.no_price, failedCallsWithoutUsage: state.failed_no_usage,
       rates,
-      unverifiedRates: rates.filter((r) => r.verified === false).map((r) => r.model),
-      note: unknownCalls === 0 ? 'Every call was priced from a configured rate.' : `${unknownCalls} call(s) could not be priced (usage not reported or no price in force), so every dollar figure here is a FLOOR, not a total.`,
+      note: unknownCalls === 0 ? 'Every call was priced from a published price.' : `${unknownCalls} call(s) could not be priced (usage not reported or no price in force), so every dollar figure here is a FLOOR, not a total.`,
     },
     totals: finish(total),
     byKind: table(buckets.kind, 'kind'),

@@ -1,4 +1,5 @@
 const h = require('../helpers/db');
+const { setPrice } = require('../helpers/prices');
 const { test, describe, before, after, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const env = require('../../src/config/env');
@@ -355,17 +356,15 @@ describe('reading', () => {
     assert.deepEqual(page2.map((t) => t.amount), [2, 1]);
     assert.ok(![...page1, ...page2].some((t) => t.amount === 99));
   });
-  test('prices lists only active actions; setPrice changes one and marks it checked', async () => {
+  test('prices lists only active actions; a change shows at once', async () => {
     const list = await credits.prices();
     assert.ok(list.length >= 35 && list.every((p) => p.credits > 0 && p.provisional === true));
     try {
-      await credits.setPrice('hook_generate', 3);
+      await setPrice('hook_generate', 3);
       assert.equal((await credits.prices()).find((p) => p.action === 'hook_generate').credits, 3);
       assert.equal((await credits.prices()).find((p) => p.action === 'hook_generate').provisional, false);
     } finally {
       await h.models.CreditAction.update({ credits: 1, provisional: true }, { where: { actionKey: 'hook_generate' } }); // the price list is shared by every test
     }
-    await assert.rejects(() => credits.setPrice('nope', 1), { code: 'NOT_FOUND' });
-    await assert.rejects(() => credits.setPrice('hook_generate', 0), { code: 'VALIDATION_ERROR' });
   });
 });

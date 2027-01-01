@@ -18,7 +18,8 @@ const { buildDisplayUrl } = require('./privateAsset.service');
 const { Carousel, Product, ContentOpportunity, BrandProfile } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const { buildPack, GROUNDING_RULE } = require('./contextPack.service');
-const { compositeLogo, fetchAsBuffer } = require('./creativeGeneration.service');
+const { compositeLogo, fetchAsBuffer, readReference } = require('./creativeGeneration.service');
+const referencePhotos = require('./referencePhotos.service');
 const assetGate = require('./assetGate.service');
 const { reviewPicture } = require('./socialPost/review');
 const { parseAiJson } = require('../utils/parseAiJson.util');
@@ -268,13 +269,13 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
       if (!photoBuffer) throw new AppError('The product photo could not be read, so no slides were generated.', 502, 'IMAGE_FETCH_ERROR');
       // kept for regenerating one slide later
       const reference = uploadedPhoto
-        ? (await storage.saveFile(photoBuffer, { folder: 'creative-references', filename: `reference-${organizationId}-${randomFilenameToken()}-c.${String(photoMime).split('/')[1] || 'png'}` })).url
+        ? await referencePhotos.save(organizationId, photoBuffer, photoMime, 'c')
         : product.images[0];
       plan.productPhotoUrl = reference;
       const references = extras.map((u) => ({ role: u.role, buffer: u.file.buffer, mimeType: u.file.mimetype }));
       plan.references = [];
       for (const [i, r] of references.entries()) { // kept so one slide can be regenerated with the same person and style
-        const { url } = await storage.saveFile(r.buffer, { folder: 'creative-references', filename: `reference-${organizationId}-${randomFilenameToken()}-c${i}.${String(r.mimeType).split('/')[1] || 'png'}` });
+        const url = await referencePhotos.save(organizationId, r.buffer, r.mimeType, `c${i}`);
         plan.references.push({ role: r.role, url, mimeType: r.mimeType });
       }
       const made = await makeSlideImages(carousel, plan, { buffer: photoBuffer, mimeType: photoMime }, brandLook, references);
@@ -466,10 +467,10 @@ const regenerateSlide = async (organizationId, userId, carouselId, slideKey, ins
 
   try {
     let product;
-    try { product = await fetchAsBuffer(plan.productPhotoUrl); } catch (err) { throw new AppError('The original product photo could not be read, so the slide was not changed.', 502, 'IMAGE_FETCH_ERROR'); }
+    try { product = await readReference(organizationId, plan.productPhotoUrl); } catch (err) { throw new AppError('The original product photo could not be read, so the slide was not changed.', 502, 'IMAGE_FETCH_ERROR'); }
     let references;
     try {
-      references = await Promise.all((plan.references || []).map(async (r) => ({ role: r.role, ...(await fetchAsBuffer(r.url)) })));
+      references = await Promise.all((plan.references || []).map(async (r) => ({ role: r.role, ...(await readReference(organizationId, r.url)) })));
     } catch (err) {
       // never quietly swap the person or the style
       throw new AppError('A reference picture of this carousel could not be read, so the slide was not changed.', 502, 'IMAGE_FETCH_ERROR');

@@ -8,7 +8,6 @@ const { start } = require('../helpers/http');
 const { hashPassword } = require('../../src/utils/password.util');
 const billing = require('../../src/services/billing.service');
 const credits = require('../../src/services/credit.service');
-const priceSync = require('../../src/services/priceSync.service');
 const auditor = require('../../src/services/billingAudit.service');
 const sync = require('../../src/services/pricing/sync');
 const resolver = require('../../src/services/pricing/resolver');
@@ -164,14 +163,6 @@ describe('what each action costs', () => {
     ok(await publishAction({ charged: true, credits: 9 }));
     assert.equal(await credits.priceFor(ws.org, ACTION), 9);
   });
-
-  test('the command line and the price file leave a panel-managed action alone', async () => {
-    ok(await publishAction({ credits: 14 }));
-    await assert.rejects(() => credits.setPrice(ACTION, 3), { code: 'MANAGED_IN_ADMIN' });
-    const result = await priceSync.apply({ actions: { [ACTION]: { credits: 3, label: 'x' } } });
-    assert.deepEqual([result.applied, result.managed], [0, [ACTION]]);
-    assert.equal(await credits.priceOf(ACTION), 14);
-  });
 });
 
 describe('paid terms pay the lower of the cost at purchase and today', () => {
@@ -245,9 +236,6 @@ describe('credit packs', () => {
     assert.deepEqual([second.credits, second.subtotalPaise], [120, 49900]);
     const shown = ok(await ws.call('GET', '')).catalog;
     assert.deepEqual(shown.packs.find((p) => p.slug === 'pack_100'), { slug: 'pack_100', credits: 120, pricePaise: 49900 });
-    await assert.rejects(() => billing.setPackPrice('pack_100', 100), { code: 'MANAGED_IN_ADMIN' });
-    const result = await priceSync.apply({ actions: { [ACTION]: { credits: 10, label: 'x' } }, packs: { pack_100: { credits: 100, pricePaise: 39900 } } });
-    assert.ok(result.managed.includes('pack_100'));
     assert.equal((await CreditPack.findOne({ where: { slug: 'pack_100' } })).credits, 120);
     await cleanLedger();
   });
@@ -292,11 +280,22 @@ describe('credit rules', () => {
     assert.equal(await daysLeft(ws.org), 90);
   });
 
-  test('once published here, a server setting no longer changes the rules', async () => {
-    ok(await publishRules({ topupValidDays: 200 }));
+  test('the server setting is only the starting value: once recorded, the rules are changed here and nowhere else', async () => {
+    assert.deepEqual((await resolver.creditPolicies()), { monthlyExpiry: 'first_of_month_utc', termMonths: [1, 3, 6, 12], topupValidDays: originalTopupDays, refundValidDays: 7, slideRegenerations: 2 }, 'every rule is in the database from the start');
     env.payments.topupValidDays = 31;
     assert.equal(await sync.mirror(), 0);
+    assert.equal((await rules()).current.topupValidDays, originalTopupDays);
+    ok(await publishRules({ topupValidDays: 200 }));
+    assert.equal(await sync.mirror(), 0);
     assert.equal((await rules()).current.topupValidDays, 200);
+  });
+
+  test('rules recorded before every rule was kept in the database are completed once, unchanged', async () => {
+    await h.sequelize.query('DELETE FROM credit_policy_versions');
+    await CreditPolicyVersion.create({ policies: { monthlyExpiry: 'first_of_month_utc', topupValidDays: 120, termMonths: [1, 3, 6, 12] }, effectiveFrom: new Date('2000-01-01'), source: 'backfill' });
+    const before = await resolver.rulesAt();
+    assert.equal(await sync.mirror(), 1);
+    assert.deepEqual([await resolver.rulesAt(), await sync.mirror(), (await resolver.creditPolicies()).topupValidDays], [{ ...before }, 0, 120]);
   });
 
   test('a scheduled rule change takes effect at its time, and cannot be cancelled after it', async () => {

@@ -10,4 +10,7 @@ const providers = {
 // Switching providers is one env var change, not a code change.
 const activeProvider = providers[env.storage.provider] || providers.local;
 
+// Where a stored key lives, whichever provider is active now: files saved before a switch stay where they were.
+activeProvider.providerOf = (key) => (String(key).startsWith('ai-marketing-platform/') ? providers.cloudinary : providers.local);
+
 module.exports = activeProvider;

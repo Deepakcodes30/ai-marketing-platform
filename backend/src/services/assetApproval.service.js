@@ -5,6 +5,7 @@ const AppError = require('../errors/AppError');
 const { assertMembership } = require('./organizationAccess.service');
 const { MISSED_WHILE_SUSPENDED } = require('./accountStatus.service');
 const gate = require('./assetGate.service');
+const referencePhotos = require('./referencePhotos.service');
 const { classify } = require('./qualityJudge/state');
 const { reviewPicture } = require('./socialPost/review');
 const ai = require('./ai');
@@ -72,7 +73,7 @@ const retryReview = async (organizationId, userId, versionId) => {
     throw new AppError('The image file could not be read, so it was not reviewed.', 502, 'IMAGE_FETCH_ERROR');
   }
   let reference = null;
-  if (item.referenceUrl) { try { reference = { buffer: await fetchImage(item.referenceUrl) }; } catch (err) { /* judged without it: stays needs_review at best */ } }
+  if (item.referenceUrl) { try { reference = { buffer: (await referencePhotos.read(organizationId, item.referenceUrl))?.buffer || await fetchImage(item.referenceUrl) }; } catch (err) { /* judged without it: stays needs_review at best */ } }
   const profile = await BrandProfile.findOne({ where: { organizationId } });
   const designed = row.assetType === 'carousel_slide';
   review = await reviewPicture({

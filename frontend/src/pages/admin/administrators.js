@@ -137,7 +137,7 @@ function Team() {
 
   return (
     <>
-      <PageHeader title="Administrators" description="Who can use this panel, and as what." primary={data ? { label: 'Invite administrator', onClick: () => show('invite') } : undefined} />
+      <PageHeader title="Administrators" description="Who can use this panel, and as what. Nobody else can change the primary owner’s access." primary={data ? { label: 'Invite administrator', onClick: () => show('invite') } : undefined} />
       <div className="mb-4"><Notice message={notice} /></div>
       {!data ? <Skeleton lines={4} /> : (
         <>
@@ -148,10 +148,10 @@ function Team() {
                 {data.members.map((m) => (
                   <tr key={m.id} data-member={m.email}>
                     <td className={TD}><span className="block font-medium text-ink-900">{m.name || '—'}</span><span className="block break-all text-xs text-gray-500">{m.email}</span></td>
-                    <td className={TD}>{m.roleLabel}</td>
+                    <td className={TD}>{m.roleLabel}{m.primaryOwner && <span data-primary-owner className="ml-2 whitespace-nowrap rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium text-primary-700">Primary owner</span>}</td>
                     <td className={TD}>{MEMBER_STATUS[m.status]}</td>
                     <td className={TD}>{m.mfaEnabled ? 'On' : 'Off'}</td>
-                    <td className={`${TD} text-right`}>{m.status !== 'removed' && <button type="button" onClick={() => show('member', m)} className="font-medium text-primary-600 hover:underline">Manage</button>}</td>
+                    <td className={`${TD} text-right`}>{m.status !== 'removed' && !m.primaryOwner && <button type="button" onClick={() => show('member', m)} className="font-medium text-primary-600 hover:underline">Manage</button>}</td>
                   </tr>
                 ))}
               </tbody>

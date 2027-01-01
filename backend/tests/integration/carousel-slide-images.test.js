@@ -1,5 +1,6 @@
 // Phase 4: a picture per slide. Providers and storage are stubbed; what is checked is what would be asked of them and what is saved.
 const h = require('../helpers/db');
+const { fakeStorage, restoreStorage } = require('../helpers/storage');
 const { test, describe, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const axios = require('axios');
@@ -8,13 +9,12 @@ const service = require('../../src/services/carouselGeneration.service');
 const gate = require('../../src/services/assetGate.service');
 const approvals = require('../../src/services/assetApproval.service');
 const stale = require('../../src/services/staleGeneration.service');
-const storage = require('../../src/services/storage');
 const imageProvider = require('../../src/services/image');
 const ai = require('../../src/services/ai');
 const env = require('../../src/config/env');
 
-const real = { img: imageProvider.generateImage, save: storage.saveFile, gen: ai.generateText, get: axios.get, q: env.quality.enabled };
-afterEach(() => { imageProvider.generateImage = real.img; storage.saveFile = real.save; ai.generateText = real.gen; axios.get = real.get; env.quality.enabled = real.q; });
+const real = { img: imageProvider.generateImage, gen: ai.generateText, get: axios.get, q: env.quality.enabled };
+afterEach(() => { imageProvider.generateImage = real.img; restoreStorage(); ai.generateText = real.gen; axios.get = real.get; env.quality.enabled = real.q; });
 after(() => h.sequelize.close());
 
 const slide = (role, layout, i) => ({ role, layout, headline: `Headline number ${i}`, body: `A short body for frame ${i}.`, visual: `Scene ${i}: a different place ${i}`, transition: 'swipe_cue' });
@@ -31,7 +31,7 @@ const world = async (archetype = 'product_led') => {
   const sent = []; let failNext = () => false; let n = 0;
   env.quality.enabled = false;
   imageProvider.generateImage = async (req) => { sent.push(req); if (failNext(req, sent.length)) throw new Error('provider down'); return png; };
-  storage.saveFile = async (b, { folder, filename }) => { n += 1; return { url: `https://files.example.test/${folder}/${n}-${filename}` }; };
+  fakeStorage(async (b, { folder, filename }) => { n += 1; return { url: `https://files.example.test/${folder}/${n}-${filename}` }; });
   axios.get = async () => ({ data: png, headers: { 'content-type': 'image/png' } });
   ai.generateText = async (a) => (a.operation === 'socialPostReview' ? JSON.stringify({ issues: [], score: 5 }) : JSON.stringify(PLAN(archetype)));
   const make = (over = {}) => service.generateCarousel(ws.org, ws.owner.id, { topic: 'Summer with Cola', productName: 'Cola', archetype, ...over });

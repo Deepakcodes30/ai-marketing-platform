@@ -3,7 +3,7 @@
 //   node scripts/ai-cost-report.js                 last 30 days, all businesses
 //   node scripts/ai-cost-report.js --days 7 --org 12
 //   node scripts/ai-cost-report.js --json          machine-readable
-// Dollar figures need prices in src/config/aiRateCard.json (or the file AI_RATE_CARD_PATH names); without them you still get tokens, images, videos and counts.
+// Dollar figures need the providers' prices, entered in the Admin panel (AI Provider & Cost, Prices); without them you still get tokens, images, videos and counts.
 require('dotenv').config();
 const { buildReport } = require('../src/services/metering/aiCostReport');
 const { sequelize } = require('../src/models');
@@ -24,10 +24,9 @@ const num = (n) => String(n).padStart(9);
   console.log(`Pricing: ${pr.note}`);
   if (!pr.complete) console.log(`  not priced: ${pr.unreportedUsageCalls} call(s) with no usage reported, ${pr.noPriceCalls} with no price in force for that day${report.modelsWithoutPrices.length ? ` (${report.modelsWithoutPrices.map((m) => `${m.model}: ${m.calls}`).join(', ')})` : ''}`);
   if (pr.failedCallsWithoutUsage) console.log(`  ${pr.failedCallsWithoutUsage} failed call(s) reported no usage and are counted as $0 (providers generally do not bill failed requests - check your invoices)`);
-  if (pr.unverifiedRates.length) console.log(`  rates with no source/effectiveFrom (UNVERIFIED): ${pr.unverifiedRates.join(', ')}`);
   console.log(`\nProvider usage ${report.window.since.slice(0, 10)} to ${report.window.until.slice(0, 10)}${org ? ` (business ${org})` : ''}`);
   console.log(`  calls ${t.calls} (${t.errors} failed) | input tokens ${t.inputTokens} | output tokens ${t.outputTokens} | images ${t.images} | videos ${t.videos} | speech characters ${t.characters}`);
-  console.log(`  cost ${t.costUsd === null ? 'unknown - add prices to aiRateCard.json' : `$${t.costUsd.toFixed(2)}${t.costKnownForAllCalls ? '' : ' (some calls have no price yet, so this is a floor)'}`}`);
+  console.log(`  cost ${t.costUsd === null ? 'unknown - add prices in the Admin panel' : `$${t.costUsd.toFixed(2)}${t.costKnownForAllCalls ? '' : ' (some calls have no price yet, so this is a floor)'}`}`);
   if (report.modelsWithoutPrices.length) console.log(`  models with no price yet: ${report.modelsWithoutPrices.map((m) => `${m.model} (${m.calls} calls)`).join(', ')}`);
 
   const printTable = (title, rows, label) => {

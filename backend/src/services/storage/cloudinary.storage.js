@@ -1,4 +1,5 @@
 const cloudinary = require('cloudinary').v2;
+const axios = require('axios');
 const env = require('../../config/env');
 
 cloudinary.config({
@@ -50,4 +51,21 @@ const getSignedUrl = (key, resourceType = 'image') =>
     sign_url: true,
   });
 
-module.exports = { saveFile, getSignedUrl };
+// The bytes of a private picture, for the server's own use.
+const readPrivate = async (key) => Buffer.from((await axios.get(getSignedUrl(key, 'image'), { responseType: 'arraybuffer', timeout: 10000 })).data);
+
+// Turns a public picture into an authenticated one. Its old address stops working, also on Cloudinary's delivery network (`invalidate`).
+// True when it is private now (also if it already was); false when there is no such picture.
+const moveToPrivate = async (publicKey, privateKey) => {
+  try {
+    await cloudinary.uploader.rename(publicKey, privateKey, { resource_type: 'image', type: 'upload', to_type: 'authenticated', invalidate: true });
+    return true;
+  } catch (err) {
+    const private_ = await cloudinary.api.resource(privateKey, { resource_type: 'image', type: 'authenticated' }).then(() => true, () => false);
+    if (private_) return true;
+    if ((err.http_code || err.error?.http_code) === 404) return false;
+    throw err;
+  }
+};
+
+module.exports = { saveFile, getSignedUrl, readPrivate, moveToPrivate };

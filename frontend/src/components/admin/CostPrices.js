@@ -143,7 +143,7 @@ export default function CostPrices({ canManage, notify }) {
               </div>
               <p className="text-xs text-gray-500">{item.use ? `Used now for ${item.use.toLowerCase()}` : 'Not the model in use'} · {count(item.recentCalls)} call(s) in 30 days</p>
               {item.current
-                ? <p data-current className="mt-1 break-words text-sm text-gray-700">{pricesText(item.current.prices, item.current.currency, data.fields)}{item.current.from === 'file' ? ' (from the server’s rate file)' : ''}</p>
+                ? <p data-current className="mt-1 break-words text-sm text-gray-700">{pricesText(item.current.prices, item.current.currency, data.fields)}</p>
                 : <p data-no-price className="mt-1 text-sm font-medium text-danger-700">No price: its cost is unknown.</p>}
               {item.history.length > 0 && <Versions list={item.history} text={(v) => pricesText(v.prices, v.currency, data.fields)} canManage={canManage} onWithdraw={withdraw('rate')} />}
             </li>

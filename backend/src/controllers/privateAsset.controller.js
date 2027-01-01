@@ -1,3 +1,4 @@
+const sharp = require('sharp');
 const catchAsync = require('../utils/catchAsync.util');
 const { resolvePrivateAsset } = require('../services/privateAsset.service');
 
@@ -7,6 +8,8 @@ const serve = catchAsync(async (req, res) => {
   if (result.type === 'redirect') {
     return res.redirect(result.url);
   }
+  const { format } = await sharp(result.buffer).metadata().catch(() => ({}));
+  res.set({ 'Cross-Origin-Resource-Policy': 'cross-origin', 'Cache-Control': 'private, max-age=300', 'Content-Type': ['png', 'jpeg', 'webp'].includes(format) ? `image/${format}` : 'application/octet-stream' });
   return res.send(result.buffer);
 });
 

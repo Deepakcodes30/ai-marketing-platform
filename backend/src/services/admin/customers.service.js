@@ -146,7 +146,9 @@ const setBusinessStatus = async (actor, id, status, { reason, password }) => {
 // `withBusinesses`: the businesses this person owns too. Without it their businesses, and the other people in them, carry on.
 const setUserStatus = async (actor, id, status, { reason, password, withBusinesses }) => {
   await access.assertPassword(actor.user.id, password);
-  if (status === SUSPENDED && await m.AdminMember.findOne({ where: { userId: id, status: 'active' } })) throw new AppError('This person is an administrator. Remove their admin access on the Administrators page first.', 409, 'IS_ADMINISTRATOR');
+  const member = status === SUSPENDED && await m.AdminMember.findOne({ where: { userId: id, [Op.or]: [{ status: 'active' }, { isPrimaryOwner: true }] } });
+  if (member && member.isPrimaryOwner) throw new AppError('This is the primary owner of the Admin panel, who cannot be suspended.', 409, 'PRIMARY_OWNER');
+  if (member) throw new AppError('This person is an administrator. Remove their admin access on the Administrators page first.', 409, 'IS_ADMINISTRATOR');
   const result = await m.sequelize.transaction(async (transaction) => {
     const u = await userOr404(id, { transaction, lock: transaction.LOCK.UPDATE });
     if (u.status === status) throw unchanged('person', status);

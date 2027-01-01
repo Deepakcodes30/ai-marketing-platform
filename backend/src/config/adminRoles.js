@@ -25,6 +25,7 @@ const PERMISSIONS = {
   'accounts.suspend': [S, A, O],
   'transactions.view': [S, A, F, R],
   'audit.view': [S, A],
+  'system.check': [S, A, F, O], // the Checks page: setup, records and background jobs
 };
 
 // The largest single credit adjustment, where a role has a ceiling.

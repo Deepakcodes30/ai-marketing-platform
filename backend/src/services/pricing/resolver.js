@@ -3,7 +3,7 @@ const { Op } = require('sequelize');
 const m = require('../../models');
 const env = require('../../config/env');
 const kinds = require('./kinds');
-const creditPrices = require('../../config/creditPrices.json');
+const defaultRules = require('../../config/creditRules');
 
 const latest = (Model, where, at) => Model.findOne({ where: { ...where, effectiveFrom: { [Op.lte]: at } }, order: [['effectiveFrom', 'DESC'], ['id', 'DESC']] });
 
@@ -64,8 +64,7 @@ const planPrice = async (planId, at = new Date()) => {
 const packPrice = async (packId, at = new Date()) => latest(m.PackVersion, { packId, ...await kinds.live('pack') }, at);
 const creditPolicies = async (at = new Date()) => (await latest(m.CreditPolicyVersion, await kinds.live('policy'), at))?.policies || null;
 
-// The credit rules in force at `at`, with the built-in value for any rule that has never been published.
-const defaultRules = () => ({ topupValidDays: env.payments.topupValidDays, refundValidDays: 7, slideRegenerations: creditPrices.limits.carouselSlideRegenerations });
+// The credit rules in force at `at`. A version recorded before every rule was kept there falls back to the starting value for the missing one.
 const rulesAt = async (at = new Date()) => ({ ...defaultRules(), ...await creditPolicies(at) });
 // The rules for one business: a paid term never has fewer free remakes, or a shorter life for returned credits, than when it was bought.
 const rulesFor = async (organizationId, at = new Date()) => {

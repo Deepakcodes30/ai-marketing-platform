@@ -169,10 +169,9 @@ module.exports = {
   },
 
   // Measurement of what paid provider calls (AI text, images, video) use, per business and per action. Records numbers only - never prompts or outputs - and never
-  // charges anyone. AI_METERING=false switches it off. AI_RATE_CARD_PATH points at a JSON file of provider prices that replaces config/aiRateCard.json.
+  // charges anyone. AI_METERING=false switches it off.
   metering: {
     enabled: process.env.AI_METERING !== 'false',
-    rateCardPath: process.env.AI_RATE_CARD_PATH || null,
   },
 
   // Credits. BILLING_DEFAULT_MODE is what a business with no billing settings gets: off (nothing happens), shadow (priced and measured, never charged) or enforce (credits are spent
@@ -203,6 +202,7 @@ module.exports = {
     razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
     razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',
     razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
+    // only the STARTING value, written to the database the first time the credit rules are recorded; after that the rule is changed in the Admin panel
     topupValidDays: Number(process.env.TOPUP_VALID_DAYS) > 0 ? Math.floor(Number(process.env.TOPUP_VALID_DAYS)) : 365,
   },
   // Who the invoices are from. GST invoices need the seller's registered name, GSTIN, address and state code (the first two digits of the GSTIN).

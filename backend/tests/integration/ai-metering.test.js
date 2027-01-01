@@ -1,7 +1,4 @@
 const h = require('../helpers/db');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const express = require('express');
 const { test, describe, before, after, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,18 +7,16 @@ const models = require('../../src/models');
 const { guardProviderCall, AiProviderError } = require('../../src/utils/aiLog.util');
 const { runAs, runWithRequestId } = require('../../src/utils/requestContext.util');
 const meter = require('../../src/services/metering/aiMeter.service');
-const rateCard = require('../../src/services/metering/rateCard');
+const { writeRates, card } = require('../helpers/rates');
 const { buildReport } = require('../../src/services/metering/aiCostReport');
 
 const { AiUsageEvent } = models;
 const saved = [];
 const stub = (obj, key, fn) => { saved.push([obj, key, obj[key]]); obj[key] = fn; };
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ratecard-'));
-const writeRates = (models_) => { const f = path.join(tmp, `r${Math.random().toString(36).slice(2)}.json`); fs.writeFileSync(f, JSON.stringify({ currency: 'USD', models: models_ })); env.metering.rateCardPath = f; rateCard.reset(); };
 
 before(() => { env.metering.enabled = true; });
-after(async () => { env.metering.enabled = false; env.metering.rateCardPath = null; rateCard.reset(); await h.sequelize.close(); });
-beforeEach(async () => { await AiUsageEvent.destroy({ where: {} }); writeRates({}); });
+after(async () => { env.metering.enabled = false; await writeRates({}); await h.sequelize.close(); });
+beforeEach(async () => { await AiUsageEvent.destroy({ where: {} }); await writeRates({}); });
 afterEach(() => { while (saved.length) { const [o, k, v] = saved.pop(); o[k] = v; } env.metering.enabled = true; });
 
 const call = (meta, usage, { fail } = {}) => guardProviderCall({ kind: 'text', provider: 'anthropic', model: 'm1', operation: 'testOp', ...meta }, async (report) => { if (usage) report(usage); if (fail) throw new Error('provider said no with a secret prompt'); return 'result'; });
@@ -44,7 +39,7 @@ describe('every paid provider call is recorded, numbers only', () => {
     await call({ kind: 'image', provider: 'gemini', model: 'img' }, { images: 1, inputTokens: 50, outputTokens: 1290 });
     await call({ kind: 'video', provider: 'fal', model: 'vid' }, { videos: 1 });
     const out = await rows();
-    assert.deepEqual(out.map((r) => [r.kind, r.images, r.videos]), [['image', 1, null], ['video', null, 1]]);
+    assert.deepEqual(out.map((r) => [r.kind, r.images, r.videos]).sort(), [['image', 1, null], ['video', null, 1]]); // written in the background, in either order
   });
   test('recording never breaks the call: a database failure while recording is swallowed', async () => {
     stub(AiUsageEvent, 'create', async () => { throw new Error('db down'); });
@@ -157,28 +152,29 @@ describe('the providers report what they used', () => {
 describe('the price list', () => {
   const U = { provider: 'p', model: 'm' };
   test('turns units into micro-dollars; a missing price is unknown, never guessed', () => {
-    writeRates({ 'p/m': { inputPerMTok: 3, outputPerMTok: 15, cachedInputPerMTok: 0.3, perImage: 0.04, perVideo: 0.25, perMillionCharacters: 4 } });
-    assert.equal(rateCard.costMicros({ ...U, inputTokens: 1_000_000, outputTokens: 1_000_000 }), 18_000_000);
-    assert.equal(rateCard.costMicros({ ...U, inputTokens: 1_000_000, cachedTokens: 500_000 }), Math.round(500_000 * 3 + 500_000 * 0.3));
-    assert.equal(rateCard.costMicros({ ...U, images: 2 }), 80_000);
-    assert.equal(rateCard.costMicros({ ...U, videos: 1 }), 250_000);
-    assert.equal(rateCard.costMicros({ ...U, characters: 1_000_000 }), 4_000_000);
-    assert.equal(rateCard.costMicros({ ...U }), 0);
-    writeRates({ 'p/m': { inputPerMTok: 3, outputPerMTok: null } });
-    assert.equal(rateCard.costMicros({ ...U, inputTokens: 10, outputTokens: 10 }), null, 'output has no price');
-    assert.equal(rateCard.costMicros({ ...U, inputTokens: 10 }), 30, 'input only needs the input price');
-    assert.equal(rateCard.costMicros({ provider: 'x', model: 'unknown', inputTokens: 1 }), null);
+    let rates = card({ 'p/m': { inputPerMTok: 3, outputPerMTok: 15, cachedInputPerMTok: 0.3, perImage: 0.04, perVideo: 0.25, perMillionCharacters: 4 } });
+    assert.equal(rates.costMicros({ ...U, inputTokens: 1_000_000, outputTokens: 1_000_000 }), 18_000_000);
+    assert.equal(rates.costMicros({ ...U, inputTokens: 1_000_000, cachedTokens: 500_000 }), Math.round(500_000 * 3 + 500_000 * 0.3));
+    assert.equal(rates.costMicros({ ...U, images: 2 }), 80_000);
+    assert.equal(rates.costMicros({ ...U, videos: 1 }), 250_000);
+    assert.equal(rates.costMicros({ ...U, characters: 1_000_000 }), 4_000_000);
+    assert.equal(rates.costMicros({ ...U }), 0);
+    rates = card({ 'p/m': { inputPerMTok: 3, outputPerMTok: null } });
+    assert.equal(rates.costMicros({ ...U, inputTokens: 10, outputTokens: 10 }), null, 'output has no price');
+    assert.equal(rates.costMicros({ ...U, inputTokens: 10 }), 30, 'input only needs the input price');
+    assert.equal(rates.costMicros({ provider: 'x', model: 'unknown', inputTokens: 1 }), null);
   });
-  test('the shipped price list is deliberately empty, so no invented price can leak into a report', () => {
-    env.metering.rateCardPath = null; rateCard.reset();
-    for (const [, r] of Object.entries(rateCard.load().models)) for (const v of Object.values(r)) assert.equal(v, null);
+  test('nothing is priced until someone publishes a price, so no invented price can leak into a report', async () => {
+    await AiUsageEvent.create({ organizationId: 1, source: 'request', kind: 'text', provider: env.ai.provider, model: env.ai.model, status: 'ok', inputTokens: 1000, outputTokens: 10 });
+    const rep = await buildReport({ since: new Date(Date.now() - 864e5) });
+    assert.deepEqual([rep.totals.costUsd, rep.pricing.rates], [null, []]);
   });
 });
 
 describe('the cost report', () => {
   const ev = (over) => AiUsageEvent.create({ organizationId: 1, userId: 1, source: 'request', route: 'POST /organizations/:organizationId/creatives', requestId: `r${Math.random()}`, kind: 'text', operation: 'op', provider: 'p', model: 'm', status: 'ok', inputTokens: 1000, outputTokens: 500, ...over });
   test('per action: one request is all the calls it made; median, p90 and max are shown; system work, other businesses and unattributed work are kept apart', async () => {
-    writeRates({ 'p/m': { inputPerMTok: 1, outputPerMTok: 2 }, 'p/img': { perImage: 0.1 } });
+    await writeRates({ 'p/m': { inputPerMTok: 1, outputPerMTok: 2 }, 'p/img': { perImage: 0.1 } });
     // 3 requests of the same action: costs 2000, 2000 and (2000 + image 100000) micros; the third made two calls
     for (let i = 0; i < 2; i++) await ev({ requestId: `a${i}` });
     await ev({ requestId: 'a2' }); await ev({ requestId: 'a2', kind: 'image', model: 'img', operation: 'img', inputTokens: null, outputTokens: null, images: 1 });

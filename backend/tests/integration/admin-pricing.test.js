@@ -9,7 +9,6 @@ const billing = require('../../src/services/billing.service');
 const credits = require('../../src/services/credit.service');
 const entitlements = require('../../src/services/entitlements.service');
 const planService = require('../../src/services/plan.service');
-const priceSync = require('../../src/services/priceSync.service');
 const sync = require('../../src/services/pricing/sync');
 const resolver = require('../../src/services/pricing/resolver');
 const apply = require('../../src/services/pricing/apply');
@@ -155,16 +154,6 @@ describe('preview and publish', () => {
       assert.equal(r.status, 422, `${slug} ${edit} ${JSON.stringify(extra)}: ${JSON.stringify(r.json)}`);
     }
     assert.equal(await AdminAuditLog.count({ where: { action: 'pricing.published' } }), 0);
-  });
-
-  test('the price file and the command line leave a published plan alone', async () => {
-    ok(await publish('starter', (v) => { v.pricePaise = 129900; }));
-    const file = require('../../src/config/creditPrices.json');
-    const r = await priceSync.compare(file);
-    assert.deepEqual(r.managed, ['starter']);
-    assert.equal(r.changes.some((c) => c.table === 'plan' && c.key === 'starter'), false);
-    await assert.rejects(() => billing.setPlanPrice('starter', 50000), { code: 'MANAGED_IN_ADMIN' });
-    assert.equal((await planBySlug('starter')).pricePaise, 129900);
   });
 });
 

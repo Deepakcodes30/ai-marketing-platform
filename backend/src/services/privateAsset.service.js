@@ -4,6 +4,7 @@ const AppError = require('../errors/AppError');
 const { signAssetAccess, verifyAssetAccess } = require('../utils/assetSigning.util');
 const storage = require('./storage');
 const { assertBusinessActive } = require('./accountStatus.service');
+const { isReferenceKey, ownerOf } = require('../utils/referenceKey.util');
 
 // Called whenever a service returns a private asset's URL to the
 // frontend (e.g. a brand logo, a product photo) - never store or reuse
@@ -25,7 +26,16 @@ const resolvePrivateAsset = async (organizationId, key, exp, sig) => {
   if (!verifyAssetAccess(organizationId, key, exp, sig)) {
     throw new AppError('This link has expired or is invalid.', 403, 'FORBIDDEN');
   }
+  const reference = isReferenceKey(key);
+  if (reference && ownerOf(key) !== Number(organizationId)) throw new AppError('Asset not found.', 404, 'NOT_FOUND');
   await assertBusinessActive(organizationId); // after the signature, so only the holder of a real link learns anything
+
+  // Reference photos pass through this server: a redirect would hand out Cloudinary's own signed address, which does not run out.
+  if (reference) {
+    const photo = await storage.providerOf(key).readPrivate(key).catch(() => null);
+    if (!photo) throw new AppError('Asset not found.', 404, 'NOT_FOUND');
+    return { type: 'stream', buffer: photo };
+  }
 
   if (env.storage.provider === 'cloudinary') {
     const resourceType = path.extname(key).match(/mp4|mov|webm/i) ? 'video' : 'image';

@@ -1,8 +1,7 @@
-// While the existing tables are still what billing reads, every difference from the latest version becomes a new version. That builds history from now on
-// (whoever edits: script, command line or plan route) and fills the versions the first time from the LIVE database. Also keeps purchase snapshots.
+// Prices are changed in the Admin panel, which writes the tables billing reads and a version with it. Should those tables ever be changed some other way (by hand, in
+// the database), the difference becomes a version too, so the history never has a gap. Fills the versions the first time. Also keeps purchase snapshots.
 const { Op } = require('sequelize');
 const m = require('../../models');
-const env = require('../../config/env');
 const audit = require('./audit');
 const resolver = require('./resolver');
 const publishing = require('./apply');
@@ -25,11 +24,13 @@ const currentRows = async () => {
   const [actions, plans, packs] = await Promise.all([
     m.CreditAction.findAll(), m.Plan.findAll({ include: [{ model: m.Feature, as: 'features' }] }), m.CreditPack.findAll(),
   ]);
+  const rules = await resolver.creditPolicies();
   return {
     actions: actions.map((a) => ({ key: { actionKey: a.actionKey }, values: actionValues(a) })),
     plans: plans.map((p) => ({ key: { planId: p.id }, values: planValues(p) })),
     packs: packs.map((p) => ({ key: { packId: p.id }, values: packValues(p) })),
-    policies: [{ key: {}, values: { policies: { monthlyExpiry: 'first_of_month_utc', topupValidDays: env.payments.topupValidDays, termMonths: MONTHS } } }],
+    // The rules live only in their versions. What is missing there (everything, on a new installation) is filled in once with the starting values.
+    policies: [{ key: {}, values: { policies: { monthlyExpiry: 'first_of_month_utc', termMonths: MONTHS, ...resolver.defaultRules(), ...rules } } }],
   };
 };
 const MODELS = () => ({ actions: m.ActionPriceVersion, plans: m.PlanVersion, packs: m.PackVersion, policies: m.CreditPolicyVersion });
@@ -42,8 +43,6 @@ const SINGULAR = { actions: 'action', packs: 'pack', policies: 'policy' };
 const difference = async (kind, Model, key, values, at, transaction) => {
   const cancelled = kind === 'plans' ? await resolver.cancelledPlanVersions(transaction) : await kinds.cancelledIds(SINGULAR[kind], transaction);
   const last = await Model.findOne({ where: { ...key, ...(cancelled.length ? { id: { [Op.notIn]: cancelled } } : {}), effectiveFrom: { [Op.lte]: at } }, order: [['effectiveFrom', 'DESC'], ['id', 'DESC']], transaction });
-  // Once the credit rules have been published in the panel, the panel owns them: server settings no longer create versions.
-  if (kind === 'policies' && last && last.source === 'admin') return null;
   const previous = last && Object.fromEntries(Object.keys(values).map((f) => [f, last[f]]));
   if (last && !Object.keys(values).some((f) => !same(previous[f], values[f]))) return null;
   if (last && last.source === 'admin') {

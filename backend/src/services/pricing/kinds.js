@@ -43,12 +43,4 @@ const live = async (kind, transaction) => {
   return ids.length ? { id: { [Op.notIn]: ids } } : {};
 };
 
-// What the panel has published a change to (not counting cancelled ones), by the name the price file and command line use. Those leave them alone.
-const managedKeys = async (kind) => {
-  const versions = await KINDS[kind].Model().findAll({ where: { source: 'admin', ...await live(kind) } });
-  if (kind === 'action') return new Set(versions.map((v) => v.actionKey));
-  if (kind === 'pack') return new Set((await m.CreditPack.findAll({ where: { id: versions.map((v) => v.packId) }, attributes: ['slug'] })).map((p) => p.slug));
-  return new Set(versions.length ? ['credit_rules'] : []);
-};
-
-module.exports = { KINDS, pending, cancelledIds, live, managedKeys };
+module.exports = { KINDS, pending, cancelledIds, live };

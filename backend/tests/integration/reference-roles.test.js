@@ -1,18 +1,18 @@
 // Reference combinations, end to end: what the image model is actually sent. Providers and storage are stubbed.
 const h = require('../helpers/db');
+const { fakeStorage, restoreStorage } = require('../helpers/storage');
 const { test, describe, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const axios = require('axios');
 const sharp = require('sharp');
 const creatives = require('../../src/services/creativeGeneration.service');
 const gate = require('../../src/services/assetGate.service');
-const storage = require('../../src/services/storage');
 const imageProvider = require('../../src/services/image');
 const ai = require('../../src/services/ai');
 const { buildRequest } = require('../../src/services/image/gemini.provider');
 
-const real = { img: imageProvider.generateImage, save: storage.saveFile, gen: ai.generateText, get: axios.get };
-afterEach(() => { imageProvider.generateImage = real.img; storage.saveFile = real.save; ai.generateText = real.gen; axios.get = real.get; });
+const real = { img: imageProvider.generateImage, gen: ai.generateText, get: axios.get };
+afterEach(() => { imageProvider.generateImage = real.img; restoreStorage(); ai.generateText = real.gen; axios.get = real.get; });
 after(() => h.sequelize.close());
 
 const world = async () => {
@@ -20,7 +20,7 @@ const world = async () => {
   const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#a33' } }).png().toBuffer();
   const files = new Map(); const sent = []; let dead = null;
   imageProvider.generateImage = async (req) => { sent.push(req); return png; };
-  storage.saveFile = async (b, { folder, filename }) => { const url = `https://files.example.test/${folder}/${filename}`; files.set(url, b); return { url }; };
+  fakeStorage(async (b, { folder, filename }) => { const url = `https://files.example.test/${folder}/${filename}`; files.set(url, b); return { url }; }, { unreadable: (key) => dead && key.includes(dead) });
   axios.get = async (url) => { if (dead && url.includes(dead)) throw new Error('gone'); return { data: files.get(url) || png, headers: { 'content-type': 'image/png' } }; };
   ai.generateText = async (a) => (a.operation === 'socialPostReview' ? JSON.stringify({ issues: [], score: 5 }) : '{}');
   const upload = (name) => ({ buffer: Buffer.concat([png, Buffer.from(name)]), mimetype: 'image/png', originalname: `${name}.png`, size: png.length });

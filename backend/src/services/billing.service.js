@@ -481,17 +481,4 @@ const getInvoiceRendered = async (organizationId, userId, invoiceId, format) => 
   return format === 'pdf' ? { type: 'application/pdf', body: await render.pdf(doc), filename: `${doc.number.replace(/\//g, '-')}.pdf` } : { type: 'text/html; charset=utf-8', body: render.html(doc), filename: null };
 };
 
-const setPlanPrice = async (slug, pricePaise) => {
-  if (!Number.isInteger(pricePaise) || pricePaise <= 0) throw new AppError('Price must be a positive whole number of paise.', 422, 'VALIDATION_ERROR');
-  if ((await require('./pricing/apply').managedPlanSlugs()).has(slug)) throw new AppError(`The ${slug} plan is managed in the Admin panel: change its price there.`, 409, 'MANAGED_IN_ADMIN');
-  const [n] = await Plan.update({ pricePaise }, { where: { slug } });
-  if (!n) throw new AppError(`No plan "${slug}".`, 404, 'NOT_FOUND');
-};
-const setPackPrice = async (slug, pricePaise) => {
-  if (!Number.isInteger(pricePaise) || pricePaise <= 0) throw new AppError('Price must be a positive whole number of paise.', 422, 'VALIDATION_ERROR');
-  if ((await require('./pricing/kinds').managedKeys('pack')).has(slug)) throw new AppError(`The ${slug} pack is managed in the Admin panel: change its price there.`, 409, 'MANAGED_IN_ADMIN');
-  const [n] = await CreditPack.update({ pricePaise }, { where: { slug } });
-  if (!n) throw new AppError(`No pack "${slug}".`, 404, 'NOT_FOUND');
-};
-
-module.exports = { addMonths, backfillCreditNotes, listCreditNotes, getCreditNote, getCreditNoteRendered, getInvoiceRendered, clock, catalog, getProfile, saveProfile, startCheckout, confirmCheckout, handleWebhook, settle, fulfil, refund, sweep, overview, listInvoices, getInvoice, setPlanPrice, setPackPrice };
+module.exports = { addMonths, backfillCreditNotes, listCreditNotes, getCreditNote, getCreditNoteRendered, getInvoiceRendered, clock, catalog, getProfile, saveProfile, startCheckout, confirmCheckout, handleWebhook, settle, fulfil, refund, sweep, overview, listInvoices, getInvoice };

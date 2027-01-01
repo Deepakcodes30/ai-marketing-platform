@@ -8,8 +8,7 @@ const kinds = require('./kinds');
 const notHappened = literal('NOT EXISTS (SELECT 1 FROM plan_version_events e WHERE e.version_id = `PlanVersion`.`id`)');
 const pending = (where = {}, options = {}) => m.PlanVersion.findAll({ where: { source: 'admin', ...where, [Op.and]: [notHappened] }, order: [['effectiveFrom', 'ASC'], ['id', 'ASC']], ...options });
 
-// Plans the panel has published a change to (not counting cancelled ones). The price file and command-line price commands leave these alone, so that
-// an old file cannot silently undo what an administrator published.
+// Plans the panel has published a change to (not counting cancelled ones): somebody has decided their price.
 const managedPlanSlugs = async () => {
   const notCancelled = literal("NOT EXISTS (SELECT 1 FROM plan_version_events e WHERE e.version_id = `PlanVersion`.`id` AND e.event = 'cancelled')");
   const versions = await m.PlanVersion.findAll({ where: { source: 'admin', [Op.and]: [notCancelled] }, attributes: ['planId'] });

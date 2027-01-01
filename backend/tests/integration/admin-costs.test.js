@@ -2,14 +2,10 @@
 const h = require('../helpers/db');
 const { test, describe, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const env = require('../../src/config/env');
 const { start } = require('../helpers/http');
 const { hashPassword } = require('../../src/utils/password.util');
 const meter = require('../../src/services/metering/aiMeter.service');
-const rateCard = require('../../src/services/metering/rateCard');
 const { buildReport } = require('../../src/services/metering/aiCostReport');
 const providers = require('../../src/services/admin/providers.service');
 const { runAs } = require('../../src/utils/requestContext.util');
@@ -18,8 +14,6 @@ const { AiUsageEvent, AdminMember, AdminAuditLog, ProviderRateVersion, CreditAct
 const PASSWORD = 'correct horse battery staple';
 const TABLES = ['ai_usage_events', 'provider_rate_versions', 'fx_rate_versions', 'provider_invoices', 'price_version_events', 'admin_audit_log', 'admin_sessions', 'admin_members'];
 const MODEL = { provider: 'anthropic', model: 'claude-sonnet-5' };
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'costs-'));
-const rateFile = (models, currency = 'USD') => { const f = path.join(tmp, `r${Math.random().toString(36).slice(2)}.json`); fs.writeFileSync(f, JSON.stringify({ currency, models })); env.metering.rateCardPath = f; rateCard.reset(); };
 const wipe = async () => {
   for (const t of TABLES) await h.sequelize.query(`DELETE FROM ${t}`);
   await BillingCreditNote.destroy({ where: {} });
@@ -51,11 +45,10 @@ const month = () => new Date().toISOString().slice(0, 7);
 before(async () => { env.metering.enabled = true; api = await start(); passwordHash = await hashPassword(PASSWORD); });
 beforeEach(async () => {
   await wipe();
-  rateFile({});
   org = { id: await h.makeOrg() };
   boss = await admin('admin');
 });
-after(async () => { await meter.flush(); await wipe(); env.metering.enabled = false; env.metering.rateCardPath = null; rateCard.reset(); await api.close(); await h.sequelize.close(); });
+after(async () => { await meter.flush(); await wipe(); env.metering.enabled = false; await api.close(); await h.sequelize.close(); });
 
 describe('a cost on every call', () => {
   test('is worked out from the published price and rate, saved with their versions, and a later price leaves it alone', async () => {
@@ -96,13 +89,10 @@ describe('a cost on every call', () => {
     assert.equal(Number(other.costInrMicros), 300_000_000, 'no price for that one: the price of the model asked for');
   });
 
-  test('an Indian-rupee price needs no exchange rate, and the server rate file still works where nothing is published', async () => {
-    rateFile({ 'anthropic/claude-sonnet-5': { inputPerMTok: 2, outputPerMTok: 2 } }, 'INR');
-    let row = await call();
-    assert.deepEqual([Number(row.costInrMicros), row.costCurrency, row.rateVersionId, row.costState], [2_200_000, 'INR', null, 'priced']);
+  test('an Indian-rupee price needs no exchange rate', async () => {
     ok(await publishRate({ inputPerMTok: 7, outputPerMTok: 7 }, { currency: 'INR' }));
-    row = await call();
-    assert.equal(Number(row.costInrMicros), 7_700_000, 'the published price comes before the file');
+    const row = await call();
+    assert.deepEqual([Number(row.costInrMicros), row.costCurrency, row.fxVersionId, row.costState], [7_700_000, 'INR', null, 'priced']);
   });
 
   test('the command-line report reads the saved cost', async () => {
@@ -148,7 +138,7 @@ describe('publishing prices', () => {
     assert.equal(row.rateVersionId, first.versionId);
     const prices = ok(await req(boss, 'GET', '/providers/prices'));
     const model = prices.models.find((x) => x.provider === MODEL.provider && x.model === MODEL.model);
-    assert.deepEqual([model.current.prices.inputPerMTok, model.current.from, model.history.map((v) => v.state)], [3, 'panel', ['withdrawn', 'published']]);
+    assert.deepEqual([model.current.prices.inputPerMTok, model.history.map((v) => v.state)], [3, ['withdrawn', 'published']]);
     assert.ok(prices.models.some((x) => x.provider === 'fal' && x.current === null), 'models in use with no price are listed');
   });
 

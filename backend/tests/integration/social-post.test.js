@@ -1,17 +1,17 @@
 const h = require('../helpers/db');
+const { fakeStorage, restoreStorage } = require('../helpers/storage');
 const { test, describe, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const sharp = require('sharp');
 const axios = require('axios');
 const ai = require('../../src/services/ai');
 const imageProvider = require('../../src/services/image');
-const storage = require('../../src/services/storage');
 const creativeGeneration = require('../../src/services/creativeGeneration.service');
 const contentBatch = require('../../src/services/contentBatch.service');
 
 after(async () => { await h.sequelize.close(); });
-const real = { gen: ai.generateText, img: imageProvider.generateImage, save: storage.saveFile, get: axios.get, err: console.error };
-afterEach(() => { ai.generateText = real.gen; imageProvider.generateImage = real.img; storage.saveFile = real.save; axios.get = real.get; console.error = real.err; });
+const real = { gen: ai.generateText, img: imageProvider.generateImage, get: axios.get, err: console.error };
+afterEach(() => { ai.generateText = real.gen; imageProvider.generateImage = real.img; restoreStorage(); axios.get = real.get; console.error = real.err; });
 
 const DESC = 'Waterproof laptop backpack with padded straps and a hidden charger pocket for frequent business travelers.';
 const workspace = async () => {
@@ -45,7 +45,7 @@ const world = (impl) => {
   saved.length = 0; const prompts = [];
   imageProvider.generateImage = async (o) => { prompts.push(o.prompt); return impl ? impl(prompts.length, o) : darkScene; };
   axios.get = async () => ({ data: darkScene });
-  storage.saveFile = async (buffer, { filename }) => { const url = `https://img.example.test/${filename}`; saved.push({ url, buffer }); return { url }; };
+  fakeStorage(async (buffer, { filename }) => { const url = `https://img.example.test/${filename}`; saved.push({ url, buffer }); return { url }; });
   return prompts;
 };
 const bufOf = (url) => saved.find((s) => s.url === url).buffer;

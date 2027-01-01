@@ -188,7 +188,7 @@ const prices = async () => {
     const priced = found && Object.keys(pricesOf(found.rates)).length > 0;
     return {
       ...item,
-      current: priced ? { from: found.versionId ? 'panel' : 'file', versionId: found.versionId, currency: found.currency, prices: pricesOf(found.rates) } : null,
+      current: priced ? { versionId: found.versionId, currency: found.currency, prices: pricesOf(found.rates) } : null,
       history: allRates.filter((v) => v.provider === item.provider && v.model === item.model).map((v) => versionView(v, goneRates, now)),
     };
   }).sort((a, b) => Number(!!b.use) - Number(!!a.use) || b.recentCalls - a.recentCalls || a.model.localeCompare(b.model));

@@ -337,6 +337,20 @@ const adjust = async ({ organizationId, direction, amount, expiresAt = null, req
   });
 };
 
+const PLAN_CHANGED = 'plan changed';
+const PLAN_BACK = 'back on this plan';
+// A business that returns to a plan within the month gets back exactly what leaving it took away: no more, and never what it had already used. (This month's credits
+// are granted once per plan, so without this it would have none until the 1st.)
+const giveBackPlanCredits = async (organizationId, plan, t, now) => {
+  if (!plan || plan.billingPeriod !== 'monthly') return;
+  const lot = await CreditLot.findOne({ where: { organizationId, source: 'plan', idempotencyKey: `plan:${organizationId}:${monthKey(now)}:${plan.id}`, expiresAt: { [Op.gt]: now } }, transaction: t });
+  if (!lot) return;
+  const taken = -(Number(await CreditTransaction.sum('amount', { where: { lotId: lot.id, note: [PLAN_CHANGED, PLAN_BACK] }, transaction: t })) || 0);
+  if (taken <= 0) return;
+  await log(t, { organizationId, type: 'adjust', amount: taken, lotId: lot.id, note: PLAN_BACK });
+  await lot.update({ remaining: lot.remaining + taken }, { transaction: t });
+};
+
 // Called by billing when a business's plan changes or lapses: plan credits that belong to any OTHER plan are removed (so an upgrade never leaves two plans' credits), and
 // the current plan's credits for this period are granted if they are not there yet. Safe to repeat.
 const syncPlanCredits = async (organizationId) => withLock(organizationId, async (t, account) => {
@@ -345,9 +359,10 @@ const syncPlanCredits = async (organizationId) => withLock(organizationId, async
   const lots = await CreditLot.findAll({ where: { organizationId: Number(organizationId), source: 'plan', remaining: { [Op.gt]: 0 } }, transaction: t });
   for (const lot of lots) {
     if (plan && lot.idempotencyKey.endsWith(`:${plan.id}`)) continue;
-    await log(t, { organizationId: Number(organizationId), type: 'expire', amount: -lot.remaining, lotId: lot.id, note: 'plan changed' });
+    await log(t, { organizationId: Number(organizationId), type: 'expire', amount: -lot.remaining, lotId: lot.id, note: PLAN_CHANGED });
     await lot.update({ remaining: 0 }, { transaction: t });
   }
+  await giveBackPlanCredits(Number(organizationId), plan, t, now);
   await ensurePeriodGrant(Number(organizationId), account, t, now);
 });
 
@@ -400,18 +415,6 @@ const revokeComp = async (organizationId, { record = null } = {}) => withLock(or
   return true;
 });
 
-// The command line's way of changing a cost. An action published in the Admin panel is changed there.
-const setPrice = async (actionKey, credits) => {
-  int(credits, 'credits');
-  const a = await CreditAction.findByPk(actionKey);
-  if (!a) throw new AppError(`No action "${actionKey}".`, 404, 'NOT_FOUND');
-  if ((await require('./pricing/kinds').managedKeys('action')).has(actionKey)) throw new AppError(`${actionKey} is managed in the Admin panel: change its cost there.`, 409, 'MANAGED_IN_ADMIN');
-  await require('./pricing/sync').run(); // what paid businesses bought is on record before the cost changes
-  await a.reload();
-  await a.update({ credits, provisional: false });
-  return a;
-};
-
 // ---- housekeeping (run by the daily sweeper) ----------------------------------------------------------------------------------------------------------
 // A hold left "held" long after its request must have ended means the process died before settling. The action's outcome is unknown, so the credits are given back.
 const sweepStaleHolds = async () => {
@@ -440,5 +443,5 @@ const sweepExpired = async () => {
 
 module.exports = {
   clock, MODES, getMode, resolveMode, withLock, planOf, freePlanId, priceOf, priceFor, prices, balance, history, adjust,
-  reserve, commit, release, touch, attachOperation, recordAdminEvent, refund, grant, debit, setMode, setComp, revokeComp, setPrice, ensurePeriodGrant, syncPlanCredits, revokeLot, sweepStaleHolds, sweepExpired,
+  reserve, commit, release, touch, attachOperation, recordAdminEvent, refund, grant, debit, setMode, setComp, revokeComp, ensurePeriodGrant, syncPlanCredits, revokeLot, sweepStaleHolds, sweepExpired,
 };

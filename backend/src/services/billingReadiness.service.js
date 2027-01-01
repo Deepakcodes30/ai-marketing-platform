@@ -6,7 +6,7 @@ const tax = require('./tax.service');
 const credits = require('./credit.service');
 const fs = require('fs');
 const path = require('path');
-const { Plan, CreditPack, CreditAction, Organization, BillingAccount, sequelize } = require('../models');
+const { Plan, CreditPack, CreditAction, Organization, BillingAccount, AdminAuditLog, sequelize } = require('../models');
 
 const item = (level, id, text) => ({ level, id, text });
 
@@ -46,21 +46,31 @@ const configFindings = (cfg = defaultEnv) => {
   return out;
 };
 
+// Prices that are still what the system shipped with and that nobody has confirmed or published in the Admin panel. -> { actions: [CreditAction], plans: [Plan] }
+const SHIPPED = { starter: 99900, pro: 299900, agency: 999900 };
+const unconfirmedPrices = async () => {
+  const published = await require('./pricing/apply').managedPlanSlugs();
+  const last = await AdminAuditLog.findOne({ where: { action: 'pricing.prices_confirmed' }, order: [['id', 'DESC']] });
+  const confirmed = last?.newValue?.plans || {};
+  const plans = (await Plan.findAll({ where: { isActive: true, slug: Object.keys(SHIPPED) } })).filter((p) => p.pricePaise === SHIPPED[p.slug] && !published.has(p.slug) && confirmed[p.slug] !== p.pricePaise);
+  return { plans, actions: await CreditAction.findAll({ where: { provisional: true }, order: [['label', 'ASC']] }) };
+};
+
 // Data checks (read the database).
 const dataFindings = async (cfg = defaultEnv) => {
   const out = [];
   const plans = await Plan.findAll({ where: { isActive: true } });
   const unpriced = plans.filter((x) => x.pricePaise == null && !['trial', 'growth'].includes(x.slug) /* growth is the legacy plan: kept for existing businesses, deliberately not for sale */ && x.monthlyCredits > 0 && x.billingPeriod === 'monthly');
   out.push(unpriced.length ? item('warn', 'plan-prices', `Plans with credits but no price (cannot be bought): ${unpriced.map((x) => x.slug).join(', ')}.`) : item('ok', 'plan-prices', 'Every paid plan has a price.'));
-  const placeholder = [999, 2999, 9999];
-  const looksSeed = plans.filter((x) => placeholder.includes(x.pricePaise / 100 | 0) && x.pricePaise % 100 === 0 && ['starter', 'pro', 'agency'].includes(x.slug));
-  if (looksSeed.length) out.push(item(cfg.payments.provider === 'razorpay' ? 'fail' : 'warn', 'seed-prices', `These plans still have the placeholder prices the system shipped with: ${looksSeed.map((x) => x.slug).join(', ')}. Confirm or change them.`));
+  const { plans: looksSeed, actions: provisional } = await unconfirmedPrices();
+  if (looksSeed.length) out.push(item(cfg.payments.provider === 'razorpay' ? 'fail' : 'warn', 'seed-prices', `These plans still have the placeholder prices the system shipped with: ${looksSeed.map((x) => x.slug).join(', ')}. Change or confirm them in the Admin panel.`));
   const packs = await CreditPack.findAll({ where: { isActive: true } });
   out.push(packs.length ? item('ok', 'packs', `${packs.length} credit pack(s) on sale.`) : item('warn', 'packs', 'No credit packs are on sale.'));
-  const provisional = await CreditAction.count({ where: { provisional: true } });
-  out.push(provisional ? item(cfg.payments.provider === 'razorpay' && cfg.nodeEnv === 'production' ? 'fail' : 'warn', 'action-prices', `${provisional} action price(s) are still provisional. Set them from the usage report before charging.`) : item('ok', 'action-prices', 'All action prices are confirmed.'));
+  out.push(provisional.length ? item(cfg.payments.provider === 'razorpay' && cfg.nodeEnv === 'production' ? 'fail' : 'warn', 'action-prices', `${provisional.length} action price(s) are still provisional. Change or confirm them in the Admin panel before charging.`) : item('ok', 'action-prices', 'All action prices are confirmed.'));
   const trial = plans.find((x) => x.slug === 'trial');
   out.push(trial ? item('ok', 'trial', 'The Trial plan exists.') : item('fail', 'trial', 'There is no active Trial plan: lapsed plans have nothing to fall back to.'));
+  const open = await require('./referencePhotos.service').countOld();
+  if (open) out.push(item('warn', 'reference-photos', `${open} picture(s) or carousel(s) still name an uploaded reference photo by its old public address. They are moved when the server starts; if this stays, the photo could not be found or the storage refused.`));
   out.push(...await schemaFindings());
   return out;
 };
@@ -133,4 +143,4 @@ const switchMode = async (organizationId, mode, { force = false, actor = 'cli' }
   return { changed: true, mode, forced: !!force, overridden: skipped };
 };
 
-module.exports = { configFindings, dataFindings, preflight, enforceReadiness, rolloutStatus, switchMode };
+module.exports = { unconfirmedPrices, configFindings, dataFindings, preflight, enforceReadiness, rolloutStatus, switchMode };

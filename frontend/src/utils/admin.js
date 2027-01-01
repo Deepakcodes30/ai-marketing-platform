@@ -1,7 +1,6 @@
 // The Admin panel (/admin). Pure helpers: nothing here talks to the network. The server checks every request; these only decide what to show.
 
 // The six sections of the panel, then the list of who may use it. `needs` is any one of these permissions (none: every administrator).
-// `phase` is set while a section is still to be built.
 export const ADMIN_SECTIONS = [
   { key: 'overview', href: '/admin', label: 'Overview' },
   { key: 'pricing', href: '/admin/pricing', label: 'Subscription & Pricing', needs: ['pricing.view'] },
@@ -9,6 +8,7 @@ export const ADMIN_SECTIONS = [
   { key: 'providers', href: '/admin/providers', label: 'AI Provider & Cost', needs: ['providers.view'] },
   { key: 'customers', href: '/admin/customers', label: 'Users & Businesses', needs: ['customers.view'] },
   { key: 'transactions', href: '/admin/transactions', label: 'Transactions & Audit Logs', needs: ['transactions.view', 'audit.view'] },
+  { key: 'checks', href: '/admin/checks', label: 'Checks', needs: ['system.check'] },
   { key: 'administrators', href: '/admin/administrators', label: 'Administrators', needs: ['admins.manage'] },
 ];
 export const canSee = (section, permissions = []) => !section.needs || section.needs.some((p) => permissions.includes(p));
@@ -42,6 +42,8 @@ const ACTION_WORDS = {
   'costs.recalculated': 'Recalculated AI costs',
   'costs.invoice_added': 'Entered a provider invoice',
   'costs.invoice_removed': 'Removed a provider invoice',
+  'admin.owner_set': 'Set the primary owner',
+  'pricing.prices_confirmed': 'Confirmed prices',
   'customers.user_suspended': 'Suspended a person',
   'customers.user_restored': 'Restored a person',
   'customers.business_suspended': 'Suspended a business',

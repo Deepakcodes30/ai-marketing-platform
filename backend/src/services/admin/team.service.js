@@ -21,7 +21,7 @@ const record = (actor, entry, options) => audit.record({ ...access.actorOf(actor
 const members = async () => {
   const rows = await m.AdminMember.findAll({ order: [['id', 'ASC']] });
   const users = new Map((await m.User.findAll({ where: { id: rows.map((r) => r.userId) }, attributes: ['id', 'name', 'email'] })).map((u) => [u.id, u]));
-  return rows.map((r) => ({ id: r.id, userId: r.userId, name: users.get(r.userId)?.name || null, email: users.get(r.userId)?.email || null, role: r.role, roleLabel: ROLES[r.role], status: r.status, mfaEnabled: !!r.totpEnabledAt, since: r.createdAt }));
+  return rows.map((r) => ({ id: r.id, userId: r.userId, name: users.get(r.userId)?.name || null, email: users.get(r.userId)?.email || null, role: r.role, roleLabel: ROLES[r.role], status: r.status, primaryOwner: !!r.isPrimaryOwner, mfaEnabled: !!r.totpEnabledAt, since: r.createdAt }));
 };
 
 const invitations = async () => (await m.AdminInvitation.findAll({ order: [['id', 'DESC']], limit: 100 }))
@@ -73,6 +73,8 @@ const accept = async (user, token, ctx) => m.sequelize.transaction(async (transa
   const inviter = await m.AdminMember.findOne({ where: { userId: inv.invitedBy, role: SUPER, status: 'active' }, transaction });
   if (!inviter) throw new AppError('This invitation can no longer be used.', 410, 'INVITATION_CLOSED'); // whoever sent it no longer has that authority
 
+  await access.assertHasPassword(user.id); // before the invitation is used up: without one they could never sign in to the panel
+
   let member = await m.AdminMember.findOne({ where: { userId: user.id }, transaction, lock: transaction.LOCK.UPDATE });
   if (member && member.status !== 'removed') throw new AppError('You already have admin access.', 409, 'ALREADY_ADMIN');
   const values = { role: inv.role, status: 'active', grantedBy: inv.invitedBy, totpSecret: null, totpEnabledAt: null, totpLastStep: null, recoveryCodes: null };
@@ -90,6 +92,7 @@ const targetFor = async (actor, id, transaction) => {
   const target = await m.AdminMember.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
   if (!target) throw new AppError('Administrator not found.', 404, 'NOT_FOUND');
   if (target.userId === actor.user.id) throw new AppError('You cannot change your own access. Ask another Super Admin.', 409, 'OWN_ACCESS');
+  if (target.isPrimaryOwner) throw new AppError('This is the primary owner. No other administrator can change their access or two-factor sign-in.', 409, 'PRIMARY_OWNER');
   return { supers, target };
 };
 
@@ -143,19 +146,43 @@ const auditEntries = async ({ before, action, area, organizationId, limit = 50 }
 // ---- server commands only (scripts/admin.js). There is no web route to these.
 const SERVER = { actorLabel: 'server:cli' };
 
-// Creates the FIRST Super Admin for an account that already exists and has verified its address. Refuses if there is or ever was one.
+// The account behind an address, for becoming the owner: it exists, its address is verified, and it has a password (the panel cannot be opened without one).
+const ownerAccount = async (to) => {
+  const user = await m.User.scope('withSecrets').findOne({ where: { email: to }, attributes: ['id', 'email', 'isEmailVerified', 'passwordHash', 'status'] });
+  if (!user) throw new Error(`There is no account for ${to}. Sign up in the app with that address first, verify it, then run this again.`);
+  if (!user.isEmailVerified) throw new Error(`The account ${to} has not verified its email address. Verify it first, then run this again.`);
+  if (!user.passwordHash) throw new Error(`The account ${to} has no password, and the Admin panel needs one. ${access.SET_PASSWORD}, then run this again.`);
+  if (user.status === 'suspended') throw new Error(`The account ${to} is suspended.`);
+  return user;
+};
+
+// Creates the FIRST Super Admin, who is the primary owner. Refuses if there is or ever was one.
 const bootstrap = async (address) => {
   const to = normalise(address);
   if (!to) throw new Error('Set ADMIN_SUPER_EMAIL to the email address of the account that should become Super Admin.');
-  const user = await m.User.findOne({ where: { email: to }, attributes: ['id', 'email', 'isEmailVerified', 'passwordHash'] });
-  if (!user) throw new Error(`There is no account for ${to}. Sign up in the app with that address first, verify it, then run this again.`);
-  if (!user.isEmailVerified) throw new Error(`The account ${to} has not verified its email address. Verify it first, then run this again.`);
+  const user = await ownerAccount(to);
   return m.sequelize.transaction(async (transaction) => {
     if (await m.AdminMember.findOne({ where: { role: SUPER }, transaction, lock: transaction.LOCK.UPDATE })) throw new Error('A Super Admin already exists. Administrators are now managed in the Admin panel.');
     let member = await m.AdminMember.findOne({ where: { userId: user.id }, transaction });
-    const values = { role: SUPER, status: 'active', grantedBy: null };
+    const values = { role: SUPER, status: 'active', grantedBy: null, isPrimaryOwner: true };
     member = member ? await member.update(values, { transaction }) : await m.AdminMember.create({ userId: user.id, ...values }, { transaction });
-    await audit.record({ ...SERVER, action: 'admin.bootstrapped', entityType: 'admin_member', entityId: member.id, next: { role: SUPER }, targetUserId: user.id }, { transaction });
+    await audit.record({ ...SERVER, action: 'admin.bootstrapped', entityType: 'admin_member', entityId: member.id, next: { role: SUPER, primaryOwner: true }, targetUserId: user.id }, { transaction });
+    return { email: user.email };
+  });
+};
+
+// Only for an installation whose owner could not be told from the audit log. Once there is an owner it stays.
+const hasOwner = (options) => m.AdminMember.count({ where: { isPrimaryOwner: true }, ...options }).then((n) => n > 0);
+const setOwner = async (address, reason) => {
+  if (!reason) throw new Error('Give a reason: --reason "why"');
+  const user = await ownerAccount(normalise(address));
+  return m.sequelize.transaction(async (transaction) => {
+    await lockSupers(transaction);
+    if (await hasOwner({ transaction })) throw new Error('There is a primary owner already, and that does not change.');
+    const member = await m.AdminMember.findOne({ where: { userId: user.id, role: SUPER, status: 'active' }, transaction });
+    if (!member) throw new Error(`${user.email} is not an active Super Admin.`);
+    await member.update({ isPrimaryOwner: true }, { transaction });
+    await audit.record({ ...SERVER, action: 'admin.owner_set', entityType: 'admin_member', entityId: member.id, reason, next: { primaryOwner: true }, targetUserId: user.id }, { transaction });
     return { email: user.email };
   });
 };
@@ -173,4 +200,4 @@ const resetMfaFromServer = async (address, reason) => {
   return { email: user.email };
 };
 
-module.exports = { members, invitations, invite, revokeInvitation, preview, accept, updateMember, resetMfa, auditEntries, bootstrap, resetMfaFromServer, INVITE_MS };
+module.exports = { members, invitations, invite, revokeInvitation, preview, accept, updateMember, resetMfa, auditEntries, hasOwner, setOwner, bootstrap, resetMfaFromServer, INVITE_MS };

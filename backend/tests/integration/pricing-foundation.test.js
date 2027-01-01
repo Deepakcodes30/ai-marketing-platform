@@ -1,5 +1,6 @@
 // Admin Phase 2: versioned pricing, purchase snapshots, the prepaid price rule and the comparison log. Purchases go through the real checkout.
 const h = require('../helpers/db');
+const { setPrice } = require('../helpers/prices');
 const { test, describe, before, after, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
@@ -23,11 +24,11 @@ const wipe = async () => { for (const t of TABLES) await h.sequelize.query(`DELE
 before(async () => {
   api = await start();
   originalCost = (await CreditAction.findByPk(ACTION)).credits;
-  await credits.setPrice(ACTION, 10);
+  await setPrice(ACTION, 10);
   await wipe();
   await sync.mirror();
 });
-after(async () => { await credits.setPrice(ACTION, originalCost); env.billing.defaultMode = 'off'; await api.close(); await h.sequelize.close(); });
+after(async () => { await setPrice(ACTION, originalCost); env.billing.defaultMode = 'off'; await api.close(); await h.sequelize.close(); });
 beforeEach(() => {
   env.payments.provider = 'fake'; env.billing.defaultMode = 'enforce';
   Object.assign(env.seller, { name: 'Acme Software Pvt Ltd', gstin: '27AAAAA0000A1Z5', stateCode: '27', address: 'Mumbai, Maharashtra', email: 'billing@acme.test', gstRatePercent: 18 });
@@ -38,7 +39,7 @@ afterEach(async () => {
   await cost(10);
 });
 
-const cost = async (n) => { await credits.setPrice(ACTION, n); await sync.mirror(); };
+const cost = async (n) => { await setPrice(ACTION, n); await sync.mirror(); };
 const planBySlug = (slug) => Plan.findOne({ where: { slug } });
 const workspace = async () => {
   const ws = await h.makeWorkspace({ plan_id: (await planBySlug('trial')).id });
@@ -130,7 +131,7 @@ describe('prepaid price protection', () => {
 
   test('a price changed just before checkout is what the snapshot shows, even if nothing had recorded it yet', async () => {
     const ws = await workspace();
-    await credits.setPrice(ACTION, 25); // changed by the command line; no mirror has run
+    await setPrice(ACTION, 25); // changed directly in the database; nothing has recorded it
     await buy(ws);
     assert.equal((await terms(ws))[0].actionCosts[ACTION].credits, 25);
   });

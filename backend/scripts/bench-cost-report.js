@@ -2,10 +2,8 @@
 // Benchmark for the AI cost report on a large synthetic table. DESTRUCTIVE to ai_usage_events, so it only runs against a database whose name contains "test".
 //   TEST_DB_NAME=ai_marketing_test node -r ./tests/helpers/env.js scripts/bench-cost-report.js --rows 1000000
 require('../tests/helpers/env');
-const { sequelize, AiUsageEvent } = require('../src/models');
-const rateCard = require('../src/services/metering/rateCard');
+const { sequelize, AiUsageEvent, ProviderRateVersion } = require('../src/models');
 const { buildReport } = require('../src/services/metering/aiCostReport');
-const env = require('../src/config/env');
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > -1 ? Number(process.argv[i + 1]) : d; };
 const ROWS = arg('rows', 1_000_000);
@@ -13,10 +11,7 @@ const mb = (b) => Math.round(b / 1048576);
 
 (async () => {
   if (!/test/.test(process.env.DB_NAME || '')) throw new Error('refusing to run: DB_NAME must contain "test"');
-  const fs = require('fs'); const os = require('os'); const path = require('path');
-  const f = path.join(os.tmpdir(), `bench-rates-${process.pid}.json`);
-  fs.writeFileSync(f, JSON.stringify({ currency: 'USD', models: { 'anthropic/m': { versions: [{ effectiveFrom: '2026-01-01', source: 'bench', inputPerMTok: 3, outputPerMTok: 15 }] } } }));
-  env.metering.rateCardPath = f; rateCard.reset();
+  await ProviderRateVersion.create({ provider: 'anthropic', model: 'm', rates: { inputPerMTok: 3, outputPerMTok: 15 }, currency: 'USD', sourceRef: 'bench', effectiveFrom: new Date('2026-01-01'), source: 'admin' });
 
   await AiUsageEvent.destroy({ where: {}, truncate: true });
   const t0 = Date.now();

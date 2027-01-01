@@ -35,8 +35,13 @@ const requireMember = async (userId) => {
 };
 
 const passwordHashOf = async (userId) => (await m.User.scope('withSecrets').findByPk(userId, { attributes: ['id', 'passwordHash'] }))?.passwordHash || '';
+// An account made with an outside sign-in has no password, and the panel asks for one at sign-in and before every sensitive change.
+const SET_PASSWORD = 'Use "Forgot password" on the log-in page to set one';
+const noPassword = () => new AppError(`Your account has no password yet, and the Admin panel needs one. ${SET_PASSWORD}, then come back.`, 403, 'PASSWORD_NOT_SET');
+const assertHasPassword = async (userId) => { if (!(await passwordHashOf(userId))) throw noPassword(); };
 const assertPassword = async (userId, password) => {
   const hash = await passwordHashOf(userId);
+  if (!hash) throw noPassword();
   if (!hash || !password || !(await comparePassword(password, hash))) throw new AppError('That password is not correct.', 403, 'PASSWORD_INCORRECT');
 };
 
@@ -157,4 +162,4 @@ const clearMfa = async (member, options) => {
   await revokeSessions(member.id, options);
 };
 
-module.exports = { me, signIn, signOut, startMfaSetup, enableMfa, resolveSession, assertPassword, revokeSessions, clearMfa, actorOf, needsMfa, sha, SESSION_MS, IDLE_MS };
+module.exports = { me, signIn, signOut, startMfaSetup, enableMfa, resolveSession, assertPassword, assertHasPassword, SET_PASSWORD, revokeSessions, clearMfa, actorOf, needsMfa, sha, SESSION_MS, IDLE_MS };

@@ -32,6 +32,8 @@ export default function AdminAcceptPage() {
 
   const take = async () => { try { const r = await accept(token).unwrap(); forgetAdminDestination(); setDone(r); } catch { /* shown below */ } };
   const useOtherAccount = async () => { try { await logout().unwrap(); } catch { /* the local session ends regardless */ } endSession(dispatch); };
+  // setting a password ends the session; signing in again brings them back here
+  const setPassword = async () => { rememberAdminDestination(adminAcceptPath(token)); await useOtherAccount(); router.push('/forgot-password'); };
   const code = error && error.data && error.data.code;
 
   let body;
@@ -54,6 +56,7 @@ export default function AdminAcceptPage() {
         <>
           <FormError message={error && error.data && error.data.message} />
           {code === 'INVITATION_WRONG_ACCOUNT' && <button type="button" onClick={useOtherAccount} className="self-start text-sm font-medium text-primary-600 hover:underline">Sign out and use a different account</button>}
+          {code === 'PASSWORD_NOT_SET' && <button type="button" id="set-password" onClick={setPassword} className="self-start text-sm font-medium text-primary-600 hover:underline">Set a password</button>}
           <Button id="admin-accept" type="button" isLoading={isLoading} onClick={take}>Accept invitation</Button>
         </>
       ) : (

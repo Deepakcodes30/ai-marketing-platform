@@ -232,14 +232,28 @@ Stored tokens are written as `v2:<key id>:…` and name the key that wrote them;
 
 A new table that stores encrypted values must be added to `backend/src/config/encryptedColumns.js`; a test fails if a token column is missing there.
 
+## The Admin panel: first-time setup
+
+1. Run `npm run migrate` in `backend` (migrations 179 to 185) and restart the web service and any worker. They only add tables and columns: no price, balance or payment changes. On the first start the current prices are copied into the price history and every paid term is recorded as it stands.
+2. Create the first Super Admin. Sign up in the app with that email address and verify it, set `ADMIN_SUPER_EMAIL` on the server to the same address, and run `npm run admin -- bootstrap`. The account needs a password (an account made with an outside sign-in sets one through "Forgot password"). It refuses if a Super Admin already exists. This person is the **primary owner**: no other administrator, Super Admins included, can change, suspend or remove them or reset their two-factor sign-in. If the panel says no primary owner is set, run `npm run admin -- set-owner <email> --reason "why"` once. Remove the variable afterwards; nothing else reads it.
+3. Open `/admin`, set up two-factor sign-in and **save the recovery codes**. Invite anyone else from Administrators.
+4. Open **Checks**. Fix what is marked as a problem, and confirm or change the starting prices.
+5. In AI Provider & Cost, enter each provider's prices and the dollar-to-rupee rate, then "Fill in costs".
+
+**What changed on the server.** Prices, credit packs, credit rules, free access and credit corrections are changed in the panel only. `npm run prices` and the `price`, `plan-price`, `pack-price`, `comp`, `revoke-comp`, `grant` and `debit` commands of `billing-admin.js` change nothing any more and say where to go. `src/config/creditPrices.json` is only what a new installation starts with. `TOPUP_VALID_DAYS` is only the first value of that rule, and `AI_RATE_CARD_PATH` is no longer read.
+
+**Uploaded reference photos are private.** Photos uploaded to guide a picture (product, model, style, layout) are kept in `backend/private-uploads/` or, on Cloudinary, as authenticated pictures, and are shown only through signed links that last an hour. When the server starts it moves the photos saved earlier and corrects the rows that name them; the log line is `reference_photos_secured`, and the Checks page says if any are left. With `STORAGE_PROVIDER=local`, `private-uploads/` must be on a permanent disk and in your backups, like `uploads/`: **check this before starting the new version**.
+
+**Going back.** Put the previous code back, then run `npm run migrate:undo` once for each migration from 185 down to 179. Existing data is untouched, but everything recorded in the panel (price history, audit log, administrators, provider prices) is deleted, suspended people and businesses are open again, pictures made from an uploaded reference photo stay but cannot be regenerated, and plan or price changes already published stay in force. If a plan's monthly credits were changed in the current month, the old code refuses credit checks for the businesses on it until the 1st (a fault in that version).
+
 ## Turning billing on (a checklist; nothing here is switched on by default)
 
 Defaults are safe: `BILLING_DEFAULT_MODE=off` (no credits are charged) and `PAYMENT_PROVIDER=none` (no checkout). Leaving them is fine for free testing; for real charging, in this order:
 
 1. Set `BILLING_DEFAULT_MODE=shadow`. Credits are counted and shown, nobody is charged or blocked, and usage data builds up.
-2. Enter each provider's prices and the dollar-to-rupee rate in the Admin panel (AI Provider & Cost, Prices tab). Let it run, then read the Month and By action tabs (or `node scripts/ai-cost-report.js --days 30`), and compare with the provider invoices on the Invoices tab.
-3. Replace the provisional action prices in `src/config/creditPrices.json`, and set plan and top-up prices (`node scripts/billing-admin.js plan-price <slug> <rupees>`, `pack-price`).
-4. `node scripts/billing-admin.js preflight` must pass (it refuses placeholder plan prices and provisional action prices before Razorpay is on). Set the Razorpay keys and `PAYMENT_PROVIDER=razorpay`; in Razorpay **test mode** run a checkout, the webhook settlement, invoice issuance, a late capture and `node scripts/billing-admin.js reconcile`. Then `node scripts/billing-admin.js audit`.
+2. Let it run, then read the Month and By action tabs in AI Provider & Cost, and compare with the provider invoices on the Invoices tab.
+3. Set the plan, pack and action prices in the Admin panel, or confirm them as they are on the Checks page.
+4. The Checks page (or `node scripts/billing-admin.js preflight`) must show nothing to fix. Set the Razorpay keys and `PAYMENT_PROVIDER=razorpay`; in Razorpay **test mode** run a checkout, the webhook settlement, invoice issuance, a late capture and `node scripts/billing-admin.js reconcile`. Then check the records on the Checks page (or `node scripts/billing-admin.js audit`).
 5. `node scripts/billing-admin.js enforce-ready <orgId>` then `rollout enforce <orgId>` for ONE test workspace; check nothing is wrongly locked out. Move others gradually with `rollout enforce <ids>` (`rollout-status` shows the split). Only then set `BILLING_DEFAULT_MODE=enforce` for new businesses. Plan limits (seats, ad accounts, workspaces) apply only to businesses in `enforce`.
 
 ## Final audit fixes (migrations 172, 173, 174)

@@ -1,18 +1,18 @@
 const h = require('../helpers/db');
+const { fakeStorage, restoreStorage } = require('../helpers/storage');
 const { start } = require('../helpers/http');
 const { test, describe, before, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const ai = require('../../src/services/ai');
 const imageProvider = require('../../src/services/image');
-const storage = require('../../src/services/storage');
 const axios = require('axios');
 const creativeGeneration = require('../../src/services/creativeGeneration.service');
 
 let srv;
 before(async () => { srv = await start(); });
 after(async () => { await srv.close(); await h.sequelize.close(); });
-const realGenerate = ai.generateText; const realImage = imageProvider.generateImage; const realSave = storage.saveFile; const realGet = axios.get;
-afterEach(() => { ai.generateText = realGenerate; imageProvider.generateImage = realImage; storage.saveFile = realSave; axios.get = realGet; });
+const realGenerate = ai.generateText; const realImage = imageProvider.generateImage; const realGet = axios.get;
+afterEach(() => { ai.generateText = realGenerate; imageProvider.generateImage = realImage; restoreStorage(); axios.get = realGet; });
 const aiSays = (obj) => { ai.generateText = async () => (typeof obj === 'string' ? obj : JSON.stringify(obj)); };
 
 const DESC = 'Waterproof laptop backpack with padded straps and a hidden charger pocket for frequent business travelers.';
@@ -163,7 +163,7 @@ describe('creatives made from a brief', () => {
     const prompts = [];
     imageProvider.generateImage = async ({ prompt }) => { prompts.push(prompt); return Buffer.from('png'); };
     axios.get = async () => ({ data: Buffer.from('img') }); // the stored reference photo, fetched again on regenerate
-    storage.saveFile = async () => ({ url: `https://img.example.test/${h.unique()}.png` });
+    fakeStorage(async () => ({ url: `https://img.example.test/${h.unique()}.png` }));
     return prompts;
   };
   const file = [{ buffer: Buffer.from('img'), mimetype: 'image/png' }];

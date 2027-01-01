@@ -47,6 +47,11 @@ const admin = async (role, { mfa = roles.MFA_ROLES.includes(role), signIn = true
 };
 const change = (extra = {}) => ({ reason: 'test change', password: PASSWORD, ...extra });
 
+const invite = async (boss, address, role = 'analyst') => {
+  ok(await req(boss, 'POST', '/invitations', change({ email: address, role })));
+  return mails.filter((m) => m.kind === 'invite').at(-1).rawToken;
+};
+
 describe('the permission table', () => {
   test('matches the approved matrix', () => {
     const who = (p) => ALL.filter((r) => roles.can(r, p));
@@ -82,6 +87,7 @@ describe('who can reach the panel', () => {
     ['GET', '/customers/users', 'customers.view'], ['GET', '/customers/users/1', 'customers.view'], ['POST', '/customers/users/1/suspend', 'accounts.suspend'], ['POST', '/customers/users/1/restore', 'accounts.suspend'],
     ['GET', '/customers/businesses', 'customers.view'], ['GET', '/customers/businesses/1', 'customers.view'], ['POST', '/customers/businesses/1/suspend', 'accounts.suspend'], ['POST', '/customers/businesses/1/restore', 'accounts.suspend'],
     ['POST', '/customers/businesses/1/free-access', 'access.complimentary'], ['POST', '/customers/businesses/1/free-access/end', 'access.complimentary'],
+    ['GET', '/dashboard', null], ['GET', '/checks', 'system.check'], ['POST', '/checks/confirm-prices', 'pricing.publish'],
     ['GET', '/transactions/payments', 'transactions.view'], ['GET', '/transactions/credits', 'transactions.view'],
   ];
   const OPEN_TO_SIGNED_IN = ['GET /me', 'POST /invitations/accept', 'POST /mfa/setup', 'POST /mfa/enable', 'POST /session'];
@@ -135,6 +141,10 @@ describe('the first Super Admin', () => {
     await assert.rejects(() => team.bootstrap('nobody@example.test'), /no account/);
     const unverified = await person({ is_email_verified: 0 });
     await assert.rejects(async () => team.bootstrap(await emailOf(unverified)), /not verified/);
+
+    const outside = await person({ password_hash: null, auth_provider: 'google' });
+    await assert.rejects(async () => team.bootstrap(await emailOf(outside)), /has no password.*Forgot password/);
+    assert.equal(await AdminMember.count(), 0);
 
     const first = await person();
     const address = await emailOf(first);
@@ -237,10 +247,6 @@ describe('an admin session ends', () => {
 });
 
 describe('invitations', () => {
-  const invite = async (boss, address, role = 'analyst') => {
-    ok(await req(boss, 'POST', '/invitations', change({ email: address, role })));
-    return mails.filter((m) => m.kind === 'invite').at(-1).rawToken;
-  };
 
   test('only the hash is stored, the link works once, and only for the invited address', async () => {
     const boss = await admin('super_admin');
@@ -297,6 +303,107 @@ describe('invitations', () => {
     console.log = (...a) => { out += `${a.join(' ')}\n`; };
     try { await originals.invite({ to: 'x@example.test', inviterName: 'Boss', roleLabel: 'Analyst', rawToken: 'f'.repeat(64) }); } finally { console.log = log; }
     assert.match(out, /http:\/\/localhost:3000\/admin\/accept\?token=f{64}/);
+  });
+});
+
+describe('the primary owner', () => {
+  const ownerAndRival = async () => {
+    await wipe();
+    const owner = await admin('super_admin'); const rival = await admin('super_admin');
+    await team.setOwner(owner.email, 'first installation');
+    return { owner, rival };
+  };
+  const still = async (owner) => { const x = await AdminMember.findByPk(owner.member.id); assert.deepEqual([x.role, x.status, x.isPrimaryOwner], ['super_admin', 'active', true]); };
+
+  test('the first Super Admin is the owner', async () => {
+    await wipe();
+    const first = await person();
+    await team.bootstrap(await emailOf(first));
+    assert.equal((await AdminMember.findOne({ where: { userId: first.id } })).isPrimaryOwner, true);
+  });
+
+  test('another Super Admin cannot demote, suspend, remove, reset or lock out the owner, and everything else still works', async () => {
+    const { owner, rival } = await ownerAndRival();
+    for (const body of [{ role: 'admin' }, { status: 'suspended' }, { status: 'removed' }, { role: 'analyst', status: 'removed' }]) {
+      assert.equal(codeOf(await req(rival, 'PATCH', `/members/${owner.member.id}`, change(body))), 'PRIMARY_OWNER', JSON.stringify(body));
+    }
+    assert.equal(codeOf(await req(rival, 'POST', `/members/${owner.member.id}/reset-mfa`, change())), 'PRIMARY_OWNER');
+    for (const withBusinesses of [false, true]) assert.equal(codeOf(await req(rival, 'POST', `/customers/users/${owner.id}/suspend`, change({ withBusinesses }))), 'PRIMARY_OWNER');
+    await still(owner);
+    ok(await req(owner, 'GET', '/members')); // and their session was not touched
+    const list = ok(await req(rival, 'GET', '/members')).members;
+    assert.deepEqual(list.filter((x) => x.primaryOwner).map((x) => x.userId), [owner.id]);
+    assert.equal(codeOf(await req(owner, 'PATCH', `/members/${owner.member.id}`, change({ role: 'admin' }))), 'OWN_ACCESS');
+    ok(await req(owner, 'PATCH', `/members/${rival.member.id}`, change({ role: 'admin' }))); // the owner can change the others
+  });
+
+  test('no route can name an owner, and the record itself refuses what a route might forget', async () => {
+    const { owner, rival } = await ownerAndRival();
+    const a = await admin('admin');
+    ok(await req(rival, 'PATCH', `/members/${a.member.id}`, change({ role: 'analyst', isPrimaryOwner: true, primaryOwner: true })));
+    assert.equal(await AdminMember.count({ where: { isPrimaryOwner: true } }), 1);
+    const row = () => AdminMember.findByPk(owner.member.id);
+    for (const values of [{ role: 'admin' }, { status: 'removed' }, { isPrimaryOwner: null }, { isPrimaryOwner: false }]) await assert.rejects(async () => (await row()).update(values), /primary owner/, JSON.stringify(values));
+    await assert.rejects(async () => (await row()).destroy(), /primary owner/);
+    await assert.rejects(() => AdminMember.update({ status: 'removed' }, { where: { id: owner.member.id } }), /one at a time/);
+    await assert.rejects(() => AdminMember.destroy({ where: { id: owner.member.id } }), /not deleted/);
+    await assert.rejects(async () => (await AdminMember.findByPk(rival.member.id)).update({ isPrimaryOwner: true }), { name: 'SequelizeUniqueConstraintError' });
+    await still(owner);
+  });
+
+  test('on the server an owner is named only when there is none, and only from the active Super Admins', async () => {
+    await wipe();
+    const boss = await admin('super_admin'); const a = await admin('admin');
+    assert.equal(await team.hasOwner(), false);
+    await assert.rejects(() => team.setOwner(boss.email, ''), /reason/);
+    await assert.rejects(() => team.setOwner(a.email, 'why'), /not an active Super Admin/);
+    await team.setOwner(boss.email, 'why');
+    const second = await admin('super_admin');
+    await assert.rejects(() => team.setOwner(second.email, 'why'), /already/);
+    assert.equal(await AdminAuditLog.count({ where: { action: 'admin.owner_set', targetUserId: boss.id } }), 1);
+    await team.resetMfaFromServer(boss.email, 'lost phone'); // the owner can still be helped from the server
+  });
+
+  test('an installation that already has administrators: the first Super Admin becomes the owner, or nobody is guessed', async () => {
+    const { Sequelize, sequelize } = h.models;
+    const migration = require('../../src/db/migrations/20260101000185-primary-owner');
+    const q = sequelize.getQueryInterface();
+    const upgrade = async (firstRole) => {
+      await wipe();
+      const first = await admin(firstRole); await admin('super_admin');
+      await sequelize.query('DELETE FROM admin_audit_log');
+      await AdminAuditLog.create({ actorLabel: 'server:cli', action: 'admin.bootstrapped', entityType: 'admin_member', entityId: '1', targetUserId: first.id });
+      await migration.down(q); await migration.up(q, Sequelize); await migration.up(q, Sequelize); // and running it twice changes nothing
+      return [first.id, (await AdminMember.findAll({ where: { isPrimaryOwner: true } })).map((x) => x.userId)];
+    };
+    const [id, owners] = await upgrade('super_admin');
+    assert.deepEqual(owners, [id]);
+    assert.deepEqual((await upgrade('admin'))[1], [], 'already demoted: that is for a person to decide');
+  });
+});
+
+describe('an account without a password', () => {
+  test('cannot use up an invitation, is told what to do, and can accept after setting one', async () => {
+    await wipe();
+    const boss = await admin('super_admin');
+    const outside = await person({ password_hash: null, auth_provider: 'google' });
+    const token = await invite(boss, await emailOf(outside), 'analyst');
+    const refused = await req(outside, 'POST', '/invitations/accept', { token });
+    assert.deepEqual([refused.status, codeOf(refused)], [403, 'PASSWORD_NOT_SET']); assert.match(refused.json.error.message, /Forgot password/);
+    assert.equal(await AdminMember.count({ where: { userId: outside.id } }), 0);
+
+    // "Forgot password" works for such an account, and then everything does
+    const auth = require('../../src/services/auth.service'); const sent = email.sendPasswordResetEmail; let link;
+    email.sendPasswordResetEmail = async (u, raw) => { link = raw; };
+    try { await auth.forgotPassword(await emailOf(outside)); await auth.resetPassword(link, PASSWORD); } finally { email.sendPasswordResetEmail = sent; }
+    ok(await req(outside, 'POST', '/invitations/accept', { token }));
+    ok(await req(outside, 'POST', '/session', { password: PASSWORD }));
+  });
+
+  test('an administrator from before this rule is told the same instead of "wrong password"', async () => {
+    const a = await admin('analyst');
+    await User.update({ passwordHash: null }, { where: { id: a.id } });
+    assert.equal(codeOf(await req(a, 'POST', '/session', { password: PASSWORD })), 'PASSWORD_NOT_SET');
   });
 });
 
