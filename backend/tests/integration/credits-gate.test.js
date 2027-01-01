@@ -168,7 +168,7 @@ describe('enforce: retries and concurrency over HTTP', () => {
   });
   test('9 simultaneous requests with 5 credits: exactly 5 succeed, 4 get 402, nothing goes negative', async () => {
     const ws = await workspace(5);
-    const rs = await Promise.all(Array.from({ length: 9 }, () => gen(ws)));
+    const rs = await Promise.all(Array.from({ length: 9 }, (_, i) => gen(ws, { body: { topic: `summer sale ${i}` } })));
     assert.equal(rs.filter((r) => r.status === 200).length, 5);
     assert.equal(rs.filter((r) => r.status === 402).length, 4);
     assert.equal(invoked, 5);

@@ -785,6 +785,7 @@ const keywordFallbackProductMatchForCampaign = (goalDescription, products) => {
 const requestCampaignProductMatch = async (goalDescription, products, maxTokens) => {
   const raw = await aiProvider.generateText({
     json: true,
+    jsonRetry: false, // resolveBestProductForCampaign asks again, with more room
     system:
       'You are deciding which ONE real product from a catalogue is the genuine best fit for an ad campaign\'s goal. Base this on the actual goal description, not just the first or most popular product. Prefer picking the most reasonably-relevant product over declining - a real product photo makes a campaign more effective than a generic one even when the connection isn\'t hyper-literal. Only decline with null when the goal is genuinely unrelated to everything in the catalogue. Respond with ONLY a JSON object: {"bestProductName": "string" | null}',
     prompt: `Campaign goal: ${goalDescription}\n\nReal available products:\n${products

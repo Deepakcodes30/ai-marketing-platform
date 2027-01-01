@@ -101,9 +101,8 @@ const handleCallback = async (providerId, code, state) => {
   for (const a of accounts) {
     await saveAccount(organizationId, userId, a);
     connected.push({ platform: a.platform, name: a.accountName });
-    console.log(`[socialAccount] ${a.platform} connected via ${connector.id}: "${a.accountName}" (${a.platformAccountId})`);
   }
-  console.log(`[socialAccount] Connection complete. Connected: ${connected.map((c) => `${c.platform} (${c.name})`).join(', ') || 'nothing'}.`);
+  console.log(JSON.stringify({ event: 'social_accounts_connected', organizationId: Number(organizationId), via: connector.id, platforms: connected.map((c) => c.platform) })); // never the account's name or id
 
   // A notice is a string, or { message, skipIfConnected: 'instagram' } for one that no longer applies when the workspace already
   // has such an account connected (e.g. "no Instagram is linked to your Page" is not worth saying if Instagram was added directly).

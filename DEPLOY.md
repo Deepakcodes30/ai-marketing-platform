@@ -248,6 +248,23 @@ A new table that stores encrypted values must be added to `backend/src/config/en
 
 **AI costs are estimates.** They are the usage of each call times the prices entered in the panel. What a provider billed is entered on the Invoices tab, is shown next to the estimate and is never mixed into it. "Fill in costs" saves only with the prices that were checked: if a price or the exchange rate changed in between, nothing is saved and it asks to check again. One recalculation runs at a time.
 
+**How many AI calls one click makes.** Counted at the last step before the network by `tests/integration/ai-call-count.test.js`, which fails if a click becomes more expensive. "Most" is when nothing the AI makes is good enough and it improves as often as it may.
+
+| Click | Usual | Most |
+| --- | --- | --- |
+| Hooks, ad copy | 1 text | 1 text |
+| Captions | 2 text | 6 text |
+| Picture (Creative Studio, 3 to choose from) | 3 pictures, 3 checks | the same |
+| Picture (one asked for, or regenerate) | 1 picture, 1 check | the same; 3 and 3 for a batch post's picture |
+| One post of a batch | 1 picture, 5 text and checks | 3 pictures, 14 text and checks |
+| Carousel, 5 slides with their own pictures | 5 pictures, 8 text and checks | 5 pictures, 12 text and checks |
+
+A batch also makes 1 to 4 calls for its plan. A before/after slide takes two pictures. An unreadable answer is asked for once more, and a slide picture that fails is tried once more. The same request cannot run twice at the same moment (`OPERATION_IN_PROGRESS`), and the provider libraries do not repeat a request by themselves.
+
+**Settings that limit AI spending** (environment variables): `SYSTEM_AI_DAILY_CAP` is the most calls the automatic jobs may make per business per day; **it is not set by default, which means no limit: set it, for example to 100**. `QUALITY_MAX_IMPROVE_ROUNDS` (default 2) is how often weak work is improved; 1 or 0 lowers the "most" column, at the price of quality. Also set a monthly budget with the provider itself.
+
+**Logs.** SQL is printed in no environment unless `DB_LOG=true`, because it contains names, email addresses and captions. Leave `DB_LOG` and `AI_DEBUG_CAPTURE` off on a live server, and set `NODE_ENV=production`.
+
 **Files to delete by hand.** Copying an update over the code never removes a file. These belong to earlier versions, nothing uses them, and no script, migration or start command needs them: `backend/src/services/priceSync.service.js`, `backend/src/config/aiRateCard.json`, `backend/src/middlewares/requirePlatformAdmin.middleware.js`, `frontend/src/components/admin/ComingLater.js`. **Keep** `backend/src/config/creditPrices.json` (migration 138 reads it when a database is created) and `backend/src/worker.js` (the optional separate process for background jobs).
 
 **One AI price per model and day (migration 187).** A second price for the same model and start date, or a second dollar rate for the same date, is refused: withdraw the first one, then add the new one. Prices entered twice before this update are kept, and the newest still counts.

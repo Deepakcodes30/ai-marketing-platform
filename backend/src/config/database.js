@@ -1,7 +1,12 @@
 require('dotenv').config();
 
+// No SQL in the logs by default, in ANY environment: Sequelize prints every statement WITH its values (emails, token hashes, captions), which is both noise and personal data in a
+// log. Set DB_LOG=true to turn it on while debugging.
+const logging = process.env.DB_LOG === 'true' ? console.log : false;
+
 module.exports = {
   development: {
+    logging,
     username: process.env.DB_USER,
     password: process.env.DB_PASSWORD || null,
     database: process.env.DB_NAME,
@@ -25,6 +30,7 @@ module.exports = {
     };
   },
   staging: {
+    logging,
     username: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,
@@ -33,8 +39,7 @@ module.exports = {
     dialect: 'mysql',
   },
   production: {
-    // No SQL in the logs by default: Sequelize prints every statement WITH its values (emails, token hashes, captions), which is both noise and personal data in a log. Set DB_LOG=true to turn it on while debugging.
-    logging: process.env.DB_LOG === 'true' ? console.log : false,
+    logging,
     username: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
     database: process.env.DB_NAME,

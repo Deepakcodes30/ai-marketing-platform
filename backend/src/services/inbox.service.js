@@ -190,6 +190,12 @@ inconvenience or a small ask. For any other classification, severity should be n
 
 Respond with ONLY a JSON object: {"classification": "<category>", "severity": "<low|medium|high|null>"}`;
 
+// What the business wrote itself (its replies come back with the conversation) is not a customer's message: there is nothing to sort, so the AI is not asked.
+const isOwn = (item, account) => {
+  const from = String(item.fromPlatformId || '').toLowerCase();
+  return !!from && [account.platformAccountId, account.accountName].filter(Boolean).some((x) => String(x).replace(/^@/, '').toLowerCase() === from);
+};
+
 const classifyItem = async (item) => {
   if (!item.content) return {};
   try {
@@ -244,6 +250,7 @@ const syncAllAccounts = async (organizationId = null) => {
       }
 
       for (const item of newItems) {
+        if (isOwn(item, account)) continue;
         const { classification, severity } = await runAs({ organizationId: account.organizationId, job: 'inbox.sync' }, () => classifyItem(item));
         if (classification) await item.update({ classification, severity });
       }

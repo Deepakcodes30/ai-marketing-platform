@@ -2,6 +2,7 @@ const credits = require('../services/credit.service');
 const { OrganizationMember } = require('../models');
 const AppError = require('../errors/AppError');
 const { getActor } = require('../utils/requestContext.util');
+const { oneAtATime } = require('./oneAtATime.middleware');
 
 // Usage: router.post('/:organizationId/hooks/generate', requireFeature('hooks'), aiRateLimiter, validate(schema), creditGate('hook_generate'), controller.generate)
 // Put it LAST, right before the controller, so a request that is going to be refused anyway (not allowed, badly formed, rate limited) is never priced.
@@ -13,7 +14,13 @@ const { getActor } = require('../utils/requestContext.util');
 //              The credits are settled exactly once, whatever happens to the response (an error, a thrown exception, a client that hung up).
 // `quantity(req)` prices an action that does a variable amount of work (a batch of N items costs N units).
 // `failedWhen(body)` - for an action whose controller answers HTTP 2xx with a body that says the work FAILED (e.g. a video row with status 'failed'): the hold is given back.
-const creditGate = (actionKey, { quantity, failedWhen } = {}) => async (req, res, next) => {
+// In every mode, off included, the same request cannot run twice at the same moment (see oneAtATime).
+const creditGate = (actionKey, options) => {
+  const gate = charge(actionKey, options);
+  return (req, res, next) => oneAtATime(req, res, (err) => (err ? next(err) : gate(req, res, next)));
+};
+
+const charge = (actionKey, { quantity, failedWhen } = {}) => async (req, res, next) => {
   try {
     const organizationId = Number(req.params.organizationId);
     if (!Number.isInteger(organizationId) || organizationId <= 0) return next();
@@ -78,6 +85,7 @@ const creditGate = (actionKey, { quantity, failedWhen } = {}) => async (req, res
 // For an action that answers at once and does its work in the BACKGROUND (a content batch): the work takes its own credits, piece by piece, as each piece is made, so the request
 // takes nothing. What it does here is check - in enforce mode - that the whole job can be paid for, and say "not enough credits" before anything starts.
 // `quantity(req)`: how many priced pieces the job has.
+// (No oneAtATime here: a batch and its posts are claimed in the database by the job itself.)
 creditGate.preflight = (actionKey, { quantity } = {}) => async (req, res, next) => {
   try {
     const organizationId = Number(req.params.organizationId);

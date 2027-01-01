@@ -285,6 +285,16 @@ const generateMissingRecommendations = async (organizationId, userId) => {
   return { generated, totalCandidates: anomalies.length };
 };
 
+// After an answer that could not be used, the automatic run waits before paying for another: 2 hours, then 8, then a day each time. (It used to ask again on every run, every half
+// hour, for as long as the problem was open.) A person can still ask at any moment.
+const HOUR = 3600000;
+const waitAfter = (failures) => [0, 2, 8][failures] * HOUR || 24 * HOUR;
+const isWaiting = (anomaly, now = Date.now()) => {
+  const f = anomaly.recommendationDetail && anomaly.recommendationDetail.failed;
+  return !!f && now - new Date(f.at).getTime() < waitAfter(f.count);
+};
+const noteFailure = (anomaly) => anomaly.update({ recommendationDetail: { failed: { count: ((anomaly.recommendationDetail && anomaly.recommendationDetail.failed && anomaly.recommendationDetail.failed.count) || 0) + 1, at: new Date() } } }).catch(() => {});
+
 // Genuinely system-level - no organization or user scoping, for the
 // scheduler to call after each detection run across every platform in
 // the entire system.
@@ -297,10 +307,13 @@ const generateMissingRecommendationsForAll = async ({ platform } = {}) => {
   });
   let generated = 0;
   for (const anomaly of anomalies) {
+    if (isWaiting(anomaly)) continue;
     try {
-      await generateRecommendationInternal(anomaly);
+      // named as this business's own upkeep, so its cost is recorded against it and the daily limit for automatic work counts it
+      await runAs({ organizationId: anomaly.organizationId, job: 'anomalyRecommendation' }, () => generateRecommendationInternal(anomaly));
       generated++;
     } catch (err) {
+      await noteFailure(anomaly);
       console.error(`[anomalyRecommendation] scheduled generation failed for anomaly ${anomaly.id}:`, err.message);
     }
   }

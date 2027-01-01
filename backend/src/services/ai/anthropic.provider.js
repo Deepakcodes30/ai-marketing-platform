@@ -1,7 +1,9 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const env = require('../../config/env');
 
-const client = new Anthropic({ apiKey: env.ai.anthropicApiKey });
+// maxRetries: the library would otherwise send a failed or slow request up to three times by itself, unseen by our metering. One call here is one request; the app's own
+// retries are metered one by one.
+const client = new Anthropic({ apiKey: env.ai.anthropicApiKey, maxRetries: 0 });
 
 // generateText({ system, prompt, maxTokens }) -> string
 // Every AI provider implements this same signature — see index.js for how

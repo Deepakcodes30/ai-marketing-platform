@@ -3,7 +3,15 @@ const axios = require('axios');
 const env = require('../config/env');
 const { guardProviderCall } = require('../utils/aiLog.util');
 
-fal.config({ credentials: env.fal.apiKey });
+// The library sends a request again by itself after a gateway error. For starting a video that is dangerous: a 502 or 504 can arrive although the job was accepted, and the repeat
+// would start, and bill, a second video. So for the request that starts one, those answers are an ordinary failure. (Busy answers, 429 and 503, mean it was not accepted: those may
+// be repeated, and so may asking how a job is doing.)
+const once = async (url, init = {}) => {
+  const response = await fetch(url, init);
+  if (String(init.method || 'GET').toUpperCase() === 'POST' && [502, 504].includes(response.status)) throw new Error(`The video provider did not confirm the request (HTTP ${response.status}).`);
+  return response;
+};
+fal.config({ credentials: env.fal.apiKey, fetch: once });
 
 // The provider's client can be replaced (tests use a scripted fake; nothing else should).
 let client = fal;
@@ -92,4 +100,4 @@ const fetchReelResult = async (requestId) => {
   try { return { state: 'completed', buffer: await download(videoUrl) }; } catch (err) { return { state: 'unknown' }; }
 };
 
-module.exports = { generateReelClip, fetchReelResult, setClient, UncertainOutcomeError };
+module.exports = { generateReelClip, fetchReelResult, setClient, UncertainOutcomeError, once };

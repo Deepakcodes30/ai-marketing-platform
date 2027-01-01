@@ -96,6 +96,12 @@ const installAxiosErrorSanitizer = () => {
   const summary = function summaryOf() { return summarizeHttpError(this); };
   AxiosError.prototype[util.inspect.custom] = function inspect() { return `[${this.name || 'AxiosError'}] ${JSON.stringify(summarizeHttpError(this))}`; };
   AxiosError.prototype.toJSON = summary;
+  // The same for a database error: printed as it is, it shows the whole statement with its values (names, emails, captions).
+  const { BaseError } = require('sequelize');
+  BaseError.prototype[util.inspect.custom] = function inspectDatabaseError() {
+    const where = String(this.stack || '').split('\n').filter((l) => /^\s+at /.test(l)).slice(0, 4).map((l) => l.trim());
+    return `[${this.name}] ${JSON.stringify({ code: this.parent && this.parent.code, message: redactMessage(this.message), where })}`;
+  };
   installed = true;
 };
 installAxiosErrorSanitizer();

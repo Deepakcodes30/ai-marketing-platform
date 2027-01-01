@@ -19,8 +19,9 @@ const attempt = (options, operation) => guardProviderCall(
 
 // A call that asked for JSON (`json: true` or a `schema`) whose reply cannot be used is made once more (see jsonRetry.js). Each attempt is its own guarded, metered
 // call, named after the same feature, so the cost report shows what the retry really cost. Plain-text calls are exactly one attempt, as before.
+// `jsonRetry: false` is for a caller that asks again by itself (with a better instruction or more room): two layers of retries would turn one bad answer into four calls.
 const generateText = async (options) => {
-  if (!wantsJson(options)) return attempt(options, options && options.operation);
+  if (!wantsJson(options) || options.jsonRetry === false) return attempt(options, options && options.operation);
   const operation = options.operation || callerOperation();
   return generateJsonText({
     options,
