@@ -27,7 +27,7 @@ const PERMISSIONS = {
   'audit.view': [S, A],
 };
 
-// The largest single credit adjustment, where a role has a ceiling (enforced when adjustments arrive in Phase 5).
+// The largest single credit adjustment, where a role has a ceiling.
 const LIMITS = { support_admin: { creditAdjustment: 100 } };
 
 const can = (role, permission) => (PERMISSIONS[permission] || []).includes(role);

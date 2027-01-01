@@ -7,6 +7,8 @@ const taxLine = (e) => (e.split === 'intra' ? `incl. CGST ${formatInr(e.cgstPais
 
 // Plans (a term to pre-pay for) and credit packs. Prices are shown before GST with the GST-inclusive total beside them, as an estimate: the order the
 // server creates carries the exact figures.
+const validFor = (days) => (!days || days === 365 ? 'a year' : `${days} days`);
+
 export default function Offers({ catalog, currentPlanSlug, profile, sellerStateCode, blocked, busy, onBuy }) {
   const [chosen, setMonths] = useState(1);
   const terms = offeredTerms(catalog.plans);
@@ -59,7 +61,7 @@ export default function Offers({ catalog, currentPlanSlug, profile, sellerStateC
               );
             })}
           </div>
-          <p className="mt-2 text-xs text-gray-400">Extra credits are used after your monthly credits and stay valid for a year.</p>
+          <p className="mt-2 text-xs text-gray-400">Extra credits are used after your monthly credits and stay valid for {validFor(catalog.topupValidDays)}.</p>
         </div>
       )}
       {profile && sellerStateCode && <p className="text-xs text-gray-400">Tax is worked out for {stateName(profile.stateCode) || 'your state'}. The exact amount is shown in the payment window.</p>}

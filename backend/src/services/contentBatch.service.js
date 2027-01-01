@@ -189,7 +189,7 @@ const reelPermit = async (organizationId, userId, state) => {
   if (lastHour >= REELS_PER_HOUR) return { ok: false, note: `Video limit reached for now (${REELS_PER_HOUR} an hour for this workspace). This post has no video: try Regenerate video later.` };
   let hold = null;
   if ((await credits.getMode(organizationId)) === 'enforce') {
-    const price = await credits.priceOf('content_item_video');
+    const price = await credits.priceFor(organizationId, 'content_item_video');
     if (price) {
       try {
         ({ hold } = await credits.reserve({ organizationId, actionKey: 'content_item_video', amount: price, userId, route: 'content-batches (video)' }));
@@ -496,7 +496,7 @@ const runItem = async (batch, item, { availableProducts, reelState, mode }) => {
   const { organizationId, createdByUserId: userId } = batch;
   let hold = null;
   if (mode === 'enforce') {
-    const price = await credits.priceOf('content_batch_item');
+    const price = await credits.priceFor(organizationId, 'content_batch_item');
     if (price) {
       try {
         ({ hold } = await credits.reserve({ organizationId, actionKey: 'content_batch_item', amount: price, userId, route: 'content-batches (post)', idempotencyKey: `batchitem:${item.id}:${item.attempts}` }));

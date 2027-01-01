@@ -5,6 +5,7 @@
 //   * Credits sit in lots that expire (monthly plan credits do not roll over); spending uses the lot that expires soonest first.
 //   * Every movement is appended to credit_transactions; nothing is ever edited or deleted there.
 //   * Every grant and hold can carry an idempotency key, so a retried request or a re-run job can never create the credits (or the charge) twice.
+const crypto = require('crypto');
 const { Op, literal } = require('sequelize');
 const { sequelize, BillingAccount, CreditLot, CreditHold, CreditTransaction, CreditAction, Organization, Plan } = require('../models');
 const AppError = require('../errors/AppError');
@@ -13,7 +14,6 @@ const resolver = require('./pricing/resolver');
 
 const MODES = ['default', 'off', 'shadow', 'enforce'];
 const SOURCES = ['plan', 'topup', 'comp', 'adjustment'];
-const REFUND_LOT_DAYS = 7; // credits returned for a lot that has since expired live this long, so a failed action is never a silent loss
 const clock = { now: () => new Date() }; // tests move time through this
 
 const int = (n, name) => {
@@ -141,12 +141,29 @@ const take = async (t, organizationId, amount, tx) => {
 };
 
 // ---- reading ------------------------------------------------------------------------------------------------------------------------------------------
+// What an action costs today (the panel's published value), or null when it is free.
 const priceOf = async (actionKey) => {
   const a = await CreditAction.findByPk(actionKey);
   return a && a.isActive ? a.credits : null;
 };
-const prices = async () => (await CreditAction.findAll({ where: { isActive: true }, order: [['credits', 'DESC'], ['actionKey', 'ASC']] }))
-  .map((a) => ({ action: a.actionKey, label: a.label, credits: a.credits, provisional: !!a.provisional }));
+// What THIS business is charged: during a paid term the lower of the cost at purchase and today's cost. null = free.
+const costFor = (current, term, actionKey) => {
+  const bought = term?.actionCosts?.[actionKey];
+  return resolver.protectedCost({ credits: current, unit: 'per_request' }, bought).credits;
+};
+const protectingTerm = (organizationId) => (env.pricing.termProtection && organizationId ? resolver.termAt(Number(organizationId), clock.now()) : null);
+const priceFor = async (organizationId, actionKey) => {
+  const a = await CreditAction.findByPk(actionKey);
+  if (!a) return null;
+  return costFor(a.isActive ? a.credits : 0, await protectingTerm(organizationId), actionKey) || null;
+};
+// The price list, as it applies to one business when an organizationId is given.
+const prices = async (organizationId = null) => {
+  const rows = await CreditAction.findAll({ where: { isActive: true } });
+  const term = await protectingTerm(organizationId);
+  return rows.map((a) => ({ action: a.actionKey, label: a.label, credits: costFor(a.credits, term, a.actionKey), provisional: !!a.provisional }))
+    .sort((a, b) => b.credits - a.credits || a.action.localeCompare(b.action));
+};
 
 const balance = async (organizationId) => {
   const mode = await getMode(organizationId);
@@ -228,6 +245,8 @@ const commit = async (holdId) => {
 const giveBack = async (holdId, { reason, final, from }) => {
   const orgId = await orgOfHold(holdId);
   if (!orgId) return false;
+  // returned credits whose own lot has expired live this long, so a failed action is never a silent loss
+  const { refundValidDays } = await resolver.rulesFor(orgId, clock.now());
   return withLock(orgId, async (t) => {
     const hold = await CreditHold.findByPk(holdId, { transaction: t });
     if (!from.includes(hold.status)) return false;
@@ -239,7 +258,7 @@ const giveBack = async (holdId, { reason, final, from }) => {
         await lot.update({ remaining: Math.min(lot.granted, lot.remaining + a.amount) }, { transaction: t });
         await log(t, { organizationId: orgId, type: 'refund', amount: a.amount, lotId: lot.id, holdId: hold.id, actionKey: hold.actionKey, note: reason });
       } else {
-        await addLot(t, { organizationId: orgId, source: 'adjustment', amount: a.amount, expiresAt: addDays(now, REFUND_LOT_DAYS), idempotencyKey: `refund:${hold.id}:${a.lotId}`, note: `${reason} (original credits had expired; hold ${hold.id})` });
+        await addLot(t, { organizationId: orgId, source: 'adjustment', amount: a.amount, expiresAt: addDays(now, refundValidDays), idempotencyKey: `refund:${hold.id}:${a.lotId}`, note: `${reason} (original credits had expired; hold ${hold.id})` });
       }
     }
     await hold.update({ status: final, settledAt: now, idempotencyKey: null }, { transaction: t }); // freeing the key lets the user retry the same action
@@ -272,6 +291,38 @@ const debit = async ({ organizationId, amount, note, idempotencyKey, createdBy =
     const { allocations, available } = await take(t, Number(organizationId), amount, { type: 'adjust', note: idempotencyKey ? `debit:${idempotencyKey}` : note, createdBy });
     if (!allocations) throw new AppError('The balance is lower than that.', 409, 'INSUFFICIENT_CREDITS', { required: amount, available });
     return { debited: true };
+  });
+};
+
+// A manual correction from the Admin panel: a new ledger entry, never an edit. `requestKey` makes a repeated submit harmless. `record` runs inside the same
+// transaction (the audit entry), so a correction can never exist without one. The customer sees the note; the reason stays in the audit log.
+const adjust = async ({ organizationId, direction, amount, expiresAt = null, requestKey, createdBy, record }) => {
+  int(amount, 'amount');
+  const orgId = int(Number(organizationId), 'organizationId');
+  if (!(await Organization.findByPk(orgId, { attributes: ['id'] }))) throw new AppError('Business not found.', 404, 'NOT_FOUND');
+  const ref = crypto.createHash('sha256').update(`${orgId}:${requestKey}`).digest('hex').slice(0, 12);
+  const adding = direction === 'add';
+  const note = `Credits ${adding ? 'added' : 'removed'} by our team (ref ${ref})`;
+  return withLock(orgId, async (t, account) => {
+    const done = await CreditTransaction.findAll({ where: { organizationId: orgId, note: { [Op.like]: `%(ref ${ref})` } }, attributes: ['amount'], transaction: t });
+    if (done.length) {
+      if (done.reduce((n, r) => n + r.amount, 0) !== (adding ? amount : -amount)) throw new AppError('This form was already used for a different adjustment. Reload and try again.', 409, 'IDEMPOTENCY_CONFLICT');
+      return { applied: false };
+    }
+    const now = clock.now();
+    // a business that is not charged gets no monthly grant from looking at it or correcting it
+    if (resolveMode(account) === 'off') await expireLots(orgId, t, now);
+    else await refresh(orgId, account, t, now);
+    const before = (await spendable(orgId, t, now)).reduce((n, l) => n + l.remaining, 0);
+    if (adding) {
+      await addLot(t, { organizationId: orgId, source: 'adjustment', amount, expiresAt, idempotencyKey: `panel:${orgId}:${ref}`, note, createdBy });
+    } else {
+      const { allocations, available } = await take(t, orgId, amount, { type: 'adjust', note, createdBy });
+      if (!allocations) throw new AppError(`The balance is ${available} credits, so ${amount} cannot be removed.`, 409, 'INSUFFICIENT_CREDITS', { required: amount, available });
+    }
+    const result = { applied: true, before, after: before + (adding ? amount : -amount) };
+    if (record) await record(t, result);
+    return result;
   });
 };
 
@@ -327,10 +378,14 @@ const setComp = async (organizationId, { planSlug, until = null, note = null }) 
 };
 const revokeComp = async (organizationId) => withLock(organizationId, async (t, account) => { await account.update({ compPlanId: null, compUntil: null, compNote: null }, { transaction: t }); return true; });
 
+// The command line's way of changing a cost. An action published in the Admin panel is changed there.
 const setPrice = async (actionKey, credits) => {
   int(credits, 'credits');
   const a = await CreditAction.findByPk(actionKey);
   if (!a) throw new AppError(`No action "${actionKey}".`, 404, 'NOT_FOUND');
+  if ((await require('./pricing/kinds').managedKeys('action')).has(actionKey)) throw new AppError(`${actionKey} is managed in the Admin panel: change its cost there.`, 409, 'MANAGED_IN_ADMIN');
+  await require('./pricing/sync').run(); // what paid businesses bought is on record before the cost changes
+  await a.reload();
   await a.update({ credits, provisional: false });
   return a;
 };
@@ -362,6 +417,6 @@ const sweepExpired = async () => {
 };
 
 module.exports = {
-  clock, MODES, getMode, resolveMode, withLock, planOf, priceOf, prices, balance, history,
+  clock, MODES, getMode, resolveMode, withLock, planOf, priceOf, priceFor, prices, balance, history, adjust,
   reserve, commit, release, touch, attachOperation, recordAdminEvent, refund, grant, debit, setMode, setComp, revokeComp, setPrice, ensurePeriodGrant, syncPlanCredits, revokeLot, sweepStaleHolds, sweepExpired,
 };

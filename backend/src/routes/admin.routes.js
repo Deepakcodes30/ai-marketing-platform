@@ -37,6 +37,26 @@ router.post('/pricing/plans/:id/preview', requireAdmin('pricing.publish'), id, v
 router.post('/pricing/plans/:id/publish', requireAdmin('pricing.publish'), adminPasswordRateLimiter, id, validate(v.planPublishSchema), controller.planPublish);
 router.post('/pricing/versions/:id/cancel', requireAdmin('pricing.publish'), adminPasswordRateLimiter, id, validate(v.confirmSchema), controller.planVersionCancel);
 
+// Credit Management: action costs, packs and rules (publishing them asks for the password and a reason), and one business's credits.
+const key = validate(v.actionKeySchema, 'params');
+const publishers = [requireAdmin('pricing.publish'), adminPasswordRateLimiter];
+router.get('/credits/catalog', requireAdmin('credits.view'), controller.creditCatalog);
+router.get('/credits/actions/:key/history', requireAdmin('credits.view'), key, controller.actionHistory);
+router.post('/credits/actions/:key/preview', requireAdmin('pricing.publish'), key, validate(v.actionPreviewSchema), controller.actionPreview);
+router.post('/credits/actions/:key/publish', ...publishers, key, validate(v.actionPublishSchema), controller.actionPublish);
+router.post('/credits/packs', ...publishers, validate(v.newPackSchema), controller.packCreate);
+router.get('/credits/packs/:id/history', requireAdmin('credits.view'), id, controller.packHistory);
+router.post('/credits/packs/:id/preview', requireAdmin('pricing.publish'), id, validate(v.packPreviewSchema), controller.packPreview);
+router.post('/credits/packs/:id/publish', ...publishers, id, validate(v.packPublishSchema), controller.packPublish);
+router.get('/credits/rules/history', requireAdmin('credits.view'), controller.rulesHistory);
+router.post('/credits/rules/preview', requireAdmin('pricing.publish'), validate(v.rulesPreviewSchema), controller.rulesPreview);
+router.post('/credits/rules/publish', ...publishers, validate(v.rulesPublishSchema), controller.rulesPublish);
+router.post('/credits/versions/:kind/:id/cancel', ...publishers, validate(v.creditVersionSchema, 'params'), validate(v.confirmSchema), controller.creditVersionCancel);
+router.get('/credits/businesses', requireAdmin('credits.view'), controller.businesses);
+router.get('/credits/businesses/:id', requireAdmin('credits.view'), id, controller.business);
+router.post('/credits/businesses/:id/adjust', requireAdmin('credits.adjust'), adminPasswordRateLimiter, id, validate(v.adjustSchema), controller.adjustCredits);
+router.get('/credits/check', requireAdmin('credits.view'), controller.creditCheck);
+
 // The audit log can be read. There is no route that changes it.
 const auditQuery = (req, res, next) => {
   const { error, value } = v.auditQuerySchema.validate(req.query);

@@ -6,6 +6,7 @@ const env = require('../../config/env');
 const audit = require('./audit');
 const resolver = require('./resolver');
 const publishing = require('./apply');
+const kinds = require('./kinds');
 
 const EPOCH = new Date('2000-01-01T00:00:00Z'); // the first version applies to any earlier moment
 const { MONTHS } = require('./terms');
@@ -16,6 +17,8 @@ const wholeSecond = (d) => new Date(Math.floor(d.getTime() / 1000) * 1000); // t
 
 // What a plan (loaded with its features) says now, in the shape a version keeps it.
 const planValues = (p) => ({ planSlug: p.slug || `plan-${p.id}`, pricePaise: p.pricePaise ?? null, monthlyCredits: p.monthlyCredits ?? null, trialDays: p.trialDays ?? null, limits: p.limits ?? null, features: (p.features || []).map((f) => f.key).sort(), termOptions: p.termOptions ?? null, isActive: !!p.isActive });
+const actionValues = (a) => ({ credits: a.credits, unit: 'per_request', label: a.label, isActive: !!a.isActive });
+const packValues = (p) => ({ slug: p.slug, credits: p.credits, pricePaise: p.pricePaise ?? null, isActive: !!p.isActive });
 const loadPlan = (planId, transaction) => m.Plan.findByPk(planId, { include: [{ model: m.Feature, as: 'features' }], transaction });
 
 const currentRows = async () => {
@@ -23,22 +26,32 @@ const currentRows = async () => {
     m.CreditAction.findAll(), m.Plan.findAll({ include: [{ model: m.Feature, as: 'features' }] }), m.CreditPack.findAll(),
   ]);
   return {
-    actions: actions.map((a) => ({ key: { actionKey: a.actionKey }, values: { credits: a.credits, unit: 'per_request', label: a.label, isActive: !!a.isActive } })),
+    actions: actions.map((a) => ({ key: { actionKey: a.actionKey }, values: actionValues(a) })),
     plans: plans.map((p) => ({ key: { planId: p.id }, values: planValues(p) })),
-    packs: packs.map((p) => ({ key: { packId: p.id }, values: { slug: p.slug, credits: p.credits, pricePaise: p.pricePaise ?? null, isActive: !!p.isActive } })),
+    packs: packs.map((p) => ({ key: { packId: p.id }, values: packValues(p) })),
     policies: [{ key: {}, values: { policies: { monthlyExpiry: 'first_of_month_utc', topupValidDays: env.payments.topupValidDays, termMonths: MONTHS } } }],
   };
 };
 const MODELS = () => ({ actions: m.ActionPriceVersion, plans: m.PlanVersion, packs: m.PackVersion, policies: m.CreditPolicyVersion });
 
+// The same three things under the names used here and in kinds.js.
+const SINGULAR = { actions: 'action', packs: 'pack', policies: 'policy' };
+
 // The latest version in force at `at`, as the difference from `values`. null when nothing differs, or when the version in force is a published change that has
 // not been written to the live tables yet (that is not a change somebody made to them).
 const difference = async (kind, Model, key, values, at, transaction) => {
-  const cancelled = kind === 'plans' ? await resolver.cancelledPlanVersions(transaction) : [];
+  const cancelled = kind === 'plans' ? await resolver.cancelledPlanVersions(transaction) : await kinds.cancelledIds(SINGULAR[kind], transaction);
   const last = await Model.findOne({ where: { ...key, ...(cancelled.length ? { id: { [Op.notIn]: cancelled } } : {}), effectiveFrom: { [Op.lte]: at } }, order: [['effectiveFrom', 'DESC'], ['id', 'DESC']], transaction });
+  // Once the credit rules have been published in the panel, the panel owns them: server settings no longer create versions.
+  if (kind === 'policies' && last && last.source === 'admin') return null;
   const previous = last && Object.fromEntries(Object.keys(values).map((f) => [f, last[f]]));
   if (last && !Object.keys(values).some((f) => !same(previous[f], values[f]))) return null;
-  if (kind === 'plans' && last && last.source === 'admin' && !(await m.PlanVersionEvent.findOne({ where: { versionId: last.id, event: 'applied' }, transaction }))) return null;
+  if (last && last.source === 'admin') {
+    const applied = kind === 'plans'
+      ? await m.PlanVersionEvent.findOne({ where: { versionId: last.id, event: 'applied' }, transaction })
+      : await m.PriceVersionEvent.findOne({ where: { kind: SINGULAR[kind], versionId: last.id, event: 'applied' }, transaction });
+    if (!applied) return null;
+  }
   return { kind, key, previous, next: values };
 };
 
@@ -64,11 +77,16 @@ const mirror = async (now = new Date()) => {
   let recorded = 0;
   for (let c of changed) {
     await m.sequelize.transaction(async (transaction) => {
-      // A plan may have been published while we were looking: take its lock and look again.
+      // It may have been published while we were looking: take the live row's lock and look again.
       if (c.kind === 'plans') {
         await m.Plan.findByPk(c.key.planId, { transaction, lock: transaction.LOCK.UPDATE });
         const plan = await loadPlan(c.key.planId, transaction);
         c = plan && await difference('plans', m.PlanVersion, c.key, planValues(plan), at, transaction);
+        if (!c) return;
+      } else if (c.kind === 'actions' || c.kind === 'packs') {
+        const Live = c.kind === 'actions' ? m.CreditAction : m.CreditPack;
+        const row = await Live.findByPk(Object.values(c.key)[0], { transaction, lock: transaction.LOCK.UPDATE });
+        c = row && await difference(c.kind, MODELS()[c.kind], c.key, c.kind === 'actions' ? actionValues(row) : packValues(row), at, transaction);
         if (!c) return;
       }
       await MODELS()[c.kind].create({ ...c.key, ...c.next, effectiveFrom: firstTime.has(c.kind) ? EPOCH : at, source: firstTime.has(c.kind) ? 'backfill' : 'mirror', createdBy: null }, { transaction });
@@ -79,16 +97,19 @@ const mirror = async (now = new Date()) => {
   return recorded;
 };
 
+// What each action cost at an earlier moment, from the recorded versions. An action that was switched off cost nothing.
 const actionCostsAt = async (at) => {
-  const rows = await m.ActionPriceVersion.findAll({ where: { effectiveFrom: { [Op.lte]: at } }, order: [['effectiveFrom', 'ASC'], ['id', 'ASC']] });
-  return Object.fromEntries(rows.map((r) => [r.actionKey, { credits: r.credits, unit: r.unit }])); // the last one wins
+  const rows = await m.ActionPriceVersion.findAll({ where: { effectiveFrom: { [Op.lte]: at }, ...await kinds.live('action') }, order: [['effectiveFrom', 'ASC'], ['id', 'ASC']] });
+  return Object.fromEntries(rows.map((r) => [r.actionKey, { credits: r.isActive === false ? 0 : r.credits, unit: r.unit }])); // the last one wins
 };
+// What each action is charged right now: the same rows the charge itself reads.
+const actionCostsNow = async () => Object.fromEntries((await m.CreditAction.findAll()).map((a) => [a.actionKey, { credits: a.isActive ? a.credits : 0, unit: 'per_request' }]));
 
 // The plan as a checkout shows it, kept on the payment so the term is exactly what was offered, whatever happens to the plan before the money arrives.
 const checkoutSnapshot = async (plan, { discountPercent = 0, at = new Date() } = {}) => {
   const { pricePaise, monthlyCredits, limits, features } = planValues(plan);
   const version = await resolver.planPrice(plan.id, at);
-  return { planId: plan.id, planVersionId: version?.id ?? null, pricePaise, monthlyCredits, limits, features, discountPercent, actionCosts: await actionCostsAt(at) };
+  return { planId: plan.id, planVersionId: version?.id ?? null, pricePaise, monthlyCredits, limits, features, discountPercent, actionCosts: await actionCostsNow() };
 };
 // The terms of a purchase: what its checkout showed, or (a checkout from before that was kept) the versions in force when it was opened.
 const termsOfPurchase = async (payment, planId) => {

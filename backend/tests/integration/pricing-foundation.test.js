@@ -185,7 +185,7 @@ describe('prepaid price protection', () => {
     const ws = await workspace();
     await buy(ws);
     await new Promise((r) => setTimeout(r, 1100));
-    await ActionPriceVersion.create({ actionKey: ACTION, credits: 6, unit: 'per_picture', label: 'Carousel', isActive: true, effectiveFrom: new Date(Math.floor(Date.now() / 1000) * 1000), source: 'admin' });
+    await ActionPriceVersion.create({ actionKey: ACTION, credits: 6, unit: 'per_picture', label: 'Carousel', isActive: true, effectiveFrom: new Date(Math.floor(Date.now() / 1000) * 1000), source: 'mirror' }); // not 'admin': that would mark the action as managed in the panel
     const mine = await priceFor(ws);
     assert.deepEqual([mine.credits, mine.unit, mine.source], [10, 'per_request', 'term']);
     const other = await priceFor(await workspace());
@@ -193,18 +193,20 @@ describe('prepaid price protection', () => {
   });
 });
 
-describe('billing is not changed', () => {
-  test('what is charged stays the live price; the difference is only logged when comparison is on', async () => {
+describe('comparing what is charged with the recorded versions', () => {
+  test('a paid term is charged the protected price; only a difference from the recorded versions is logged, and only when comparison is on', async () => {
     const ws = await workspace();
     await buy(ws);
     await cost(30);
-    const charge = async () => (await credits.reserve({ organizationId: ws.org, actionKey: ACTION, amount: await credits.priceOf(ACTION) })).hold.amount;
-    assert.equal(await charge(), 30);
-    assert.equal(await PricingShadowDiff.count({ where: { organizationId: ws.org } }), 0, 'off by default');
+    const charge = async () => (await credits.reserve({ organizationId: ws.org, actionKey: ACTION, amount: await credits.priceFor(ws.org, ACTION) })).hold.amount;
+    assert.equal(await charge(), 10);
     env.pricing.shadow = true;
-    assert.equal(await charge(), 30);
+    assert.equal(await charge(), 10);
+    assert.equal(await PricingShadowDiff.count({ where: { organizationId: ws.org } }), 0, 'charged and recorded agree');
+    await h.models.CreditAction.update({ credits: 7 }, { where: { actionKey: ACTION } }); // changed directly; nothing has recorded it yet
+    assert.equal(await charge(), 7);
     const [diff] = await PricingShadowDiff.findAll({ where: { organizationId: ws.org } });
-    assert.deepEqual([diff.actionKey, diff.currentCredits, diff.resolvedCredits, diff.explanation], [ACTION, 30, 10, 'prepaid_protection']);
+    assert.deepEqual([diff.actionKey, diff.currentCredits, diff.resolvedCredits, diff.explanation], [ACTION, 7, 10, 'version_out_of_date']);
   });
 
   test('a failure in the comparison or in the snapshot never stops a charge or a purchase; the snapshot is picked up later', async () => {

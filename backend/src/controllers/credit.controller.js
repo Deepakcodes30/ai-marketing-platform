@@ -18,7 +18,7 @@ const transactions = catchAsync(async (req, res) => {
 
 const prices = catchAsync(async (req, res) => {
   await assertMembership(req.params.organizationId, req.user.id);
-  return success(res, { prices: await credits.prices() });
+  return success(res, { prices: await credits.prices(Number(req.params.organizationId)) });
 });
 
 module.exports = { balance, transactions, prices };

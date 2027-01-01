@@ -1,6 +1,7 @@
 // Makes the database match config/creditPrices.json. Comparing never writes; applying is all or nothing. Rows the file does not mention are left alone.
 const { sequelize, CreditAction, Plan, CreditPack } = require('../models');
 const { managedPlanSlugs } = require('./pricing/apply');
+const { managedKeys } = require('./pricing/kinds');
 
 const positive = (n) => Number.isInteger(n) && n > 0;
 
@@ -17,16 +18,18 @@ const validate = (file) => {
   return errors;
 };
 
-// -> { changes: [{ table, key, field, from, to }], errors: [], notInFile: [actionKey], managed: [planSlug] }
+// -> { changes: [{ table, key, field, from, to }], errors: [], notInFile: [actionKey], managed: [plan, pack or action published in the Admin panel] }
 const compare = async (file, options = {}) => {
   const errors = validate(file);
   if (errors.length) return { changes: [], errors, notInFile: [], managed: [] };
   const changes = [];
   const inPanel = await managedPlanSlugs();
+  const inPanelBy = { pack: await managedKeys('pack'), action: await managedKeys('action') };
   const managed = [];
   const actions = new Map((await CreditAction.findAll(options)).map((a) => [a.actionKey, a]));
   for (const [key, want] of Object.entries(file.actions)) {
     const row = actions.get(key);
+    if (row && inPanelBy.action.has(key)) { managed.push(key); continue; }
     if (!row) changes.push({ table: 'action', key, field: 'new', from: null, to: want.credits });
     else if (row.credits !== want.credits) changes.push({ table: 'action', key, field: 'credits', from: row.credits, to: want.credits });
   }
@@ -34,7 +37,7 @@ const compare = async (file, options = {}) => {
     for (const [key, want] of Object.entries(section || {})) {
       const row = await Model.findOne({ where: { slug: key }, ...options });
       if (!row) { errors.push(`There is no ${table} "${key}" in the database`); continue; }
-      if (table === 'plan' && inPanel.has(key)) { managed.push(key); continue; } // published in the Admin panel: the database is right, the file is old
+      if ((table === 'plan' ? inPanel : inPanelBy.pack).has(key)) { managed.push(key); continue; } // published in the Admin panel: the database is right, the file is old
       for (const field of fields) {
         if (want[field] !== undefined && row[field] !== want[field]) changes.push({ table, key, field, from: row[field], to: want[field] });
       }
@@ -43,7 +46,12 @@ const compare = async (file, options = {}) => {
   return { changes, errors, notInFile: [...actions.keys()].filter((k) => !file.actions[k]), managed };
 };
 
-const apply = async (file) => sequelize.transaction(async (transaction) => {
+const apply = async (file) => {
+  // what paid businesses bought is on record before anything changes under them
+  if (!validate(file).length) await require('./pricing/sync').run();
+  return write(file);
+};
+const write = async (file) => sequelize.transaction(async (transaction) => {
   const result = await compare(file, { transaction });
   if (result.errors.length) return { ...result, applied: 0 };
   for (const c of result.changes) {

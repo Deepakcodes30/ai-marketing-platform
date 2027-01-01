@@ -69,6 +69,12 @@ describe('who can reach the panel', () => {
     ['PATCH', '/members/1', 'admins.manage'], ['POST', '/members/1/reset-mfa', 'admins.manage'], ['GET', '/audit-log', 'audit.view'],
     ['GET', '/pricing/plans', 'pricing.view'], ['GET', '/pricing/plans/1/history', 'pricing.view'], ['POST', '/pricing/plans/1/preview', 'pricing.publish'],
     ['POST', '/pricing/plans/1/publish', 'pricing.publish'], ['POST', '/pricing/versions/1/cancel', 'pricing.publish'],
+    ['GET', '/credits/catalog', 'credits.view'], ['GET', '/credits/actions/1/history', 'credits.view'], ['POST', '/credits/actions/1/preview', 'pricing.publish'],
+    ['POST', '/credits/actions/1/publish', 'pricing.publish'], ['POST', '/credits/packs', 'pricing.publish'], ['GET', '/credits/packs/1/history', 'credits.view'],
+    ['POST', '/credits/packs/1/preview', 'pricing.publish'], ['POST', '/credits/packs/1/publish', 'pricing.publish'], ['GET', '/credits/rules/history', 'credits.view'],
+    ['POST', '/credits/rules/preview', 'pricing.publish'], ['POST', '/credits/rules/publish', 'pricing.publish'], ['POST', '/credits/versions/1/1/cancel', 'pricing.publish'],
+    ['GET', '/credits/businesses', 'credits.view'], ['GET', '/credits/businesses/1', 'credits.view'], ['POST', '/credits/businesses/1/adjust', 'credits.adjust'],
+    ['GET', '/credits/check', 'credits.view'],
   ];
   const OPEN_TO_SIGNED_IN = ['GET /me', 'POST /invitations/accept', 'POST /mfa/setup', 'POST /mfa/enable', 'POST /session'];
 

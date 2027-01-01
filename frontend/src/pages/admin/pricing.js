@@ -112,7 +112,7 @@ function Pricing({ admin }) {
           <div id="admin-plans" className="grid gap-4 md:grid-cols-2">
             {data.plans.map((p) => <PlanCard key={p.id} plan={p} featureCount={data.features.length} limitLabels={data.limitLabels} canPublish={canPublish} onEdit={show('edit')} onHistory={show('history')} onCancel={show('cancel')} />)}
           </div>
-          <p className="mt-4 text-xs text-gray-500">Limits apply to businesses whose billing mode is enforce. Credit packs and what each action costs are set as before until Credit Management is built.</p>
+          <p className="mt-4 text-xs text-gray-500">Limits apply to businesses whose billing mode is enforce. Credit packs and what each action costs are under Credit Management.</p>
           {open && open.type === 'edit' && <PlanEditor plan={open.plan} features={data.features} limitLabels={data.limitLabels} onClose={close} onDone={done} />}
           {open && open.type === 'history' && <History plan={open.plan} onClose={close} />}
           {open && open.type === 'cancel' && <CancelChange plan={open.plan} onClose={close} onDone={done} />}

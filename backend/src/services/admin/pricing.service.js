@@ -215,4 +215,4 @@ const cancel = async (actor, versionId, { reason, password }) => {
   });
 };
 
-module.exports = { plans, history, preview, publish, cancel, LIMITS };
+module.exports = { plans, history, preview, publish, cancel, LIMITS, record, effectiveTime, wholeSecond, money };

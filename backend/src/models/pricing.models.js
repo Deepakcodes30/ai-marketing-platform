@@ -10,6 +10,7 @@ module.exports = (sequelize, D) => {
   return {
     PlanVersion: define('PlanVersion', 'plan_versions', { planId: I, planSlug: s(60), pricePaise: I, monthlyCredits: I, trialDays: I, limits: J, features: J, termOptions: J, isActive: D.BOOLEAN, ...version }),
     PlanVersionEvent: define('PlanVersionEvent', 'plan_version_events', { versionId: I, event: s(10), actorUserId: I }),
+    PriceVersionEvent: define('PriceVersionEvent', 'price_version_events', { kind: s(10), versionId: I, event: s(10), actorUserId: I }),
     ActionPriceVersion: define('ActionPriceVersion', 'action_price_versions', { actionKey: s(80), credits: I, unit: s(20), label: s(120), isActive: D.BOOLEAN, ...version }),
     PackVersion: define('PackVersion', 'pack_versions', { packId: I, slug: s(60), credits: I, pricePaise: I, isActive: D.BOOLEAN, ...version }),
     CreditPolicyVersion: define('CreditPolicyVersion', 'credit_policy_versions', { policies: J, ...version }),

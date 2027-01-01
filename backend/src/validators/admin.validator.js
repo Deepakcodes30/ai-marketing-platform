@@ -20,7 +20,29 @@ const planValues = Joi.object({
 }).required();
 const effectiveAt = Joi.date().iso().allow(null);
 
+// Credit Management
+const count = (min, max) => Joi.number().integer().min(min).max(max).required();
+const actionValues = Joi.object({ charged: Joi.boolean().required(), credits: count(1, 100000) }).required();
+const packValues = Joi.object({ onSale: Joi.boolean().required(), credits: count(1, 10000000), pricePaise: count(100, 100000000) }).required();
+const ruleValues = Joi.object({ topupValidDays: count(30, 3650), refundValidDays: count(1, 365), slideRegenerations: count(0, 10) }).required();
+const version = Joi.number().integer().positive().allow(null).required();
+const previewOf = (values) => Joi.object({ values, effectiveAt });
+const publishOf = (values) => Joi.object({ values, effectiveAt, expectedVersionId: version, reason, password });
+
 module.exports = {
+  actionPreviewSchema: previewOf(actionValues),
+  actionPublishSchema: publishOf(actionValues),
+  packPreviewSchema: previewOf(packValues),
+  packPublishSchema: publishOf(packValues),
+  rulesPreviewSchema: previewOf(ruleValues),
+  rulesPublishSchema: publishOf(ruleValues),
+  newPackSchema: Joi.object({ values: packValues, reason, password }),
+  actionKeySchema: Joi.object({ key: Joi.string().pattern(/^[a-z0-9_]{1,60}$/).required() }),
+  creditVersionSchema: Joi.object({ kind: Joi.string().valid('action', 'pack', 'policy').required(), id: Joi.number().integer().positive().required() }),
+  adjustSchema: Joi.object({
+    direction: Joi.string().valid('add', 'remove').required(), amount: count(1, 1000000), expiresInDays: Joi.number().integer().min(1).max(3650).allow(null),
+    requestKey: Joi.string().pattern(/^[A-Za-z0-9-]{8,80}$/).required(), reason, password,
+  }),
   passwordSchema: Joi.object({ password }),
   signInSchema: Joi.object({ password, code: code.allow(''), recoveryCode: Joi.string().max(20).allow('') }),
   enableMfaSchema: Joi.object({ password, code: code.required() }),

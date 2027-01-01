@@ -33,6 +33,7 @@ const catalog = async () => {
   await applyScheduled();
   const plans = await Plan.findAll({ where: { isActive: true, pricePaise: { [Op.ne]: null } }, order: [['pricePaise', 'ASC']] });
   const packs = await CreditPack.findAll({ where: { isActive: true }, order: [['pricePaise', 'ASC']] });
+  const { topupValidDays } = await require('./pricing/resolver').rulesAt();
   return {
     currency: 'INR',
     gstPercent: env.seller.gstRatePercent,
@@ -42,6 +43,7 @@ const catalog = async () => {
       terms: pricingTerms.termsOf(p).map((t) => ({ months: t.months, discountPercent: t.discountPercent, subtotalPaise: pricingTerms.subtotalPaise(p.pricePaise, t.months, t.discountPercent) })),
     })),
     packs: packs.map((k) => ({ slug: k.slug, credits: k.credits, pricePaise: k.pricePaise })),
+    topupValidDays,
   };
 };
 
@@ -105,6 +107,8 @@ const startCheckout = async (organizationId, userId, { kind, item, months = 1, a
   const priced = await priceItem({ kind, item, months });
   let planTerms = null;
   if (kind === 'plan') try { planTerms = await require('./pricing/sync').checkoutSnapshot(priced.plan, { discountPercent: priced.discountPercent }); } catch (err) { console.error('[pricing-term]', err.message); }
+  // how long bought credits stay valid is fixed at the checkout too, whatever the rule says by the time the money arrives
+  if (kind === 'topup') try { planTerms = { kind: 'topup', topupValidDays: (await require('./pricing/resolver').rulesAt()).topupValidDays }; } catch (err) { console.error('[pricing-term]', err.message); }
   if (kind === 'plan' && !acknowledgeForfeit) {
     const effect = await planChangeEffect(organizationId, item);
     if (effect) throw new AppError(`Switching from ${effect.currentPlan} to ${effect.newPlan} starts a new term today. The ${effect.daysRemaining} day(s) left on your current term and ${effect.planCreditsRemaining} unspent plan credit(s) are not carried over. Confirm to continue.`, 409, 'PLAN_CHANGE_NEEDS_CONFIRMATION', effect);
@@ -197,7 +201,9 @@ const fulfil = async (paymentId) => {
   // step B: credits (their own keyed, locked transactions)
   if (todo.kind === 'plan') await credits.syncPlanCredits(todo.organizationId);
   else {
-    await credits.grant({ organizationId: todo.organizationId, source: 'topup', amount: todo.credits, expiresAt: new Date(clock.now().getTime() + env.payments.topupValidDays * 86400000), idempotencyKey: `topup:payment:${todo.id}`, note: `credit pack purchase (payment ${todo.id})` });
+    // what the checkout showed; a checkout from before that was kept uses the rule in force when it was opened
+    const validDays = todo.planTerms?.topupValidDays || (await require('./pricing/resolver').rulesAt(todo.createdAt)).topupValidDays;
+    await credits.grant({ organizationId: todo.organizationId, source: 'topup', amount: todo.credits, expiresAt: new Date(clock.now().getTime() + validDays * 86400000), idempotencyKey: `topup:payment:${todo.id}`, note: `credit pack purchase (payment ${todo.id})` });
   }
   // step C
   await BillingPayment.update({ fulfilledAt: clock.now() }, { where: { id: todo.id, fulfilledAt: null } });
@@ -483,6 +489,7 @@ const setPlanPrice = async (slug, pricePaise) => {
 };
 const setPackPrice = async (slug, pricePaise) => {
   if (!Number.isInteger(pricePaise) || pricePaise <= 0) throw new AppError('Price must be a positive whole number of paise.', 422, 'VALIDATION_ERROR');
+  if ((await require('./pricing/kinds').managedKeys('pack')).has(slug)) throw new AppError(`The ${slug} pack is managed in the Admin panel: change its price there.`, 409, 'MANAGED_IN_ADMIN');
   const [n] = await CreditPack.update({ pricePaise }, { where: { slug } });
   if (!n) throw new AppError(`No pack "${slug}".`, 404, 'NOT_FOUND');
 };

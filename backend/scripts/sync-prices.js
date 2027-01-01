@@ -12,7 +12,7 @@ const sync = require('../src/services/priceSync.service');
   console.log(`Database: ${sequelize.config.database} on ${sequelize.config.host}`);
   if (!changes.length) console.log('The database already matches the file.');
   for (const c of changes) console.log(`${c.table.padEnd(7)} ${c.key.padEnd(30)} ${c.field.padEnd(15)} ${c.from ?? '-'} -> ${c.to}`);
-  if (managed.length) console.log(`Managed in the Admin panel (Subscription & Pricing), left as they are: ${managed.join(', ')}`);
+  if (managed.length) console.log(`Managed in the Admin panel, left as they are: ${managed.join(', ')}`);
   if (notInFile.length) console.log(`Not in the file, left as they are: ${notInFile.join(', ')}`);
   if (changes.length) console.log(applying ? `Applied ${changes.length} change(s).` : 'Preview only. Run again with --apply to write them.');
 })().catch((err) => { console.error(err.message); process.exitCode = 1; }).finally(() => sequelize.close());

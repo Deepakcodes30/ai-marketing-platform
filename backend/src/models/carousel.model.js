@@ -18,7 +18,10 @@ module.exports = (sequelize, DataTypes) => {
       archetype: { type: DataTypes.STRING, allowNull: true },
       opportunityId: { type: DataTypes.INTEGER, allowNull: true, field: 'opportunity_id' },
       // sent with every carousel so the screen never keeps its own copy of the number
-      slideRegenerationLimit: { type: DataTypes.VIRTUAL, get: () => require('../config/creditPrices.json').limits.carouselSlideRegenerations },
+      slideRegenerationLimit: { // the service sets this from the published credit rules before returning a carousel
+        type: DataTypes.VIRTUAL,
+        get() { return this.getDataValue('slideRegenerationLimit') ?? require('../config/creditPrices.json').limits.carouselSlideRegenerations; },
+      },
       status: {
         type: DataTypes.ENUM('pending', 'completed', 'failed'),
         allowNull: false,

@@ -373,11 +373,11 @@ const generateCarousel = async (organizationId, userId, params, referenceFiles =
     await qualityStore.record({ organizationId, subjectType: 'carousel', subjectId: carousel.id, kind: 'content', sheet: contentJudged.sheet, history: contentJudged.history });
     await qualityStore.record({ organizationId, subjectType: 'carousel', subjectId: carousel.id, kind: 'creative', sheet: visual, history: visualHistory });
     if (opportunity && ['suggested', 'approved'].includes(opportunity.status)) await opportunity.update({ status: 'used' });
-    return carousel;
+    return shownWithLimit(carousel, organizationId);
   } catch (err) {
     console.error(JSON.stringify({ event: 'carousel_render_failed', errorType: err && err.name }));
     await carousel.update({ status: 'failed', errorMessage: cleanLine(err.message, 300) || 'Unknown error' });
-    return carousel;
+    return shownWithLimit(carousel, organizationId);
   }
 };
 
@@ -436,7 +436,11 @@ const makeSlideImages = async (carousel, plan, product, brand, references) => {
   return { buffers, overlays, failed: failed.sort() };
 };
 
-const MAX_SLIDE_REGENERATIONS = require('../config/creditPrices.json').limits.carouselSlideRegenerations; // free of credits, so capped
+// Remaking a slide is free of credits, so capped: how many times is a published credit rule (and a paid term never has fewer than when it was bought).
+const remakeLimit = async (organizationId) => (await require('./pricing/resolver').rulesFor(Number(organizationId))).slideRegenerations;
+const withLimit = (carousel, limit) => { carousel.setDataValue('slideRegenerationLimit', limit); return carousel; };
+// what the screen is told; a problem reading it must never turn a finished carousel into a failed request
+const shownWithLimit = async (carousel, organizationId) => withLimit(carousel, await remakeLimit(organizationId).catch(() => carousel.slideRegenerationLimit));
 
 // Remakes one slide's picture. Every other slide's file is left exactly as it was; the new one starts unapproved.
 const regenerateSlide = async (organizationId, userId, carouselId, slideKey, instruction = '') => {
@@ -449,11 +453,12 @@ const regenerateSlide = async (organizationId, userId, carouselId, slideKey, ins
   const index = slideKey === 'cover' ? 0 : first.slides.findIndex((s) => s.id === slideKey) + 1;
   if (index < 0 || (slideKey !== 'cover' && index === 0) || !plan.storyboard[index]?.needsImage) throw new AppError('That slide has no picture to regenerate.', 404, 'NOT_FOUND');
 
+  const limit = await remakeLimit(organizationId);
   // reserve the attempt under a row lock, so parallel clicks cannot go past the cap
   const bump = (by) => Carousel.sequelize.transaction(async (t) => {
     const row = await find({ transaction: t, lock: t.LOCK.UPDATE });
     const counts = { ...(row.plan.regenerations || {}) };
-    if (by > 0 && (counts[slideKey] || 0) >= MAX_SLIDE_REGENERATIONS) throw new AppError(`This slide has already been regenerated ${MAX_SLIDE_REGENERATIONS} times.`, 429, 'REGENERATION_LIMIT');
+    if (by > 0 && (counts[slideKey] || 0) >= limit) throw new AppError(limit ? `This slide has already been regenerated ${limit} time${limit === 1 ? '' : 's'}.` : 'Regenerating a single slide is not available.', 429, 'REGENERATION_LIMIT');
     counts[slideKey] = (counts[slideKey] || 0) + by;
     await row.update({ plan: { ...row.plan, regenerations: counts } }, { transaction: t });
   });
@@ -502,7 +507,7 @@ const regenerateSlide = async (organizationId, userId, carouselId, slideKey, ins
     });
     const carousel = await find();
     await reviewSlides(organizationId, carousel, [{ url, layout: frames[index].layout, buffer }], { photoBuffer: product.buffer, productName: null, brand });
-    return carousel;
+    return shownWithLimit(carousel, organizationId);
   } catch (err) {
     await bump(-1);
     throw err;
@@ -529,7 +534,8 @@ const reviewSlides = async (organizationId, carousel, rendered, { photoBuffer, p
 
 const listCarousels = async (organizationId, userId) => {
   await assertMembership(organizationId, userId);
-  return Carousel.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+  const limit = await remakeLimit(organizationId);
+  return (await Carousel.findAll({ where: { organizationId }, order: [['createdAt', 'DESC']] })).map((c) => withLimit(c, limit));
 };
 
 const deleteCarousel = async (organizationId, userId, carouselId) => {
@@ -539,4 +545,4 @@ const deleteCarousel = async (organizationId, userId, carouselId) => {
   await carousel.destroy();
 };
 
-module.exports = { generateCarousel, previewStoryboard, verifyStoryboardRequest, regenerateSlide, listCarousels, deleteCarousel, ARCHETYPES, MAX_SLIDE_REGENERATIONS };
+module.exports = { generateCarousel, previewStoryboard, verifyStoryboardRequest, regenerateSlide, listCarousels, deleteCarousel, ARCHETYPES };

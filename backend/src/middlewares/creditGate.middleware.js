@@ -22,7 +22,7 @@ const creditGate = (actionKey, { quantity, failedWhen } = {}) => async (req, res
     req.creditAction = actionKey;
     if (mode !== 'enforce') return next();
 
-    const unit = await credits.priceOf(actionKey);
+    const unit = await credits.priceFor(organizationId, actionKey); // during a paid term: the lower of the cost at purchase and today's
     if (!unit) return next(); // an action with no price is free
     // Only a member can be charged; anyone else falls through to the controller, which refuses them (404) without touching the balance.
     const member = req.user && await OrganizationMember.findOne({ where: { organizationId, userId: req.user.id }, attributes: ['id'] });
@@ -86,7 +86,7 @@ creditGate.preflight = (actionKey, { quantity } = {}) => async (req, res, next) 
     if (mode === 'off') return next();
     req.creditAction = actionKey;
     if (mode !== 'enforce') return next();
-    const unit = await credits.priceOf(actionKey);
+    const unit = await credits.priceFor(organizationId, actionKey); // during a paid term: the lower of the cost at purchase and today's
     if (!unit) return next();
     const member = req.user && await OrganizationMember.findOne({ where: { organizationId, userId: req.user.id }, attributes: ['id'] });
     if (!member) return next(); // the controller refuses anyone else without touching the balance

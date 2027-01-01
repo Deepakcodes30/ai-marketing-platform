@@ -3,6 +3,8 @@ const { success } = require('../utils/apiResponse.util');
 const access = require('../services/admin/access.service');
 const team = require('../services/admin/team.service');
 const pricing = require('../services/admin/pricing.service');
+const creditAdmin = require('../services/admin/credits.service');
+const adjustments = require('../services/admin/adjustments.service');
 const { contextOf } = require('../middlewares/requireAdmin.middleware');
 const { ROLES } = require('../config/adminRoles');
 
@@ -30,4 +32,21 @@ module.exports = {
   planPreview: handler((req) => pricing.preview(Number(req.params.id), req.body)),
   planPublish: handler((req) => pricing.publish(req.admin, Number(req.params.id), req.body)),
   planVersionCancel: handler(async (req) => { await pricing.cancel(req.admin, Number(req.params.id), req.body); return { cancelled: true }; }),
+
+  creditCatalog: handler(() => creditAdmin.catalog()),
+  actionHistory: handler((req) => creditAdmin.history('action', req.params.key)),
+  actionPreview: handler((req) => creditAdmin.preview('action', req.params.key, req.body)),
+  actionPublish: handler((req) => creditAdmin.publish(req.admin, 'action', req.params.key, req.body)),
+  packCreate: handler((req) => creditAdmin.createPack(req.admin, req.body)),
+  packHistory: handler((req) => creditAdmin.history('pack', req.params.id)),
+  packPreview: handler((req) => creditAdmin.preview('pack', req.params.id, req.body)),
+  packPublish: handler((req) => creditAdmin.publish(req.admin, 'pack', req.params.id, req.body)),
+  rulesHistory: handler(() => creditAdmin.history('policy')),
+  rulesPreview: handler((req) => creditAdmin.preview('policy', null, req.body)),
+  rulesPublish: handler((req) => creditAdmin.publish(req.admin, 'policy', null, req.body)),
+  creditVersionCancel: handler(async (req) => { await creditAdmin.cancel(req.admin, req.params.kind, Number(req.params.id), req.body); return { cancelled: true }; }),
+  businesses: handler((req) => adjustments.search(req.query.search)),
+  business: handler((req) => adjustments.business(req.admin, Number(req.params.id))),
+  adjustCredits: handler((req) => adjustments.adjust(req.admin, Number(req.params.id), req.body)),
+  creditCheck: handler(() => adjustments.check()),
 };
