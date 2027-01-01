@@ -4,15 +4,16 @@
 //     the payment row is locked, the amount must match what was ordered, and the invoice number is allocated in the same transaction as the "paid" flag.
 //   * Delivering what was bought (plan, credits) is a separate, repeatable step (fulfil), so a failure part-way is finished by the next webhook retry, never lost or doubled.
 const { Op } = require('sequelize');
-const { sequelize, Organization, Plan, CreditPack, BillingProfile, BillingSubscription, BillingPayment, BillingInvoice, InvoiceCounter, BillingCreditNote, CreditNoteCounter, BillingWebhookEvent, CreditLot } = require('../models');
+const { sequelize, Organization, Plan, Feature, CreditPack, BillingProfile, BillingSubscription, BillingPayment, BillingInvoice, InvoiceCounter, BillingCreditNote, CreditNoteCounter, BillingWebhookEvent, CreditLot } = require('../models');
 const AppError = require('../errors/AppError');
 const env = require('../config/env');
 const payments = require('./payments');
 const credits = require('./credit.service');
 const tax = require('./tax.service');
+const pricingTerms = require('./pricing/terms');
 const { assertMembership } = require('./organizationAccess.service');
 
-const MONTHS = [1, 3, 6, 12];
+const { MONTHS } = pricingTerms;
 // Calendar months, clamped to the end of the target month: one month from 31 Jan is 28/29 Feb (plain setUTCMonth would roll over to 3 March and give days that were not paid for).
 const addMonths = (d, n) => {
   const r = new Date(d.getTime()); const day = r.getUTCDate();
@@ -25,14 +26,21 @@ const orgId = (v) => { const n = Number(v); if (!Number.isInteger(n) || n <= 0) 
 const log = (event, extra) => console.log(JSON.stringify({ event, ...extra }));
 
 // ---- what is for sale --------------------------------------------------------------------------------------------------------------------------------
+// A scheduled plan change is shown and charged from its moment on, not from the next background tick.
+const applyScheduled = async () => { try { await require('./pricing/apply').applyDue(); } catch (err) { console.error('[pricing-apply]', err.message); } };
+
 const catalog = async () => {
+  await applyScheduled();
   const plans = await Plan.findAll({ where: { isActive: true, pricePaise: { [Op.ne]: null } }, order: [['pricePaise', 'ASC']] });
   const packs = await CreditPack.findAll({ where: { isActive: true }, order: [['pricePaise', 'ASC']] });
   return {
     currency: 'INR',
     gstPercent: env.seller.gstRatePercent,
     months: MONTHS,
-    plans: plans.map((p) => ({ slug: p.slug, name: p.name, pricePaise: p.pricePaise, monthlyCredits: p.monthlyCredits, limits: p.limits || null })),
+    plans: plans.map((p) => ({
+      slug: p.slug, name: p.name, pricePaise: p.pricePaise, monthlyCredits: p.monthlyCredits, limits: p.limits || null,
+      terms: pricingTerms.termsOf(p).map((t) => ({ months: t.months, discountPercent: t.discountPercent, subtotalPaise: pricingTerms.subtotalPaise(p.pricePaise, t.months, t.discountPercent) })),
+    })),
     packs: packs.map((k) => ({ slug: k.slug, credits: k.credits, pricePaise: k.pricePaise })),
   };
 };
@@ -59,9 +67,12 @@ const assertSellerConfigured = () => {
 const priceItem = async ({ kind, item, months }) => {
   if (kind === 'plan') {
     if (!MONTHS.includes(months)) throw new AppError(`months must be one of ${MONTHS.join(', ')}.`, 422, 'VALIDATION_ERROR');
-    const plan = await Plan.findOne({ where: { slug: item, isActive: true, pricePaise: { [Op.ne]: null } } });
+    const plan = await Plan.findOne({ where: { slug: item, isActive: true, pricePaise: { [Op.ne]: null } }, include: [{ model: Feature, as: 'features' }] });
     if (!plan) throw new AppError('That plan is not available.', 404, 'NOT_FOUND');
-    return { plan, subtotalPaise: plan.pricePaise * months, description: `${plan.name} plan - ${months} month${months === 1 ? '' : 's'}`, months, credits: null };
+    const term = pricingTerms.termsOf(plan).find((t) => t.months === months);
+    if (!term) throw new AppError(`That plan is not sold for ${months} month${months === 1 ? '' : 's'}.`, 422, 'VALIDATION_ERROR');
+    const off = term.discountPercent ? ` (${term.discountPercent}% off)` : '';
+    return { plan, discountPercent: term.discountPercent, subtotalPaise: pricingTerms.subtotalPaise(plan.pricePaise, months, term.discountPercent), description: `${plan.name} plan - ${months} month${months === 1 ? '' : 's'}${off}`, months, credits: null };
   }
   if (kind === 'topup') {
     const pack = await CreditPack.findOne({ where: { slug: item, isActive: true } });
@@ -92,6 +103,8 @@ const startCheckout = async (organizationId, userId, { kind, item, months = 1, a
   // record any price change first, so the purchase snapshot shows what this checkout showed (history only; the amount comes from priceItem as before)
   try { await require('./pricing/sync').mirror(); } catch (err) { console.error('[pricing-sync]', err.message); }
   const priced = await priceItem({ kind, item, months });
+  let planTerms = null;
+  if (kind === 'plan') try { planTerms = await require('./pricing/sync').checkoutSnapshot(priced.plan, { discountPercent: priced.discountPercent }); } catch (err) { console.error('[pricing-term]', err.message); }
   if (kind === 'plan' && !acknowledgeForfeit) {
     const effect = await planChangeEffect(organizationId, item);
     if (effect) throw new AppError(`Switching from ${effect.currentPlan} to ${effect.newPlan} starts a new term today. The ${effect.daysRemaining} day(s) left on your current term and ${effect.planCreditsRemaining} unspent plan credit(s) are not carried over. Confirm to continue.`, 409, 'PLAN_CHANGE_NEEDS_CONFIRMATION', effect);
@@ -102,7 +115,7 @@ const startCheckout = async (organizationId, userId, { kind, item, months = 1, a
   const payment = await BillingPayment.create({
     organizationId: Number(organizationId), createdBy: userId, provider: provider.name, providerOrderId: order.providerOrderId, kind, item,
     months: priced.months, credits: priced.credits, subtotalPaise: amounts.subtotalPaise, cgstPaise: amounts.cgstPaise, sgstPaise: amounts.sgstPaise, igstPaise: amounts.igstPaise,
-    totalPaise: amounts.totalPaise, currency: 'INR', status: 'created',
+    totalPaise: amounts.totalPaise, currency: 'INR', status: 'created', planTerms,
     buyer: { legalName: profile.legal_name || profile.legalName, gstin: profile.gstin, stateCode: profile.state_code || profile.stateCode, address: profile.address, email: profile.email, description: priced.description },
   });
   return { paymentId: payment.id, checkout: order.checkout, amounts: { subtotalPaise: amounts.subtotalPaise, cgstPaise: amounts.cgstPaise, sgstPaise: amounts.sgstPaise, igstPaise: amounts.igstPaise, totalPaise: amounts.totalPaise, currency: 'INR' }, description: priced.description };
@@ -153,6 +166,9 @@ const settle = async (paymentId, { providerPaymentId, amountPaise = null }) => {
 
 // Delivers what a paid payment bought. Repeatable: every step is keyed by the payment, so running it twice (or after a crash half-way) delivers once.
 const fulfil = async (paymentId) => {
+  const pricing = require('./pricing/sync');
+  // an older purchase still without a snapshot is recorded first (a problem here never stops a delivery)
+  try { const p = await BillingPayment.findByPk(paymentId); if (p && p.kind === 'plan' && p.status === 'paid' && !p.fulfilledAt) await pricing.captureEarlier(p); } catch (err) { console.error('[pricing-term]', err.message); }
   // step A: the term / plan itself (database only), under the payment's lock
   const todo = await sequelize.transaction(async (t) => {
     const payment = await BillingPayment.findByPk(paymentId, { transaction: t, lock: t.LOCK.UPDATE });
@@ -163,10 +179,16 @@ const fulfil = async (paymentId) => {
       const sub = await BillingSubscription.findByPk(payment.organizationId, { transaction: t, lock: t.LOCK.UPDATE });
       if (!sub || sub.lastPaymentId !== payment.id) {
         const sameLive = sub && sub.status === 'active' && sub.planId === plan.id && sub.paidThrough > now;
-        const paidThrough = addMonths(sameLive ? sub.paidThrough : now, payment.months);
+        const startsAt = sameLive ? sub.paidThrough : now;
+        const paidThrough = addMonths(startsAt, payment.months);
         const row = { organizationId: payment.organizationId, planId: plan.id, status: 'active', paidThrough, lastPaymentId: payment.id };
         if (sub) await sub.update(row, { transaction: t }); else await BillingSubscription.create(row, { transaction: t });
         await Organization.update({ planId: plan.id }, { where: { id: payment.organizationId }, transaction: t });
+        // what was bought is recorded together with the term itself, so the credits below are already the bought ones
+        try { await pricing.writeAtDelivery(payment, { planId: plan.id, startsAt, endsAt: paidThrough }, t); } catch (err) {
+          if (['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(err.parent?.code)) throw err; // the database gave up the whole transaction: the delivery is retried
+          console.error('[pricing-term]', err.message); // picked up later by the sync
+        }
       }
     }
     return payment;
@@ -182,7 +204,6 @@ const fulfil = async (paymentId) => {
   log('payment_fulfilled', { paymentId: String(todo.id), kind: todo.kind });
   // a snapshot of what was bought, for the prepaid price protection; a problem here must never undo a delivered purchase (the sync picks it up later)
   try {
-    const pricing = require('./pricing/sync');
     await pricing.mirror();
     await pricing.captureForPayment(todo.id);
   } catch (err) { console.error('[pricing-term]', err.message); }
@@ -456,6 +477,7 @@ const getInvoiceRendered = async (organizationId, userId, invoiceId, format) => 
 
 const setPlanPrice = async (slug, pricePaise) => {
   if (!Number.isInteger(pricePaise) || pricePaise <= 0) throw new AppError('Price must be a positive whole number of paise.', 422, 'VALIDATION_ERROR');
+  if ((await require('./pricing/apply').managedPlanSlugs()).has(slug)) throw new AppError(`The ${slug} plan is managed in the Admin panel: change its price there.`, 409, 'MANAGED_IN_ADMIN');
   const [n] = await Plan.update({ pricePaise }, { where: { slug } });
   if (!n) throw new AppError(`No plan "${slug}".`, 404, 'NOT_FOUND');
 };

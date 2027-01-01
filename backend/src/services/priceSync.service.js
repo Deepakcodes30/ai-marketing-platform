@@ -1,5 +1,6 @@
 // Makes the database match config/creditPrices.json. Comparing never writes; applying is all or nothing. Rows the file does not mention are left alone.
 const { sequelize, CreditAction, Plan, CreditPack } = require('../models');
+const { managedPlanSlugs } = require('./pricing/apply');
 
 const positive = (n) => Number.isInteger(n) && n > 0;
 
@@ -16,11 +17,13 @@ const validate = (file) => {
   return errors;
 };
 
-// -> { changes: [{ table, key, field, from, to }], errors: [], notInFile: [actionKey] }
+// -> { changes: [{ table, key, field, from, to }], errors: [], notInFile: [actionKey], managed: [planSlug] }
 const compare = async (file, options = {}) => {
   const errors = validate(file);
-  if (errors.length) return { changes: [], errors, notInFile: [] };
+  if (errors.length) return { changes: [], errors, notInFile: [], managed: [] };
   const changes = [];
+  const inPanel = await managedPlanSlugs();
+  const managed = [];
   const actions = new Map((await CreditAction.findAll(options)).map((a) => [a.actionKey, a]));
   for (const [key, want] of Object.entries(file.actions)) {
     const row = actions.get(key);
@@ -31,12 +34,13 @@ const compare = async (file, options = {}) => {
     for (const [key, want] of Object.entries(section || {})) {
       const row = await Model.findOne({ where: { slug: key }, ...options });
       if (!row) { errors.push(`There is no ${table} "${key}" in the database`); continue; }
+      if (table === 'plan' && inPanel.has(key)) { managed.push(key); continue; } // published in the Admin panel: the database is right, the file is old
       for (const field of fields) {
         if (want[field] !== undefined && row[field] !== want[field]) changes.push({ table, key, field, from: row[field], to: want[field] });
       }
     }
   }
-  return { changes, errors, notInFile: [...actions.keys()].filter((k) => !file.actions[k]) };
+  return { changes, errors, notInFile: [...actions.keys()].filter((k) => !file.actions[k]), managed };
 };
 
 const apply = async (file) => sequelize.transaction(async (transaction) => {

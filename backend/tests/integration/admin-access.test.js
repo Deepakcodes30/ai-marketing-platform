@@ -67,6 +67,8 @@ describe('who can reach the panel', () => {
   const GUARDED = [
     ['DELETE', '/session', null], ['GET', '/members', 'admins.manage'], ['POST', '/invitations', 'admins.manage'], ['POST', '/invitations/1/revoke', 'admins.manage'],
     ['PATCH', '/members/1', 'admins.manage'], ['POST', '/members/1/reset-mfa', 'admins.manage'], ['GET', '/audit-log', 'audit.view'],
+    ['GET', '/pricing/plans', 'pricing.view'], ['GET', '/pricing/plans/1/history', 'pricing.view'], ['POST', '/pricing/plans/1/preview', 'pricing.publish'],
+    ['POST', '/pricing/plans/1/publish', 'pricing.publish'], ['POST', '/pricing/versions/1/cancel', 'pricing.publish'],
   ];
   const OPEN_TO_SIGNED_IN = ['GET /me', 'POST /invitations/accept', 'POST /mfa/setup', 'POST /mfa/enable', 'POST /session'];
 

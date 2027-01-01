@@ -9,6 +9,7 @@ const { Op, literal } = require('sequelize');
 const { sequelize, BillingAccount, CreditLot, CreditHold, CreditTransaction, CreditAction, Organization, Plan } = require('../models');
 const AppError = require('../errors/AppError');
 const env = require('../config/env');
+const resolver = require('./pricing/resolver');
 
 const MODES = ['default', 'off', 'shadow', 'enforce'];
 const SOURCES = ['plan', 'topup', 'comp', 'adjustment'];
@@ -46,6 +47,7 @@ const log = (t, row) => CreditTransaction.create(row, { transaction: t });
 // ---- plan and grants ----------------------------------------------------------------------------------------------------------------------------------
 const compActive = (account, now) => !!account.compPlanId && (!account.compUntil || account.compUntil > now);
 
+// `plan` is the plan as it applies to this business: during a paid term its credits and limits are the ones that were bought.
 const effectivePlan = async (organizationId, account, t, now = clock.now()) => {
   if (compActive(account, now)) {
     const plan = await Plan.findByPk(account.compPlanId, { transaction: t });
@@ -54,7 +56,9 @@ const effectivePlan = async (organizationId, account, t, now = clock.now()) => {
   const org = await Organization.findByPk(organizationId, { attributes: ['id', 'planId', 'createdAt'], transaction: t });
   if (!org) return { plan: null, comp: false, org: null };
   const plan = org.planId ? await Plan.findByPk(org.planId, { transaction: t }) : null;
-  return { plan, comp: false, org };
+  const term = plan ? await resolver.paidTerm(organizationId, plan.id, { at: now, transaction: t }) : null;
+  if (!term) return { plan, comp: false, org };
+  return { plan: { ...plan.get({ plain: true }), monthlyCredits: term.monthlyCredits ?? plan.monthlyCredits, limits: term.limits }, comp: false, org };
 };
 
 // The plan a business is on right now (a granted trial/comp plan counts), or null. Read-only.
@@ -83,14 +87,20 @@ const ensurePeriodGrant = async (organizationId, account, t, now = clock.now()) 
   const { plan, comp, org } = await effectivePlan(organizationId, account, t, now);
   if (!plan || !(plan.monthlyCredits > 0)) return null;
   const source = comp ? 'comp' : 'plan';
+  // A period is granted once. If it already has been, that is final even when the plan's credits have changed since: this month's credits stay as they
+  // were given and the new number applies from the next grant. (Checking the amount here would refuse every credit check until the month ended.)
+  const granted = (key) => CreditLot.findOne({ where: { organizationId, source, idempotencyKey: key }, attributes: ['id'], transaction: t });
   if (plan.billingPeriod === 'one_time') {
     let expiresAt = null;
     if (comp) expiresAt = account.compUntil || null;
     else if (plan.trialDays && org) expiresAt = addDays(org.createdAt, plan.trialDays);
     if (expiresAt && expiresAt <= now) return null; // the trial is already over
-    return addLot(t, { organizationId, source, amount: plan.monthlyCredits, expiresAt, idempotencyKey: `${source}:${organizationId}:once:${plan.id}`, note: `${plan.name} credits` });
+    const onceKey = `${source}:${organizationId}:once:${plan.id}`;
+    if (await granted(onceKey)) return null;
+    return addLot(t, { organizationId, source, amount: plan.monthlyCredits, expiresAt, idempotencyKey: onceKey, note: `${plan.name} credits` });
   }
   const key = comp ? `comp:${organizationId}:${monthKey(now)}:${plan.id}` : `plan:${organizationId}:${monthKey(now)}:${plan.id}`;
+  if (await granted(key)) return null;
   return addLot(t, { organizationId, source, amount: plan.monthlyCredits, expiresAt: nextMonthStart(now), idempotencyKey: key, note: `${plan.name} monthly credits` });
 };
 

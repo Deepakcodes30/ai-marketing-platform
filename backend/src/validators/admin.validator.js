@@ -7,6 +7,19 @@ const role = Joi.string().valid(...Object.keys(ROLES));
 const token = Joi.string().hex().length(64).required();
 const code = Joi.string().max(12);
 
+// A whole plan as it should be after the change (not a patch), so nothing is changed by leaving it out.
+const whole = (max) => Joi.number().integer().min(0).max(max);
+const planValues = Joi.object({
+  onSale: Joi.boolean().required(),
+  pricePaise: Joi.number().integer().min(100).max(100000000).allow(null).required(),
+  monthlyCredits: Joi.number().integer().min(1).max(10000000).required(),
+  trialDays: Joi.number().integer().min(1).max(365).allow(null).required(),
+  terms: Joi.array().min(1).max(4).items(Joi.object({ months: Joi.number().valid(1, 3, 6, 12).required(), discountPercent: whole(90).required() })).required(),
+  limits: Joi.object({ seats: whole(100000).allow(null).required(), adAccounts: whole(100000).allow(null).required(), workspaces: whole(100000).allow(null).required(), productImport: whole(100000).allow(null).required() }).required(),
+  features: Joi.array().max(500).unique().items(Joi.string().max(255)).required(),
+}).required();
+const effectiveAt = Joi.date().iso().allow(null);
+
 module.exports = {
   passwordSchema: Joi.object({ password }),
   signInSchema: Joi.object({ password, code: code.allow(''), recoveryCode: Joi.string().max(20).allow('') }),
@@ -16,5 +29,7 @@ module.exports = {
   confirmSchema: Joi.object({ reason, password }),
   updateMemberSchema: Joi.object({ role, status: Joi.string().valid('active', 'suspended', 'removed'), reason, password }).or('role', 'status'),
   idSchema: Joi.object({ id: Joi.number().integer().positive().required() }),
+  planPreviewSchema: Joi.object({ values: planValues, effectiveAt }),
+  planPublishSchema: Joi.object({ values: planValues, effectiveAt, expectedVersionId: Joi.number().integer().positive().allow(null).required(), reason, password }),
   auditQuerySchema: Joi.object({ before: Joi.number().integer().positive(), action: Joi.string().max(80), limit: Joi.number().integer().min(1).max(100).default(50) }),
 };

@@ -12,6 +12,7 @@ module.exports = (sequelize, DataTypes) => {
       trialDays: { type: DataTypes.INTEGER, allowNull: true, field: 'trial_days' },
       billingPeriod: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'monthly', field: 'billing_period' },
       limits: { type: DataTypes.JSON, allowNull: true },
+      termOptions: { type: DataTypes.JSON, allowNull: true, field: 'term_options' }, // billing terms offered and their discounts; null = the standard ones, no discount
       isActive: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true, field: 'is_active' },
     },
     {

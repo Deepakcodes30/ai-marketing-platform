@@ -30,6 +30,13 @@ router.post('/invitations/:id/revoke', requireAdmin('admins.manage'), adminPassw
 router.patch('/members/:id', requireAdmin('admins.manage'), adminPasswordRateLimiter, id, validate(v.updateMemberSchema), controller.updateMember);
 router.post('/members/:id/reset-mfa', requireAdmin('admins.manage'), adminPasswordRateLimiter, id, validate(v.confirmSchema), controller.resetMfa);
 
+// Subscription & Pricing. Publishing and cancelling ask for the password again and a reason.
+router.get('/pricing/plans', requireAdmin('pricing.view'), controller.plans);
+router.get('/pricing/plans/:id/history', requireAdmin('pricing.view'), id, controller.planHistory);
+router.post('/pricing/plans/:id/preview', requireAdmin('pricing.publish'), id, validate(v.planPreviewSchema), controller.planPreview);
+router.post('/pricing/plans/:id/publish', requireAdmin('pricing.publish'), adminPasswordRateLimiter, id, validate(v.planPublishSchema), controller.planPublish);
+router.post('/pricing/versions/:id/cancel', requireAdmin('pricing.publish'), adminPasswordRateLimiter, id, validate(v.confirmSchema), controller.planVersionCancel);
+
 // The audit log can be read. There is no route that changes it.
 const auditQuery = (req, res, next) => {
   const { error, value } = v.auditQuerySchema.validate(req.query);

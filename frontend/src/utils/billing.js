@@ -3,6 +3,11 @@
 
 export const TERMS = [1, 3, 6, 12];
 
+// What `plan` costs for `months`: { months, discountPercent, subtotalPaise }, or null when it is not sold for that long.
+export const planTerm = (plan, months) => (plan.terms ? plan.terms.find((t) => t.months === months) || null : { months, discountPercent: 0, subtotalPaise: plan.pricePaise * months });
+// The periods at least one plan is sold for.
+export const offeredTerms = (plans) => TERMS.filter((m) => (plans || []).some((p) => planTerm(p, m)));
+
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const formatInr = (paise) => (Number.isFinite(paise) ? inr.format(paise / 100) : '');
 // "₹999" when there are no paise, otherwise "₹999.50"

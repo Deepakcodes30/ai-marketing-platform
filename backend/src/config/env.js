@@ -178,7 +178,11 @@ module.exports = {
   // Credits. BILLING_DEFAULT_MODE is what a business with no billing settings gets: off (nothing happens), shadow (priced and measured, never charged) or enforce (credits are spent
   // and an empty balance blocks the action). It can be overridden per business with scripts/billing-admin.js. Launch safely: off -> shadow -> enforce, one business at a time.
   // Admin Phase 2: compare the new versioned pricing with what is charged, without changing any charge
-  pricing: { shadow: process.env.PRICING_SHADOW === 'true' },
+  pricing: {
+    shadow: process.env.PRICING_SHADOW === 'true',
+    // A paid term keeps the credits, limits and features it was bought with, even when the plan changes. "off" turns that back to reading the live plan.
+    termProtection: process.env.PRICING_TERM_PROTECTION !== 'off',
+  },
 
   billing: {
     defaultMode: ['off', 'shadow', 'enforce'].includes(process.env.BILLING_DEFAULT_MODE) ? process.env.BILLING_DEFAULT_MODE : 'off',

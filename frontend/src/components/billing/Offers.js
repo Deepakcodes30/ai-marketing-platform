@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { TERMS, estimateGst, formatInr, formatInrShort, termLabel } from '../../utils/billing';
+import { estimateGst, formatInr, formatInrShort, termLabel, planTerm, offeredTerms } from '../../utils/billing';
 import { stateName } from '../../constants/gstStates';
 import Button from '../common/Button';
 
@@ -8,7 +8,9 @@ const taxLine = (e) => (e.split === 'intra' ? `incl. CGST ${formatInr(e.cgstPais
 // Plans (a term to pre-pay for) and credit packs. Prices are shown before GST with the GST-inclusive total beside them, as an estimate: the order the
 // server creates carries the exact figures.
 export default function Offers({ catalog, currentPlanSlug, profile, sellerStateCode, blocked, busy, onBuy }) {
-  const [months, setMonths] = useState(1);
+  const [chosen, setMonths] = useState(1);
+  const terms = offeredTerms(catalog.plans);
+  const months = terms.includes(chosen) ? chosen : terms[0] || 1;
   const rate = catalog.gstPercent;
   const est = (subtotalPaise) => estimateGst({ subtotalPaise, buyerStateCode: profile && profile.stateCode, sellerStateCode, ratePercent: rate });
   const disabled = !!blocked || busy;
@@ -17,14 +19,14 @@ export default function Offers({ catalog, currentPlanSlug, profile, sellerStateC
       <div>
         <div className="mb-3 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Plan length">
           <span className="text-gray-500">Pay for</span>
-          {TERMS.map((m) => (
+          {terms.map((m) => (
             <button key={m} type="button" data-term={m} aria-pressed={months === m} onClick={() => setMonths(m)} className={`rounded-full border px-3 py-1 text-xs font-medium ${months === m ? 'border-primary-500 bg-primary-50 text-primary-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>{m === 12 ? '12 months' : `${m} month${m === 1 ? '' : 's'}`}</button>
           ))}
         </div>
         <div className="grid gap-3 sm:grid-cols-3" id="plans">
           {catalog.plans.map((p) => {
-            const subtotal = p.pricePaise * months;
-            const e = est(subtotal);
+            const term = planTerm(p, months);
+            const e = term && est(term.subtotalPaise);
             const current = p.slug === currentPlanSlug;
             return (
               <div key={p.slug} data-plan={p.slug} className={`flex flex-col rounded-xl border p-4 ${current ? 'border-primary-300 bg-primary-50/40' : 'border-gray-100 bg-white'}`}>
@@ -32,12 +34,14 @@ export default function Offers({ catalog, currentPlanSlug, profile, sellerStateC
                 <p className="mt-1 text-lg font-semibold text-ink-900">{formatInrShort(p.pricePaise)}<span className="text-xs font-normal text-gray-400"> / month + GST</span></p>
                 <p className="mt-1 text-xs text-gray-500">{p.monthlyCredits.toLocaleString('en-IN')} credits every month</p>
                 {e && <p className="mt-2 text-xs text-gray-500" data-total>{termLabel(months)}: <span className="font-medium text-ink-900">{formatInr(e.totalPaise)}</span> <span className="text-gray-400">{taxLine(e)}</span></p>}
-                <Button type="button" data-buy={`plan:${p.slug}`} disabled={disabled} onClick={() => onBuy({ kind: 'plan', item: p.slug, months })} className="mt-3">{current ? 'Renew' : 'Choose'} {p.name}</Button>
+                {term && term.discountPercent > 0 && <p className="mt-1 text-xs font-medium text-success-700" data-discount>{term.discountPercent}% off for {termLabel(months)}</p>}
+                {!term && <p className="mt-2 text-xs text-gray-500" data-no-term>Not sold for {termLabel(months)}.</p>}
+                <Button type="button" data-buy={`plan:${p.slug}`} disabled={disabled || !term} onClick={() => onBuy({ kind: 'plan', item: p.slug, months })} className="mt-3">{current ? 'Renew' : 'Choose'} {p.name}</Button>
               </div>
             );
           })}
         </div>
-        <p className="mt-2 text-xs text-gray-400">Plans are prepaid and do not renew by themselves. Credits are added monthly and unused credits do not carry over. Changing plan part-way through a term replaces the remaining time.</p>
+        <p className="mt-2 text-xs text-gray-400">Plans are prepaid and do not renew by themselves. Credits are added monthly and unused credits do not carry over. Changing plan part-way through a term replaces the remaining time. A term you have paid for keeps its credits and limits until it ends, even if the plan changes.</p>
       </div>
       {catalog.packs.length > 0 && (
         <div>

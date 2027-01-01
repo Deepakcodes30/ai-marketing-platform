@@ -211,6 +211,7 @@ describe('billing is not changed', () => {
     const ws = await workspace();
     stub(console, 'error', () => {});
     stub(sync, 'captureForPayment', async () => { throw new Error('boom'); });
+    stub(sync, 'writeAtDelivery', async () => { throw new Error('boom'); });
     stub(sync, 'mirror', async () => { throw new Error('boom'); });
     await buy(ws);
     assert.equal((await BillingSubscription.findByPk(ws.org)).status, 'active');

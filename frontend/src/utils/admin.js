@@ -4,7 +4,7 @@
 // `phase` is set while a section is still to be built.
 export const ADMIN_SECTIONS = [
   { key: 'overview', href: '/admin', label: 'Overview' },
-  { key: 'pricing', href: '/admin/pricing', label: 'Subscription & Pricing', needs: ['pricing.view'], phase: 4, will: 'Plans, prices, billing periods, discounts, limits and features, with a preview before anything is published.' },
+  { key: 'pricing', href: '/admin/pricing', label: 'Subscription & Pricing', needs: ['pricing.view'] },
   { key: 'credits', href: '/admin/credits', label: 'Credit Management', needs: ['credits.view'], phase: 5, will: 'Balances, what each action costs, credit packs, and adjustments with a reason.' },
   { key: 'providers', href: '/admin/providers', label: 'AI Provider & Cost', needs: ['providers.view'], phase: 6, will: 'Which AI models are used, what each request costs us, and the margin.' },
   { key: 'customers', href: '/admin/customers', label: 'Users & Businesses', needs: ['customers.view'], phase: 7, will: 'Find a person or business, see their plan and credits, suspend or restore access, and give complimentary access.' },
@@ -28,6 +28,9 @@ const ACTION_WORDS = {
   'admin.signed_in': 'Signed in to the panel',
   'admin.signin_failed': 'Failed sign-in',
   'admin.recovery_code_used': 'Used a recovery code',
+  'pricing.published': 'Published a plan change',
+  'pricing.publish_cancelled': 'Cancelled a scheduled plan change',
+  'pricing.plan_applied': 'A scheduled plan change took effect',
 };
 export const actionLabel = (action) => ACTION_WORDS[action] || String(action || '').replace(/[._]/g, ' ');
 

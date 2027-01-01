@@ -5,13 +5,18 @@ const m = require('../../models');
 const env = require('../../config/env');
 const audit = require('./audit');
 const resolver = require('./resolver');
+const publishing = require('./apply');
 
 const EPOCH = new Date('2000-01-01T00:00:00Z'); // the first version applies to any earlier moment
-const MONTHS = [1, 3, 6, 12];
+const { MONTHS } = require('./terms');
 // Compared with object keys sorted: MySQL stores JSON objects in its own key order, which must not look like a change.
 const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' && !(v instanceof Date) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
 const same = (a, b) => JSON.stringify(sorted(a ?? null)) === JSON.stringify(sorted(b ?? null));
 const wholeSecond = (d) => new Date(Math.floor(d.getTime() / 1000) * 1000); // the columns hold whole seconds; MySQL would round up otherwise
+
+// What a plan (loaded with its features) says now, in the shape a version keeps it.
+const planValues = (p) => ({ planSlug: p.slug || `plan-${p.id}`, pricePaise: p.pricePaise ?? null, monthlyCredits: p.monthlyCredits ?? null, trialDays: p.trialDays ?? null, limits: p.limits ?? null, features: (p.features || []).map((f) => f.key).sort(), termOptions: p.termOptions ?? null, isActive: !!p.isActive });
+const loadPlan = (planId, transaction) => m.Plan.findByPk(planId, { include: [{ model: m.Feature, as: 'features' }], transaction });
 
 const currentRows = async () => {
   const [actions, plans, packs] = await Promise.all([
@@ -19,12 +24,23 @@ const currentRows = async () => {
   ]);
   return {
     actions: actions.map((a) => ({ key: { actionKey: a.actionKey }, values: { credits: a.credits, unit: 'per_request', label: a.label, isActive: !!a.isActive } })),
-    plans: plans.map((p) => ({ key: { planId: p.id }, values: { planSlug: p.slug || `plan-${p.id}`, pricePaise: p.pricePaise ?? null, monthlyCredits: p.monthlyCredits ?? null, trialDays: p.trialDays ?? null, limits: p.limits ?? null, features: (p.features || []).map((f) => f.key).sort() } })),
+    plans: plans.map((p) => ({ key: { planId: p.id }, values: planValues(p) })),
     packs: packs.map((p) => ({ key: { packId: p.id }, values: { slug: p.slug, credits: p.credits, pricePaise: p.pricePaise ?? null, isActive: !!p.isActive } })),
     policies: [{ key: {}, values: { policies: { monthlyExpiry: 'first_of_month_utc', topupValidDays: env.payments.topupValidDays, termMonths: MONTHS } } }],
   };
 };
 const MODELS = () => ({ actions: m.ActionPriceVersion, plans: m.PlanVersion, packs: m.PackVersion, policies: m.CreditPolicyVersion });
+
+// The latest version in force at `at`, as the difference from `values`. null when nothing differs, or when the version in force is a published change that has
+// not been written to the live tables yet (that is not a change somebody made to them).
+const difference = async (kind, Model, key, values, at, transaction) => {
+  const cancelled = kind === 'plans' ? await resolver.cancelledPlanVersions(transaction) : [];
+  const last = await Model.findOne({ where: { ...key, ...(cancelled.length ? { id: { [Op.notIn]: cancelled } } : {}), effectiveFrom: { [Op.lte]: at } }, order: [['effectiveFrom', 'DESC'], ['id', 'DESC']], transaction });
+  const previous = last && Object.fromEntries(Object.keys(values).map((f) => [f, last[f]]));
+  if (last && !Object.keys(values).some((f) => !same(previous[f], values[f]))) return null;
+  if (kind === 'plans' && last && last.source === 'admin' && !(await m.PlanVersionEvent.findOne({ where: { versionId: last.id, event: 'applied' }, transaction }))) return null;
+  return { kind, key, previous, next: values };
+};
 
 // -> [{ kind, key, previous, next }] : what differs between the live tables and the latest versions
 const differences = async (at = new Date()) => {
@@ -32,26 +48,35 @@ const differences = async (at = new Date()) => {
   const out = [];
   for (const [kind, Model] of Object.entries(MODELS())) {
     for (const { key, values } of rows[kind]) {
-      const last = await Model.findOne({ where: { ...key, effectiveFrom: { [Op.lte]: at } }, order: [['effectiveFrom', 'DESC'], ['id', 'DESC']] });
-      const previous = last && Object.fromEntries(Object.keys(values).map((f) => [f, last[f]]));
-      if (!last || Object.keys(values).some((f) => !same(previous[f], values[f]))) out.push({ kind, key, previous, next: values });
+      const found = await difference(kind, Model, key, values, at);
+      if (found) out.push(found);
     }
   }
   return out;
 };
 
 const mirror = async (now = new Date()) => {
+  await publishing.applyDue(now);
   const at = wholeSecond(now);
   const changed = await differences(at);
   const firstTime = new Set();
   for (const [kind, Model] of Object.entries(MODELS())) if (!(await Model.count())) firstTime.add(kind);
-  for (const c of changed) {
+  let recorded = 0;
+  for (let c of changed) {
     await m.sequelize.transaction(async (transaction) => {
-      const row = await MODELS()[c.kind].create({ ...c.key, ...c.next, effectiveFrom: firstTime.has(c.kind) ? EPOCH : at, source: firstTime.has(c.kind) ? 'backfill' : 'mirror', createdBy: null }, { transaction });
+      // A plan may have been published while we were looking: take its lock and look again.
+      if (c.kind === 'plans') {
+        await m.Plan.findByPk(c.key.planId, { transaction, lock: transaction.LOCK.UPDATE });
+        const plan = await loadPlan(c.key.planId, transaction);
+        c = plan && await difference('plans', m.PlanVersion, c.key, planValues(plan), at, transaction);
+        if (!c) return;
+      }
+      await MODELS()[c.kind].create({ ...c.key, ...c.next, effectiveFrom: firstTime.has(c.kind) ? EPOCH : at, source: firstTime.has(c.kind) ? 'backfill' : 'mirror', createdBy: null }, { transaction });
       await audit.record({ actorLabel: 'system:mirror', action: firstTime.has(c.kind) ? 'pricing.backfilled' : 'pricing.version_added', entityType: c.kind, entityId: Object.values(c.key)[0] ?? 'policies', previous: c.previous, next: c.next }, { transaction });
+      recorded += 1;
     });
   }
-  return changed.length;
+  return recorded;
 };
 
 const actionCostsAt = async (at) => {
@@ -59,19 +84,37 @@ const actionCostsAt = async (at) => {
   return Object.fromEntries(rows.map((r) => [r.actionKey, { credits: r.credits, unit: r.unit }])); // the last one wins
 };
 
-const writeTerm = async ({ organizationId, planId, paymentId, months, startsAt, endsAt, asOf, source }) => {
-  const version = await resolver.planPrice(planId, asOf);
-  if (!version) return null;
+// The plan as a checkout shows it, kept on the payment so the term is exactly what was offered, whatever happens to the plan before the money arrives.
+const checkoutSnapshot = async (plan, { discountPercent = 0, at = new Date() } = {}) => {
+  const { pricePaise, monthlyCredits, limits, features } = planValues(plan);
+  const version = await resolver.planPrice(plan.id, at);
+  return { planId: plan.id, planVersionId: version?.id ?? null, pricePaise, monthlyCredits, limits, features, discountPercent, actionCosts: await actionCostsAt(at) };
+};
+// The terms of a purchase: what its checkout showed, or (a checkout from before that was kept) the versions in force when it was opened.
+const termsOfPurchase = async (payment, planId) => {
+  const kept = payment.planTerms;
+  if (kept && kept.planId === planId) return kept;
+  const version = await resolver.planPrice(planId, payment.createdAt);
+  return version && { planVersionId: version.id, pricePaise: version.pricePaise, monthlyCredits: version.monthlyCredits, limits: version.limits, features: version.features, actionCosts: await actionCostsAt(payment.createdAt) };
+};
+
+const writeTerm = async ({ organizationId, planId, paymentId, months, startsAt, endsAt, source, terms }, { transaction } = {}) => {
+  if (!terms) return null;
   try {
     return await m.SubscriptionTerm.create({
-      organizationId, planId, planVersionId: version.id, paymentId, months, startsAt, endsAt, source,
-      monthlyCredits: version.monthlyCredits, pricePaise: version.pricePaise, limits: version.limits, features: version.features, actionCosts: await actionCostsAt(asOf),
-    });
+      organizationId, planId, planVersionId: terms.planVersionId, paymentId, months, startsAt, endsAt, source,
+      monthlyCredits: terms.monthlyCredits, pricePaise: terms.pricePaise, limits: terms.limits, features: terms.features, actionCosts: terms.actionCosts,
+    }, { transaction });
   } catch (err) {
     if (err.name === 'SequelizeUniqueConstraintError') return null; // already captured
     throw err;
   }
 };
+
+// Called while billing delivers a plan purchase, inside its transaction, so the term exists before the first credit is granted under it.
+const writeAtDelivery = async (payment, { planId, startsAt, endsAt }, transaction) => writeTerm({
+  organizationId: payment.organizationId, planId, paymentId: payment.id, months: payment.months, startsAt: wholeSecond(startsAt), endsAt, source: 'purchase', terms: await termsOfPurchase(payment, planId),
+}, { transaction });
 
 const addMonths = (d, n) => { const x = new Date(d); const day = x.getUTCDate(); x.setUTCDate(1); x.setUTCMonth(x.getUTCMonth() + n); x.setUTCDate(Math.min(day, new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate())); return x; };
 
@@ -99,7 +142,12 @@ const writeForPayment = async (payment) => {
   const startsAt = running && running.planId === plan.id ? running.endsAt : paidAt; // after a switch of plan the new term starts at once
   const sub = await m.BillingSubscription.findByPk(payment.organizationId);
   const endsAt = sub && Number(sub.lastPaymentId) === Number(payment.id) ? sub.paidThrough : addMonths(startsAt, payment.months);
-  return writeTerm({ organizationId: payment.organizationId, planId: plan.id, paymentId: payment.id, months: payment.months, startsAt, endsAt, asOf: payment.createdAt, source: 'purchase' });
+  return writeTerm({ organizationId: payment.organizationId, planId: plan.id, paymentId: payment.id, months: payment.months, startsAt, endsAt, source: 'purchase', terms: await termsOfPurchase(payment, plan.id) });
+};
+
+// Earlier purchases of this business that have no snapshot, written before a newer one so that the newest purchase stays the newest row.
+const captureEarlier = async (payment) => {
+  for (const earlier of await uncaptured({ organizationId: payment.organizationId, id: { [Op.ne]: payment.id } })) await writeForPayment(earlier);
 };
 
 const captureForPayment = async (paymentId) => {
@@ -120,16 +168,23 @@ const captureTerms = async (now = new Date()) => {
   const subs = await m.BillingSubscription.findAll({ where: { status: 'active', paidThrough: { [Op.gt]: now } } });
   for (const sub of subs) {
     if (await resolver.termAt(sub.organizationId, now)) continue;
-    if (await writeTerm({ organizationId: sub.organizationId, planId: sub.planId, paymentId: sub.lastPaymentId || null, months: null, startsAt: wholeSecond(now), endsAt: sub.paidThrough, asOf: now, source: 'backfill' })) made += 1;
+    const plan = await loadPlan(sub.planId);
+    if (!plan) continue;
+    // today's terms are the live plan's; they cover up to where an already recorded renewal starts
+    const renewal = await m.SubscriptionTerm.findOne({ where: { organizationId: sub.organizationId, planId: sub.planId, startsAt: { [Op.gt]: now } }, order: [['startsAt', 'ASC']] });
+    const paymentId = sub.lastPaymentId && !(await m.SubscriptionTerm.findOne({ where: { paymentId: sub.lastPaymentId } })) ? sub.lastPaymentId : null;
+    const terms = await checkoutSnapshot(plan, { at: now });
+    if (await writeTerm({ organizationId: sub.organizationId, planId: sub.planId, paymentId, months: null, startsAt: wholeSecond(now), endsAt: renewal ? renewal.startsAt : sub.paidThrough, source: 'backfill', terms })) made += 1;
   }
   return made;
 };
 
 const run = async () => ({ versions: await mirror(), terms: await captureTerms() });
 const start = () => {
-  const tick = () => run().catch((err) => console.error('[pricing-sync]', err.message));
-  tick();
-  setInterval(tick, 5 * 60 * 1000).unref();
+  const tick = (job) => () => job().catch((err) => console.error('[pricing-sync]', err.message));
+  tick(run)();
+  setInterval(tick(run), 5 * 60 * 1000).unref();
+  setInterval(tick(publishing.applyDue), 30 * 1000).unref(); // scheduled plan changes
 };
 
-module.exports = { mirror, differences, captureForPayment, captureTerms, run, start };
+module.exports = { mirror, differences, planValues, loadPlan, checkoutSnapshot, writeAtDelivery, captureEarlier, captureForPayment, captureTerms, run, start };

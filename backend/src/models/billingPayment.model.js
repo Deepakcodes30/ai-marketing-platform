@@ -19,6 +19,7 @@ module.exports = (sequelize, DataTypes) => sequelize.define(
     currency: { type: DataTypes.STRING(3), allowNull: false, defaultValue: 'INR' },
     status: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'created' },
     buyer: { type: DataTypes.JSON, allowNull: false },
+    planTerms: { type: DataTypes.JSON, allowNull: true, field: 'plan_terms' }, // the plan as this checkout showed it
     paidAt: { type: DataTypes.DATE, allowNull: true, field: 'paid_at' },
     fulfilledAt: { type: DataTypes.DATE, allowNull: true, field: 'fulfilled_at' },
   },

@@ -1,6 +1,7 @@
 const { Plan, Feature, PlanFeature, Organization } = require('../models');
 const { assertMembership } = require('./organizationAccess.service');
 const AppError = require('../errors/AppError');
+const resolver = require('./pricing/resolver');
 
 // The feature registry is data, not code - always readable, never
 // created/edited via API, since each row represents a real capability
@@ -22,48 +23,6 @@ const getPlan = async (planId) => {
   });
   if (!plan) throw new AppError('Plan not found.', 404, 'NOT_FOUND');
   return plan;
-};
-
-const createPlan = async (data) => {
-  return Plan.create({
-    name: data.name,
-    description: data.description || null,
-    priceMonthly: data.priceMonthly ?? null,
-    isActive: data.isActive ?? true,
-  });
-};
-
-const updatePlan = async (planId, data) => {
-  const plan = await Plan.findByPk(planId);
-  if (!plan) throw new AppError('Plan not found.', 404, 'NOT_FOUND');
-  await plan.update(data);
-  return getPlan(planId);
-};
-
-const deletePlan = async (planId) => {
-  const plan = await Plan.findByPk(planId);
-  if (!plan) throw new AppError('Plan not found.', 404, 'NOT_FOUND');
-  await plan.destroy();
-};
-
-// The actual configuration action for "add a feature to a plan later" -
-// a plain data operation, no code change or deploy needed.
-const addFeatureToPlan = async (planId, featureKey) => {
-  const plan = await Plan.findByPk(planId);
-  if (!plan) throw new AppError('Plan not found.', 404, 'NOT_FOUND');
-  const feature = await Feature.findOne({ where: { key: featureKey } });
-  if (!feature) throw new AppError(`Unknown feature key: ${featureKey}`, 404, 'NOT_FOUND');
-
-  const [, created] = await PlanFeature.findOrCreate({ where: { planId, featureId: feature.id } });
-  if (!created) throw new AppError('This plan already includes that feature.', 400, 'VALIDATION_ERROR');
-  return getPlan(planId);
-};
-
-const removeFeatureFromPlan = async (planId, featureKey) => {
-  const feature = await Feature.findOne({ where: { key: featureKey } });
-  if (!feature) throw new AppError(`Unknown feature key: ${featureKey}`, 404, 'NOT_FOUND');
-  await PlanFeature.destroy({ where: { planId, featureId: feature.id } });
-  return getPlan(planId);
 };
 
 // Requires org ownership since changing billing tier is a sensitive,
@@ -100,19 +59,17 @@ const organizationHasFeature = async (organizationId, featureKey) => {
   const feature = await Feature.findOne({ where: { key: featureKey } });
   if (!feature) return false;
 
-  const link = await PlanFeature.findOne({ where: { planId: org.planId, featureId: feature.id } });
-  return !!link;
+  if (await PlanFeature.findOne({ where: { planId: org.planId, featureId: feature.id } })) return true;
+
+  // Nothing that was bought is taken away during a paid term, even if the plan no longer has it.
+  const term = await resolver.paidTerm(org.id, org.planId);
+  return !!term && Array.isArray(term.features) && term.features.includes(featureKey);
 };
 
 module.exports = {
   listFeatures,
   listPlans,
   getPlan,
-  createPlan,
-  updatePlan,
-  deletePlan,
-  addFeatureToPlan,
-  removeFeatureFromPlan,
   setOrganizationPlan,
   organizationHasFeature,
 };
