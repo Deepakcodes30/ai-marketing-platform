@@ -22,6 +22,8 @@ const tables = (S) => {
   };
 };
 
+const { assertBackup } = require('../../services/rollbackGuard.service');
+
 module.exports = {
   up: async (q, S) => {
     const have = (await q.showAllTables()).map((t) => String(t.tableName || t));
@@ -35,5 +37,8 @@ module.exports = {
     await index('admin_sessions', ['token_hash'], { unique: true, name: 'as_token' });
     await index('admin_sessions', ['member_id'], { name: 'as_member' });
   },
-  down: async (q, S) => { for (const name of Object.keys(tables(S))) await q.dropTable(name).catch(() => {}); },
+  down: async (q, S) => {
+    await assertBackup(q.sequelize, [['administrator(s) with their roles and two-factor sign-in', 'SELECT COUNT(*) AS n FROM admin_members'], ['invitation(s)', 'SELECT COUNT(*) AS n FROM admin_invitations']]);
+    for (const name of ['admin_sessions', 'admin_invitations', 'admin_members']) await q.dropTable(name);
+  },
 };

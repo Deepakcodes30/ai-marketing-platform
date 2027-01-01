@@ -8,7 +8,7 @@ const audit = require('../pricing/audit');
 const totp = require('../../utils/totp.util');
 const { encrypt, decrypt } = require('../../utils/tokenEncryption.util');
 const { comparePassword } = require('../../utils/password.util');
-const { MFA_ROLES, ROLES, permissionsOf } = require('../../config/adminRoles');
+const roles = require('./roles.service');
 const email = require('../email.service');
 
 const SESSION_MS = 8 * 3600000;
@@ -16,7 +16,7 @@ const IDLE_MS = 30 * 60000;
 const RECOVERY_CODES = 10;
 
 const sha = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
-const needsMfa = (member) => MFA_ROLES.includes(member.role) || !!member.totpEnabledAt;
+const needsMfa = (member, allowed) => allowed.mfaRequired || !!member.totpEnabledAt;
 const sessionRequired = () => new AppError('Sign in to the Admin panel to continue.', 403, 'ADMIN_SESSION_REQUIRED');
 const notAdmin = () => new AppError('You do not have access to this area.', 403, 'FORBIDDEN');
 
@@ -48,7 +48,8 @@ const assertPassword = async (userId, password) => {
 const me = async (user) => {
   const member = await memberOf(user.id);
   if (!member) return null;
-  return { role: member.role, roleLabel: ROLES[member.role], permissions: permissionsOf(member.role), mfaRequired: needsMfa(member), mfaEnabled: !!member.totpEnabledAt };
+  const allowed = await roles.accessOf(member.role);
+  return { role: member.role, roleLabel: allowed.label, permissions: allowed.permissions, mfaRequired: needsMfa(member, allowed), mfaEnabled: !!member.totpEnabledAt };
 };
 
 const createSession = async (user, member, mfa, ctx) => {
@@ -71,7 +72,7 @@ const cleanSessions = async ({ now = new Date(), keepDays = 30, piece = 1000 } =
   return total;
 };
 
-// -> { member, session } for a request that carries an admin session token, or throws.
+// -> { member, session, access } for a request that carries an admin session token, or throws.
 const resolveSession = async (user, token) => {
   const member = await requireMember(user.id);
   if (!token) throw sessionRequired();
@@ -79,9 +80,10 @@ const resolveSession = async (user, token) => {
   const now = Date.now();
   if (!session || session.expiresAt.getTime() <= now || session.lastSeenAt.getTime() <= now - IDLE_MS) throw sessionRequired();
   if (session.passwordMark !== sha(await passwordHashOf(user.id))) throw sessionRequired(); // the password was changed since
-  if (needsMfa(member) && !session.mfa) throw sessionRequired();
+  const allowed = await roles.accessOf(member.role);
+  if (needsMfa(member, allowed) && !session.mfa) throw sessionRequired();
   if (now - session.lastSeenAt.getTime() > 60000) await session.update({ lastSeenAt: new Date(now) });
-  return { member, session };
+  return { member, session, access: allowed };
 };
 
 // A code is good once: the time step it belongs to is recorded, and that step or an earlier one is never accepted again.
@@ -154,7 +156,7 @@ const signIn = async (user, { password, code, recoveryCode }, ctx) => {
       if (!(await useCode(member, decrypt(member.totpSecret), code))) await refuse('wrong code', new AppError('That code is not correct or was already used. Wait for the next one.', 422, 'MFA_CODE_INCORRECT'));
     }
     mfa = true;
-  } else if (MFA_ROLES.includes(member.role)) {
+  } else if ((await roles.accessOf(member.role)).mfaRequired) {
     throw new AppError('Your role needs two-factor sign-in. Set it up to continue.', 403, 'MFA_SETUP_REQUIRED');
   }
   const session = await createSession(user, member, mfa, ctx);
@@ -170,4 +172,4 @@ const clearMfa = async (member, options) => {
   await revokeSessions(member.id, options);
 };
 
-module.exports = { cleanSessions, me, signIn, signOut, startMfaSetup, enableMfa, resolveSession, assertPassword, assertHasPassword, SET_PASSWORD, revokeSessions, clearMfa, actorOf, needsMfa, sha, SESSION_MS, IDLE_MS };
+module.exports = { cleanSessions, me, signIn, signOut, startMfaSetup, enableMfa, resolveSession, assertPassword, assertHasPassword, SET_PASSWORD, revokeSessions, clearMfa, actorOf, sha, SESSION_MS, IDLE_MS };

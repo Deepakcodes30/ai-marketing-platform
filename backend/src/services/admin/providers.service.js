@@ -213,15 +213,27 @@ const dayStart = (day) => {
   return d;
 };
 
+// One price in use per model and day, one rate per day, one entry per invoice. A withdrawn one does not count, so `attempt` numbers the entries of the same thing and the
+// database refuses two with the same number: that is what stops two people who save at the same moment.
+const nextAttempt = async (rows, withdrawn, error) => {
+  if (rows.some((r) => !withdrawn.has(r.id))) throw error();
+  return rows.length;
+};
+const onlyOne = (error, work) => m.sequelize.transaction(work).catch((err) => { if (err.name === 'SequelizeUniqueConstraintError') throw error(); throw err; });
+const withdrawnOf = async (kind, transaction) => new Set((await m.PriceVersionEvent.findAll({ where: { kind, event: 'cancelled' }, transaction })).map((e) => e.versionId));
+const sameDay = (what) => () => new AppError(`There is already ${what} from that date. Withdraw it first, then add the new one.`, 409, 'DUPLICATE_DATE');
+
 const publishRate = async (actor, input) => {
   await access.assertPassword(actor.user.id, input.password);
   const rates = pricesOf(input.prices);
   if (!Object.keys(rates).length) throw invalid('Enter at least one price.');
   for (const [k, v] of Object.entries(rates)) if (rateCard.nano(v) === null) throw invalid(`${FIELDS[k]}: use a number with at most 9 decimal places.`);
   const effectiveFrom = dayStart(input.effectiveFrom);
-  const id = await m.sequelize.transaction(async (transaction) => {
+  const taken = sameDay('a price for this model');
+  const id = await onlyOne(taken, async (transaction) => {
+    const attempt = await nextAttempt(await m.ProviderRateVersion.findAll({ where: { provider: input.provider, model: input.model, effectiveFrom }, transaction }), await withdrawnOf('rate', transaction), taken);
     const before = (await costing.book({ transaction })).ratesFor({ provider: input.provider, model: input.model }, effectiveFrom);
-    const row = await m.ProviderRateVersion.create({ provider: input.provider, model: input.model, rates, currency: input.currency, sourceRef: input.source, effectiveFrom, source: 'admin', createdBy: actor.user.id }, { transaction });
+    const row = await m.ProviderRateVersion.create({ provider: input.provider, model: input.model, rates, currency: input.currency, sourceRef: input.source, effectiveFrom, attempt, source: 'admin', createdBy: actor.user.id }, { transaction });
     await record(actor, {
       action: 'costs.rate_published', entityType: 'provider_rate', entityId: row.id, reason: input.reason,
       previous: before ? { currency: before.currency, ...pricesOf(before.rates) } : null,
@@ -235,9 +247,11 @@ const publishRate = async (actor, input) => {
 const publishFx = async (actor, input) => {
   await access.assertPassword(actor.user.id, input.password);
   const effectiveFrom = dayStart(input.effectiveFrom);
-  const id = await m.sequelize.transaction(async (transaction) => {
+  const taken = sameDay('a rate');
+  const id = await onlyOne(taken, async (transaction) => {
+    const attempt = await nextAttempt(await m.FxRateVersion.findAll({ where: { base: 'USD', quote: 'INR', effectiveFrom }, transaction }), await withdrawnOf('fx', transaction), taken);
     const before = (await costing.book({ transaction })).fxFor('USD', effectiveFrom);
-    const row = await m.FxRateVersion.create({ base: 'USD', quote: 'INR', rate: input.rate, sourceRef: input.source, effectiveFrom, source: 'admin', createdBy: actor.user.id }, { transaction });
+    const row = await m.FxRateVersion.create({ base: 'USD', quote: 'INR', rate: input.rate, sourceRef: input.source, effectiveFrom, attempt, source: 'admin', createdBy: actor.user.id }, { transaction });
     await record(actor, {
       action: 'costs.fx_published', entityType: 'fx_rate', entityId: row.id, reason: input.reason,
       previous: before ? { rupeesPerDollar: before.rate } : null, next: { rupeesPerDollar: input.rate, from: input.effectiveFrom, source: input.source },
@@ -334,7 +348,7 @@ const estimateFor = async (invoice) => {
   return { calls: Number(row.calls) || 0, micros: Number(row.micros) || 0, unknownCalls: Number(row.unknown) || 0, chargeUnknownCalls: Number(row.chargeUnknown) || 0 };
 };
 
-const removedInvoices = async () => new Set((await m.PriceVersionEvent.findAll({ where: { kind: 'invoice', event: 'cancelled' } })).map((e) => e.versionId));
+const removedInvoices = () => withdrawnOf('invoice');
 
 const invoices = async () => {
   const gone = await removedInvoices();
@@ -364,11 +378,10 @@ const addInvoice = async (actor, input) => {
   const end = dayStart(input.periodEnd);
   if (end < start) throw invalid('The period ends before it starts.');
   if (end - start > 366 * DAY) throw invalid('An invoice period is at most a year.');
-  const id = await m.sequelize.transaction(async (transaction) => {
-    const gone = await removedInvoices();
-    const twins = await m.ProviderInvoice.findAll({ where: { provider: input.provider, invoiceRef: input.reference }, transaction, lock: transaction.LOCK.UPDATE });
-    if (twins.some((t) => !gone.has(t.id))) throw new AppError('That invoice is already entered.', 409, 'DUPLICATE_INVOICE');
-    const row = await m.ProviderInvoice.create({ provider: input.provider, periodStart: input.periodStart, periodEnd: input.periodEnd, amountMicros: Math.round(input.amount * 1e6), currency: input.currency, invoiceRef: input.reference, createdBy: actor.user.id }, { transaction });
+  const taken = () => new AppError('That invoice is already entered.', 409, 'DUPLICATE_INVOICE');
+  const id = await onlyOne(taken, async (transaction) => {
+    const attempt = await nextAttempt(await m.ProviderInvoice.findAll({ where: { provider: input.provider, invoiceRef: input.reference }, transaction }), await withdrawnOf('invoice', transaction), taken);
+    const row = await m.ProviderInvoice.create({ provider: input.provider, periodStart: input.periodStart, periodEnd: input.periodEnd, amountMicros: Math.round(input.amount * 1e6), currency: input.currency, invoiceRef: input.reference, attempt, createdBy: actor.user.id }, { transaction });
     await record(actor, {
       action: 'costs.invoice_added', entityType: 'provider_invoice', entityId: row.id, reason: input.reason,
       next: { provider: input.provider, reference: input.reference, from: input.periodStart, to: input.periodEnd, amount: input.amount, currency: input.currency },

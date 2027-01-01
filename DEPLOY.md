@@ -234,8 +234,8 @@ A new table that stores encrypted values must be added to `backend/src/config/en
 
 ## The Admin panel: first-time setup
 
-1. Run `npm run migrate` in `backend` (migrations 179 to 186) and restart the web service and any worker. They only add tables and columns: no price, balance or payment changes. On the first start the current prices are copied into the price history and every paid term is recorded as it stands.
-2. Create the first Super Admin. Sign up in the app with that email address and verify it, set `ADMIN_SUPER_EMAIL` on the server to the same address, and run `npm run admin -- bootstrap`. The account needs a password (an account made with an outside sign-in sets one through "Forgot password"). It refuses if a Super Admin already exists. This person is the **primary owner**: no other administrator, Super Admins included, can change, suspend or remove them or reset their two-factor sign-in. If the panel says no primary owner is set, run `npm run admin -- set-owner <email> --reason "why"` once. Remove the variable afterwards; nothing else reads it.
+1. Run `npm run migrate` in `backend` (migrations 179 to 187) and restart the web service and any worker. They only add tables and columns: no price, balance or payment changes. On the first start the current prices are copied into the price history and every paid term is recorded as it stands.
+2. Create the first Super Admin. Sign up in the app with that email address and verify it, set `ADMIN_SUPER_EMAIL` on the server to the same address, and run `npm run admin -- bootstrap`. The account needs a password (an account made with an outside sign-in sets one through "Forgot password"). It refuses if somebody else is Super Admin already; run again for the same person it changes nothing. This person is the **primary owner**: no other administrator, Super Admins included, can change, suspend or remove them or reset their two-factor sign-in. If the panel says no primary owner is set, run `npm run admin -- set-owner <email> --reason "why"` once. Remove the variable afterwards; nothing else reads it.
 3. Open `/admin`, set up two-factor sign-in and **save the recovery codes**. Invite anyone else from Administrators.
 4. Open **Checks**. Fix what is marked as a problem, and confirm or change the starting prices.
 5. In AI Provider & Cost, enter each provider's prices and the dollar-to-rupee rate, then "Fill in costs".
@@ -243,6 +243,10 @@ A new table that stores encrypted values must be added to `backend/src/config/en
 **What changed on the server.** Prices, credit packs, credit rules, free access and credit corrections are changed in the panel only. `npm run prices` and the `price`, `plan-price`, `pack-price`, `comp`, `revoke-comp`, `grant` and `debit` commands of `billing-admin.js` change nothing any more and say where to go. `src/config/creditPrices.json` is only what a new installation starts with. `TOPUP_VALID_DAYS` is only the first value of that rule, and `AI_RATE_CARD_PATH` is no longer read.
 
 **Links between tables (migration 186).** The database now refuses a credit, invoice, paid term or administrator record that names something which does not exist. The migration changes no row. If some old rows do not fit, it says `NOT added` and names the link; the Checks page keeps showing it, and after the rows are put right `npm run db:links` adds it. Money, credit, usage and audit records are deliberately not linked to the business, so that they outlive a deleted one.
+
+**Roles.** The six roles and what each may do are in `backend/src/config/adminRoles.js`; changing them needs a code change and a restart. Everything asks `src/services/admin/roles.service.js`, so that roles made in the panel can be added later without touching the routes. Managing administrators always stays with Super Admin.
+
+**One AI price per model and day (migration 187).** A second price for the same model and start date, or a second dollar rate for the same date, is refused: withdraw the first one, then add the new one. Prices entered twice before this update are kept, and the newest still counts.
 
 **Who sees personal details.** Every admin role except Analyst (`customers.pii.view` in `backend/src/config/adminRoles.js`). An analyst sees businesses, plans, credits, payments and counts, without names, email addresses, sign-in details or the team's notes.
 
@@ -252,7 +256,13 @@ A new table that stores encrypted values must be added to `backend/src/config/en
 
 **Refunds and renewals.** Refunding the newest purchase ends that purchase only: if it was an early renewal, the term before it goes on to its own last day. Refunding the running term while a later renewal is already paid does **not** move the renewal: its dates stay, so the refunded days are still given, and the ledger check warns (`refunded_time_left`) so that a person decides.
 
-**Going back.** Put the previous code back, then run `npm run migrate:undo` once for each migration from 186 down to 179. Existing data is untouched. Price history, the audit log and the terms of each purchase are kept once anything has been published or bought (the output says `kept`), so that a cancelled price cannot come back if you update again. Administrators and their sign-in details are deleted, suspended people and businesses are open again, pictures made from an uploaded reference photo stay but cannot be regenerated, and plan or price changes already published stay in force. If a plan's monthly credits were changed in the current month, the old code refuses credit checks for the businesses on it until the 1st (a fault in that version).
+**Going back deletes administrator records, so back up the database first.** Take a full backup (`mysqldump --single-transaction --routines -h HOST -u USER -p DATABASE > before-rollback.sql`) and check that the file is complete. Stop the server, run `npm run migrate:undo` once for each migration from 187 down to 179 **with this version's code still in place**, and only then put the previous code back.
+
+- An undo that would delete something **stops, changes nothing and says what would be lost**, until you set `CONFIRM_DATABASE_BACKUP=yes` in the environment or in `backend/.env`. Remove it afterwards. It is never set by the app.
+- **Deleted for good:** administrators with their roles, two-factor sign-in and invitations; the primary owner mark; provider invoices and the saved cost of each AI call; suspensions, so suspended people and businesses are open again.
+- **Kept** once anything has been published, bought or logged (the output says `kept`): price history, the audit log and the terms of each purchase, so that a cancelled price cannot come back if you update again.
+- Prices and plans already published stay in force. Pictures made from an uploaded reference photo stay but cannot be regenerated. If a plan's monthly credits were changed in the current month, the old code refuses credit checks for the businesses on it until the 1st (a fault in that version).
+- Only restoring the backup brings back what was deleted. After updating again, create the first Super Admin again (step 2).
 
 ## Turning billing on (a checklist; nothing here is switched on by default)
 

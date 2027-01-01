@@ -12,6 +12,8 @@ const COLUMNS = (S) => ({
   fx_version_id: { type: S.INTEGER, allowNull: true },
 });
 
+const { assertBackup } = require('../../services/rollbackGuard.service');
+
 module.exports = {
   up: async (q, S) => {
     const have = await q.describeTable('ai_usage_events');
@@ -34,10 +36,15 @@ module.exports = {
     }
   },
   down: async (q) => {
+    const have = (await q.showAllTables()).map((t) => String(t.tableName || t));
+    await assertBackup(q.sequelize, [
+      ...(have.includes('provider_invoices') ? [['provider invoice(s)', 'SELECT COUNT(*) AS n FROM provider_invoices']] : []),
+      ...((await q.describeTable('ai_usage_events')).cost_state ? [['saved AI cost(s)', "SELECT COUNT(*) AS n FROM ai_usage_events WHERE cost_state = 'priced'"]] : []),
+    ]);
     await q.dropTable('provider_invoices').catch(() => {});
-    const have = await q.describeTable('ai_usage_events');
+    const columns = await q.describeTable('ai_usage_events');
     for (const name of Object.keys(COLUMNS({ STRING: () => null }))) {
-      if (have[name]) await q.removeColumn('ai_usage_events', name);
+      if (columns[name]) await q.removeColumn('ai_usage_events', name);
     }
   },
 };

@@ -1,7 +1,6 @@
 // The Overview page: where the business stands, as far as the administrator's role may see, and what needs someone's attention. Read-only.
 const { Op, QueryTypes } = require('sequelize');
 const m = require('../../models');
-const { can } = require('../../config/adminRoles');
 const providers = require('./providers.service');
 const checks = require('./checks.service');
 const readiness = require('../billingReadiness.service');
@@ -72,22 +71,22 @@ const credits = async (now) => {
 };
 
 // Things somebody should do something about, each shown only to a role that can. `level`: problem | todo | info
-const attention = async (role, now) => {
+const attention = async (can, now) => {
   const out = [];
-  const add = (permission, level, text, href) => { if (can(role, permission)) out.push({ level, text, href }); };
+  const add = (permission, level, text, href) => { if (can(permission)) out.push({ level, text, href }); };
   const some = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  if (can(role, 'transactions.view')) {
+  if (can('transactions.view')) {
     const [payments, notices] = [await billingAudit.payments(null), await billingAudit.webhooks()];
     const errors = payments.filter((f) => f.severity === 'error').length;
-    if (errors) add('transactions.view', 'problem', `${some(errors, 'payment needs', 'payments need')} attention.`, can(role, 'system.check') ? '/admin/checks' : '/admin/transactions');
+    if (errors) add('transactions.view', 'problem', `${some(errors, 'payment needs', 'payments need')} attention.`, can('system.check') ? '/admin/checks' : '/admin/transactions');
     for (const f of notices) add('transactions.view', 'problem', f.text, '/admin/transactions');
   }
-  if (can(role, 'system.check')) {
+  if (can('system.check')) {
     const failed = (await checks.jobs(now)).filter((j) => j.state !== 'ok').length;
     if (failed) add('system.check', 'problem', `${some(failed, 'background job', 'background jobs')} failed or stopped running.`, '/admin/checks');
   }
-  if (can(role, 'admins.manage') && !(await require('./team.service').hasOwner())) add('admins.manage', 'problem', 'No primary owner is set, so one Super Admin can remove any other. Set it on the server: npm run admin -- set-owner <email> --reason "why".', '/admin/administrators');
-  if (can(role, 'pricing.view')) {
+  if (can('admins.manage') && !(await require('./team.service').hasOwner())) add('admins.manage', 'problem', 'No primary owner is set, so one Super Admin can remove any other. Set it on the server: npm run admin -- set-owner <email> --reason "why".', '/admin/administrators');
+  if (can('pricing.view')) {
     const empty = (await m.Plan.findAll({ where: { isActive: true }, include: [{ model: m.Feature, as: 'features', attributes: ['id'] }] })).filter((p) => !p.features.length);
     if (empty.length) add('pricing.view', 'problem', `${empty.map((p) => p.name).join(' and ')} ${empty.length === 1 ? 'includes' : 'include'} no features, so businesses on ${empty.length === 1 ? 'it' : 'them'} can use nothing a plan unlocks.`, '/admin/pricing');
     const waiting = (await publishing.pending()).length;
@@ -95,12 +94,12 @@ const attention = async (role, now) => {
     if (waiting) add('pricing.view', 'info', `${some(waiting, 'plan change is', 'plan changes are')} scheduled.`, '/admin/pricing');
     if (others) add('credits.view', 'info', `${some(others, 'credit change is', 'credit changes are')} scheduled.`, '/admin/credits');
   }
-  if (can(role, 'pricing.publish')) {
+  if (can('pricing.publish')) {
     const u = await readiness.unconfirmedPrices();
     const n = u.actions.length + u.plans.length;
     if (n) add('pricing.publish', 'todo', `${some(n, 'price has', 'prices have')} not been confirmed.`, '/admin/checks');
   }
-  if (can(role, 'providers.view')) {
+  if (can('providers.view')) {
     const { models, fx } = await providers.prices();
     const bare = models.filter((x) => x.recentCalls && !x.current).length;
     if (bare) add('providers.view', 'todo', `${some(bare, 'AI model in use has', 'AI models in use have')} no price, so some AI costs are unknown.`, '/admin/providers');
@@ -111,15 +110,15 @@ const attention = async (role, now) => {
 };
 
 const dashboard = async (actor) => {
-  const { role } = actor.member;
+  const { can } = actor.access;
   const now = new Date();
   return {
     at: now,
     month: monthKey(now),
-    attention: await attention(role, now),
-    money: can(role, 'providers.view') && can(role, 'transactions.view') ? await money(now) : null,
-    customers: can(role, 'customers.view') ? await customers(now) : null,
-    credits: can(role, 'credits.view') ? await credits(now) : null,
+    attention: await attention(can, now),
+    money: can('providers.view') && can('transactions.view') ? await money(now) : null,
+    customers: can('customers.view') ? await customers(now) : null,
+    credits: can('credits.view') ? await credits(now) : null,
   };
 };
 

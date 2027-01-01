@@ -6,10 +6,10 @@ const AppError = require('../../errors/AppError');
 const audit = require('../pricing/audit');
 const access = require('./access.service');
 const email = require('../email.service');
-const { ROLES } = require('../../config/adminRoles');
+const roles = require('./roles.service');
 
 const INVITE_MS = 72 * 3600000;
-const SUPER = 'super_admin';
+const { SUPER } = roles;
 const normalise = (value) => String(value || '').trim().toLowerCase();
 
 const stateOf = (inv, now = Date.now()) => (inv.acceptedAt ? 'accepted' : inv.revokedAt ? 'revoked' : inv.expiresAt.getTime() <= now ? 'expired' : 'pending');
@@ -21,13 +21,24 @@ const record = (actor, entry, options) => audit.record({ ...access.actorOf(actor
 const members = async () => {
   const rows = await m.AdminMember.findAll({ order: [['id', 'ASC']] });
   const users = new Map((await m.User.findAll({ where: { id: rows.map((r) => r.userId) }, attributes: ['id', 'name', 'email'] })).map((u) => [u.id, u]));
-  return rows.map((r) => ({ id: r.id, userId: r.userId, name: users.get(r.userId)?.name || null, email: users.get(r.userId)?.email || null, role: r.role, roleLabel: ROLES[r.role], status: r.status, primaryOwner: !!r.isPrimaryOwner, mfaEnabled: !!r.totpEnabledAt, since: r.createdAt }));
+  const labels = await roles.labels();
+  return rows.map((r) => ({ id: r.id, userId: r.userId, name: users.get(r.userId)?.name || null, email: users.get(r.userId)?.email || null, role: r.role, roleLabel: labels[r.role] || r.role, status: r.status, primaryOwner: !!r.isPrimaryOwner, mfaEnabled: !!r.totpEnabledAt, since: r.createdAt }));
 };
 
-const invitations = async () => (await m.AdminInvitation.findAll({ order: [['id', 'DESC']], limit: 100 }))
-  .map((i) => ({ id: i.id, email: i.email, role: i.role, roleLabel: ROLES[i.role], state: stateOf(i), expiresAt: i.expiresAt, createdAt: i.createdAt }));
+const invitations = async () => {
+  const labels = await roles.labels();
+  return (await m.AdminInvitation.findAll({ order: [['id', 'DESC']], limit: 100 }))
+    .map((i) => ({ id: i.id, email: i.email, role: i.role, roleLabel: labels[i.role] || i.role, state: stateOf(i), expiresAt: i.expiresAt, createdAt: i.createdAt }));
+};
+
+const roleOrRefuse = async (key) => {
+  const role = await roles.get(key);
+  if (!role) throw new AppError('Choose one of the roles.', 422, 'VALIDATION_ERROR');
+  return role;
+};
 
 const invite = async (actor, { email: address, role, reason, password }) => {
+  const { label } = await roleOrRefuse(role);
   await access.assertPassword(actor.user.id, password);
   const to = normalise(address);
   email.assertPlainRecipient(to);
@@ -43,7 +54,7 @@ const invite = async (actor, { email: address, role, reason, password }) => {
     return row;
   });
   let emailSent = true;
-  await email.sendAdminInvitationEmail({ to, inviterName: actor.user.name, roleLabel: ROLES[role], rawToken: token }).catch(() => { emailSent = false; });
+  await email.sendAdminInvitationEmail({ to, inviterName: actor.user.name, roleLabel: label, rawToken: token }).catch(() => { emailSent = false; });
   return { id: invitation.id, emailSent, expiresAt: invitation.expiresAt };
 };
 
@@ -61,7 +72,7 @@ const byToken = (token, options) => m.AdminInvitation.findOne({ where: { tokenHa
 const preview = async (token) => {
   const inv = await byToken(token);
   if (!inv) throw new AppError('This invitation link is not valid.', 404, 'NOT_FOUND');
-  return { state: stateOf(inv), roleLabel: ROLES[inv.role], emailHint: maskEmail(inv.email) };
+  return { state: stateOf(inv), roleLabel: (await roles.get(inv.role))?.label || inv.role, emailHint: maskEmail(inv.email) };
 };
 
 // The person is signed in (so their address is verified) and must be the one the invitation was sent to.
@@ -73,6 +84,9 @@ const accept = async (user, token, ctx) => m.sequelize.transaction(async (transa
   const inviter = await m.AdminMember.findOne({ where: { userId: inv.invitedBy, role: SUPER, status: 'active' }, transaction });
   if (!inviter) throw new AppError('This invitation can no longer be used.', 410, 'INVITATION_CLOSED'); // whoever sent it no longer has that authority
 
+  const role = await roles.get(inv.role);
+  if (!role) throw new AppError('This invitation can no longer be used.', 410, 'INVITATION_CLOSED'); // the role is gone
+
   await access.assertHasPassword(user.id); // before the invitation is used up: without one they could never sign in to the panel
 
   let member = await m.AdminMember.findOne({ where: { userId: user.id }, transaction, lock: transaction.LOCK.UPDATE });
@@ -81,7 +95,7 @@ const accept = async (user, token, ctx) => m.sequelize.transaction(async (transa
   member = member ? await member.update(values, { transaction }) : await m.AdminMember.create({ userId: user.id, ...values }, { transaction });
   await inv.update({ acceptedAt: new Date(), acceptedBy: user.id }, { transaction });
   await audit.record({ ...access.actorOf(user, member, ctx), action: 'admin.invitation_accepted', entityType: 'admin_member', entityId: member.id, next: { role: inv.role }, targetUserId: user.id }, { transaction });
-  return { role: member.role, roleLabel: ROLES[member.role] };
+  return { role: member.role, roleLabel: role.label };
 });
 
 // Locks the Super Admin rows first, so two of them acting on each other at the same moment cannot both succeed and leave none.
@@ -97,6 +111,7 @@ const targetFor = async (actor, id, transaction) => {
 };
 
 const updateMember = async (actor, id, { role, status, reason, password }) => {
+  if (role) await roleOrRefuse(role);
   await access.assertPassword(actor.user.id, password);
   return m.sequelize.transaction(async (transaction) => {
     const { supers, target } = await targetFor(actor, id, transaction);
@@ -156,19 +171,25 @@ const ownerAccount = async (to) => {
   return user;
 };
 
-// Creates the FIRST Super Admin, who is the primary owner. Refuses if there is or ever was one.
+// Creates the FIRST Super Admin, who is the primary owner. Refuses if there is or ever was one. Run again for the same person it changes nothing and says so; run twice at
+// once, one of them wins (one member per account and one primary owner are unique in the database).
 const bootstrap = async (address) => {
   const to = normalise(address);
   if (!to) throw new Error('Set ADMIN_SUPER_EMAIL to the email address of the account that should become Super Admin.');
   const user = await ownerAccount(to);
+  const already = async () => {
+    const mine = await m.AdminMember.findOne({ where: { userId: user.id, role: SUPER, status: 'active', isPrimaryOwner: true } });
+    if (mine) return { email: user.email, already: true };
+    throw new Error('A Super Admin already exists. Administrators are now managed in the Admin panel.');
+  };
+  if (await m.AdminMember.count({ where: { role: SUPER } })) return already();
   return m.sequelize.transaction(async (transaction) => {
-    if (await m.AdminMember.findOne({ where: { role: SUPER }, transaction, lock: transaction.LOCK.UPDATE })) throw new Error('A Super Admin already exists. Administrators are now managed in the Admin panel.');
     let member = await m.AdminMember.findOne({ where: { userId: user.id }, transaction });
     const values = { role: SUPER, status: 'active', grantedBy: null, isPrimaryOwner: true };
     member = member ? await member.update(values, { transaction }) : await m.AdminMember.create({ userId: user.id, ...values }, { transaction });
     await audit.record({ ...SERVER, action: 'admin.bootstrapped', entityType: 'admin_member', entityId: member.id, next: { role: SUPER, primaryOwner: true }, targetUserId: user.id }, { transaction });
     return { email: user.email };
-  });
+  }).catch((err) => { if (err.name === 'SequelizeUniqueConstraintError' || err.parent?.code === 'ER_LOCK_DEADLOCK') return already(); throw err; });
 };
 
 // Only for an installation whose owner could not be told from the audit log. Once there is an owner it stays.

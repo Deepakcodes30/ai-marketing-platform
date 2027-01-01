@@ -2,6 +2,8 @@
 
 // The primary owner of the Admin panel: the Super Admin created on the server, whom no other administrator can change. true for that one person and NULL for
 // everyone else, so the unique index allows exactly one.
+const { assertBackup } = require('../../services/rollbackGuard.service');
+
 module.exports = {
   up: async (q, S) => {
     const have = await q.describeTable('admin_members');
@@ -16,6 +18,7 @@ module.exports = {
     if (first) await q.sequelize.query("UPDATE admin_members SET is_primary_owner = 1 WHERE user_id = ? AND role = 'super_admin' AND status = 'active'", { replacements: [first.userId] });
   },
   down: async (q) => {
+    if ((await q.describeTable('admin_members')).is_primary_owner) await assertBackup(q.sequelize, [['primary owner mark, which protects that person', 'SELECT COUNT(*) AS n FROM admin_members WHERE is_primary_owner = 1']]);
     await q.removeIndex('admin_members', 'am_primary_owner').catch(() => {});
     const have = await q.describeTable('admin_members');
     if (have.is_primary_owner) await q.removeColumn('admin_members', 'is_primary_owner');

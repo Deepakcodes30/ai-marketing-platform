@@ -131,7 +131,7 @@ describe('publishing prices', () => {
 
   test('a withdrawn price stops being used, once', async () => {
     const first = ok(await publishRate({ inputPerMTok: 3 }));
-    const mistake = ok(await publishRate({ inputPerMTok: 300 }));
+    const mistake = ok(await publishRate({ inputPerMTok: 300 }, { effectiveFrom: '2020-01-02' }));
     ok(await req(boss, 'POST', `/providers/versions/rate/${mistake.versionId}/withdraw`, sure()));
     assert.equal(codeOf(await req(boss, 'POST', `/providers/versions/rate/${mistake.versionId}/withdraw`, sure())), 'ALREADY_WITHDRAWN');
     const row = await call({ inputTokens: 1_000_000 });
@@ -156,9 +156,11 @@ describe('filling in and correcting costs', () => {
 
   test('fills calls that had no cost, without touching the priced ones; "all" replaces estimates', async () => {
     const old = await event({ requestId: 'old' }); // recorded before costs were saved
-    ok(await publishRate({ inputPerMTok: 300 })); // a typing mistake
+    const typo = ok(await publishRate({ inputPerMTok: 300 })); // a typing mistake
     ok(await publishFx(1));
     const wrong = await call({ inputTokens: 1_000_000 });
+    assert.equal(codeOf(await publishRate({ inputPerMTok: 3 })), 'DUPLICATE_DATE');
+    ok(await req(boss, 'POST', `/providers/versions/rate/${typo.versionId}/withdraw`, sure()));
     ok(await publishRate({ inputPerMTok: 3 }));
     const preview = ok(await req(boss, 'POST', '/providers/recalculate/preview', { from: '2020-01-01', scope: 'unknown' }));
     assert.deepEqual([preview.calls, preview.changed, preview.nowPriced, preview.before, preview.after], [1, 1, 1, 0, 3]);

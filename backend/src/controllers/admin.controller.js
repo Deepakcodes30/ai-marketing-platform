@@ -11,7 +11,7 @@ const transactions = require('../services/admin/transactions.service');
 const dashboard = require('../services/admin/dashboard.service');
 const checks = require('../services/admin/checks.service');
 const { contextOf } = require('../middlewares/requireAdmin.middleware');
-const { ROLES } = require('../config/adminRoles');
+const roles = require('../services/admin/roles.service');
 
 const handler = (fn) => catchAsync(async (req, res) => success(res, await fn(req)));
 
@@ -25,7 +25,7 @@ module.exports = {
   invitationPreview: handler(async (req) => ({ invitation: await team.preview(req.body.token) })),
   invitationAccept: handler((req) => team.accept(req.user, req.body.token, contextOf(req))),
 
-  members: handler(async () => ({ members: await team.members(), invitations: await team.invitations(), roles: ROLES })),
+  members: handler(async () => ({ members: await team.members(), invitations: await team.invitations(), roles: await roles.labels() })),
   invite: handler((req) => team.invite(req.admin, req.body)),
   revokeInvitation: handler(async (req) => { await team.revokeInvitation(req.admin, req.params.id, req.body); return { revoked: true }; }),
   updateMember: handler((req) => team.updateMember(req.admin, req.params.id, req.body)),

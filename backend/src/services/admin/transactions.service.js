@@ -2,7 +2,6 @@
 const { Op } = require('sequelize');
 const m = require('../../models');
 const { like } = require('./adjustments.service');
-const { can } = require('../../config/adminRoles');
 
 const PAGE = 50;
 const page = (rows, shape) => ({ items: rows.slice(0, PAGE).map(shape), nextBefore: rows.length > PAGE ? Number(rows[PAGE - 1].id) : null });
@@ -42,7 +41,7 @@ const creditMovements = async (actor, { search = '', type, before } = {}) => {
   if (search) where.organizationId = await businessesLike(search);
   const rows = await m.CreditTransaction.findAll({ where, order: [['id', 'DESC']], limit: PAGE + 1 });
   const names = await namesOf(rows);
-  const named = can(actor.member.role, 'customers.pii.view'); // some notes were typed by the team and can name people
+  const named = actor.access.can('customers.pii.view'); // some notes were typed by the team and can name people
   const labels = new Map((await m.CreditAction.findAll({ attributes: ['actionKey', 'label'] })).map((a) => [a.actionKey, a.label]));
   return page(rows, (r) => ({ id: Number(r.id), organizationId: r.organizationId, business: names.get(r.organizationId) || null, type: r.type, amount: r.amount, action: r.actionKey ? labels.get(r.actionKey) || r.actionKey : null, note: named ? r.note : null, createdAt: r.createdAt }));
 };

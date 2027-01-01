@@ -15,8 +15,9 @@ const flag = (name) => { const i = args.indexOf(`--${name}`); return i > -1 ? ar
   console.log(`Database: ${sequelize.config.database} on ${sequelize.config.host}`);
   const [command, value] = args;
   if (command === 'bootstrap') {
-    const { email } = await team.bootstrap(process.env.ADMIN_SUPER_EMAIL);
-    console.log(`${email} is now Super Admin and the primary owner. Sign in to the app, open /admin and set up two-factor sign-in.`);
+    const { email, already } = await team.bootstrap(process.env.ADMIN_SUPER_EMAIL);
+    if (already) console.log(`${email} is already Super Admin and the primary owner. Nothing was changed.`);
+    else console.log(`${email} is now Super Admin and the primary owner. Sign in to the app, open /admin and set up two-factor sign-in.`);
     console.log('ADMIN_SUPER_EMAIL is not read by the server; you can remove it.');
   } else if (command === 'list') {
     for (const m of await team.members()) console.log(`${String(m.email).padEnd(36)} ${m.roleLabel.padEnd(18)} ${m.status.padEnd(10)} 2FA ${m.mfaEnabled ? 'on' : 'off'}${m.primaryOwner ? '  primary owner' : ''}`);

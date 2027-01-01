@@ -154,7 +154,7 @@ describe('the first Super Admin', () => {
     const run = () => execFileSync(process.execPath, [path.join(__dirname, '..', '..', 'scripts', 'admin.js'), 'bootstrap'], { env: process.env, encoding: 'utf8', stdio: 'pipe', cwd: path.join(__dirname, '..', '..') });
     assert.match(run(), /is now Super Admin/);
     assert.equal(ok(await req(first, 'GET', '/me')).admin.role, 'super_admin');
-    assert.throws(run, (err) => /already exists/.test(err.stderr));
+    assert.match(run(), /already Super Admin.*Nothing was changed/, 'running it again is harmless');
     const other = await person();
     process.env.ADMIN_SUPER_EMAIL = await emailOf(other);
     await assert.rejects(async () => team.bootstrap(await emailOf(other)), /already exists/);
@@ -369,12 +369,13 @@ describe('the primary owner', () => {
     const { Sequelize, sequelize } = h.models;
     const migration = require('../../src/db/migrations/20260101000185-primary-owner');
     const q = sequelize.getQueryInterface();
+    const later = require('../../src/db/migrations/20260101000187-admin-integrity'); // undone first, as a real undo does
     const upgrade = async (firstRole) => {
       await wipe();
       const first = await admin(firstRole); await admin('super_admin');
       await sequelize.query('DELETE FROM admin_audit_log');
       await AdminAuditLog.create({ actorLabel: 'server:cli', action: 'admin.bootstrapped', entityType: 'admin_member', entityId: '1', targetUserId: first.id });
-      await migration.down(q); await migration.up(q, Sequelize); await migration.up(q, Sequelize); // and running it twice changes nothing
+      await later.down(q); await migration.down(q); await migration.up(q, Sequelize); await later.up(q, Sequelize); await migration.up(q, Sequelize); // and running it twice changes nothing
       return [first.id, (await AdminMember.findAll({ where: { isPrimaryOwner: true } })).map((x) => x.userId)];
     };
     const [id, owners] = await upgrade('super_admin');

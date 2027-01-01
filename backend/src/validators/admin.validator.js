@@ -1,10 +1,9 @@
 const Joi = require('joi');
-const { ROLES } = require('../config/adminRoles');
 const { CHARGE_UNIT } = require('../services/pricing/chargeUnit');
 
 const password = Joi.string().max(200).required();
 const reason = Joi.string().trim().min(3).max(500).required();
-const role = Joi.string().valid(...Object.keys(ROLES));
+const role = Joi.string().pattern(/^[a-z][a-z0-9_]{1,29}$/).messages({ 'string.pattern.base': 'Choose one of the roles.' }); // which ones exist: roles.service
 const token = Joi.string().hex().length(64).required();
 const code = Joi.string().max(12);
 

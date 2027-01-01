@@ -271,5 +271,5 @@ test('suspending needs the right role, the password and a reason, and cannot be 
   ok(await suspend());
   assert.deepEqual(answer(await suspend()), [409, 'NOT_CHANGED']);
   assert.equal(await AdminAuditLog.count({ where: { action: 'customers.business_suspended', organizationId: ws.org } }), 1);
-  assert.equal((await customers.business(boss.member ? boss : { member: { role: 'admin' } }, ws.org)).history.length, 1);
+  assert.equal((await customers.business({ access: await require('../../src/services/admin/roles.service').accessOf('admin') }, ws.org)).history.length, 1);
 });

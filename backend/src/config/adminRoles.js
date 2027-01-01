@@ -1,4 +1,4 @@
-// Who may do what in the Admin panel. The server checks this on every admin request, from the database; the screens only use it to decide what to show.
+// The six roles of the Admin panel and what each may do. Only services/admin/roles.service.js reads this; everything else asks that service.
 const ROLES = {
   super_admin: 'Super Admin',
   admin: 'Admin',
@@ -35,4 +35,6 @@ const LIMITS = { support_admin: { creditAdjustment: 100 } };
 const can = (role, permission) => (PERMISSIONS[permission] || []).includes(role);
 const permissionsOf = (role) => Object.keys(PERMISSIONS).filter((p) => can(role, p));
 
-module.exports = { ROLES, MFA_ROLES, PERMISSIONS, LIMITS, can, permissionsOf };
+const builtIn = () => Object.keys(ROLES).map((key) => ({ key, label: ROLES[key], permissions: permissionsOf(key), mfa: MFA_ROLES.includes(key), limits: LIMITS[key] || {} }));
+
+module.exports = { ROLES, MFA_ROLES, PERMISSIONS, LIMITS, can, permissionsOf, builtIn };

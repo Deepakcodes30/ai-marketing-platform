@@ -7,11 +7,9 @@ const access = require('./access.service');
 const { record } = require('./pricing.service');
 const credits = require('../credit.service');
 const billingAudit = require('../billingAudit.service');
-const { LIMITS, can } = require('../../config/adminRoles');
 
 const DAY = 86400000;
 const like = (text) => `%${String(text).replace(/[\\%_]/g, '\\$&')}%`;
-const limitFor = (role) => LIMITS[role]?.creditAdjustment ?? null;
 
 const ownersOf = async (organizationIds) => {
   const rows = await m.OrganizationMember.findAll({ where: { organizationId: organizationIds, role: 'owner' }, include: [{ model: m.User, as: 'user', attributes: ['name', 'email'] }], order: [['id', 'ASC']] });
@@ -26,7 +24,7 @@ const modesOf = async (organizationIds) => {
   return (id) => credits.resolveMode(byId.get(id));
 };
 
-const seesPeople = (actor) => can(actor.member.role, 'customers.pii.view');
+const seesPeople = (actor) => actor.access.can('customers.pii.view');
 
 // By business name or number, and by the owner's email for a role that may see it. Newest first when there is no search text.
 const search = async (actor, text = '') => {
@@ -75,13 +73,13 @@ const business = async (actor, organizationId) => {
     ...ledger,
     history: (await credits.history(org.id, { limit: 25 })).map((t) => (named ? t : { ...t, note: null })),
     adjustments: entries.map((e) => ({ id: e.id, direction: e.action === 'credits.added' ? 'add' : 'remove', credits: e.newValue?.credits ?? null, ...(named ? { by: e.actorLabel, reason: e.reason } : {}), createdAt: e.createdAt })),
-    maxAdjustment: limitFor(actor.member.role),
+    maxAdjustment: actor.access.limit('creditAdjustment'),
   };
 };
 
 const adjust = async (actor, organizationId, { direction, amount, expiresInDays = null, requestKey, reason, password }) => {
   await access.assertPassword(actor.user.id, password);
-  const limit = limitFor(actor.member.role);
+  const limit = actor.access.limit('creditAdjustment');
   if (limit !== null && amount > limit) throw new AppError(`Your role can adjust at most ${limit} credits at a time.`, 403, 'ADJUSTMENT_LIMIT', { limit });
   const org = await organizationOr404(organizationId);
   const adding = direction === 'add';

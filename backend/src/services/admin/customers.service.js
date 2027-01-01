@@ -9,9 +9,9 @@ const { like, ownersOf, modesOf } = require('./adjustments.service');
 const credits = require('../credit.service');
 const tokens = require('../token.service');
 const { SUSPENDED, MISSED_WHILE_SUSPENDED } = require('../accountStatus.service');
-const { ROLES, can } = require('../../config/adminRoles');
+const rolesOfPanel = require('./roles.service');
 
-const seesPeople = (actor) => can(actor.member.role, 'customers.pii.view');
+const seesPeople = (actor) => actor.access.can('customers.pii.view');
 
 const PAGE = 25;
 const number = (text) => (/^\d{1,9}$/.test(text) ? Number(text) : null);
@@ -20,7 +20,10 @@ const count = (rows, key) => rows.reduce((map, r) => map.set(r[key], (map.get(r[
 
 // ---- people ------------------------------------------------------------------------------------------------------------------------------------------------
 const PERSON = ['id', 'name', 'email', 'status', 'suspendedAt', 'isEmailVerified', 'lastLoginAt', 'createdAt'];
-const adminRoles = async (userIds) => new Map((await m.AdminMember.findAll({ where: { userId: userIds, status: 'active' }, attributes: ['userId', 'role'] })).map((a) => [a.userId, ROLES[a.role]]));
+const adminRoles = async (userIds) => {
+  const labels = await rolesOfPanel.labels();
+  return new Map((await m.AdminMember.findAll({ where: { userId: userIds, status: 'active' }, attributes: ['userId', 'role'] })).map((a) => [a.userId, labels[a.role] || a.role]));
+};
 const person = (u, roles) => ({
   id: u.id, name: u.name, email: u.email, status: u.status, suspendedAt: u.suspendedAt, verified: u.isEmailVerified, lastLoginAt: u.lastLoginAt, createdAt: u.createdAt,
   administrator: roles.get(u.id) || null,
@@ -107,7 +110,7 @@ const business = async (actor, id) => {
   const now = new Date();
   const members = await m.OrganizationMember.findAll({ where: { organizationId: id }, include: [{ model: m.User, as: 'user', attributes: ['id', 'name', 'email', 'status'] }], order: [['id', 'ASC']] });
   const connected = (Model) => Model.count({ where: { organizationId: id, status: 'connected' } });
-  const may = (permission) => can(actor.member.role, permission);
+  const may = actor.access.can;
   return {
     id: o.id, name: o.name, status: o.status, suspendedAt: o.suspendedAt, website: o.website, industry: o.industry, country: o.country, createdAt: o.createdAt,
     ...(await standing([id])).get(id),
